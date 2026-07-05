@@ -1,0 +1,40 @@
+'use strict';
+const fs = require('fs');
+const { dataPath } = require('../lib/paths');
+
+const CONFIG_PATH = dataPath('config.json');
+
+// 默认配置（开关）
+const DEFAULTS = {
+  execMode: 'dryRun',      // dryRun(只路由) | readonly(执行只读,写操作交人工) | full(含写操作)
+  concurrent: 3,           // 并发任务上限
+  inboxWatch: false,       // 是否内置 inbox 文件夹监听
+  notify: true,            // 完成后是否发桌面通知
+};
+
+function loadConfig() {
+  try {
+    const raw = fs.readFileSync(CONFIG_PATH, 'utf8');
+    return { ...DEFAULTS, ...JSON.parse(raw) };
+  } catch (e) {
+    return { ...DEFAULTS };
+  }
+}
+
+function saveConfig(cfg) {
+  const merged = { ...DEFAULTS, ...cfg };
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 2) + '\n');
+  return merged;
+}
+
+// 把 execMode 开关翻译成 processMessage 的 execute/allowWrite 参数
+function modeToExecOpts(execMode) {
+  switch (execMode) {
+    case 'full':     return { execute: true, allowWrite: true };
+    case 'readonly': return { execute: true, allowWrite: false };
+    case 'dryRun':
+    default:         return { execute: false, allowWrite: false };
+  }
+}
+
+module.exports = { loadConfig, saveConfig, modeToExecOpts, DEFAULTS, CONFIG_PATH };

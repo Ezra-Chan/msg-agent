@@ -1,0 +1,40 @@
+{
+  "name": "msg-agent",
+  "version": "1.0.0",
+  "description": "消息驱动的多项目自动化 Agent — 把消息路由到项目并拉起 subAgent 完成任务",
+  "main": "app/main.js",
+  "scripts": {
+    "start": "electron .",
+    "agent": "node agent.js",
+    "watch": "node watch.js",
+    "dist": "electron-builder --mac --arm64"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.chenxin559.msgagent",
+    "productName": "msg-agent",
+    "directories": {
+      "output": "dist-app"
+    },
+    "files": [
+      "app/**/*",
+      "lib/**/*",
+      "projects.json",
+      "sync-joycode.sh",
+      "build-codegraph.sh",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "sync-joycode.sh",
+      "build-codegraph.sh"
+    ],
+    "mac": {
+      "target": "dir",
+      "category": "public.app-category.developer-tools",
+      "identity": null
+    }
+  }
+}
