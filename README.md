@@ -40,6 +40,42 @@ node watch.js --execute --concurrent 3 # 最多并行 3 个任务
 # 然后：echo "有客客户列表加载慢" > inbox/task.txt
 ```
 
+## 桌面应用
+
+命令行之外，还打包了一个 macOS 桌面应用（对话界面 + 分阶段进度 + 开关配置）。
+
+**日常使用**：双击 `/Applications/msg-agent.app`（或启动台搜 msg-agent）。
+- 聊天框发消息 → 实时看路由/准备/执行各阶段 → 结果带徽章(项目/只读或写/打开归档)
+- 右上角 ⚙️ 设置：执行模式(只路由/只读/含写)、并发数、inbox 监听、桌面通知
+- 默认「只路由」最安全，要真干活切到「只读执行」或「含写操作」
+
+**开发调试**（不打包，直接跑）：
+```bash
+npm start        # electron . 启动，改完 app/ 或 lib/ 重启即可看到效果
+```
+
+**数据位置**（打包版）：`~/Library/Application Support/msg-agent/`
+- `projects.json` 项目注册表（首次启动从代码拷入，**打包版改这里**）
+- `logs/` `outputs/` `inbox/` 审计日志、结果归档、投递箱
+
+### 如何更新 app（改了代码后）
+
+```bash
+cd ~/msg-agent
+# 1. 改代码(app/ 或 lib/)，先用 npm start 验证效果
+npm start
+# 2. 重新打包
+npm run dist
+# 3. 重装到应用程序(覆盖旧版 + 去隔离属性,免"无法打开")
+rm -rf /Applications/msg-agent.app
+cp -R dist-app/mac-arm64/msg-agent.app /Applications/
+xattr -dr com.apple.quarantine /Applications/msg-agent.app
+```
+
+> ⚠️ 注意：打包版读的是 `~/Library/Application Support/msg-agent/projects.json`（首次启动拷入的副本），不是代码里的。
+> - 只想加/改项目：直接编辑那个副本，重启 app 生效，**无需重新打包**。
+> - 改了代码逻辑：走上面的重新打包流程；`projects.json` 副本已存在时不会被覆盖，需要同步的话手动拷 `cp projects.json ~/Library/Application\ Support/msg-agent/`。
+
 ## 目录结构
 
 ```
@@ -48,12 +84,19 @@ watch.js            inbox 文件夹监听(自动接入 + 并发调度)
 projects.json       项目注册表(路由的唯一依据) —— 见下方"数据结构"
 build-codegraph.sh  批量给常用项目建 codegraph 索引
 sync-joycode.sh     把项目 .joycode/{rules,skills} 同步到 .claude/
+app/                Electron 桌面应用
+  main.js           主进程(窗口/IPC/PATH修复/打包时数据目录重定向/内置inbox监听)
+  preload.js        安全 IPC 桥接
+  config.js         开关配置读写(config.json)
+  fix-path.js       修复 Finder 启动拿不到 shell PATH 的问题
+  renderer/         对话界面(index.html + renderer.js)
 lib/
+  paths.js          统一可写目录解析(打包后指向 userData，CLI 用项目目录)
   router.js         AI 路由：读注册表+消息，结构化输出路由决策
   scheduler.js      并发调度器：并发上限 + 工作区目录锁 + backup 分流
   dispatcher.js     执行前准备(切分支/sync/joycode) + 拉起 subAgent + 总超时兜底
   claude.js         claude -p headless 调用封装(权限模式/工具白名单/超时)
-  pipeline.js       核心流程 processMessage()，CLI 和 watch 共用
+  pipeline.js       核心流程 processMessage()，CLI/watch/桌面应用共用
   results.js        结果落盘成 HTML(内置 Markdown 渲染)
   notify.js         桌面通知(terminal-notifier，回退 osascript)
   logger.js         审计日志(logs/audit-YYYY-MM-DD.jsonl)
