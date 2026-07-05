@@ -10,6 +10,7 @@ const DEFAULTS = {
   concurrent: 3,           // 并发任务上限
   inboxWatch: false,       // 是否内置 inbox 文件夹监听
   notify: true,            // 完成后是否发桌面通知
+  bypass: false,           // subAgent 写任务是否用 bypassPermissions(全权限,跳过所有拦截,慎用)
 };
 
 function loadConfig() {

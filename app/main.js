@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -29,6 +29,7 @@ const { processMessage } = require('../lib/pipeline');
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig, modeToExecOpts } = require('./config');
 const { dataPath } = require('../lib/paths');
+const store = require('../lib/store');
 
 let mainWindow = null;
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
@@ -37,6 +38,7 @@ const INBOX = dataPath('inbox');
 const PROCESSED = path.join(INBOX, 'processed');
 const VALID_EXT = new Set(['.txt', '.md', '.message']);
 const inboxDone = new Set();
+const running = new Map();     // msgId -> AbortController（用于打断）
 
 function getScheduler() {
   const cfg = loadConfig();
@@ -64,39 +66,128 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
-// 处理一条消息：调 processMessage，阶段事件实时推给渲染进程
+// 处理一条消息：路由 → (按会话)续接执行 → 存储 → 阶段事件实时推给渲染进程
 let msgSeq = 0;
-async function handleMessage(message, source) {
+async function handleMessage(message, source, convId, attachmentPaths) {
   const cfg = loadConfig();
   const { execute, allowWrite } = modeToExecOpts(cfg.execMode);
   const id = `m${++msgSeq}`;
-  send('task:start', { id, message, source, execMode: cfg.execMode });
+
+  // 会话：没传 convId(如 inbox)则新建一个对话
+  let conv = convId ? store.getConversation(convId) : null;
+  if (!conv) conv = store.createConversation(source === 'inbox' ? '📥 ' + store.autoTitle(message) : null);
+  convId = conv.id;
+
+  // 子节点直连：conv 有 parentId → 跳过路由，直接 --resume 该项目 subAgent
+  const isChild = !!conv.parentId;
+  let directDispatch = null;
+  if (isChild) {
+    const { loadProjects } = require('../lib/router');
+    const project = loadProjects().find((p) => p.id === conv.projectId) || null;
+    // 写权限跟随全局模式：full/bypass 才允许写；否则只读
+    const canWrite = cfg.execMode === 'full';
+    directDispatch = { project, projectId: conv.projectId, taskType: 'chat', isWrite: canWrite };
+  }
+
+  // 存用户消息(含附件副本)
+  const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
+  const attachments = store.copyAttachments(convId, userMsg.id, attachmentPaths || []);
+  if (attachments.length) store.updateMessage(convId, userMsg.id, { attachments });
+
+  // 先建一条 agent 占位消息，阶段进度往它身上追加
+  const agentMsg = store.appendMessage(convId, { role: 'agent', text: '', status: 'running', stages: [] });
+
+  send('task:start', { id, convId, msgId: agentMsg.id, message, source, execMode: cfg.execMode, attachments, isChild });
+
+  const ac = new AbortController();
+  running.set(id, ac);
 
   const r = await processMessage(message, {
     execute,
     allowWrite,
     source,
-    scheduler: getScheduler(),
-    onStage: (stage, detail) => send('task:stage', { id, stage, detail }),
+    attachments,
+    signal: ac.signal,
+    // 子节点：直连(跳过路由/写确认)，用子节点存的 session+workdir 续接
+    ...(isChild ? {
+      directDispatch,
+      resumeSessionId: conv.sessionId || null,
+      lockedWorkdir: conv.workdir || null,
+    } : {
+      scheduler: getScheduler(),
+      // 智能续接：路由出项目后，查本对话该项目是否已有 session，有则续接
+      resolveResume: (projectId) => store.getProjectSession(convId, projectId),
+    }),
+    // 权限模式：仅在写任务且开了 bypass 时覆盖(只读任务仍走 default 白名单)
+    ...(cfg.bypass ? { permissionMode: 'bypassPermissions' } : {}),
+    onStage: (stage, detail) => {
+      store.appendStage(convId, agentMsg.id, stage, detail);
+      send('task:stage', { id, stage, detail });
+    },
   });
 
-  send('task:done', { id, status: r.status, decision: r.decision ? {
-    projectId: r.decision.projectId,
-    scaffold: r.decision.scaffold || null,
-    taskType: r.decision.taskType,
-    isWrite: r.decision.isWrite,
-    confidence: r.decision.confidence,
-    taskDescription: r.decision.taskDescription,
-    reason: r.decision.reason,
-    relatedNote: r.decision.relatedNote || null,
-    scaffoldRule: r.decision.scaffoldRule || null,
-  } : null, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false });
+  running.delete(id);
+
+  const projectId = r.decision && r.decision.projectId;
+
+  // 更新 agent 消息落库
+  const agentPatch = {
+    status: r.status,
+    result: r.result || null,
+    reason: r.reason || null,
+    questions: r.questions || null,
+    file: r.file || null,
+    isBackup: r.isBackup || false,
+    decision: r.decision ? {
+      projectId: r.decision.projectId,
+      scaffold: r.decision.scaffold || null,
+      taskType: r.decision.taskType,
+      isWrite: r.decision.isWrite,
+      confidence: r.decision.confidence,
+      taskDescription: r.decision.taskDescription,
+      reason: r.decision.reason,
+      relatedNote: r.decision.relatedNote || null,
+      scaffoldRule: r.decision.scaffoldRule || null,
+    } : null,
+  };
+  store.updateMessage(convId, agentMsg.id, agentPatch);
+
+  if (isChild) {
+    // 子节点：更新自身 session(可能续接产生新 id)，并刷新父的 children 摘要
+    if (r.sessionId) { const c = store.getConversation(convId); if (c) { c.sessionId = r.sessionId; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); } }
+    store.touchChild(conv.parentId, convId);
+    send('tree:update', {});
+  } else if (projectId && r.sessionId) {
+    // 父节点：记录 projectSession(续接用) + 自动挂/更新该项目子节点，把这条 agent 消息也存进子节点
+    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null);
+    // 项目中文名：从 project.description 开头的【xxx】提取，无则用 projectId
+    const desc = r.decision.project ? (r.decision.project.description || '') : '';
+    const m = desc.match(/^【([^】]+)】/);
+    const label = (m && m[1]) || projectId;
+    // 回填父对话标题为「中文名 · 任务摘要」(仅当标题还是自动生成的，不覆盖用户自定义)
+    const parentConv = store.getConversation(convId);
+    if (parentConv && (!parentConv.title || parentConv.title === '新对话' || parentConv.title === store.autoTitle(message))) {
+      store.setTitle(convId, store.composeTitle(label, r.decision.taskDescription || message));
+    }
+    const child = store.ensureChild(convId, projectId, {
+      title: label, sessionId: r.sessionId, workdir: r.workdir || null,
+    });
+    if (child) {
+      // 子节点里也留一份完整往来：用户消息 + agent 结果
+      store.appendMessage(child.id, { role: 'user', text: message, attachments });
+      store.appendMessage(child.id, { role: 'agent', ...agentPatch, text: '', stages: agentMsg.stages || [] });
+      store.touchChild(convId, child.id);
+    }
+    send('tree:update', {});
+  }
+
+  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null });
 
   // 桌面通知（复用 notify 模块，避免与终端通知重复实现）
   if (cfg.notify) {
     try { require('../lib/notify').notifyResult(r, message); } catch (e) {}
   }
-  return r;
+  return { ...r, convId };
 }
 
 // ---- inbox 内置监听 ----
@@ -154,9 +245,40 @@ ipcMain.handle('config:set', (e, patch) => {
   syncInboxWatch();
   return cfg;
 });
-ipcMain.handle('msg:send', (e, message) => handleMessage(message, 'chat'));
+ipcMain.handle('msg:send', (e, payload) => {
+  // 兼容旧签名(纯字符串)与新签名({message, convId, attachments})
+  if (typeof payload === 'string') return handleMessage(payload, 'chat');
+  const { message, convId, attachments } = payload || {};
+  return handleMessage(message, 'chat', convId || null, attachments || []);
+});
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback }));
 ipcMain.handle('open:file', (e, file) => { if (file) shell.openPath(file); });
+
+// ---- 会话 CRUD / 打断 / 选文件 ----
+ipcMain.handle('conv:list', () => store.listConversations());
+ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
+ipcMain.handle('conv:children', (e, id) => store.getChildren(id));
+ipcMain.handle('conv:create', () => store.createConversation());
+ipcMain.handle('conv:delete', (e, id) => { store.deleteConversation(id); return store.listConversations(); });
+ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
+ipcMain.handle('msg:abort', (e, taskId) => {
+  const ac = running.get(taskId);
+  if (ac) { ac.abort(); return true; }
+  return false;
+});
+ipcMain.handle('dialog:pickFiles', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: '选择要发给 subAgent 的文件',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] },
+      { name: '文本/代码', extensions: ['txt', 'md', 'json', 'js', 'ts', 'tsx', 'jsx', 'vue', 'css', 'less', 'scss', 'html', 'log', 'yml', 'yaml'] },
+      { name: '全部文件', extensions: ['*'] },
+    ],
+  });
+  if (res.canceled) return [];
+  return res.filePaths.map((p) => ({ name: path.basename(p), path: p, size: (() => { try { return fs.statSync(p).size; } catch (_) { return 0; } })() }));
+});
 
 app.whenReady().then(() => {
   createWindow();
