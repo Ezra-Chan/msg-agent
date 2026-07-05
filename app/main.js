@@ -91,6 +91,14 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     directDispatch = { project, projectId: conv.projectId, taskType: 'chat', isWrite: canWrite };
   }
 
+  // 元会话(开发 agent 自身)：跳过路由，直连 msg-agent 项目，默认可写(acceptEdits)
+  const isSelfDev = !!conv.selfDev;
+  if (isSelfDev) {
+    const { loadProjects } = require('../lib/router');
+    const project = loadProjects().find((p) => p.id === 'msg-agent') || null;
+    directDispatch = { project, projectId: 'msg-agent', taskType: 'code', isWrite: true };
+  }
+
   // 合并意图识别：上一条 agent 消息是"是否合并到预发"的 needs_input，且本条回复含确认词 → 带 allowMerge
   let allowMerge = false;
   try {
@@ -123,9 +131,15 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     signal: ac.signal,
     allowMerge,
     // 合并任务需要写权限执行 checkout/merge/push
-    ...(allowMerge && !isChild ? { permissionMode: 'acceptEdits' } : {}),
-    // 子节点：直连(跳过路由/写确认)，用子节点存的 session+workdir 续接
-    ...(isChild ? {
+    ...(allowMerge && !isChild && !isSelfDev ? { permissionMode: 'acceptEdits' } : {}),
+    // 元会话：直连 msg-agent、可写(acceptEdits)、用本会话存的 session 续接
+    ...(isSelfDev ? {
+      directDispatch,
+      permissionMode: 'acceptEdits',
+      resumeSessionId: conv.sessionId || null,
+      lockedWorkdir: conv.workdir || null,
+    } : isChild ? {
+      // 子节点：直连(跳过路由/写确认)，用子节点存的 session+workdir 续接
       directDispatch,
       resumeSessionId: conv.sessionId || null,
       lockedWorkdir: conv.workdir || null,
@@ -135,7 +149,7 @@ async function handleMessage(message, source, convId, attachmentPaths) {
       resolveResume: (projectId) => store.getProjectSession(convId, projectId),
     }),
     // 权限模式：仅在写任务且开了 bypass 时覆盖(只读任务仍走 default 白名单)
-    ...(cfg.bypass ? { permissionMode: 'bypassPermissions' } : {}),
+    ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
     onStage: (stage, detail) => {
       store.appendStage(convId, agentMsg.id, stage, detail);
       send('task:stage', { id, stage, detail });
@@ -168,7 +182,10 @@ async function handleMessage(message, source, convId, attachmentPaths) {
   };
   store.updateMessage(convId, agentMsg.id, agentPatch);
 
-  if (isChild) {
+  if (isSelfDev) {
+    // 元会话：更新自身 session(续接产生的 id)，便于下条消息继续
+    if (r.sessionId) { const c = store.getConversation(convId); if (c) { c.sessionId = r.sessionId; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); } }
+  } else if (isChild) {
     // 子节点：更新自身 session(可能续接产生新 id)，并刷新父的 children 摘要
     if (r.sessionId) { const c = store.getConversation(convId); if (c) { c.sessionId = r.sessionId; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); } }
     store.touchChild(conv.parentId, convId);
@@ -275,6 +292,13 @@ ipcMain.handle('conv:list', () => store.listConversations());
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
 ipcMain.handle('conv:children', (e, id) => store.getChildren(id));
 ipcMain.handle('conv:create', () => store.createConversation());
+// 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
+ipcMain.handle('conv:selfdev', () => {
+  const existing = store.listConversations().find((c) => c.selfDev);
+  if (existing) return store.getConversation(existing.id);
+  const c = store.createConversation('🛠 开发 msg-agent', { selfDev: true, projectId: 'msg-agent' });
+  return c;
+});
 ipcMain.handle('conv:delete', (e, id) => { store.deleteConversation(id); return store.listConversations(); });
 ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
 ipcMain.handle('projects:list', () => projectsStore.listProjects());

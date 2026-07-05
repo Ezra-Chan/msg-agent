@@ -41,6 +41,15 @@
   },
   "projects": [
     {
+      "id": "msg-agent",
+      "path": "/Users/chenxin559/msg-agent",
+      "description": "【msg-agent】本工具自身：消息驱动的多项目自动化 agent(Electron 桌面 app + Node 后端)。改这个项目 = 开发/维护 agent 本身的功能。改完需重新打包(检查更新→立即更新)才在桌面版生效。",
+      "keywords": ["msg-agent", "本工具", "agent自身", "开发本工具", "这个应用", "app自身", "自身功能"],
+      "capabilities": ["code", "query"],
+      "frequent": false,
+      "selfDev": true
+    },
+    {
       "id": "youshu-web",
       "path": "/Users/chenxin559/Downloads/jd/youshu-web",
       "description": "【有数】youshu-web，数据分析类 PC 端应用，基于 ant-design-pro，React + TS。常用项目。",

@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('agent', {
   getConversation: (id) => ipcRenderer.invoke('conv:get', id),
   getChildren: (id) => ipcRenderer.invoke('conv:children', id),
   createConversation: () => ipcRenderer.invoke('conv:create'),
+  openSelfDev: () => ipcRenderer.invoke('conv:selfdev'),
   deleteConversation: (id) => ipcRenderer.invoke('conv:delete', id),
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),
   // 项目注册表

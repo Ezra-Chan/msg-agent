@@ -195,6 +195,13 @@ function renderHistoryAgent(msg) {
 function loadConversation(conv) {
   messages.innerHTML = '';
   currentConvId = conv.id;
+  // 元会话：顶部提示"正在开发 agent 自身"
+  if (conv.selfDev) {
+    const banner = document.createElement('div');
+    banner.className = 'child-banner';
+    banner.innerHTML = `🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。`;
+    messages.appendChild(banner);
+  }
   // 子节点：顶部提示"正在直连 subAgent"
   if (conv.parentId) {
     const banner = document.createElement('div');
@@ -206,7 +213,7 @@ function loadConversation(conv) {
     if (m.role === 'user') addUserMsg(m.text, m.attachments);
     else renderHistoryAgent(m);
   }
-  if (!(conv.messages || []).length && !conv.parentId) {
+  if (!(conv.messages || []).length && !conv.parentId && !conv.selfDev) {
     messages.innerHTML = `<div class="empty" id="emptyHint"><div class="big">💬</div>这是一个新对话，说点什么开始吧。</div>`;
   }
   scrollBottom();
@@ -408,6 +415,12 @@ $('#tInbox').onclick = () => apply({ inboxWatch: !cfg.inboxWatch });
 $('#tNotify').onclick = () => apply({ notify: !cfg.notify });
 $('#tBypass').onclick = () => apply({ bypass: !cfg.bypass });
 $('#newConvBtn').onclick = newConv;
+$('#selfDevBtn').onclick = async () => {
+  const conv = await window.agent.openSelfDev();
+  await refreshConvList();
+  loadConversation(conv);
+  $('#input').focus();
+};
 
 // ---------- 设置面板·项目列表 ----------
 let allProjects = [];
@@ -501,6 +514,8 @@ function showUpdatePill(info) {
   pill.style.display = '';
   pill.textContent = `🆕 有新版本（落后 ${info.behind} 次提交）· 点此更新`;
   pill.onclick = doUpdate;
+  // 设置面板里的「立即更新」按钮也显示出来
+  const b = $('#doUpdBtn'); if (b) { b.style.display = ''; b.onclick = doUpdate; }
 }
 async function doUpdate() {
   if (!confirm('一键更新将拉取最新代码并重新打包（约 1-2 分钟），完成后 app 会自动重启。现在更新？')) return;
