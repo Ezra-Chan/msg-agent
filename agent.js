@@ -144,6 +144,12 @@ async function main() {
     case 'skipped_write':
       console.log('已取消。');
       break;
+    case 'needs_input':
+      console.log('🙋 subAgent 需要你拍板才能继续：');
+      (r.questions || []).forEach((q, i) => console.log(`  ${i + 1}. ${q}`));
+      console.log('\n补充上面的信息后重新发一次即可。');
+      if (r.file) console.log('📄 详情已归档:', r.file);
+      break;
     case 'executed':
       if (r.prepSteps && r.prepSteps.length) {
         console.log('执行前准备:');

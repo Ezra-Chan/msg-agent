@@ -70,6 +70,7 @@ const STATUS_TEXT = {
   low_confidence: '置信度过低,跳过',
   scaffold: '识别为新建应用(未执行)',
   skipped_write: '写操作已跳过(交人工)',
+  needs_input: '🙋 需要你拍板',
   executed: '已执行✓',
   route_error: '路由失败',
   dispatch_error: '执行失败',
