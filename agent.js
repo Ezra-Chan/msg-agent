@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 'use strict';
 const readline = require('readline');
-const { processMessage } = require('./lib/pipeline');
+const { processMessage, processChatLog } = require('./lib/pipeline');
 const { notifyResult } = require('./lib/notify');
 
 function parseArgs(argv) {
-  const opts = { execute: false, yes: false, message: null, notify: false };
+  const opts = { execute: false, yes: false, message: null, notify: false, chat: false };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--execute' || a === '-e') opts.execute = true;
     else if (a === '--yes' || a === '-y') opts.yes = true;
     else if (a === '--notify' || a === '-n') opts.notify = true;
+    else if (a === '--chat' || a === '-c') opts.chat = true;
     else if (a === '--help' || a === '-h') opts.help = true;
     else rest.push(a);
   }
@@ -62,6 +63,7 @@ const HELP = `消息驱动的多项目自动化 Agent
   -e, --execute   真正执行（默认只 dry-run）
   -y, --yes       跳过写操作二次确认
   -n, --notify    完成后发桌面通知（点击可打开归档）
+  -c, --chat      把输入当作聊天记录，先抽取多个任务再逐个处理
   -h, --help      显示帮助
 
 监听模式（自动接入）:
@@ -85,6 +87,27 @@ async function main() {
         return confirm(`⚠️  该任务${what}，将在 ${target} 执行。确认继续? (y/N) `);
       }
     : null;
+
+  // 聊天记录模式：先抽取多任务，再逐个处理
+  if (opts.chat) {
+    console.log('从聊天记录抽取任务中…\n');
+    const { tasks, results, error } = await processChatLog(message, {
+      execute: opts.execute, allowWrite: true, onConfirm, source: 'cli-chat',
+    });
+    if (error) { console.error('抽取失败:', error); process.exit(1); }
+    if (!tasks.length) { console.log('没从聊天记录里识别出任务。'); return; }
+    console.log(`识别出 ${tasks.length} 个任务:`);
+    tasks.forEach((t, i) => console.log(`  ${i + 1}. ${t}`));
+    console.log();
+    results.forEach((r, i) => {
+      console.log(`── 任务 ${i + 1} ──`);
+      if (r.decision) console.log('  项目:', r.decision.projectId || '(未匹配)', '| 状态:', r.status);
+      else console.log('  状态:', r.status);
+      if (r.file) console.log('  归档:', r.file);
+    });
+    if (opts.notify) { try { await notifyResult({ status: 'executed', decision: { taskDescription: `批量处理 ${tasks.length} 个任务` } }, message); } catch (e) {} }
+    return;
+  }
 
   const r = await processMessage(message, {
     execute: opts.execute,
