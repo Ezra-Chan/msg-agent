@@ -30,6 +30,8 @@ const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig, modeToExecOpts } = require('./config');
 const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
+const projectsStore = require('../lib/projects-store');
+const updater = require('../lib/updater');
 
 let mainWindow = null;
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
@@ -89,6 +91,17 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     directDispatch = { project, projectId: conv.projectId, taskType: 'chat', isWrite: canWrite };
   }
 
+  // 合并意图识别：上一条 agent 消息是"是否合并到预发"的 needs_input，且本条回复含确认词 → 带 allowMerge
+  let allowMerge = false;
+  try {
+    const msgs = conv.messages || [];
+    const lastAgent = [...msgs].reverse().find((m) => m.role === 'agent');
+    const askedMerge = lastAgent && lastAgent.status === 'needs_input'
+      && (lastAgent.questions || []).some((q) => /合并|推送|预发|push|pre/i.test(q));
+    const confirmed = /^(是|好|好的|合|合并|确认|推|推送|可以|ok|yes|go)\b|合并|推送|确认/i.test(message.trim());
+    if (askedMerge && confirmed) allowMerge = true;
+  } catch (e) {}
+
   // 存用户消息(含附件副本)
   const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
   const attachments = store.copyAttachments(convId, userMsg.id, attachmentPaths || []);
@@ -108,6 +121,9 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     source,
     attachments,
     signal: ac.signal,
+    allowMerge,
+    // 合并任务需要写权限执行 checkout/merge/push
+    ...(allowMerge && !isChild ? { permissionMode: 'acceptEdits' } : {}),
     // 子节点：直连(跳过路由/写确认)，用子节点存的 session+workdir 续接
     ...(isChild ? {
       directDispatch,
@@ -251,7 +267,7 @@ ipcMain.handle('msg:send', (e, payload) => {
   const { message, convId, attachments } = payload || {};
   return handleMessage(message, 'chat', convId || null, attachments || []);
 });
-ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback }));
+ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
 ipcMain.handle('open:file', (e, file) => { if (file) shell.openPath(file); });
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
@@ -261,6 +277,14 @@ ipcMain.handle('conv:children', (e, id) => store.getChildren(id));
 ipcMain.handle('conv:create', () => store.createConversation());
 ipcMain.handle('conv:delete', (e, id) => { store.deleteConversation(id); return store.listConversations(); });
 ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
+ipcMain.handle('projects:list', () => projectsStore.listProjects());
+ipcMain.handle('projects:update', (e, id, patch) => projectsStore.updateProject(id, patch));
+ipcMain.handle('update:check', () => updater.checkUpdate(loadConfig()));
+ipcMain.handle('update:perform', async () => {
+  const r = await updater.performUpdate(loadConfig(), (step) => send('update:progress', { step }));
+  if (r.ok) { setTimeout(() => { app.relaunch(); app.quit(); }, 800); }
+  return r;
+});
 ipcMain.handle('msg:abort', (e, taskId) => {
   const ac = running.get(taskId);
   if (ac) { ac.abort(); return true; }
@@ -284,5 +308,12 @@ app.whenReady().then(() => {
   createWindow();
   syncInboxWatch();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  // 启动后延迟自动检测更新（非阻塞，失败静默）
+  setTimeout(async () => {
+    try {
+      const info = await updater.checkUpdate(loadConfig());
+      if (info && info.hasUpdate) send('update:available', info);
+    } catch (e) {}
+  }, 3000);
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

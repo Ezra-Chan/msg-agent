@@ -57,6 +57,11 @@
       "frequent": true,
       "runAccess": {
         "type": "chenxin-proxy"
+      },
+      "dev": {
+        "featureBranch": "feature/crisisHandle",
+        "preBranch": "",
+        "requirement": "新增危机处理组能效分析看板"
       }
     },
     {
@@ -75,6 +80,11 @@
       "frequent": true,
       "runAccess": {
         "type": "chenxin-proxy"
+      },
+      "dev": {
+        "featureBranch": "feature/brandStoreBonus",
+        "preBranch": "pre",
+        "requirement": "品牌门店激励金"
       }
     },
     {

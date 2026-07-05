@@ -11,6 +11,8 @@ const DEFAULTS = {
   inboxWatch: false,       // 是否内置 inbox 文件夹监听
   notify: true,            // 完成后是否发桌面通知
   bypass: false,           // subAgent 写任务是否用 bypassPermissions(全权限,跳过所有拦截,慎用)
+  theme: 'auto',           // 外观主题：light(浅) | dark(深) | auto(跟随系统)
+  sourceDir: '',           // 源码目录(git 仓库)，空=默认 ~/msg-agent；用于自检更新
 };
 
 function loadConfig() {

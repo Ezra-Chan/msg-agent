@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld('agent', {
   createConversation: () => ipcRenderer.invoke('conv:create'),
   deleteConversation: (id) => ipcRenderer.invoke('conv:delete', id),
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),
+  // 项目注册表
+  listProjects: () => ipcRenderer.invoke('projects:list'),
+  updateProject: (id, patch) => ipcRenderer.invoke('projects:update', id, patch),
+  // 自检更新
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  performUpdate: () => ipcRenderer.invoke('update:perform'),
   // 打断某个正在跑的任务
   abort: (taskId) => ipcRenderer.invoke('msg:abort', taskId),
   // 选本地文件
@@ -29,4 +35,6 @@ contextBridge.exposeInMainWorld('agent', {
   onTaskDone: (cb) => ipcRenderer.on('task:done', (e, d) => cb(d)),
   onInboxStatus: (cb) => ipcRenderer.on('inbox:status', (e, d) => cb(d)),
   onTreeUpdate: (cb) => ipcRenderer.on('tree:update', (e, d) => cb(d)),
+  onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (e, d) => cb(d)),
+  onUpdateProgress: (cb) => ipcRenderer.on('update:progress', (e, d) => cb(d)),
 });
