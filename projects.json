@@ -1,0 +1,805 @@
+{
+  "_comment": "项目注册表：AI 路由的唯一依据。frequent=true 是常用项目，描述最详细。front-utils 是分支即插件的库，见其 branches 字段。backupWorkspaces 是免切分支并行开发的副本，不参与路由。标注[待补充]的仍需你补一句。runAccess 说明项目跑起来后怎么访问才有登录态，见 runAccessTypes 字典。",
+  "runAccessTypes": {
+    "chenxin-proxy": "项目跑起来后，不能直接访问 localhost（没有登录态），必须用 http://chenxin.jd.com:<项目端口> 访问才有登录态。",
+    "devLogin": "项目跑起来后，需先访问 /devLogin 路由获取登录态，再回首页从首页一层层点进目标页面（不能直接深链到子页面）。",
+    "mock": "轻应用，浏览器直接访问即可，但会走 mock 数据——因为调真实接口需要在 App 环境里。要验证真实接口需在 App 内打开。"
+  },
+  "projectRoot": "/Users/chenxin559/Downloads/jd",
+  "platforms": {
+    "_comment": "项目所用的特殊开发平台说明。项目带 platform 字段时，dispatcher 会把对应说明透传给 subAgent。",
+    "speedloop": {
+      "name": "SpeedLoop",
+      "summary": "京东内部的高性能 Serverless Lua 函数平台。用 Lua 写 Worker 脚本，通过 ctx 对象访问平台能力(db/redis/kafka/jmq/jimdb/jsf/http/cache 等)，Git 同步部署。",
+      "keyPoints": [
+        "目录规范：workers/ 存接口/消费/任务 Worker(.lua)，modules/ 存可复用模块(.lua)。绝不能用 src/controllers/services 混放。",
+        "Worker 名称=相对 workers/ 的路径去掉.lua并把/换成. (workers/api/users.lua → api.users)。",
+        "三种 Worker：接口(顶层代码+ctx.req/res)、消息消费(on_message)、任务调度(on_task)。后两者无 ctx.req/res。",
+        "路由自动注册：接口 Worker 第一行 JSON 注释 -- {\"method\":\"GET\",\"path\":\"/api/xxx\"}，支持 require_sso_auth。注释必须合法 JSON(勿用中文标点)、文件勿存为 UTF-8 BOM。",
+        "沙箱限制：禁用 io/os.execute/require/load/_G/debug 等。加载模块用 ctx.require('name')，等待用 ctx.utils.sleep(禁忙等待)，时间用 ctx.utils.now()。",
+        "配置(db/redis/kafka 的 config_id)放 ctx.env 环境变量，勿硬编码。",
+        "开发手册见项目根目录 speedLoop文档.txt，改动前应参考。"
+      ]
+    }
+  },
+  "scaffolding": {
+    "_comment": "新建应用的脚手架规则。当消息意图是「新建/创建一个 XX 应用」而非改动现有项目时使用。",
+    "micro-frontend": {
+      "name": "微前端子应用",
+      "createIn": "/Users/chenxin559/Downloads/jd",
+      "command": "npx @jd/weaf-cli create",
+      "doc": "http://fs-web-react.5.jdtest.net/weaf-docs/guide/quick-start.html",
+      "note": "在 /Users/chenxin559/Downloads/jd 下新建文件夹，用 @jd/weaf-cli 创建。参考文档见 doc。"
+    },
+    "light-app": {
+      "name": "轻应用",
+      "createIn": "/Users/chenxin559/Downloads/jd/bf",
+      "command": "npx @jd/meaf-m-cli create",
+      "doc": "http://fs-web-react.5.jdtest.net/weaf-mobile-docs/guide/quick-start.html",
+      "note": "在 /Users/chenxin559/Downloads/jd/bf 下新建文件夹，用 @jd/meaf-m-cli 创建。参考文档见 doc。"
+    }
+  },
+  "projects": [
+    {
+      "id": "youshu-web",
+      "path": "/Users/chenxin559/Downloads/jd/youshu-web",
+      "description": "【有数】youshu-web，数据分析类 PC 端应用，基于 ant-design-pro，React + TS。常用项目。",
+      "keywords": [
+        "有数",
+        "youshu",
+        "youshu-web",
+        "数据"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "chenxin-proxy"
+      }
+    },
+    {
+      "id": "youke-web",
+      "path": "/Users/chenxin559/Downloads/jd/youke-web",
+      "description": "【有客】youke-web，客户管理类 PC 端应用，基于 ant-design-pro，React + TS。常用项目。",
+      "keywords": [
+        "有客",
+        "youke",
+        "youke-web"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "chenxin-proxy"
+      }
+    },
+    {
+      "id": "commision-bifang",
+      "path": "/Users/chenxin559/Downloads/jd/bf/commision-bifang",
+      "description": "【提成轻应用】commision-bifang，毕方框架轻应用，React + TS，销售/门店提成计算相关。注意与顶层 commission-new 区分。常用项目。",
+      "keywords": [
+        "提成",
+        "提成轻应用",
+        "commision-bifang",
+        "佣金毕方"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "mock"
+      }
+    },
+    {
+      "id": "diy-installation-bifang",
+      "path": "/Users/chenxin559/Downloads/jd/bf/diy-installation-bifang",
+      "description": "【门店服务轻应用】diy-installation-bifang，毕方框架轻应用，React + TS，门店服务/安装相关。常用项目。",
+      "keywords": [
+        "门店服务",
+        "门店服务轻应用",
+        "diy-installation",
+        "安装"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "mock"
+      }
+    },
+    {
+      "id": "fs-expandCustomer-bf",
+      "path": "/Users/chenxin559/Downloads/jd/bf/fs-expandCustomer-bf",
+      "description": "【店外拓客轻应用】fs-expandCustomer-bf，五星毕方框架轻应用，React + TS，店外拓客/获客相关。常用项目。",
+      "keywords": [
+        "店外拓客",
+        "拓客",
+        "拓客轻应用",
+        "expandCustomer",
+        "获客"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "mock"
+      }
+    },
+    {
+      "id": "fs-salesTarget-bf",
+      "path": "/Users/chenxin559/Downloads/jd/bf/fs-salesTarget-bf",
+      "description": "【目标业绩轻应用】fs-salesTarget-bf，五星毕方框架轻应用，React + TS，销售目标/业绩管理相关。常用项目。",
+      "keywords": [
+        "目标业绩",
+        "业绩",
+        "目标业绩轻应用",
+        "salesTarget",
+        "销售目标"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "mock"
+      }
+    },
+    {
+      "id": "fs-storeTasks-bf",
+      "path": "/Users/chenxin559/Downloads/jd/bf/fs-storeTasks-bf",
+      "description": "【运营任务轻应用】fs-storeTasks-bf，五星毕方框架轻应用，React + TS，门店运营任务管理相关。常用项目。",
+      "keywords": [
+        "运营任务",
+        "运营任务轻应用",
+        "storeTasks",
+        "门店任务"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "mock"
+      }
+    },
+    {
+      "id": "xlt-web",
+      "path": "/Users/chenxin559/Downloads/jd/xlt/xlt-web",
+      "description": "【销灵通】xlt-web，React + TS。⚠️ 从观星台(gxt-web)某版本分出，大部分代码和逻辑与观星台相同。部分接口与观星台共用同一套 SpeedLoop 后端(gxt-front-service-speed)，其余走各自后端。改动涉及公共逻辑或共用接口时，需同步考虑观星台。常用项目。",
+      "keywords": [
+        "销灵通",
+        "xlt",
+        "xlt-web"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "related": [
+        {
+          "id": "gxt-web",
+          "relation": "从观星台分出，代码高度相似。部分接口走同一套 SpeedLoop 后端(gxt-front-service-speed)，改公共逻辑或共用接口需同步考虑观星台"
+        }
+      ],
+      "runAccess": {
+        "type": "devLogin"
+      }
+    },
+    {
+      "id": "gxt-web",
+      "path": "/Users/chenxin559/Downloads/jd/gxt-web",
+      "description": "【观星台】gxt-web，数据看板/监控类 web 应用，React + TS。⚠️ 销灵通(xlt-web)是从本项目某版本分出的，代码高度相似。部分接口走 SpeedLoop 后端(gxt-front-service-speed)，其余走其他后端。改公共逻辑或 speed 接口时需同步考虑销灵通。常用项目。",
+      "keywords": [
+        "观星台",
+        "gxt",
+        "gxt-web"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "related": [
+        {
+          "id": "xlt-web",
+          "relation": "销灵通从观星台分出，代码高度相似。改公共逻辑或共用的 speed 接口时需同步考虑销灵通"
+        }
+      ],
+      "runAccess": {
+        "type": "devLogin"
+      }
+    },
+    {
+      "id": "op-web",
+      "path": "/Users/chenxin559/Downloads/jd/op-web",
+      "description": "【超星】op-web，Vue 项目，运营/管理类 web 应用。常用项目。",
+      "keywords": [
+        "超星",
+        "op-web"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "chenxin-proxy"
+      }
+    },
+    {
+      "id": "fs-comfortHome-web",
+      "path": "/Users/chenxin559/Downloads/jd/fs-comfortHome-web",
+      "description": "【舒适家】fs-comfortHome-web，五星舒适家 web，基于 Weaf 4.0 框架，React + Vite。常用项目。",
+      "keywords": [
+        "舒适家",
+        "comfortHome",
+        "fs-comfortHome"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "chenxin-proxy"
+      }
+    },
+    {
+      "id": "youfang-web",
+      "path": "/Users/chenxin559/Downloads/jd/youfang/youfang-web",
+      "description": "【有方宿主】youfang-web，有方业务线的宿主/主站应用，WEAF，React + TS。有方业务线含4个子应用(宿主/三方对账/财务报表/结算助手)。常用项目。",
+      "keywords": [
+        "有方",
+        "有方宿主",
+        "宿主",
+        "youfang",
+        "youfang-web"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "chenxin-proxy"
+      }
+    },
+    {
+      "id": "reconciliation-web",
+      "path": "/Users/chenxin559/Downloads/jd/youfang/reconciliation-web",
+      "description": "【三方对账】reconciliation-web，有方业务线-三方对账应用，WEAF，React + TS。常用项目。",
+      "keywords": [
+        "三方对账",
+        "对账",
+        "reconciliation",
+        "reconciliation-web",
+        "有方对账"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "chenxin-proxy"
+      }
+    },
+    {
+      "id": "finance-web",
+      "path": "/Users/chenxin559/Downloads/jd/youfang/finance-web",
+      "description": "【财务报表】finance-web，有方业务线-财务报表应用，WEAF，React + TS。常用项目。",
+      "keywords": [
+        "财务报表",
+        "财务",
+        "报表",
+        "finance",
+        "finance-web",
+        "有方财务"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "chenxin-proxy"
+      }
+    },
+    {
+      "id": "orsa-web",
+      "path": "/Users/chenxin559/Downloads/jd/youfang/orsa-web",
+      "description": "【结算助手】orsa-web，有方业务线-结算助手应用，WEAF，React + TS。常用项目。",
+      "keywords": [
+        "结算助手",
+        "结算",
+        "orsa",
+        "orsa-web",
+        "有方结算"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "chenxin-proxy"
+      }
+    },
+    {
+      "id": "x5-dispatch-order",
+      "path": "/Users/chenxin559/Downloads/jd/x5-dispatch-order",
+      "description": "【配送工单管理轻应用】x5-dispatch-order，毕方框架轻应用，React + TS，配送工单/派单管理相关。常用项目。",
+      "keywords": [
+        "配送工单",
+        "配送工单管理",
+        "工单",
+        "派单",
+        "x5-dispatch",
+        "dispatch-order"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "mock"
+      }
+    },
+    {
+      "id": "fs-xzlt-web",
+      "path": "/Users/chenxin559/Downloads/jd/fs-xzlt-web",
+      "description": "【选址蓝图】fs-xzlt-web，五星选址蓝图 web，基于 Weaf 4.0 框架，React + Vite，门店选址相关。常用项目。",
+      "keywords": [
+        "选址蓝图",
+        "选址",
+        "xzlt",
+        "fs-xzlt",
+        "蓝图"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "runAccess": {
+        "type": "chenxin-proxy"
+      }
+    },
+    {
+      "id": "i18n-front-helper",
+      "path": "/Users/chenxin559/Downloads/jd/i18n-front-helper",
+      "description": "【i18n插件】i18n-front-helper，包名 @jd/fs-auto-i18n，自动对前端项目进行国际化处理的工具（自动提取中文、替换为 i18n.t() 调用等）。常用项目。",
+      "keywords": [
+        "i18n插件",
+        "i18n-front-helper",
+        "fs-auto-i18n",
+        "auto-i18n",
+        "国际化",
+        "自动国际化"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true
+    },
+    {
+      "id": "i18n-preview",
+      "path": "/Users/chenxin559/Downloads/jd/i18n-preview",
+      "description": "【i18n词条预览插件】i18n-preview，包名 i18n-viewer，在 i18n.t() 调用后方显示对应中文翻译，支持智能路径识别和项目记忆。与 i18n-front-helper 配套。常用项目。",
+      "keywords": [
+        "i18n词条预览",
+        "词条预览",
+        "i18n-preview",
+        "i18n-viewer",
+        "翻译预览"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true
+    },
+    {
+      "id": "front-utils",
+      "path": "/Users/chenxin559/Downloads/jd/front-utils",
+      "description": "【插件库】front-utils，一个仓库承载多个插件，一个分支 = 一个插件。去这个项目干活前，必须先切到目标插件对应的分支（见 branches）。我(用户)开发的是 easytrack-playwright-plugin。常用项目。",
+      "keywords": [
+        "front-utils",
+        "插件库",
+        "easytrack",
+        "埋点",
+        "fs-bf-pack",
+        "打包"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "frequent": true,
+      "branches": [
+        {
+          "plugin": "easytrack-playwright-plugin",
+          "branch": "@jd/easytrack-auto-create",
+          "package": "@jd/easytrack-auto-create",
+          "description": "自动创建埋点平台的应用（用户本人开发维护）",
+          "owned": true,
+          "keywords": [
+            "easytrack",
+            "埋点",
+            "埋点平台",
+            "自动创建应用",
+            "easytrack-playwright"
+          ]
+        },
+        {
+          "plugin": "fs-bf-pack",
+          "branch": "fs-bf-pack/1.0.0",
+          "package": "@jd/fs-bf-pack",
+          "description": "自动打包及压缩毕方框架的轻应用",
+          "keywords": [
+            "fs-bf-pack",
+            "打包",
+            "压缩",
+            "毕方打包",
+            "轻应用打包"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bifang-cli",
+      "path": "/Users/chenxin559/Downloads/jd/bifang-cli",
+      "description": "@jd/bifang-cli，毕方一站式脚手架（CLI 工具）",
+      "keywords": [
+        "bifang-cli",
+        "毕方脚手架",
+        "毕方cli"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "commission-new",
+      "path": "/Users/chenxin559/Downloads/jd/commission-new",
+      "description": "commission-new，提成轻应用(commision-bifang)的重构版，React + Vite。⚠️ 一直搁置，暂不开发——除非消息明确指名 commission-new，否则提成相关一律路由到 commision-bifang。",
+      "keywords": [
+        "commission-new",
+        "提成重构",
+        "提成重构版"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "inactive": true
+    },
+    {
+      "id": "customers-bf",
+      "path": "/Users/chenxin559/Downloads/jd/customers-bf",
+      "description": "customers-bf，React + TS，毕方(bf)客户相关 [待补充]",
+      "keywords": [
+        "customers-bf",
+        "客户"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "CVN-identity-verification-bifang",
+      "path": "/Users/chenxin559/Downloads/jd/CVN-identity-verification-bifang",
+      "description": "CVN 身份验证，毕方，React + TS [待补充]",
+      "keywords": [
+        "CVN",
+        "identity",
+        "身份验证",
+        "实名"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "fs-customer-auth-bifang",
+      "path": "/Users/chenxin559/Downloads/jd/fs-customer-auth-bifang",
+      "description": "五星(fs) 客户授权/认证，毕方，React + TS [待补充]",
+      "keywords": [
+        "customer-auth",
+        "客户授权",
+        "客户认证"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "fs-operation-portal",
+      "path": "/Users/chenxin559/Downloads/jd/fs-operation-portal",
+      "description": "五星(fs) 运营门户 portal，Vite + TS (petshop-lit-ts) [待补充]",
+      "keywords": [
+        "operation-portal",
+        "运营门户",
+        "运营后台"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "fs-publicSentiment-bf",
+      "path": "/Users/chenxin559/Downloads/jd/fs-publicSentiment-bf",
+      "description": "五星(fs) 舆情(public sentiment)，毕方，React + TS",
+      "keywords": [
+        "publicSentiment",
+        "舆情"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "fs-react-mobile-components",
+      "path": "/Users/chenxin559/Downloads/jd/fs-react-mobile-components",
+      "description": "@jd/fs-react-mobile-components，五星Mobile端组件库，基于 NutUI 封装的基础业务组件",
+      "keywords": [
+        "fs-react-mobile-components",
+        "移动组件库",
+        "mobile组件"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "fs-salaryInquiry-bf",
+      "path": "/Users/chenxin559/Downloads/jd/fs-salaryInquiry-bf",
+      "description": "五星(fs) 薪资查询(salary inquiry)，毕方，React + TS",
+      "keywords": [
+        "salaryInquiry",
+        "薪资查询",
+        "薪资"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "fs-storeEvaluation-m",
+      "path": "/Users/chenxin559/Downloads/jd/fs-storeEvaluation-m",
+      "description": "五星(fs) 门店评估(store evaluation) 移动端(m)，React + TS",
+      "keywords": [
+        "storeEvaluation",
+        "门店评估",
+        "门店评价"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "fs-supplierPromoter-bifang",
+      "path": "/Users/chenxin559/Downloads/jd/fs-supplierPromoter-bifang",
+      "description": "五星(fs) 供应商推广员(supplier promoter)，毕方，React + Vite",
+      "keywords": [
+        "supplierPromoter",
+        "供应商",
+        "推广员"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "FSAppModule",
+      "path": "/Users/chenxin559/Downloads/jd/FSAppModule",
+      "description": "五星(FS) App 模块，iOS 原生 [待补充]",
+      "keywords": [
+        "FSAppModule",
+        "iOS模块",
+        "app模块"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "FSReactComponentsDemo",
+      "path": "/Users/chenxin559/Downloads/jd/FSReactComponentsDemo",
+      "description": "@jd/fs-web-react，京东五星研发交付部 web react 组件库",
+      "keywords": [
+        "FSReactComponents",
+        "fs-web-react",
+        "web组件库"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "itms4",
+      "path": "/Users/chenxin559/Downloads/jd/itms4",
+      "description": "itms（五星内部流程管理平台）相关代码。itms 目前主要管理变更单号的流程——应用发布前需先在 itms 上申请一个变更单号。itms4 与 itms-h5 同属该平台，具体分工待定。",
+      "keywords": [
+        "itms",
+        "itms4",
+        "流程管理",
+        "变更单",
+        "变更单号",
+        "发布申请"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "jdreact-jsbundle-jdreactidago",
+      "path": "/Users/chenxin559/Downloads/jd/jdreact-jsbundle-jdreactidago",
+      "description": "JDReactIdago，JDReact jsbundle，React Native [待补充]",
+      "keywords": [
+        "jdreact",
+        "idago",
+        "jsbundle"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "ma-flow",
+      "path": "/Users/chenxin559/Downloads/jd/ma-flow",
+      "description": "ma-flow，React + TS [待补充：ma 全称/用途]",
+      "keywords": [
+        "ma-flow"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "order-bifang",
+      "path": "/Users/chenxin559/Downloads/jd/order-bifang",
+      "description": "网红馆-订单中心-轻应用，毕方，React + TS",
+      "keywords": [
+        "order-bifang",
+        "订单中心",
+        "订单",
+        "网红馆"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "runAccess": {
+        "type": "mock"
+      }
+    },
+    {
+      "id": "rdos-pc",
+      "path": "/Users/chenxin559/Downloads/jd/rdos-pc",
+      "description": "rdos PC 端，基于 ant-design-pro，React + TS [待补充：rdos 全称]",
+      "keywords": [
+        "rdos",
+        "rdos-pc"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "ssp_h5",
+      "path": "/Users/chenxin559/Downloads/jd/ssp_h5",
+      "description": "ssp H5，uni-app [待补充：ssp 全称]",
+      "keywords": [
+        "ssp",
+        "ssp_h5"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "web-flow",
+      "path": "/Users/chenxin559/Downloads/jd/web-flow",
+      "description": "WEAF web-flow，React + TS [待补充]",
+      "keywords": [
+        "web-flow"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "weixin-mp",
+      "path": "/Users/chenxin559/Downloads/jd/weixin-mp",
+      "description": "微信小程序 [待补充：具体业务]",
+      "keywords": [
+        "weixin-mp",
+        "微信小程序",
+        "小程序"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "itms-h5",
+      "path": "/Users/chenxin559/Downloads/jd/itms-h5",
+      "description": "itms H5（五星内部流程管理平台的 H5 端），React。itms 目前主要管理变更单号的流程——应用发布前需先在 itms 上申请一个变更单号。与 itms4 同属该平台。",
+      "keywords": [
+        "itms",
+        "itms-h5",
+        "流程管理",
+        "变更单",
+        "变更单号",
+        "发布申请"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ]
+    },
+    {
+      "id": "gxt-front-service-speed",
+      "path": "/Users/chenxin559/Downloads/jd/xlt/gxt-front-service-speed",
+      "description": "【观星台后端服务(部分接口)】gxt-front-service-speed，承载观星台(gxt-web)/销灵通(xlt-web)的【一部分】接口，基于 SpeedLoop 平台(Serverless Lua 函数)开发——前端只有部分接口走这里的 speed 接口，其余接口走各自的其他后端。workers/ 下是一个个 Lua 接口 Worker(如查询门店/区域/用户部门权限)，modules/ 下是公共 Lua 模块。改接口逻辑=改对应 .lua Worker。",
+      "keywords": [
+        "gxt-front-service-speed",
+        "观星台后端",
+        "观星台服务",
+        "speedloop",
+        "speedLoop",
+        "lua接口",
+        "gxt后端"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
+      "platform": "speedloop",
+      "related": [
+        { "id": "gxt-web", "relation": "承载观星台前端(gxt-web)和销灵通(xlt-web)的部分接口(非全部)。改这里的 Lua 接口可能同时影响两端用到该接口的功能" }
+      ]
+    }
+  ],
+  "backupWorkspaces": {
+    "_comment": "主项目的第二工作副本，用于同时开发同一项目的两个任务而不必切分支。不参与路由，供阶段四并发调度使用。",
+    "youke-web": "/Users/chenxin559/Downloads/jd/backup/youke-web",
+    "youshu-web": "/Users/chenxin559/Downloads/jd/backup/youshu-web",
+    "fs-comfortHome-web": "/Users/chenxin559/Downloads/jd/backup/fs-comfortHome-web"
+  }
+}
