@@ -378,8 +378,20 @@ $('#attachBtn').onclick = async () => {
 
 // ---------- 设置面板 ----------
 $('#gearBtn').onclick = () => $('#settings').classList.toggle('open');
+// 设置抽屉 tab 切换
+let projLoaded = false;
+document.querySelectorAll('.set-tabs button').forEach((b) => b.onclick = () => {
+  const tab = b.dataset.tab;
+  document.querySelectorAll('.set-tabs button').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === tab));
+  if (tab === 'projects' && !projLoaded) { projLoaded = true; loadProjectsUI(); }
+});
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme || 'auto');
+}
 function renderMode() {
   document.querySelectorAll('#execMode button').forEach((b) => b.classList.toggle('active', b.dataset.v === cfg.execMode));
+  document.querySelectorAll('#themeMode button').forEach((b) => b.classList.toggle('active', b.dataset.v === (cfg.theme || 'auto')));
   $('#modeHint').textContent = MODE_HINT[cfg.execMode] || '';
   $('#modePill').textContent = '模式: ' + (MODE_PILL[cfg.execMode] || cfg.execMode);
   $('#cVal').textContent = cfg.concurrent;
@@ -387,8 +399,9 @@ function renderMode() {
   $('#tNotify').classList.toggle('on', !!cfg.notify);
   $('#tBypass').classList.toggle('on', !!cfg.bypass);
 }
-async function apply(patch) { cfg = await window.agent.setConfig(patch); renderMode(); }
+async function apply(patch) { cfg = await window.agent.setConfig(patch); if (patch.theme) applyTheme(patch.theme); renderMode(); }
 document.querySelectorAll('#execMode button').forEach((b) => b.onclick = () => apply({ execMode: b.dataset.v }));
+document.querySelectorAll('#themeMode button').forEach((b) => b.onclick = () => apply({ theme: b.dataset.v }));
 $('#cMinus').onclick = () => apply({ concurrent: Math.max(1, cfg.concurrent - 1) });
 $('#cPlus').onclick = () => apply({ concurrent: Math.min(8, cfg.concurrent + 1) });
 $('#tInbox').onclick = () => apply({ inboxWatch: !cfg.inboxWatch });
@@ -396,9 +409,132 @@ $('#tNotify').onclick = () => apply({ notify: !cfg.notify });
 $('#tBypass').onclick = () => apply({ bypass: !cfg.bypass });
 $('#newConvBtn').onclick = newConv;
 
+// ---------- 设置面板·项目列表 ----------
+let allProjects = [];
+let runAccessTypes = {};
+const RUN_OPTS = [['', '无（本地直接访问）'], ['chenxin-proxy', 'chenxin 代理'], ['devLogin', 'devLogin 登录态'], ['mock', 'mock 数据']];
+
+async function loadProjectsUI() {
+  const { projects, runAccessTypes: rt } = await window.agent.listProjects();
+  allProjects = projects; runAccessTypes = rt || {};
+  $('#projCount').textContent = projects.length;
+  renderProjects('');
+}
+
+function renderProjects(filter) {
+  const box = $('#projList');
+  const kw = (filter || '').trim().toLowerCase();
+  const list = kw
+    ? allProjects.filter((p) => (p.name + ' ' + p.id + ' ' + (p.keywords || []).join(' ')).toLowerCase().includes(kw))
+    : allProjects;
+  box.innerHTML = '';
+  for (const p of list) {
+    const item = document.createElement('div');
+    item.className = 'proj-item';
+    item.dataset.id = p.id;
+    const runLabel = p.runAccess ? (RUN_OPTS.find((o) => o[0] === p.runAccess) || ['', p.runAccess])[1] : '';
+    item.innerHTML = `
+      <div class="proj-head">
+        <span class="proj-star" title="常用">${p.frequent ? '⭐' : '☆'}</span>
+        <span class="proj-name" title="${mdInline(p.name)}">${mdInline(p.name)}</span>
+        <span class="spacer"></span>
+        ${runLabel ? `<span class="proj-run">${runLabel}</span>` : ''}
+      </div>
+      <div class="proj-sub"><span class="proj-id">${p.id}</span></div>
+      ${p.dev && p.dev.featureBranch ? `<div class="proj-dev">🌿 ${mdInline(p.dev.requirement || '开发中')} · <code>${p.dev.featureBranch}</code>${p.dev.preBranch ? ` → <code>${p.dev.preBranch}</code>` : ''}</div>` : ''}
+      <div class="proj-path" title="${p.path}">${p.path}</div>
+      <div class="proj-edit">
+        <label>描述</label><textarea class="e-desc">${p.description || ''}</textarea>
+        <label>关键词（逗号分隔，影响路由匹配）</label><input class="e-kw" value="${(p.keywords || []).join(', ')}">
+        <label>运行方式</label>
+        <select class="e-run">${RUN_OPTS.map((o) => `<option value="${o[0]}"${o[0] === p.runAccess ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
+        <label>当前需求</label><input class="e-req" value="${(p.dev && p.dev.requirement) || ''}" placeholder="如：品牌门店激励金">
+        <label>功能分支</label><input class="e-feat" value="${(p.dev && p.dev.featureBranch) || ''}" placeholder="如：feature/brandStoreBonus">
+        <label>预发分支（合并到这里部署预发）</label><input class="e-pre" value="${(p.dev && p.dev.preBranch) || ''}" placeholder="如：pre">
+        <div class="warn-tip">改描述/关键词/分支会影响路由与自动切分支，谨慎修改</div>
+        <button class="save">保存</button>
+      </div>`;
+    // 星标：直接切换 frequent
+    item.querySelector('.proj-star').onclick = async (e) => {
+      e.stopPropagation();
+      await window.agent.updateProject(p.id, { frequent: !p.frequent });
+      p.frequent = !p.frequent;
+      e.target.textContent = p.frequent ? '⭐' : '☆';
+      const src = allProjects.find((x) => x.id === p.id); if (src) src.frequent = p.frequent;
+    };
+    // 点头部展开/收起编辑区
+    item.querySelector('.proj-head').onclick = () => item.querySelector('.proj-edit').classList.toggle('open');
+    // 保存
+    item.querySelector('.save').onclick = async () => {
+      const patch = {
+        description: item.querySelector('.e-desc').value,
+        keywords: item.querySelector('.e-kw').value,
+        runAccess: item.querySelector('.e-run').value,
+        dev: {
+          requirement: item.querySelector('.e-req').value,
+          featureBranch: item.querySelector('.e-feat').value,
+          preBranch: item.querySelector('.e-pre').value,
+        },
+      };
+      const btn = item.querySelector('.save');
+      btn.textContent = '保存中…'; btn.disabled = true;
+      await window.agent.updateProject(p.id, patch);
+      // 更新本地缓存
+      Object.assign(p, { description: patch.description, keywords: patch.keywords.split(/[,，]/).map((s) => s.trim()).filter(Boolean), runAccess: patch.runAccess });
+      const dv = patch.dev; p.dev = (dv.featureBranch || dv.preBranch || dv.requirement) ? { featureBranch: dv.featureBranch.trim(), preBranch: dv.preBranch.trim(), requirement: dv.requirement.trim() } : null;
+      const src = allProjects.find((x) => x.id === p.id); if (src) Object.assign(src, p);
+      btn.textContent = '已保存 ✓';
+      setTimeout(() => { btn.textContent = '保存'; btn.disabled = false; }, 1200);
+    };
+    box.appendChild(item);
+  }
+  if (!list.length) box.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:8px">没有匹配的项目</div>';
+}
+
+$('#projSearch').addEventListener('input', (e) => renderProjects(e.target.value));
+
+// ---------- 自检更新 ----------
+let updInfo = null;
+function showUpdatePill(info) {
+  updInfo = info;
+  const pill = $('#updatePill');
+  pill.style.display = '';
+  pill.textContent = `🆕 有新版本（落后 ${info.behind} 次提交）· 点此更新`;
+  pill.onclick = doUpdate;
+}
+async function doUpdate() {
+  if (!confirm('一键更新将拉取最新代码并重新打包（约 1-2 分钟），完成后 app 会自动重启。现在更新？')) return;
+  const pill = $('#updatePill');
+  pill.onclick = null;
+  pill.textContent = '⏳ 更新中…';
+  const r = await window.agent.performUpdate();
+  if (!r.ok) {
+    pill.textContent = '⚠️ 更新失败';
+    alert('更新失败：' + (r.reason || '未知错误') + '\n\n可手动执行：\ncd ~/msg-agent && git pull && npm run repack');
+    pill.onclick = doUpdate;
+    pill.textContent = `🆕 有新版本 · 重试`;
+  }
+  // 成功则主进程会重启 app
+}
+window.agent.onUpdateAvailable((info) => { if (info && info.hasUpdate) showUpdatePill(info); });
+window.agent.onUpdateProgress(({ step }) => {
+  const pill = $('#updatePill'); if (pill) pill.textContent = '⏳ ' + step;
+  const r = $('#updResult'); if (r) r.textContent = step;
+});
+$('#checkUpdBtn').onclick = async () => {
+  const btn = $('#checkUpdBtn'), out = $('#updResult');
+  btn.disabled = true; btn.textContent = '检查中…'; out.textContent = '';
+  const info = await window.agent.checkUpdate();
+  btn.disabled = false; btn.textContent = '检查更新';
+  if (!info.sourceOk) { out.textContent = '⚠️ ' + (info.reason || '无法检查') + '　手动：' + info.manualCmd; return; }
+  if (info.hasUpdate) { out.textContent = `有新版本，落后 ${info.behind} 次提交`; showUpdatePill(info); }
+  else { out.textContent = '✓ 已是最新版本'; }
+};
+
 // ---------- 启动 ----------
 (async () => {
   cfg = await window.agent.getConfig();
+  applyTheme(cfg.theme);
   renderMode();
   if (cfg.inboxWatch) $('#inboxPill').style.display = '';
   const env = await window.agent.envInfo();
@@ -410,7 +546,9 @@ $('#newConvBtn').onclick = newConv;
   } else {
     envEl.title = '';   // 终端启动，PATH 本就正常，不显示状态灯
   }
+  const ui = $('#updInfo'); if (ui) ui.textContent = `当前版本 v${env.version || '?'}${env.commit ? ' · ' + env.commit : ''}`;
   await refreshConvList();
+  // 项目列表惰性加载：首次切到「项目」tab 时才 loadProjectsUI()
   // 打开最近一个对话；没有则等用户新建
   const list = await window.agent.listConversations();
   if (list.length) openConv(list[0].id);
