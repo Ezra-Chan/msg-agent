@@ -342,19 +342,10 @@ async function refreshConvList() {
     const folder = c.lastProject ? `<span class="cp-folder" title="${mdInline(c.lastProject)}">📁 ${mdInline(c.lastProject)}</span>` : '';
     d.innerHTML = `${arrow}<div class="ct" title="${mdInline(rawTitle)}"><span class="ct-proj">${mdInline(projName)}</span>${folder}</div>
       ${reqName ? `<div class="cr" title="${mdInline(reqName)}">${mdInline(reqName)}</div>` : ''}
-      <div class="cm">${c.msgCount || 0} 条 · ${fmtTime(c.updatedAt)}</div>
-      <span class="cdel" title="删除">🗑</span>`;
+      <div class="cm">${c.msgCount || 0} 条 · ${fmtTime(c.updatedAt)}</div>`;
     d.onclick = (e) => {
-      if (e.target.classList.contains('cdel')) return;
       if (e.target.classList.contains('arrow')) { toggleCollapse(c.id); return; }
       openConv(c.id);
-    };
-    d.querySelector('.cdel').onclick = async (e) => {
-      e.stopPropagation();
-      if (!confirm(`删除对话「${c.title || '新对话'}」？其 subAgent 子节点和附件副本也会一并清理，不可恢复。`)) return;
-      await window.agent.deleteConversation(c.id);
-      if (currentConvId === c.id || children.some((ch) => ch.id === currentConvId)) { currentConvId = null; messages.innerHTML = `<div class="empty" id="emptyHint"><div class="big">💬</div>对话已删除，新建或选择左侧对话继续。</div>`; $('#sbFoot').textContent = '当前对话占用：—'; }
-      refreshConvList();
     };
     d.oncontextmenu = (e) => {
       e.preventDefault();
@@ -371,18 +362,9 @@ async function refreshConvList() {
         cd.className = 'conv-child' + (ch.id === currentConvId ? ' active' : '');
         cd.dataset.id = ch.id;
         cd.innerHTML = `<div class="cc-title" title="${mdInline(ch.title || ch.projectId)}">${mdInline(ch.title || ch.projectId)}</div>
-          <div class="cc-meta">${ch.msgCount || 0} 条 · ${fmtTime(ch.updatedAt)}</div>
-          <span class="cdel" title="删除此 subAgent 会话">🗑</span>`;
+          <div class="cc-meta">${ch.msgCount || 0} 条 · ${fmtTime(ch.updatedAt)}</div>`;
         cd.onclick = (e) => {
-          if (e.target.classList.contains('cdel')) return;
           openConv(ch.id);
-        };
-        cd.querySelector('.cdel').onclick = async (e) => {
-          e.stopPropagation();
-          if (!confirm(`删除 subAgent 会话「${ch.title || ch.projectId}」？其附件副本也会清理，不可恢复。`)) return;
-          await window.agent.deleteConversation(ch.id);
-          if (currentConvId === ch.id) { currentConvId = null; messages.innerHTML = `<div class="empty" id="emptyHint"><div class="big">💬</div>会话已删除，新建或选择左侧对话继续。</div>`; $('#sbFoot').textContent = '当前对话占用：—'; }
-          refreshConvList();
         };
         cd.oncontextmenu = (e) => {
           e.preventDefault();
@@ -412,8 +394,8 @@ function showConvMenu(x, y, convId, title, isParent, children) {
   const menu = document.createElement('div');
   menu.className = 'ctx-menu';
   menu.innerHTML = `
-    <div class="ctx-item" data-act="copy">📋 复制会话 id</div>
-    <div class="ctx-item danger" data-act="del">🗑 删除</div>`;
+    <div class="ctx-item" data-act="copy">复制会话 id</div>
+    <div class="ctx-item danger" data-act="del">删除</div>`;
   document.body.appendChild(menu);
   // 定位：避免超出视口右/下边界
   const mw = 160, mh = 80;
