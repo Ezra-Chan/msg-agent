@@ -397,20 +397,12 @@ function loadConversation(conv) {
   currentConvId = conv.id;
   // 清空 tasks 里的活卡片引用(DOM 已随 innerHTML 清空)；快照 liveProgress 保留，下面按需重建
   for (const tid of Object.keys(tasks)) delete tasks[tid];
-  // 元会话：顶部提示"正在开发 agent 自身"
+  // 元会话：顶部提示"正在开发 agent 自身"（清空会话入口在顶部「🛠 开发 msg-agent」按钮的右键菜单）
   if (conv.selfDev) {
     const banner = document.createElement('div');
     banner.className = 'child-banner';
-    banner.innerHTML = `<span>🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。</span><button class="banner-clear" id="clearSelfDev" title="清空本会话消息，重开一个干净上下文">清空会话</button>`;
+    banner.innerHTML = `🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。`;
     messages.appendChild(banner);
-    banner.querySelector('#clearSelfDev').onclick = async () => {
-      if (!confirm('清空「开发 msg-agent」会话？所有消息记录清除、上下文归零，下条消息将重开一个干净的 claude 会话。不可恢复。')) return;
-      await window.agent.clearConversation(conv.id);
-      delete liveProgress[conv.id];
-      const fresh = await window.agent.getConversation(conv.id);
-      loadConversation(fresh);
-      refreshConvList();
-    };
   }
   // 子节点：顶部提示"正在直连 subAgent"
   if (conv.parentId) {
@@ -542,6 +534,30 @@ function showConvMenu(x, y, convId, title, isParent, children) {
     refreshConvList();
   };
   // 下一帧起监听关闭（避免本次右键的事件立即触发关闭）
+  setTimeout(() => { document.addEventListener('click', closeConvMenu); document.addEventListener('contextmenu', closeConvMenu); }, 0);
+}
+
+// 顶部「🛠 开发 msg-agent」按钮的右键菜单：清空 selfDev 会话
+async function clearSelfDevConv() {
+  if (!confirm('清空「开发 msg-agent」会话？所有消息记录清除、上下文归零，下条消息将重开一个干净的 claude 会话。不可恢复。')) return;
+  const conv = await window.agent.openSelfDev();   // 拿到(或建好)元会话，取其 id
+  await window.agent.clearConversation(conv.id);
+  delete liveProgress[conv.id];
+  const fresh = await window.agent.getConversation(conv.id);
+  loadConversation(fresh);
+  refreshConvList();
+}
+function showSelfDevMenu(x, y) {
+  closeConvMenu();
+  const menu = document.createElement('div');
+  menu.className = 'ctx-menu';
+  menu.innerHTML = `<div class="ctx-item danger" data-act="clear">清空会话</div>`;
+  document.body.appendChild(menu);
+  const mw = 160, mh = 44;
+  menu.style.left = Math.min(x, window.innerWidth - mw) + 'px';
+  menu.style.top = Math.min(y, window.innerHeight - mh) + 'px';
+  _convMenuEl = menu;
+  menu.querySelector('[data-act="clear"]').onclick = (e) => { e.stopPropagation(); closeConvMenu(); clearSelfDevConv(); };
   setTimeout(() => { document.addEventListener('click', closeConvMenu); document.addEventListener('contextmenu', closeConvMenu); }, 0);
 }
 
@@ -873,6 +889,7 @@ $('#selfDevBtn').onclick = async () => {
   loadConversation(conv);
   $('#input').focus();
 };
+$('#selfDevBtn').addEventListener('contextmenu', (e) => { e.preventDefault(); showSelfDevMenu(e.clientX, e.clientY); });
 
 // ---------- 设置面板·项目列表 ----------
 let allProjects = [];
