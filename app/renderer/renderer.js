@@ -37,7 +37,9 @@ const MODE_PILL = { dryRun: '只路由', readonly: '只读执行', full: '含写
 
 let cfg = {};
 let currentConvId = null;
-const tasks = {};   // taskId -> {el, stagesEl, seen, msgId}
+const tasks = {};   // taskId -> {el, stagesEl, seen, msgId, activityRows}
+const taskMeta = {};   // taskId -> {source, convId, msgId, message, attachments}（切回会话重建活卡片时复用）
+const liveProgress = {};   // taskId -> {convId, msgId, source, message, attachments, events}（运行中任务完整快照，切回会话重放重建）
 let pendingAttachments = [];   // 待发送的附件 [{name,path,size}]
 
 // ---------- 工具 ----------
