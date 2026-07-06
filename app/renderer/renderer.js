@@ -79,13 +79,13 @@ function addUserMsg(text, attachments) {
 }
 
 // ---------- 任务卡片（实时进度） ----------
-function createTask(taskId, msgId, source) {
+function createTask(taskId, msgId, source, convId) {
   clearEmpty();
   const el = document.createElement('div');
   el.className = 'task';
   el.innerHTML = `<div class="title">任务处理${source === 'inbox' ? '<span class="src">📥 inbox</span>' : ''}</div><div class="stages"></div>`;
   messages.appendChild(el);
-  tasks[taskId] = { el, stagesEl: el.querySelector('.stages'), seen: new Set(), msgId };
+  tasks[taskId] = { el, stagesEl: el.querySelector('.stages'), seen: new Set(), msgId, activityRows: [] };
   scrollBottom();
   return tasks[taskId];
 }
@@ -279,6 +279,8 @@ function renderHistoryAgent(msg) {
 function loadConversation(conv) {
   messages.innerHTML = '';
   currentConvId = conv.id;
+  // 清空 tasks 里的活卡片引用(DOM 已随 innerHTML 清空)；快照 liveProgress 保留，下面按需重建
+  for (const tid of Object.keys(tasks)) delete tasks[tid];
   // 元会话：顶部提示"正在开发 agent 自身"
   if (conv.selfDev) {
     const banner = document.createElement('div');
@@ -293,11 +295,19 @@ function loadConversation(conv) {
     banner.innerHTML = `🤖 正在直连 <b>${mdInline(conv.projectId || '')}</b> 的 subAgent（继续上次会话，发消息直接跟它对话，跳过路由）`;
     messages.appendChild(banner);
   }
+  const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === conv.id);
+  const liveMsgIds = new Set(liveIds.map((tid) => liveProgress[tid].msgId));
   for (const m of (conv.messages || [])) {
     if (m.role === 'user') addUserMsg(m.text, m.attachments);
+    else if (m.id && liveMsgIds.has(m.id)) continue;
     else renderHistoryAgent(m);
   }
-  if (!(conv.messages || []).length && !conv.parentId && !conv.selfDev) {
+  for (const tid of liveIds) {
+    const lp = liveProgress[tid];
+    createTask(tid, lp.msgId, lp.source, conv.id);
+    for (const ev of lp.events) applyStage(tid, ev.stage, ev.detail);
+  }
+  if (!(conv.messages || []).length && !conv.parentId && !conv.selfDev && !liveIds.length) {
     messages.innerHTML = `<div class="empty" id="emptyHint"><div class="big">💬</div>这是一个新对话，说点什么开始吧。</div>`;
   }
   scrollBottom();
@@ -540,13 +550,19 @@ async function doCompact() {
 window.agent.onTaskStart((d) => {
   // 记录该会话运行态(无论是否当前视图)
   setConvRunning(d.convId, d.id);
+  // 快照：无条件累积运行中任务的实时进度，供切走再切回时重建卡片
+  liveProgress[d.id] = { convId: d.convId, msgId: d.msgId, source: d.source, message: d.message, attachments: d.attachments || [], events: [] };
+  taskMeta[d.id] = { source: d.source, convId: d.convId, msgId: d.msgId, message: d.message, attachments: d.attachments || [] };
   // 只渲染当前对话的任务(inbox 建的新对话不打断当前视图，靠列表刷新体现)
   if (d.convId && d.convId !== currentConvId) { refreshConvList(); return; }
   addUserMsg(d.message, d.attachments);
-  createTask(d.id, d.msgId, d.source);
+  createTask(d.id, d.msgId, d.source, d.convId);
 });
 
 window.agent.onTaskStage(({ id, stage, detail }) => {
+  // 无条件累积到快照(即使当前不在该会话视图，切回来才能重建完整进度)
+  const lp = liveProgress[id];
+  if (lp) lp.events.push({ stage, detail });
   if (!tasks[id]) return;
   applyStage(id, stage, detail);
 });
@@ -554,18 +570,26 @@ window.agent.onTaskStage(({ id, stage, detail }) => {
 window.agent.onTaskDone(({ id, convId, status, decision, result, reason, file, isBackup, questions, ctxConvId, contextTokens, contextWindow }) => {
   // 先按 convId 清运行态(无论是否当前视图)，保证左侧列表/按钮状态正确
   setConvRunning(convId, null);
+  delete liveProgress[id];   // 任务结束，清快照(结果已持久化，切回读历史即可)
   refreshConvList();
-  const t = tasks[id];
-  if (!t) return;   // 不是当前视图的任务(如 inbox 后台任务/别的会话)，卡片不用动
-  // 若本轮上下文记在当前打开的会话上，用推送值即时刷新底部；否则常规刷新
+  // 上下文占比刷新
   if (ctxConvId && ctxConvId === currentConvId && contextTokens) {
     refreshFoot({ tokens: contextTokens, window: contextWindow });
   } else {
     refreshFoot();
   }
+  let t = tasks[id];
+  // 兜底：done 到达时正在该会话视图，但卡片不存在(切走时被清)——用元信息重建再贴结果，修复"结束不实时更新"
+  if (!t && convId === currentConvId) {
+    const meta = taskMeta[id] || {};
+    addUserMsg(meta.message || '', meta.attachments || []);
+    t = createTask(id, meta.msgId, meta.source, convId);
+  }
+  if (!t) { delete taskMeta[id]; return; }   // 确实不在当前视图，靠切回读历史
   markPrevDone(id, null);
   t.el.appendChild(resultBody(status, decision, result, reason, file, isBackup, questions));
   delete tasks[id];
+  delete taskMeta[id];
   scrollBottom();
 });
 
