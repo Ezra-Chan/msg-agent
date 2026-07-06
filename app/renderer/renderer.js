@@ -459,8 +459,21 @@ async function refreshFoot(override) {
 }
 function renderFoot(foot, tokens, win, bytes) {
   if (!tokens || !win) {
-    // 还没跑过 claude，没有用量：只显示字节占用
-    foot.innerHTML = `<div class="foot-sub">占用 ${fmtSize(bytes)}</div>`;
+    // 无 token 用量(新会话未跑 claude / 旧会话未记录)：统一展示灰色环形占位，视觉与有数据时一致
+    const R = 13, C = 2 * Math.PI * R;
+    foot.innerHTML = `
+    <div class="foot-ctx">
+      <div class="ring-wrap empty">
+        <svg class="ring" viewBox="0 0 32 32" width="32" height="32">
+          <circle class="ring-bg" cx="16" cy="16" r="${R}"></circle>
+        </svg>
+        <div class="ring-center"><span class="ring-pct" style="opacity:.6">—</span></div>
+      </div>
+      <div class="foot-meta">
+        <div class="foot-ctx-label">上下文 <b>—</b></div>
+        <div class="foot-ctx-num">占用 ${fmtSize(bytes)}</div>
+      </div>
+    </div>`;
     return;
   }
   const pct = Math.min(100, Math.round((tokens / win) * 100));
