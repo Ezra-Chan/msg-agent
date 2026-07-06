@@ -13,10 +13,30 @@ const CODE_ROOT = path.join(__dirname, '..');
 if (app.isPackaged) {
   const dataDir = app.getPath('userData');
   process.env.MSG_AGENT_DATA = dataDir;
-  // 首次运行：把包内基线 projects.json 拷到可写目录(让用户可编辑)
+  // projects.json 同步：首次直接拷贝；已存在则增量合并——
+  // 把包内新增的项目补进用户副本(按 id 去重)，并刷新顶层元数据(runAccessTypes/platforms/scaffolding 等)，
+  // 但保留用户对已有项目的编辑(frequent/description/keywords/runAccess/dev)。
   try {
     const dst = path.join(dataDir, 'projects.json');
-    if (!fs.existsSync(dst)) fs.copyFileSync(path.join(CODE_ROOT, 'projects.json'), dst);
+    const srcRaw = JSON.parse(fs.readFileSync(path.join(CODE_ROOT, 'projects.json'), 'utf8'));
+    if (!fs.existsSync(dst)) {
+      fs.copyFileSync(path.join(CODE_ROOT, 'projects.json'), dst);
+    } else {
+      const cur = JSON.parse(fs.readFileSync(dst, 'utf8'));
+      const curProjects = Array.isArray(cur) ? cur : (cur.projects || []);
+      const srcProjects = Array.isArray(srcRaw) ? srcRaw : (srcRaw.projects || []);
+      const haveIds = new Set(curProjects.map((p) => p.id));
+      let added = 0;
+      for (const sp of srcProjects) {
+        if (!haveIds.has(sp.id)) { curProjects.push(sp); added++; }
+      }
+      // 顶层元数据以包内为准(用户一般不编辑这些)，项目列表用合并后的
+      const merged = (Array.isArray(srcRaw) ? {} : { ...srcRaw });
+      merged.projects = curProjects;
+      if (added > 0 || !Array.isArray(cur)) {
+        fs.writeFileSync(dst, JSON.stringify(merged, null, 2), 'utf8');
+      }
+    }
   } catch (e) {}
   // 建好可写子目录
   for (const d of ['logs', 'outputs', 'inbox', path.join('inbox', 'processed')]) {
@@ -95,7 +115,11 @@ async function handleMessage(message, source, convId, attachmentPaths) {
   const isSelfDev = !!conv.selfDev;
   if (isSelfDev) {
     const { loadProjects } = require('../lib/router');
-    const project = loadProjects().find((p) => p.id === 'msg-agent') || null;
+    let project = loadProjects().find((p) => p.id === 'msg-agent') || null;
+    // 兜底：项目注册表里没有 msg-agent(如旧副本未同步)时，用本仓库根目录直接构造
+    if (!project) {
+      project = { id: 'msg-agent', path: CODE_ROOT, selfDev: true, capabilities: ['code', 'query'] };
+    }
     directDispatch = { project, projectId: 'msg-agent', taskType: 'code', isWrite: true };
   }
 

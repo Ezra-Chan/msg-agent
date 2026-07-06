@@ -229,14 +229,16 @@ async function refreshConvList() {
   const box = $('#convList');
   box.innerHTML = '';
   for (const c of list) {
+    if (c.selfDev) continue;   // 元会话(开发 msg-agent)不在列表展示，只靠顶部按钮进入
     const children = c.children || [];
     const d = document.createElement('div');
     d.className = 'conv' + (c.id === currentConvId ? ' active' : '');
     d.dataset.id = c.id;
     const isCollapsed = collapsed.has(c.id);
     const arrow = children.length ? `<span class="arrow">${isCollapsed ? '▸' : '▾'}</span>` : '';
-    d.innerHTML = `${arrow}<div class="ct">${mdInline(c.title || '新对话')}</div>
-      <div class="cm">${c.lastProject ? c.lastProject + ' · ' : ''}${c.msgCount || 0} 条 · ${fmtTime(c.updatedAt)}</div>
+    d.innerHTML = `${arrow}<div class="ct" title="${mdInline(c.title || '新对话')}">${mdInline(c.title || '新对话')}</div>
+      ${c.lastProject ? `<div class="cp" title="${mdInline(c.lastProject)}">📁 ${mdInline(c.lastProject)}</div>` : ''}
+      <div class="cm">${c.msgCount || 0} 条 · ${fmtTime(c.updatedAt)}</div>
       <span class="cdel" title="删除">🗑</span>`;
     d.onclick = (e) => {
       if (e.target.classList.contains('cdel')) return;
@@ -260,7 +262,7 @@ async function refreshConvList() {
         const cd = document.createElement('div');
         cd.className = 'conv-child' + (ch.id === currentConvId ? ' active' : '');
         cd.dataset.id = ch.id;
-        cd.innerHTML = `<div class="cc-title">${mdInline(ch.title || ch.projectId)}</div>
+        cd.innerHTML = `<div class="cc-title" title="${mdInline(ch.title || ch.projectId)}">${mdInline(ch.title || ch.projectId)}</div>
           <div class="cc-meta">${ch.msgCount || 0} 条 · ${fmtTime(ch.updatedAt)}</div>`;
         cd.onclick = () => openConv(ch.id);
         wrap.appendChild(cd);
@@ -332,7 +334,13 @@ window.agent.onTreeUpdate(() => { refreshConvList(); refreshSize(); });
 const input = $('#input'), sendBtn = $('#send');
 let activeTaskId = null;   // 当前正在跑的 taskId(用于停止)
 
-function autoGrow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; }
+function autoGrow() {
+  input.style.height = 'auto';
+  const h = Math.min(input.scrollHeight, 120);
+  input.style.height = h + 'px';
+  // 只有内容顶到最大高度时才显示滚动条，否则隐藏(避免空内容/单行也出条)
+  input.style.overflowY = input.scrollHeight > 120 ? 'auto' : 'hidden';
+}
 input.addEventListener('input', autoGrow);
 
 function setSending(sending, taskId) {
@@ -385,6 +393,52 @@ $('#attachBtn').onclick = async () => {
 
 // ---------- 设置面板 ----------
 $('#gearBtn').onclick = () => $('#settings').classList.toggle('open');
+
+// ---------- 侧栏 / 设置面板 拖拽改宽 ----------
+(function setupResizers() {
+  const root = document.documentElement;
+  // 恢复上次宽度
+  const savedSb = parseInt(localStorage.getItem('sidebarW'), 10);
+  if (savedSb) root.style.setProperty('--sidebar-w', savedSb + 'px');
+  const savedSet = parseInt(localStorage.getItem('settingsW'), 10);
+  if (savedSet) root.style.setProperty('--settings-w', savedSet + 'px');
+
+  // dir=1：往右拖变宽(侧栏)；dir=-1：往左拖变宽(设置面板，在右侧)
+  function bind(handleId, cssVar, storeKey, dir, min, max) {
+    const handle = document.getElementById(handleId);
+    if (!handle) return;
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startW = parseInt(getComputedStyle(root).getPropertyValue(cssVar), 10)
+        || (handleId === 'sidebarResizer' ? 236 : 300);
+      const settings = document.getElementById('settings');
+      // 拖拽期间禁用过渡，保证跟手
+      const prevTrans = settings.style.transition;
+      if (handleId === 'settingsResizer') settings.style.transition = 'none';
+      handle.classList.add('dragging');
+      document.body.style.cursor = 'col-resize';
+      const onMove = (ev) => {
+        let w = startW + (ev.clientX - startX) * dir;
+        w = Math.max(min, Math.min(max, w));
+        root.style.setProperty(cssVar, w + 'px');
+      };
+      const onUp = () => {
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+        handle.classList.remove('dragging');
+        document.body.style.cursor = '';
+        if (handleId === 'settingsResizer') settings.style.transition = prevTrans;
+        const now = parseInt(getComputedStyle(root).getPropertyValue(cssVar), 10);
+        if (now) localStorage.setItem(storeKey, now);
+      };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+  }
+  bind('sidebarResizer', '--sidebar-w', 'sidebarW', 1, 180, 480);
+  bind('settingsResizer', '--settings-w', 'settingsW', -1, 240, 560);
+})();
 // 设置抽屉 tab 切换
 let projLoaded = false;
 document.querySelectorAll('.set-tabs button').forEach((b) => b.onclick = () => {
