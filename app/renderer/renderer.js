@@ -395,6 +395,8 @@ function renderHistoryAgent(msg) {
 function loadConversation(conv) {
   messages.innerHTML = '';
   currentConvId = conv.id;
+  // 顶部「🛠 开发 msg-agent」按钮的选中态：当前在元会话里就高亮
+  const sdb = $('#selfDevBtn'); if (sdb) sdb.classList.toggle('active', !!conv.selfDev);
   // 清空 tasks 里的活卡片引用(DOM 已随 innerHTML 清空)；快照 liveProgress 保留，下面按需重建
   for (const tid of Object.keys(tasks)) delete tasks[tid];
   // 元会话：顶部提示"正在开发 agent 自身"（清空会话入口在顶部「🛠 开发 msg-agent」按钮的右键菜单）
@@ -442,8 +444,10 @@ async function refreshConvList() {
   for (const c of list) {
     if (c.selfDev) continue;   // 元会话(开发 msg-agent)不在列表展示，只靠顶部按钮进入
     const children = c.children || [];
+    // 运行态：父会话自身在跑，或它任一 subAgent 子节点在跑(实际干活的是子节点)
+    const running = !!runningByConv[c.id] || children.some((ch) => !!runningByConv[ch.id]);
     const d = document.createElement('div');
-    d.className = 'conv' + (c.id === currentConvId ? ' active' : '');
+    d.className = 'conv' + (c.id === currentConvId ? ' active' : '') + (running ? ' running' : ' done');
     d.dataset.id = c.id;
     const isCollapsed = collapsed.has(c.id);
     const arrow = children.length ? `<span class="arrow" title="${isCollapsed ? '展开' : '收起'} subAgent">${isCollapsed ? '▶' : '▼'}</span>` : '';
@@ -454,9 +458,10 @@ async function refreshConvList() {
     const projName = sepIdx >= 0 ? rawTitle.slice(0, sepIdx) : rawTitle;
     const reqName = sepIdx >= 0 ? rawTitle.slice(sepIdx + 3) : '';
     const folder = c.lastProject ? `<span class="cp-folder" title="${mdInline(c.lastProject)}">📁 ${mdInline(c.lastProject)}</span>` : '';
+    const statusDot = `<span class="conv-status" title="${running ? '执行中' : '已完成'}"></span>`;
     d.innerHTML = `${arrow}<div class="ct" title="${mdInline(rawTitle)}"><span class="ct-proj">${mdInline(projName)}</span>${folder}</div>
       ${reqName ? `<div class="cr" title="${mdInline(reqName)}">${mdInline(reqName)}</div>` : ''}
-      <div class="cm">${c.msgCount || 0} 条 · ${fmtTime(c.updatedAt)}</div>`;
+      <div class="cm">${statusDot}${c.msgCount || 0} 条 · ${fmtTime(c.updatedAt)}</div>`;
     d.onclick = (e) => {
       if (e.target.classList.contains('arrow')) { toggleCollapse(c.id); return; }
       openConv(c.id);
@@ -473,10 +478,12 @@ async function refreshConvList() {
       wrap.className = 'children' + (isCollapsed ? ' collapsed' : '');
       for (const ch of children) {
         const cd = document.createElement('div');
-        cd.className = 'conv-child' + (ch.id === currentConvId ? ' active' : '');
+        const chRunning = !!runningByConv[ch.id];
+        cd.className = 'conv-child' + (ch.id === currentConvId ? ' active' : '') + (chRunning ? ' running' : ' done');
         cd.dataset.id = ch.id;
+        const chDot = `<span class="conv-status" title="${chRunning ? '执行中' : '已完成'}"></span>`;
         cd.innerHTML = `<div class="cc-title" title="${mdInline(ch.title || ch.projectId)}">${mdInline(ch.title || ch.projectId)}</div>
-          <div class="cc-meta">${ch.msgCount || 0} 条 · ${fmtTime(ch.updatedAt)}</div>`;
+          <div class="cc-meta">${chDot}${ch.msgCount || 0} 条 · ${fmtTime(ch.updatedAt)}</div>`;
         cd.onclick = (e) => {
           openConv(ch.id);
         };
@@ -762,12 +769,13 @@ function refreshSendBtn() {
   sendBtn.disabled = false;
 }
 
-// 记录/清除某会话的运行态，并在该会话正是当前视图时刷新按钮
+// 记录/清除某会话的运行态，并刷新受影响的 UI（发送按钮 + 列表运行/完成状态点）
 function setConvRunning(convId, taskId) {
   if (!convId) return;
   if (taskId) runningByConv[convId] = taskId;
   else delete runningByConv[convId];
   if (convId === currentConvId) refreshSendBtn();
+  refreshConvList();
 }
 
 async function doSend() {

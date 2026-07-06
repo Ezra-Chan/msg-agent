@@ -71,6 +71,10 @@ main{flex:1;display:flex;overflow:hidden}
 .conv .cr{font-size:13px;color:var(--text);font-weight:500;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:14px;position:relative}
 .conv .cr::before{content:"";position:absolute;left:6px;top:3px;bottom:3px;width:2px;border-radius:2px;background:var(--accent-line)}
 .conv .cm{font-size:11px;color:var(--muted);margin-top:2px}
+/* 会话运行/完成状态点：执行中=蓝点脉动，已完成=绿点静态 */
+.conv-status{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:middle;background:var(--muted)}
+.running .conv-status{background:var(--accent);animation:pulse 1.1s ease-in-out infinite}
+.done .conv-status{background:var(--ok)}
 .conv .arrow{position:absolute;left:2px;top:10px;font-size:9px;color:var(--muted);cursor:pointer;width:16px;height:16px;line-height:16px;text-align:center;user-select:none;border-radius:4px;background:var(--panel-2);transition:background .15s,color .15s}
 .conv:hover .arrow{color:var(--text)}
 .conv .arrow:hover{background:var(--accent);color:#fff}
@@ -83,7 +87,7 @@ main{flex:1;display:flex;overflow:hidden}
 .conv-child .cc-title::before{content:"🤖 ";font-weight:400}
 .conv-child .cc-meta{font-size:10px;color:var(--muted);margin-top:1px}
 .child-banner{background:var(--accent-soft);border:1px solid var(--accent);border-radius:9px;padding:8px 12px;margin-bottom:14px;font-size:12px;color:var(--accent)}
-.sb-foot{padding:10px 14px;border-top:1px solid var(--border);font-size:11px;color:var(--muted)}
+.sb-foot{min-height:65px;display:flex;align-items:center;padding:10px 14px;border-top:1px solid var(--border);font-size:11px;color:var(--muted)}
 .sb-foot .foot-ctx{display:flex;align-items:center;gap:11px}
 /* 环形图 */
 .ring-wrap{position:relative;width:32px;height:32px;flex-shrink:0;cursor:pointer;outline:none}
