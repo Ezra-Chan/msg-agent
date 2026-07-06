@@ -362,6 +362,7 @@ ipcMain.handle('conv:selfdev', () => {
   return c;
 });
 ipcMain.handle('conv:delete', (e, id) => { store.deleteConversation(id); return store.listConversations(); });
+ipcMain.handle('conv:clear', (e, id) => store.clearConversation(id));
 ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
 // 压缩上下文：对该会话的 subAgent/元会话 session 跑 `/compact`，压缩后回填新的上下文用量。
 // id 传当前底部展示所针对的会话(元会话自身 / 子节点自身 / 或父节点下的项目子节点)。

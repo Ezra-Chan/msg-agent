@@ -401,8 +401,16 @@ function loadConversation(conv) {
   if (conv.selfDev) {
     const banner = document.createElement('div');
     banner.className = 'child-banner';
-    banner.innerHTML = `🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。`;
+    banner.innerHTML = `<span>🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。</span><button class="banner-clear" id="clearSelfDev" title="清空本会话消息，重开一个干净上下文">清空会话</button>`;
     messages.appendChild(banner);
+    banner.querySelector('#clearSelfDev').onclick = async () => {
+      if (!confirm('清空「开发 msg-agent」会话？所有消息记录清除、上下文归零，下条消息将重开一个干净的 claude 会话。不可恢复。')) return;
+      await window.agent.clearConversation(conv.id);
+      delete liveProgress[conv.id];
+      const fresh = await window.agent.getConversation(conv.id);
+      loadConversation(fresh);
+      refreshConvList();
+    };
   }
   // 子节点：顶部提示"正在直连 subAgent"
   if (conv.parentId) {
