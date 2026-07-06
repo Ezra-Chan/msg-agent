@@ -1,62 +1,60 @@
 import React, { useEffect, useState } from 'react';
-import { ConfigProvider, Card, Button, Tag, Space, Segmented } from 'antd';
+import { ConfigProvider, Layout } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { resolveTheme } from './theme.js';
 import { useStore } from './store.js';
+import Header from './components/Header.jsx';
+import Sidebar from './components/Sidebar.jsx';
+import Chat from './components/Chat.jsx';
+import Settings from './components/Settings.jsx';
 
-// 迁移期骨架：验证 react19 + antd6 + zustand + 主题整套跑通。
-// UI 模块逐步迁入后，此处会替换为真正的 Layout 组件树。
+const { Header: AntHeader, Sider, Content } = Layout;
+
+// 应用外壳：全 antd Layout —— Header(顶栏) + Sider(会话列表) + Content(对话) + Sider(设置抽屉)。
 export default function App() {
-  const cfg = useStore((s) => s.cfg);
   const setCfg = useStore((s) => s.setCfg);
-  const [env, setEnv] = useState(null);
-  const [convCount, setConvCount] = useState(null);
   const [themeMode, setThemeMode] = useState('auto');
-  const [err, setErr] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     (async () => {
-      try {
-        if (!window.agent) { setErr('window.agent 不存在 —— preload 未生效'); return; }
-        setEnv(await window.agent.envInfo());
-        const c = await window.agent.getConfig();
-        setCfg(c);
-        setThemeMode(c && c.theme || 'auto');
-        const list = await window.agent.listConversations();
-        setConvCount(Array.isArray(list) ? list.length : 0);
-      } catch (e) { setErr(String(e && e.message || e)); }
+      if (!window.agent) return;
+      const c = await window.agent.getConfig();
+      setCfg(c);
+      setThemeMode((c && c.theme) || 'auto');
     })();
   }, [setCfg]);
 
+  useEffect(() => {
+    if (themeMode !== 'auto') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => setThemeMode('auto-' + Date.now());
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [themeMode]);
+
+  const realMode = themeMode.startsWith('auto') ? 'auto' : themeMode;
+
   return (
-    <ConfigProvider locale={zhCN} theme={resolveTheme(themeMode)}>
-      <div style={{ padding: 24, minHeight: '100vh', background: 'var(--antd-bg)' }}>
-        <Card title="msg-agent · React + antd 技术栈自检" variant="outlined">
-          {err && <Tag color="error">{err}</Tag>}
-          <Space direction="vertical" size="small" style={{ width: '100%' }}>
-            <div>React 19 渲染：<Tag color="success">OK</Tag></div>
-            <div>antd 6 组件：<Tag color="success">已加载</Tag></div>
-            <div>zustand store：<Tag color={cfg ? 'success' : 'default'}>{cfg ? '已接入' : '…'}</Tag></div>
-            <div>window.agent：<Tag color={window.agent ? 'success' : 'error'}>{window.agent ? '已注入' : '缺失'}</Tag></div>
-            <div>envInfo：<code>{env ? JSON.stringify(env) : '…'}</code></div>
-            <div>会话数：<b>{convCount == null ? '…' : convCount}</b></div>
-            <div>
-              主题(ConfigProvider)：
-              <Segmented
-                size="small"
-                value={themeMode}
-                onChange={setThemeMode}
-                options={[{ label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'auto' }]}
-              />
-            </div>
-            <Space>
-              <Button type="primary">主要按钮</Button>
-              <Button>默认按钮</Button>
-              <Button danger>危险按钮</Button>
-            </Space>
-          </Space>
-        </Card>
-      </div>
+    <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(realMode), cssVar: true, hashed: false }}>
+      <Layout style={{ height: '100vh' }}>
+        <AntHeader style={{ display: 'flex', alignItems: 'center', padding: '0 16px', height: 48, lineHeight: '48px' }}>
+          <Header onToggleSettings={() => setSettingsOpen((v) => !v)} settingsOpen={settingsOpen} />
+        </AntHeader>
+        <Layout>
+          <Sider width={236} theme="light" style={{ borderInlineEnd: '1px solid var(--ant-color-border)' }}>
+            <Sidebar />
+          </Sider>
+          <Content style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <Chat />
+          </Content>
+          {settingsOpen && (
+            <Sider width={320} theme="light" style={{ borderInlineStart: '1px solid var(--ant-color-border)', overflow: 'auto' }}>
+              <Settings themeMode={realMode} onThemeChange={setThemeMode} />
+            </Sider>
+          )}
+        </Layout>
+      </Layout>
     </ConfigProvider>
   );
 }
