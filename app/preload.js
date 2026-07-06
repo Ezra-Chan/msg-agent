@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('agent', {
   envInfo: () => ipcRenderer.invoke('env:info'),
   // 打开归档文件
   openFile: (file) => ipcRenderer.invoke('open:file', file),
+  openExternal: (url) => ipcRenderer.invoke('open:external', url),
   // 会话管理
   listConversations: () => ipcRenderer.invoke('conv:list'),
   getConversation: (id) => ipcRenderer.invoke('conv:get', id),

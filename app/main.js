@@ -347,6 +347,7 @@ ipcMain.handle('msg:send', (e, payload) => {
 });
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
 ipcMain.handle('open:file', (e, file) => { if (file) shell.openPath(file); });
+ipcMain.handle('open:external', (e, url) => { if (url && /^https?:\/\//.test(url)) shell.openExternal(url); });
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', () => store.listConversations());
