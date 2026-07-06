@@ -345,7 +345,15 @@ function resultBody(status, decision, result, reason, file, isBackup, questions)
 
   let body = `<div class="meta">${STATUS_LABEL[status] || status}</div>`;
   if (status === 'needs_input' && Array.isArray(questions) && questions.length) {
-    body += `<div class="needs-input"><div class="ni-title">🙋 需要你拍板才能继续</div><ol>${questions.map((q) => `<li>${mdInline(q)}</li>`).join('')}</ol><div class="ni-hint">补充上面的信息后，在下面重新发一次即可。</div></div>`;
+    const items = questions.map((q) => {
+      const text = typeof q === 'string' ? q : (q.text || '');
+      const options = (typeof q === 'object' && Array.isArray(q.options)) ? q.options : [];
+      const opts = options.length
+        ? `<div class="ni-options">${options.map((o) => `<button class="ni-opt" data-opt="${encodeURIComponent(o)}">${mdInline(o)}</button>`).join('')}</div>`
+        : '';
+      return `<li>${mdInline(text)}${opts}</li>`;
+    }).join('');
+    body += `<div class="needs-input"><div class="ni-title">🙋 需要你拍板才能继续</div><ol>${items}</ol><div class="ni-hint">点选项一键回复，或在下方输入框自由补充后重新发送。</div></div>`;
   }
   if (d.taskDescription) body += `<div style="font-size:13px;margin-bottom:4px">${mdInline(d.taskDescription)}</div>`;
   if (d.relatedNote) body += `<div class="sub" style="color:var(--warn);font-size:12px">🔗 ${mdInline(d.relatedNote)}</div>`;
@@ -358,6 +366,7 @@ function resultBody(status, decision, result, reason, file, isBackup, questions)
   wrap.innerHTML = `${badges.length ? `<div class="badges">${badges.join('')}</div>` : ''}${body}`;
   wrap.querySelectorAll('.badge.link').forEach((b) => b.onclick = () => window.agent.openFile(decodeURIComponent(b.dataset.file)));
   wrap.querySelectorAll('.md-link').forEach((a) => a.onclick = (e) => { e.preventDefault(); window.agent.openExternal(a.dataset.href); });
+  wrap.querySelectorAll('.ni-opt').forEach((b) => b.onclick = () => { const v = decodeURIComponent(b.dataset.opt); input.value = v; doSend(); });
   return wrap;
 }
 
@@ -551,13 +560,14 @@ async function refreshFoot(override) {
   else {
     const conv = await window.agent.getConversation(currentConvId);
     if (conv) { tokens = conv.contextTokens || 0; win = conv.contextWindow || 200000; }
-    // 父会话自身不跑 claude(上下文记在子节点)——回退取最近活跃子节点的占比
+    // 父会话自身不跑 claude、无自己的上下文——聚合名下所有 subAgent 子节点占比总和
     if (!tokens && conv && conv.children && conv.children.length) {
-      const kids = conv.children.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-      for (const k of kids) {
+      let sumTokens = 0, sumWin = 0;
+      for (const k of conv.children) {
         const kc = await window.agent.getConversation(k.id);
-        if (kc && kc.contextTokens) { tokens = kc.contextTokens; win = kc.contextWindow || 200000; break; }
+        if (kc && kc.contextTokens) { sumTokens += kc.contextTokens; sumWin += (kc.contextWindow || 200000); }
       }
+      if (sumTokens > 0) { tokens = sumTokens; win = sumWin || 200000; }
     }
   }
   renderFoot(foot, tokens, win, bytes);
