@@ -88,6 +88,16 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
+// 从项目注册表取中文名(description 开头的【xxx】)，无则回落 projectId
+function projectLabel(projectId) {
+  try {
+    const { loadProjects } = require('../lib/router');
+    const p = loadProjects().find((x) => x.id === projectId);
+    const m = ((p && p.description) || '').match(/^【([^】]+)】/);
+    return (m && m[1]) || projectId;
+  } catch (e) { return projectId; }
+}
+
 // 处理一条消息：路由 → (按会话)续接执行 → 存储 → 阶段事件实时推给渲染进程
 let msgSeq = 0;
 async function handleMessage(message, source, convId, attachmentPaths) {
@@ -172,10 +182,10 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     allowMerge,
     // 合并任务需要写权限执行 checkout/merge/push
     ...(allowMerge && !isChild && !isSelfDev ? { permissionMode: 'acceptEdits' } : {}),
-    // 元会话：直连 msg-agent、可写(acceptEdits)、用本会话存的 session 续接
+    // 元会话：直连 msg-agent、全权限(bypassPermissions,跳过所有拦截)、用本会话存的 session 续接
     ...(isSelfDev ? {
       directDispatch,
-      permissionMode: 'acceptEdits',
+      permissionMode: 'bypassPermissions',
       resumeSessionId: conv.sessionId || null,
       lockedWorkdir: conv.workdir || null,
     } : isChild ? {
@@ -199,6 +209,14 @@ async function handleMessage(message, source, convId, attachmentPaths) {
       // activity/warn/todos 是高频/瞬时实时事件，只推送不持久化，避免撑大会话文件、污染历史回放
       if (stage !== 'activity' && stage !== 'warn' && stage !== 'todos') store.appendStage(convId, agentMsg.id, stage, detail);
       send('task:stage', { id, stage, detail });
+      // 父会话正常路由：确定要执行(dispatching)时就先把 subAgent 子节点挂到树上，
+      // 不必等整轮跑完(结束时 ensureChild 幂等，会用真实 sessionId 更新同一节点)。
+      if (stage === 'dispatching' && !isChild && !isSelfDev && detail && detail.projectId) {
+        try {
+          store.ensureChild(convId, detail.projectId, { title: projectLabel(detail.projectId) });
+          send('tree:update', {});
+        } catch (e) { /* 提前挂子节点失败不阻断任务 */ }
+      }
     },
   });
 
@@ -247,9 +265,7 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     // 记住父会话最近路由到的项目：下条消息默认沿用它、不再重新路由
     { const pc = store.getConversation(convId); if (pc) { pc.lastRoutedProject = projectId; store.saveConversation(pc); } }
     // 项目中文名：从 project.description 开头的【xxx】提取，无则用 projectId
-    const desc = r.decision.project ? (r.decision.project.description || '') : '';
-    const m = desc.match(/^【([^】]+)】/);
-    const label = (m && m[1]) || projectId;
+    const label = projectLabel(projectId);
     // 回填父对话标题为「中文名 · 任务摘要」(仅当标题还是自动生成的，不覆盖用户自定义)
     const parentConv = store.getConversation(convId);
     if (parentConv && (!parentConv.title || parentConv.title === '新对话' || parentConv.title === store.autoTitle(message))) {
@@ -268,6 +284,21 @@ async function handleMessage(message, source, convId, attachmentPaths) {
       store.touchChild(convId, child.id);
     }
     send('tree:update', {});
+  } else if (projectId && !isChild && !isSelfDev) {
+    // 提前在 dispatching 挂过子节点，但本轮没拿到 sessionId(打断/超时/失败)：
+    // 若该子节点是本轮新建的空壳(无任何消息)，清掉它，别在树上留一个点进去空白的节点。
+    // 有历史消息的续接节点(续发场景)则保留。
+    try {
+      const parent = store.getConversation(convId);
+      const entry = parent && (parent.children || []).find((c) => c.projectId === projectId);
+      if (entry) {
+        const childConv = store.getConversation(entry.id);
+        if (childConv && !(childConv.messages || []).length) {
+          store.deleteConversation(entry.id);
+          send('tree:update', {});
+        }
+      }
+    } catch (e) { /* 清理失败不阻断 */ }
   }
 
   const ctxConv = ctxTargetConvId ? store.getConversation(ctxTargetConvId) : null;
