@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('agent', {
   openSelfDev: () => ipcRenderer.invoke('conv:selfdev'),
   deleteConversation: (id) => ipcRenderer.invoke('conv:delete', id),
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),
+  compactConversation: (id) => ipcRenderer.invoke('conv:compact', id),
   // 项目注册表
   listProjects: () => ipcRenderer.invoke('projects:list'),
   updateProject: (id, patch) => ipcRenderer.invoke('projects:update', id, patch),

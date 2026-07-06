@@ -123,6 +123,22 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     directDispatch = { project, projectId: 'msg-agent', taskType: 'code', isWrite: true };
   }
 
+  // 父会话续发：若上一条已路由到某项目，默认沿用它、直连该项目 subAgent，不再重新路由。
+  // 仅当本条消息明确命中"别的项目"关键词时，才放行走正常路由(下方 else 分支)。
+  let followProjectId = null;
+  if (!isChild && !isSelfDev && conv.lastRoutedProject) {
+    const { loadProjects, matchOtherProject } = require('../lib/router');
+    const hitOther = matchOtherProject(message, conv.lastRoutedProject);
+    if (!hitOther) {
+      const project = loadProjects().find((p) => p.id === conv.lastRoutedProject) || null;
+      if (project) {
+        const canWrite = cfg.execMode === 'full';
+        directDispatch = { project, projectId: conv.lastRoutedProject, taskType: 'chat', isWrite: canWrite };
+        followProjectId = conv.lastRoutedProject;
+      }
+    }
+  }
+
   // 合并意图识别：上一条 agent 消息是"是否合并到预发"的 needs_input，且本条回复含确认词 → 带 allowMerge
   let allowMerge = false;
   try {
@@ -167,6 +183,11 @@ async function handleMessage(message, source, convId, attachmentPaths) {
       directDispatch,
       resumeSessionId: conv.sessionId || null,
       lockedWorkdir: conv.workdir || null,
+    } : followProjectId ? {
+      // 父会话续发：沿用上次项目，直连并续接该项目在本会话已存的 session+workdir
+      directDispatch,
+      resumeSessionId: (store.getProjectSession(convId, followProjectId) || {}).sessionId || null,
+      lockedWorkdir: (store.getProjectSession(convId, followProjectId) || {}).workdir || null,
     } : {
       scheduler: getScheduler(),
       // 智能续接：路由出项目后，查本对话该项目是否已有 session，有则续接
@@ -175,7 +196,8 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     // 权限模式：仅在写任务且开了 bypass 时覆盖(只读任务仍走 default 白名单)
     ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
     onStage: (stage, detail) => {
-      store.appendStage(convId, agentMsg.id, stage, detail);
+      // activity/warn/todos 是高频/瞬时实时事件，只推送不持久化，避免撑大会话文件、污染历史回放
+      if (stage !== 'activity' && stage !== 'warn' && stage !== 'todos') store.appendStage(convId, agentMsg.id, stage, detail);
       send('task:stage', { id, stage, detail });
     },
   });
@@ -206,17 +228,24 @@ async function handleMessage(message, source, convId, attachmentPaths) {
   };
   store.updateMessage(convId, agentMsg.id, agentPatch);
 
+  let ctxTargetConvId = null; // 本轮上下文占用记到哪个会话(元会话/子节点自身，或父节点下的项目子节点)
   if (isSelfDev) {
     // 元会话：更新自身 session(续接产生的 id)，便于下条消息继续
     if (r.sessionId) { const c = store.getConversation(convId); if (c) { c.sessionId = r.sessionId; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); } }
+    store.setContextUsage(convId, r.contextTokens, r.contextWindow);
+    ctxTargetConvId = convId;
   } else if (isChild) {
     // 子节点：更新自身 session(可能续接产生新 id)，并刷新父的 children 摘要
     if (r.sessionId) { const c = store.getConversation(convId); if (c) { c.sessionId = r.sessionId; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); } }
+    store.setContextUsage(convId, r.contextTokens, r.contextWindow);
+    ctxTargetConvId = convId;
     store.touchChild(conv.parentId, convId);
     send('tree:update', {});
   } else if (projectId && r.sessionId) {
     // 父节点：记录 projectSession(续接用) + 自动挂/更新该项目子节点，把这条 agent 消息也存进子节点
     store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null);
+    // 记住父会话最近路由到的项目：下条消息默认沿用它、不再重新路由
+    { const pc = store.getConversation(convId); if (pc) { pc.lastRoutedProject = projectId; store.saveConversation(pc); } }
     // 项目中文名：从 project.description 开头的【xxx】提取，无则用 projectId
     const desc = r.decision.project ? (r.decision.project.description || '') : '';
     const m = desc.match(/^【([^】]+)】/);
@@ -233,12 +262,20 @@ async function handleMessage(message, source, convId, attachmentPaths) {
       // 子节点里也留一份完整往来：用户消息 + agent 结果
       store.appendMessage(child.id, { role: 'user', text: message, attachments });
       store.appendMessage(child.id, { role: 'agent', ...agentPatch, text: '', stages: agentMsg.stages || [] });
+      // 上下文占用产生在 subAgent 会话上，记到子节点
+      store.setContextUsage(child.id, r.contextTokens, r.contextWindow);
+      ctxTargetConvId = child.id;
       store.touchChild(convId, child.id);
     }
     send('tree:update', {});
   }
 
-  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null });
+  const ctxConv = ctxTargetConvId ? store.getConversation(ctxTargetConvId) : null;
+  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null,
+    ctxConvId: ctxTargetConvId || null,
+    contextTokens: ctxConv ? (ctxConv.contextTokens || 0) : 0,
+    contextWindow: ctxConv ? (ctxConv.contextWindow || 200000) : 200000,
+  });
 
   // 桌面通知（复用 notify 模块，避免与终端通知重复实现）
   if (cfg.notify) {
@@ -325,6 +362,37 @@ ipcMain.handle('conv:selfdev', () => {
 });
 ipcMain.handle('conv:delete', (e, id) => { store.deleteConversation(id); return store.listConversations(); });
 ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
+// 压缩上下文：对该会话的 subAgent/元会话 session 跑 `/compact`，压缩后回填新的上下文用量。
+// id 传当前底部展示所针对的会话(元会话自身 / 子节点自身 / 或父节点下的项目子节点)。
+ipcMain.handle('conv:compact', async (e, id) => {
+  const conv = store.getConversation(id);
+  if (!conv) return { ok: false, error: '会话不存在' };
+  if (!conv.sessionId) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
+  const { callClaude, usageToContextTokens } = require('../lib/claude');
+  const cwd = conv.workdir || CODE_ROOT;
+  try {
+    const res = await callClaude('/compact', {
+      cwd,
+      jsonOutput: true,
+      permissionMode: 'default',
+      resumeSessionId: conv.sessionId,
+      timeoutMs: 180000,
+    });
+    // 压缩会新起一段被压缩后的上下文，session_id 可能变化——续接到最新的
+    if (res.sessionId) { conv.sessionId = res.sessionId; store.saveConversation(conv); }
+    const tokens = usageToContextTokens(res.usage);
+    if (tokens > 0) store.setContextUsage(id, tokens, res.contextWindow || conv.contextWindow || 200000);
+    const fresh = store.getConversation(id);
+    return {
+      ok: true,
+      note: res.result || '',
+      contextTokens: fresh ? (fresh.contextTokens || 0) : 0,
+      contextWindow: fresh ? (fresh.contextWindow || 200000) : 200000,
+    };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
 ipcMain.handle('projects:list', () => projectsStore.listProjects());
 ipcMain.handle('projects:update', (e, id, patch) => projectsStore.updateProject(id, patch));
 ipcMain.handle('update:check', () => updater.checkUpdate(loadConfig()));

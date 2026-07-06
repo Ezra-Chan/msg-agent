@@ -138,9 +138,93 @@ function applyStage(taskId, stage, detail) {
     row.classList.remove('active'); row.classList.add('err');
     return;
   }
+  // 实时活动：subAgent 执行中每一步（工具调用 / agent 阶段性说话）
+  if (stage === 'activity') {
+    applyActivity(taskId, detail);
+    return;
+  }
+  // 临近超时预警：不打断流程，只在活动区上方给个黄条提示
+  if (stage === 'warn') {
+    let box = t.el.querySelector('.task-warn');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'task-warn';
+      t.stagesEl.appendChild(box);
+    }
+    box.textContent = '⚠️ ' + (detail.text || '接近超时上限，仍在执行中…');
+    scrollBottom();
+    return;
+  }
+  // 任务清单：subAgent 拆解的大任务，覆盖式渲染(带完成进度 + 每项状态)
+  if (stage === 'todos') {
+    applyTodos(taskId, detail.items || []);
+    return;
+  }
   markPrevDone(taskId, stage);
   const row = stageRow(taskId, stage, STAGE_LABEL[stage] || stage, stageSub(stage, detail));
   row.classList.add('active');
+}
+
+// 任务清单：覆盖式渲染 subAgent 拆解的大任务，带完成进度和每项状态。
+function applyTodos(taskId, items) {
+  const t = tasks[taskId]; if (!t) return;
+  if (!items.length) return;
+  let box = t.el.querySelector('.todos');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'todos';
+    // 任务清单放在活动流之前（清单是全局视图，活动流是细节）
+    const act = t.el.querySelector('.activity');
+    if (act) t.stagesEl.insertBefore(box, act);
+    else t.stagesEl.appendChild(box);
+  }
+  const done = items.filter((i) => i.status === 'completed').length;
+  const ICON = { completed: '✅', in_progress: '🔄', pending: '⬜' };
+  const rows = items.map((i) => {
+    const st = i.status || 'pending';
+    const d = document.createElement('div');
+    d.className = 'todo-item ' + st;
+    d.innerHTML = `<span class="todo-ico"></span><span class="todo-txt"></span>`;
+    d.querySelector('.todo-ico').textContent = ICON[st] || '⬜';
+    d.querySelector('.todo-txt').textContent = i.subject || '';
+    return d.outerHTML;
+  }).join('');
+  box.innerHTML = `<div class="todos-head">📋 任务清单 <b>${done}/${items.length}</b></div>${rows}`;
+  scrollBottom();
+}
+
+// 实时活动流：在 subagent_start 行下方追加“正在做什么”，保留最近若干条并滚动。
+function applyActivity(taskId, detail) {
+  const t = tasks[taskId]; if (!t) return;
+  // subagent_start 行标为完成（进入实际执行）
+  markPrevDone(taskId, 'activity');
+  let box = t.el.querySelector('.activity');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'activity';
+    t.stagesEl.appendChild(box);
+    t.activityRows = [];
+  }
+  const kind = detail.kind || 'tool';
+  const label = detail.label || '';
+  // 相同文字的连续事件不重复加（避免 text 分片刷屏）
+  const last = t.activityRows && t.activityRows[t.activityRows.length - 1];
+  if (last && last.dataset.label === label) return;
+  const row = document.createElement('div');
+  row.className = `act-row ${kind}`;
+  row.dataset.label = label;
+  const icon = kind === 'text' ? '💬' : '🔧';
+  row.innerHTML = `<span class="act-ico">${icon}</span><span class="act-txt"></span>`;
+  row.querySelector('.act-txt').textContent = label;
+  box.appendChild(row);
+  t.activityRows = t.activityRows || [];
+  t.activityRows.push(row);
+  // 最多保留 6 条，旧的淡出移除
+  while (t.activityRows.length > 6) {
+    const old = t.activityRows.shift();
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+  }
+  scrollBottom();
 }
 
 // 汇总结果 body（实时 done 与历史回放共用）
@@ -217,8 +301,9 @@ function loadConversation(conv) {
     messages.innerHTML = `<div class="empty" id="emptyHint"><div class="big">💬</div>这是一个新对话，说点什么开始吧。</div>`;
   }
   scrollBottom();
-  refreshSize();
+  refreshFoot();
   highlightActiveConv();
+  refreshSendBtn();
 }
 
 // ---------- 侧边栏 ----------
@@ -236,8 +321,15 @@ async function refreshConvList() {
     d.dataset.id = c.id;
     const isCollapsed = collapsed.has(c.id);
     const arrow = children.length ? `<span class="arrow">${isCollapsed ? '▸' : '▾'}</span>` : '';
-    d.innerHTML = `${arrow}<div class="ct" title="${mdInline(c.title || '新对话')}">${mdInline(c.title || '新对话')}</div>
-      ${c.lastProject ? `<div class="cp" title="${mdInline(c.lastProject)}">📁 ${mdInline(c.lastProject)}</div>` : ''}
+    // 标题按首个「 · 」拆成【项目名】+【需求摘要】(composeTitle 生成规则)；
+    // 第一行 = 项目名 + 文件夹名(lastProject)，第二行 = 需求摘要
+    const rawTitle = c.title || '新对话';
+    const sepIdx = rawTitle.indexOf(' · ');
+    const projName = sepIdx >= 0 ? rawTitle.slice(0, sepIdx) : rawTitle;
+    const reqName = sepIdx >= 0 ? rawTitle.slice(sepIdx + 3) : '';
+    const folder = c.lastProject ? `<span class="cp-folder" title="${mdInline(c.lastProject)}">📁 ${mdInline(c.lastProject)}</span>` : '';
+    d.innerHTML = `${arrow}<div class="ct" title="${mdInline(rawTitle)}"><span class="ct-proj">${mdInline(projName)}</span>${folder}</div>
+      ${reqName ? `<div class="cr" title="${mdInline(reqName)}">${mdInline(reqName)}</div>` : ''}
       <div class="cm">${c.msgCount || 0} 条 · ${fmtTime(c.updatedAt)}</div>
       <span class="cdel" title="删除">🗑</span>`;
     d.onclick = (e) => {
@@ -252,6 +344,10 @@ async function refreshConvList() {
       if (currentConvId === c.id || children.some((ch) => ch.id === currentConvId)) { currentConvId = null; messages.innerHTML = `<div class="empty" id="emptyHint"><div class="big">💬</div>对话已删除，新建或选择左侧对话继续。</div>`; $('#sbFoot').textContent = '当前对话占用：—'; }
       refreshConvList();
     };
+    d.oncontextmenu = (e) => {
+      e.preventDefault();
+      showConvMenu(e.clientX, e.clientY, c.id, c.title || '新对话', true, children);
+    };
     box.appendChild(d);
 
     // 子节点(subAgent)
@@ -263,8 +359,23 @@ async function refreshConvList() {
         cd.className = 'conv-child' + (ch.id === currentConvId ? ' active' : '');
         cd.dataset.id = ch.id;
         cd.innerHTML = `<div class="cc-title" title="${mdInline(ch.title || ch.projectId)}">${mdInline(ch.title || ch.projectId)}</div>
-          <div class="cc-meta">${ch.msgCount || 0} 条 · ${fmtTime(ch.updatedAt)}</div>`;
-        cd.onclick = () => openConv(ch.id);
+          <div class="cc-meta">${ch.msgCount || 0} 条 · ${fmtTime(ch.updatedAt)}</div>
+          <span class="cdel" title="删除此 subAgent 会话">🗑</span>`;
+        cd.onclick = (e) => {
+          if (e.target.classList.contains('cdel')) return;
+          openConv(ch.id);
+        };
+        cd.querySelector('.cdel').onclick = async (e) => {
+          e.stopPropagation();
+          if (!confirm(`删除 subAgent 会话「${ch.title || ch.projectId}」？其附件副本也会清理，不可恢复。`)) return;
+          await window.agent.deleteConversation(ch.id);
+          if (currentConvId === ch.id) { currentConvId = null; messages.innerHTML = `<div class="empty" id="emptyHint"><div class="big">💬</div>会话已删除，新建或选择左侧对话继续。</div>`; $('#sbFoot').textContent = '当前对话占用：—'; }
+          refreshConvList();
+        };
+        cd.oncontextmenu = (e) => {
+          e.preventDefault();
+          showConvMenu(e.clientX, e.clientY, ch.id, ch.title || ch.projectId, false, null);
+        };
         wrap.appendChild(cd);
       }
       box.appendChild(wrap);
@@ -281,6 +392,43 @@ function highlightActiveConv() {
   document.querySelectorAll('.conv, .conv-child').forEach((d) => d.classList.toggle('active', d.dataset.id === currentConvId));
 }
 
+// 会话右键菜单：复制会话id / 删除。isParent 决定删除确认文案；children 用于父会话删除后判断当前视图。
+let _convMenuEl = null;
+function closeConvMenu() { if (_convMenuEl) { _convMenuEl.remove(); _convMenuEl = null; document.removeEventListener('click', closeConvMenu); document.removeEventListener('contextmenu', closeConvMenu); } }
+function showConvMenu(x, y, convId, title, isParent, children) {
+  closeConvMenu();
+  const menu = document.createElement('div');
+  menu.className = 'ctx-menu';
+  menu.innerHTML = `
+    <div class="ctx-item" data-act="copy">📋 复制会话 id</div>
+    <div class="ctx-item danger" data-act="del">🗑 删除</div>`;
+  document.body.appendChild(menu);
+  // 定位：避免超出视口右/下边界
+  const mw = 160, mh = 80;
+  menu.style.left = Math.min(x, window.innerWidth - mw) + 'px';
+  menu.style.top = Math.min(y, window.innerHeight - mh) + 'px';
+  _convMenuEl = menu;
+  menu.querySelector('[data-act="copy"]').onclick = async (e) => {
+    e.stopPropagation();
+    try { await navigator.clipboard.writeText(convId); } catch (err) {}
+    closeConvMenu();
+  };
+  menu.querySelector('[data-act="del"]').onclick = async (e) => {
+    e.stopPropagation();
+    closeConvMenu();
+    const tip = isParent
+      ? `删除对话「${title}」？其 subAgent 子节点和附件副本也会一并清理，不可恢复。`
+      : `删除 subAgent 会话「${title}」？其附件副本也会清理，不可恢复。`;
+    if (!confirm(tip)) return;
+    await window.agent.deleteConversation(convId);
+    const hitCur = currentConvId === convId || (isParent && children && children.some((ch) => ch.id === currentConvId));
+    if (hitCur) { currentConvId = null; messages.innerHTML = `<div class="empty" id="emptyHint"><div class="big">💬</div>对话已删除，新建或选择左侧对话继续。</div>`; refreshFoot(); }
+    refreshConvList();
+  };
+  // 下一帧起监听关闭（避免本次右键的事件立即触发关闭）
+  setTimeout(() => { document.addEventListener('click', closeConvMenu); document.addEventListener('contextmenu', closeConvMenu); }, 0);
+}
+
 async function openConv(id) {
   const conv = await window.agent.getConversation(id);
   if (conv) loadConversation(conv);
@@ -293,19 +441,109 @@ async function newConv() {
   $('#input').focus();
 }
 
-async function refreshSize() {
-  if (!currentConvId) { $('#sbFoot').textContent = '当前对话占用：—'; return; }
+// 底部信息：优先展示上下文占用百分比(仿 Claude)，字节占用作为副信息。
+// 可选传入已知的 { tokens, window } 覆盖(task:done 推送的即时值)，否则从会话读。
+async function refreshFoot(override) {
+  const foot = $('#sbFoot');
+  if (!currentConvId) { foot.innerHTML = '<div class="foot-sub">当前对话占用：—</div>'; return; }
   const bytes = await window.agent.conversationSize(currentConvId);
-  $('#sbFoot').textContent = '当前对话占用：' + fmtSize(bytes);
+  let tokens = 0, win = 200000;
+  if (override && override.tokens) { tokens = override.tokens; win = override.window || 200000; }
+  else {
+    const conv = await window.agent.getConversation(currentConvId);
+    if (conv) { tokens = conv.contextTokens || 0; win = conv.contextWindow || 200000; }
+    // 父会话自身不跑 claude(上下文记在子节点)——回退取最近活跃子节点的占比
+    if (!tokens && conv && conv.children && conv.children.length) {
+      const kids = conv.children.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      for (const k of kids) {
+        const kc = await window.agent.getConversation(k.id);
+        if (kc && kc.contextTokens) { tokens = kc.contextTokens; win = kc.contextWindow || 200000; break; }
+      }
+    }
+  }
+  renderFoot(foot, tokens, win, bytes);
+}
+function renderFoot(foot, tokens, win, bytes) {
+  if (!tokens || !win) {
+    // 还没跑过 claude，没有用量：只显示字节占用
+    foot.innerHTML = `<div class="foot-sub">占用 ${fmtSize(bytes)}</div>`;
+    return;
+  }
+  const pct = Math.min(100, Math.round((tokens / win) * 100));
+  let level = 'ok';
+  if (pct >= 90) level = 'err';
+  else if (pct >= 70) level = 'warn';
+  const kTok = tokens >= 1000 ? (tokens / 1000).toFixed(tokens >= 100000 ? 0 : 1) + 'k' : String(tokens);
+  const kWin = Math.round(win / 1000) + 'k';
+  // 环形图：R=13，周长 2πR≈81.68。进度弧用 stroke-dasharray 控制。
+  const R = 13, C = 2 * Math.PI * R;
+  const dash = (pct / 100) * C;
+  foot.innerHTML = `
+    <div class="foot-ctx">
+      <div class="ring-wrap ${level}" id="ctxRing" title="点击压缩上下文（/compact）" role="button" tabindex="0">
+        <svg class="ring" viewBox="0 0 32 32" width="32" height="32">
+          <circle class="ring-bg" cx="16" cy="16" r="${R}"></circle>
+          <circle class="ring-fg" cx="16" cy="16" r="${R}"
+            stroke-dasharray="${dash.toFixed(2)} ${(C - dash).toFixed(2)}"
+            stroke-dashoffset="0"></circle>
+          <circle class="ring-spin" cx="16" cy="16" r="${R}"
+            stroke-dasharray="${(C * 0.28).toFixed(2)} ${(C * 0.72).toFixed(2)}"></circle>
+        </svg>
+        <div class="ring-center">
+          <span class="ring-pct">${pct}%</span>
+        </div>
+      </div>
+      <div class="foot-meta">
+        <div class="foot-ctx-label">上下文 <b class="${level}">${pct}%</b></div>
+        <div class="foot-ctx-num">${kTok} / ${kWin}</div>
+      </div>
+    </div>`;
+  const ring = foot.querySelector('#ctxRing');
+  if (ring) {
+    ring.onclick = doCompact;
+    ring.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); doCompact(); } };
+  }
+}
+
+// 点击环形：对当前会话跑 /compact，压缩时环形转圈动画，完成后回到占比环。
+let compacting = false;
+async function doCompact() {
+  if (compacting || !currentConvId) return;
+  const foot = $('#sbFoot');
+  const ring = foot.querySelector('#ctxRing');
+  compacting = true;
+  if (ring) ring.classList.add('compacting');
+  try {
+    const res = await window.agent.compactConversation(currentConvId);
+    if (res && res.ok) {
+      refreshFoot({ tokens: res.contextTokens, window: res.contextWindow });
+      // "Not enough messages to compact." 等提示原样透出，便于知道结果
+      const note = (res.note || '').trim();
+      if (note && !/success|已压缩|compacted/i.test(note)) {
+        const sub = $('#sbFoot').querySelector('.foot-sub');
+        if (sub) sub.textContent = note.slice(0, 40);
+      }
+    } else {
+      if (ring) ring.classList.remove('compacting');
+      alert('压缩失败：' + ((res && res.error) || '未知错误'));
+      refreshFoot();
+    }
+  } catch (e) {
+    if (ring) ring.classList.remove('compacting');
+    alert('压缩失败：' + e.message);
+  } finally {
+    compacting = false;
+  }
 }
 
 // ---------- 事件订阅 ----------
 window.agent.onTaskStart((d) => {
+  // 记录该会话运行态(无论是否当前视图)
+  setConvRunning(d.convId, d.id);
   // 只渲染当前对话的任务(inbox 建的新对话不打断当前视图，靠列表刷新体现)
   if (d.convId && d.convId !== currentConvId) { refreshConvList(); return; }
   addUserMsg(d.message, d.attachments);
   createTask(d.id, d.msgId, d.source);
-  setSending(true, d.id);
 });
 
 window.agent.onTaskStage(({ id, stage, detail }) => {
@@ -313,12 +551,18 @@ window.agent.onTaskStage(({ id, stage, detail }) => {
   applyStage(id, stage, detail);
 });
 
-window.agent.onTaskDone(({ id, convId, status, decision, result, reason, file, isBackup, questions }) => {
+window.agent.onTaskDone(({ id, convId, status, decision, result, reason, file, isBackup, questions, ctxConvId, contextTokens, contextWindow }) => {
+  // 先按 convId 清运行态(无论是否当前视图)，保证左侧列表/按钮状态正确
+  setConvRunning(convId, null);
   refreshConvList();
   const t = tasks[id];
-  if (!t) return;   // 不是当前视图的任务(如 inbox 后台任务)，不动发送按钮
-  setSending(false, null);
-  refreshSize();
+  if (!t) return;   // 不是当前视图的任务(如 inbox 后台任务/别的会话)，卡片不用动
+  // 若本轮上下文记在当前打开的会话上，用推送值即时刷新底部；否则常规刷新
+  if (ctxConvId && ctxConvId === currentConvId && contextTokens) {
+    refreshFoot({ tokens: contextTokens, window: contextWindow });
+  } else {
+    refreshFoot();
+  }
   markPrevDone(id, null);
   t.el.appendChild(resultBody(status, decision, result, reason, file, isBackup, questions));
   delete tasks[id];
@@ -328,11 +572,11 @@ window.agent.onTaskDone(({ id, convId, status, decision, result, reason, file, i
 window.agent.onInboxStatus(({ watching }) => { $('#inboxPill').style.display = watching ? '' : 'none'; });
 
 // 父节点自动挂了子节点 / 子节点更新 → 刷新左侧树
-window.agent.onTreeUpdate(() => { refreshConvList(); refreshSize(); });
+window.agent.onTreeUpdate(() => { refreshConvList(); refreshFoot(); });
 
 // ---------- 发送 / 停止 ----------
 const input = $('#input'), sendBtn = $('#send');
-let activeTaskId = null;   // 当前正在跑的 taskId(用于停止)
+const runningByConv = {};   // convId -> taskId（每个会话各自的运行态）
 
 function autoGrow() {
   input.style.height = 'auto';
@@ -343,24 +587,32 @@ function autoGrow() {
 }
 input.addEventListener('input', autoGrow);
 
-function setSending(sending, taskId) {
-  if (sending) {
-    activeTaskId = taskId;
+// 按钮状态只反映"当前打开会话"是否在跑；停止只作用于该会话的任务
+function refreshSendBtn() {
+  const running = currentConvId && runningByConv[currentConvId];
+  if (running) {
     sendBtn.textContent = '■ 停止';
     sendBtn.classList.add('stop');
-    sendBtn.disabled = false;
   } else {
-    activeTaskId = null;
     sendBtn.textContent = '发送';
     sendBtn.classList.remove('stop');
-    sendBtn.disabled = false;
   }
+  sendBtn.disabled = false;
+}
+
+// 记录/清除某会话的运行态，并在该会话正是当前视图时刷新按钮
+function setConvRunning(convId, taskId) {
+  if (!convId) return;
+  if (taskId) runningByConv[convId] = taskId;
+  else delete runningByConv[convId];
+  if (convId === currentConvId) refreshSendBtn();
 }
 
 async function doSend() {
-  // 处于运行态 → 点击=停止
-  if (activeTaskId) {
-    await window.agent.abort(activeTaskId);
+  // 当前会话正在跑 → 点击=停止该会话的任务
+  const runningTask = currentConvId && runningByConv[currentConvId];
+  if (runningTask) {
+    await window.agent.abort(runningTask);
     return;
   }
   const msg = input.value.trim();
@@ -372,7 +624,7 @@ async function doSend() {
   pendingAttachments = []; renderAttachBar();
   try {
     await window.agent.sendMessage({ message: msg, convId: currentConvId, attachments: attachments.map((a) => a.path) });
-  } catch (e) { console.error(e); setSending(false, null); }
+  } catch (e) { console.error(e); setConvRunning(currentConvId, null); }
   input.focus();
 }
 sendBtn.onclick = doSend;
