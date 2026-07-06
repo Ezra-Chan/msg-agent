@@ -85,7 +85,15 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
-  mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // 渲染进程加载：
+  // - 开发(MSG_AGENT_DEV=1)：连 Vite dev server，热更新 + 打开 devtools
+  // - 生产：加载 vite build 产物 app/renderer/dist/index.react.html(file://)
+  if (process.env.MSG_AGENT_DEV) {
+    mainWindow.loadURL('http://localhost:5173/index.react.html');
+    mainWindow.webContents.openDevTools({ mode: 'right' });
+  } else {
+    mainWindow.loadFile(path.join(__dirname, 'renderer', 'dist', 'index.react.html'));
+  }
 }
 
 // 从项目注册表取中文名(description 开头的【xxx】)，无则回落 projectId
