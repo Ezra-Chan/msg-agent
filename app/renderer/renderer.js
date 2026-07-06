@@ -883,3 +883,16 @@ $('#checkUpdBtn').onclick = async () => {
   if (list.length) openConv(list[0].id);
   input.focus();
 })();
+
+// 滚动条：仅滚动时显示滑块，停止后隐藏。捕获阶段监听所有可滚动容器的 scroll。
+(function () {
+  const timers = new WeakMap();
+  document.addEventListener('scroll', (e) => {
+    const el = e.target;
+    if (!el || !el.classList) return;
+    el.classList.add('scrolling');
+    const prev = timers.get(el);
+    if (prev) clearTimeout(prev);
+    timers.set(el, setTimeout(() => el.classList.remove('scrolling'), 800));
+  }, true);
+})();

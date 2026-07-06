@@ -30,6 +30,12 @@
   }
 }
 *{box-sizing:border-box;margin:0;padding:0}
+/* 滚动条：无背景槽、只显示滑块，且仅滚动时(.scrolling)可见，停止后淡出 */
+*::-webkit-scrollbar{width:8px;height:8px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:transparent;border-radius:4px;border:2px solid transparent;background-clip:padding-box;transition:background .3s}
+.scrolling::-webkit-scrollbar-thumb{background:var(--muted);background-clip:padding-box}
+.scrolling::-webkit-scrollbar-thumb:hover{background:var(--text);background-clip:padding-box}
 body{font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
 #app{display:flex;flex-direction:column;height:100vh}
 header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--border)}
@@ -65,14 +71,15 @@ main{flex:1;display:flex;overflow:hidden}
 .conv .cr{font-size:13px;color:var(--text);font-weight:500;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:14px;position:relative}
 .conv .cr::before{content:"";position:absolute;left:6px;top:3px;bottom:3px;width:2px;border-radius:2px;background:var(--accent-line)}
 .conv .cm{font-size:11px;color:var(--muted);margin-top:2px}
-.conv .arrow{position:absolute;left:-2px;top:9px;font-size:10px;color:var(--muted);cursor:pointer;width:14px;text-align:center;user-select:none}
+.conv .arrow{position:absolute;left:-4px;top:6px;font-size:11px;color:var(--muted);cursor:pointer;width:18px;height:18px;line-height:18px;text-align:center;user-select:none;border-radius:4px;transition:background .15s,color .15s}
+.conv .arrow:hover{background:var(--accent-soft);color:var(--accent)}
 .conv .ct{padding-left:14px}
 .children{margin-left:16px;border-left:1px solid var(--border);padding-left:4px}
 .children.collapsed{display:none}
 .conv-child{padding:7px 10px;border-radius:7px;cursor:pointer;margin-bottom:2px;position:relative;border-left:2px solid transparent}
 .conv-child:hover{background:var(--panel-2)}
 .conv-child.active{background:var(--accent-soft);border-left-color:var(--accent)}
-.conv-child .cc-title{font-size:12px;font-weight:600;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:18px}
+.conv-child .cc-title{font-size:12px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:18px}
 .conv-child .cc-title::before{content:"🤖 ";font-weight:400}
 .conv-child .cc-meta{font-size:10px;color:var(--muted);margin-top:1px}
 .child-banner{background:var(--accent-soft);border:1px solid var(--accent);border-radius:9px;padding:8px 12px;margin-bottom:14px;font-size:12px;color:var(--accent)}
