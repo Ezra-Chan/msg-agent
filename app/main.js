@@ -87,12 +87,12 @@ function createWindow() {
   });
   // 渲染进程加载：
   // - 开发(MSG_AGENT_DEV=1)：连 Vite dev server，热更新 + 打开 devtools
-  // - 生产：加载 vite build 产物 app/renderer/dist/index.react.html(file://)
+  // - 生产：加载 vite build 产物 app/renderer/dist/index.html(file://)
   if (process.env.MSG_AGENT_DEV) {
-    mainWindow.loadURL('http://localhost:5173/index.react.html');
+    mainWindow.loadURL('http://localhost:5173/index.html');
     mainWindow.webContents.openDevTools({ mode: 'right' });
   } else {
-    mainWindow.loadFile(path.join(__dirname, 'renderer', 'dist', 'index.react.html'));
+    mainWindow.loadFile(path.join(__dirname, 'renderer', 'dist', 'index.html'));
   }
 }
 
