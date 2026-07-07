@@ -1,0 +1,113 @@
+// markdown → html 渲染工具(从 renderer.js 原样抽取)。
+// 所有函数都先整体转义再解析，防 XSS；React 侧用 dangerouslySetInnerHTML 消费。
+
+// 极简 markdown → html(粗体/行内码/换行)，用于标题、chip 等短文本
+export function mdInline(s) {
+  const esc = String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return esc.replace(/`([^`]+)`/g, '<span class="inline-code">$1</span>')
+            .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+}
+
+// 行内 markdown：在已转义文本上处理 行内码/粗体/斜体/删除线/链接
+export function mdInlineRich(escaped) {
+  return escaped
+    .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
+    .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/|\.)[^)\s]+)\)/g, '<a href="$2" class="md-link" data-href="$2">$1</a>');
+}
+
+// 完整 markdown -> html。先整体转义(防 XSS)，再解析块级结构。
+export function mdBlock(src) {
+  const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const lines = String(src == null ? '' : src).replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  const listStack = [];
+  function closeLists(toIndent) {
+    while (listStack.length && listStack[listStack.length - 1].indent >= toIndent) {
+      out.push('</' + listStack.pop().type + '>');
+    }
+  }
+  function closeAllLists() { while (listStack.length) out.push('</' + listStack.pop().type + '>'); }
+
+  while (i < lines.length) {
+    let line = lines[i];
+    const fence = line.match(/^\s*```(\w*)\s*$/);
+    if (fence) {
+      closeAllLists();
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
+      i++;
+      out.push('<pre class="md-pre"><code>' + esc(buf.join('\n')) + '</code></pre>');
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+      closeAllLists();
+      const parseRow = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const headers = parseRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(parseRow(lines[i])); i++; }
+      let t = '<table class="md-table"><thead><tr>';
+      for (const hh of headers) t += '<th>' + mdInlineRich(esc(hh)) + '</th>';
+      t += '</tr></thead><tbody>';
+      for (const row of rows) {
+        t += '<tr>';
+        for (let c = 0; c < headers.length; c++) t += '<td>' + mdInlineRich(esc(row[c] || '')) + '</td>';
+        t += '</tr>';
+      }
+      t += '</tbody></table>';
+      out.push(t);
+      continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h) {
+      closeAllLists();
+      const lv = h[1].length;
+      out.push('<h' + lv + ' class="md-h md-h' + lv + '">' + mdInlineRich(esc(h[2])) + '</h' + lv + '>');
+      i++;
+      continue;
+    }
+    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+      closeAllLists();
+      out.push('<hr class="md-hr">');
+      i++;
+      continue;
+    }
+    if (/^\s*>\s?/.test(line)) {
+      closeAllLists();
+      const buf = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
+      out.push('<blockquote class="md-quote">' + mdInlineRich(esc(buf.join(' '))) + '</blockquote>');
+      continue;
+    }
+    const li = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
+    if (li) {
+      const indent = li[1].length;
+      const type = /\d+\./.test(li[2]) ? 'ol' : 'ul';
+      closeLists(indent + 1);
+      const top = listStack[listStack.length - 1];
+      if (!top || top.indent < indent || top.type !== type) {
+        if (top && top.indent === indent && top.type !== type) out.push('</' + listStack.pop().type + '>');
+        out.push('<' + type + ' class="md-list">');
+        listStack.push({ type, indent });
+      }
+      out.push('<li>' + mdInlineRich(esc(li[3])) + '</li>');
+      i++;
+      continue;
+    }
+    if (/^\s*$/.test(line)) { closeAllLists(); i++; continue; }
+    closeAllLists();
+    const buf = [line];
+    i++;
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*(#{1,6}\s|[-*+]\s|\d+\.\s|>|```|\|)/.test(lines[i]) && !/^\s*([-*_])\1{2,}\s*$/.test(lines[i])) {
+      buf.push(lines[i]); i++;
+    }
+    out.push('<p class="md-p">' + mdInlineRich(esc(buf.join('\n'))).replace(/\n/g, '<br>') + '</p>');
+  }
+  closeAllLists();
+  return out.join('');
+}
