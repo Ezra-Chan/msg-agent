@@ -214,8 +214,9 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     // 权限模式：仅在写任务且开了 bypass 时覆盖(只读任务仍走 default 白名单)
     ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
     onStage: (stage, detail) => {
-      // activity/warn/todos 是高频/瞬时实时事件，只推送不持久化，避免撑大会话文件、污染历史回放
-      if (stage !== 'activity' && stage !== 'warn' && stage !== 'todos') store.appendStage(convId, agentMsg.id, stage, detail);
+      // warn 是纯瞬时预警(临近超时)，todos 每次全量重推(实时展示即可)，这两类不持久化避免污染历史；
+      // activity(subAgent 工具调用/说话)逐条持久化，任务结束/重启后仍可完整回放。
+      if (stage !== 'warn' && stage !== 'todos') store.appendStage(convId, agentMsg.id, stage, detail);
       send('task:stage', { id, stage, detail });
       // 父会话正常路由：确定要执行(dispatching)时就先把 subAgent 子节点挂到树上，
       // 不必等整轮跑完(结束时 ensureChild 幂等，会用真实 sessionId 更新同一节点)。
