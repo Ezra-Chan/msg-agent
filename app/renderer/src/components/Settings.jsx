@@ -1,24 +1,127 @@
-import React from 'react';
-import { Segmented, Typography, Flex } from 'antd';
+import React, { useEffect, useState } from 'react';
+import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tabs, Tag, App } from 'antd';
+import { useStore } from '../store.js';
+import ProjectSettings from './ProjectSettings.jsx';
 
 const { Title, Text } = Typography;
 
-// 右侧设置面板。#11 只搭外壳 + 主题切换;其余表单项在 #14 用 antd Form 填充。
+const MODE_HINT = {
+  dryRun: '只做路由判断，不实际执行任何任务（最安全）',
+  readonly: '自动执行只读任务；写操作跳过交人工',
+  full: '含写操作也自动执行（无人值守，慎用）',
+};
+
+// 一个设置区块：标题 + 内容 + 提示
+function Field({ label, hint, hintRisk, children }) {
+  return (
+    <div>
+      {label ? <Text style={{ fontSize: 13, fontWeight: 500 }}>{label}</Text> : null}
+      <div style={{ marginTop: 6 }}>{children}</div>
+      {hint ? <div style={{ fontSize: 12, color: hintRisk ? 'var(--ant-color-error)' : 'var(--ant-color-text-tertiary)', marginTop: 4 }}>{hint}</div> : null}
+    </div>
+  );
+}
+
+function GeneralSettings({ themeMode, onThemeChange }) {
+  const cfg = useStore((s) => s.cfg);
+  const setCfg = useStore((s) => s.setCfg);
+  const { message } = App.useApp();
+
+  const [ver, setVer] = useState('—');
+  const [upd, setUpd] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [updResult, setUpdResult] = useState('');
+  const [updating, setUpdating] = useState('');
+
+  useEffect(() => {
+    (async () => { if (window.agent) { const e = await window.agent.envInfo(); setVer(e?.version || '—'); } })();
+    if (!window.agent) return;
+    window.agent.onUpdateProgress(({ step }) => setUpdating(step || ''));
+  }, []);
+
+  async function patchCfg(patch) {
+    const next = await window.agent.setConfig(patch);
+    if (next) setCfg(next);
+  }
+
+  async function checkUpdate() {
+    setChecking(true); setUpdResult('检查中…');
+    const info = await window.agent.checkUpdate();
+    setChecking(false);
+    setUpd(info);
+    if (!info) { setUpdResult('检查失败'); return; }
+    if (!info.sourceOk) setUpdResult('⚠️ ' + (info.reason || '无法检查') + '，手动：' + (info.manualCmd || ''));
+    else if (info.hasUpdate) setUpdResult(`有新版本，落后 ${info.behind} 次提交`);
+    else setUpdResult('✓ 已是最新版本');
+  }
+
+  async function doUpdate() {
+    setUpdating('开始更新…');
+    const res = await window.agent.performUpdate();
+    if (res && res.ok) { message.success('更新完成，重启后生效'); setUpd(null); }
+    else { message.error('更新失败：' + ((res && res.error) || '未知')); setUpdating(''); }
+  }
+
+  if (!cfg) return <Text type="secondary">加载中…</Text>;
+
+  return (
+    <Flex vertical gap={18} style={{ paddingTop: 4 }}>
+      <Field label="外观">
+        <Segmented value={themeMode} onChange={onThemeChange}
+          options={[{ label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'auto' }]} />
+      </Field>
+
+      <Field label="执行模式" hint={MODE_HINT[cfg.execMode]}>
+        <Segmented value={cfg.execMode} onChange={(v) => patchCfg({ execMode: v })}
+          options={[{ label: '只路由', value: 'dryRun' }, { label: '只读执行', value: 'readonly' }, { label: '含写操作', value: 'full' }]} />
+      </Field>
+
+      <Field label="并发任务上限" hint="同项目忙时自动分流到 backup 副本">
+        <Flex align="center" gap={8}>
+          <Button size="small" onClick={() => patchCfg({ concurrent: Math.max(1, (cfg.concurrent || 3) - 1) })}>−</Button>
+          <InputNumber size="small" min={1} max={8} value={cfg.concurrent || 3} onChange={(v) => v && patchCfg({ concurrent: v })} style={{ width: 56 }} controls={false} />
+          <Button size="small" onClick={() => patchCfg({ concurrent: Math.min(8, (cfg.concurrent || 3) + 1) })}>+</Button>
+        </Flex>
+      </Field>
+
+      <Flex justify="space-between" align="center">
+        <div><Text style={{ fontSize: 13 }}>内置 inbox 监听</Text><div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)' }}>开启后，往 inbox/ 丢文件也会自动处理</div></div>
+        <Switch checked={!!cfg.inboxWatch} onChange={(v) => patchCfg({ inboxWatch: v })} />
+      </Flex>
+      <Flex justify="space-between" align="center">
+        <div><Text style={{ fontSize: 13 }}>完成后桌面通知</Text><div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)' }}>点击通知可打开归档 HTML</div></div>
+        <Switch checked={!!cfg.notify} onChange={(v) => patchCfg({ notify: v })} />
+      </Flex>
+      <Flex justify="space-between" align="center">
+        <div style={{ maxWidth: '78%' }}><Text style={{ fontSize: 13 }}>subAgent 全权限(bypass)</Text><div style={{ fontSize: 12, color: 'var(--ant-color-error)' }}>⚠️ 跳过所有权限拦截，含 rm/git push/reset 等破坏性操作。仅在完全信任时开启。</div></div>
+        <Switch checked={!!cfg.bypass} onChange={(v) => patchCfg({ bypass: v })} />
+      </Flex>
+
+      <Field label="版本与更新" hint={`当前版本 ${ver}`}>
+        <Flex gap={8} wrap>
+          <Button size="small" loading={checking} onClick={checkUpdate}>检查更新</Button>
+          {upd && upd.hasUpdate ? <Button size="small" type="primary" loading={!!updating} onClick={doUpdate}>⬆️ 立即更新</Button> : null}
+        </Flex>
+        {updating ? <Tag color="processing" style={{ marginTop: 6 }}>⏳ {updating}</Tag> : null}
+        {updResult ? <div style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', marginTop: 6 }}>{updResult}</div> : null}
+      </Field>
+    </Flex>
+  );
+}
+
+// 右侧设置面板：通用设置 + 项目管理两个 tab
 export default function Settings({ themeMode, onThemeChange }) {
   return (
-    <Flex vertical gap={16} style={{ padding: 16 }}>
+    <Flex vertical gap={12} style={{ padding: 16, height: '100%', boxSizing: 'border-box' }}>
       <Title level={4} style={{ margin: 0 }}>⚙️ 设置</Title>
-      <div>
-        <Text type="secondary" style={{ fontSize: 12 }}>外观</Text>
-        <div style={{ marginTop: 6 }}>
-          <Segmented
-            value={themeMode}
-            onChange={onThemeChange}
-            options={[{ label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'auto' }]}
-          />
-        </div>
-      </div>
-      <Text type="secondary" style={{ fontSize: 12 }}>其余设置项迁移中…</Text>
+      <Tabs
+        className="settings-tabs"
+        style={{ flex: 1, minHeight: 0 }}
+        items={[
+          { key: 'general', label: '通用', children: <div style={{ height: '100%', overflow: 'auto' }}><GeneralSettings themeMode={themeMode} onThemeChange={onThemeChange} /></div> },
+          { key: 'projects', label: '项目', children: <ProjectSettings /> },
+        ]}
+      />
     </Flex>
   );
 }

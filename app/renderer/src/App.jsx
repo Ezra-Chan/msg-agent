@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ConfigProvider, Layout } from 'antd';
+import { ConfigProvider, Layout, App as AntApp } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { resolveTheme } from './theme.js';
 import { useStore } from './store.js';
+import { useResizable } from './utils/useResizable.js';
+import { useTaskEvents } from './utils/useTaskEvents.js';
+import { useScrollbarAutoHide } from './utils/useScrollbarAutoHide.js';
 import Header from './components/Header.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Chat from './components/Chat.jsx';
@@ -10,11 +13,29 @@ import Settings from './components/Settings.jsx';
 
 const { Header: AntHeader, Sider, Content } = Layout;
 
+// 拖拽改宽的手柄：贴在 Sider 边缘的竖条，hover/拖拽时高亮
+function ResizeHandle({ side, dragging, ...rest }) {
+  return (
+    <div
+      {...rest}
+      style={{
+        position: 'absolute', top: 0, bottom: 0, [side]: -3, width: 6, cursor: 'col-resize',
+        zIndex: 10, background: dragging ? 'var(--ant-color-primary)' : 'transparent', transition: 'background .15s',
+      }}
+      onMouseEnter={(e) => { if (!dragging) e.currentTarget.style.background = 'var(--ant-color-primary-border)'; }}
+      onMouseLeave={(e) => { if (!dragging) e.currentTarget.style.background = 'transparent'; }}
+    />
+  );
+}
+
 // 应用外壳：全 antd Layout —— Header(顶栏) + Sider(会话列表) + Content(对话) + Sider(设置抽屉)。
 export default function App() {
   const setCfg = useStore((s) => s.setCfg);
   const [themeMode, setThemeMode] = useState('auto');
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useTaskEvents();
+  useScrollbarAutoHide();
 
   useEffect(() => {
     (async () => {
@@ -35,26 +56,34 @@ export default function App() {
 
   const realMode = themeMode.startsWith('auto') ? 'auto' : themeMode;
 
+  const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 236, min: 180, max: 480, dir: 1 });
+  const set = useResizable({ storageKey: 'settingsW', defaultWidth: 320, min: 240, max: 560, dir: -1 });
+
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(realMode), cssVar: true, hashed: false }}>
-      <Layout style={{ height: '100vh' }}>
-        <AntHeader style={{ display: 'flex', alignItems: 'center', padding: '0 16px', height: 48, lineHeight: '48px' }}>
-          <Header onToggleSettings={() => setSettingsOpen((v) => !v)} settingsOpen={settingsOpen} />
-        </AntHeader>
-        <Layout>
-          <Sider width={236} theme="light" style={{ borderInlineEnd: '1px solid var(--ant-color-border)' }}>
-            <Sidebar />
-          </Sider>
-          <Content style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <Chat />
-          </Content>
-          {settingsOpen && (
-            <Sider width={320} theme="light" style={{ borderInlineStart: '1px solid var(--ant-color-border)', overflow: 'auto' }}>
-              <Settings themeMode={realMode} onThemeChange={setThemeMode} />
+      <AntApp>
+        <style>{`@keyframes msgPulse{0%,100%{opacity:1}50%{opacity:.35}}`}</style>
+        <Layout style={{ height: '100vh' }}>
+          <AntHeader style={{ display: 'flex', alignItems: 'center', padding: '0 16px', height: 48, lineHeight: '48px', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
+            <Header onToggleSettings={() => setSettingsOpen((v) => !v)} settingsOpen={settingsOpen} />
+          </AntHeader>
+          <Layout>
+            <Sider width={sb.width} ref={(node) => { sb.panelRef.current = node || null; }} style={{ position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineEnd: '1px solid var(--ant-color-border)' }}>
+              <Sidebar />
+              <ResizeHandle side="right" dragging={sb.dragging} {...sb.handleProps} />
             </Sider>
-          )}
+            <Content style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--ant-color-bg-layout)', minWidth: 360 }}>
+              <Chat />
+            </Content>
+            {settingsOpen && (
+              <Sider width={set.width} ref={(node) => { set.panelRef.current = node || null; }} style={{ position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineStart: '1px solid var(--ant-color-border)', overflow: 'auto' }}>
+                <ResizeHandle side="left" dragging={set.dragging} {...set.handleProps} />
+                <Settings themeMode={realMode} onThemeChange={setThemeMode} />
+              </Sider>
+            )}
+          </Layout>
         </Layout>
-      </Layout>
+      </AntApp>
     </ConfigProvider>
   );
 }
