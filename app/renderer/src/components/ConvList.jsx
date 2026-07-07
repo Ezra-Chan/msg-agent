@@ -3,16 +3,33 @@ import { Dropdown, App as AntApp } from 'antd';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 
-// 会话行状态点：执行中蓝点脉动 / 已完成绿点静态
-function StatusDot({ running }) {
+// 会话状态派生：内存正在跑(running)优先→执行中；否则看持久化 lastStatus。
+// 残留的 'running'(重启后没收尾)视为中断。
+function deriveState(running, lastStatus) {
+  if (running) return 'running';
+  if (lastStatus === 'needs_input') return 'needs';
+  if (['aborted', 'error', 'route_error', 'dispatch_error', 'running'].includes(lastStatus)) return 'error';
+  return 'done';
+}
+
+const DOT = {
+  running: { color: 'var(--ant-color-primary)', title: '执行中', pulse: true },
+  done: { color: 'var(--ant-color-success)', title: '已完成', pulse: false },
+  needs: { color: 'var(--ant-color-warning)', title: '需要拍板', pulse: true },
+  error: { color: 'var(--ant-color-error)', title: '已中断/出错', pulse: false },
+};
+
+// 会话行状态点：执行中(蓝脉动)/已完成(绿)/需拍板(黄脉动)/中断出错(红)
+function StatusDot({ running, lastStatus }) {
+  const s = DOT[deriveState(running, lastStatus)];
   return (
     <span
-      title={running ? '执行中' : '已完成'}
+      title={s.title}
       style={{
         display: 'inline-block', width: 6, height: 6, borderRadius: '50%', marginRight: 6,
         verticalAlign: 'middle',
-        background: running ? 'var(--ant-color-primary)' : 'var(--ant-color-success)',
-        animation: running ? 'msgPulse 1.1s ease-in-out infinite' : 'none',
+        background: s.color,
+        animation: s.pulse ? 'msgPulse 1.1s ease-in-out infinite' : 'none',
       }}
     />
   );
@@ -93,7 +110,7 @@ export default function ConvList() {
                   <div style={{ fontSize: 13, fontWeight: 500, marginTop: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={reqName}>{reqName}</div>
                 )}
                 <div style={{ fontSize: 11, color: 'var(--ant-color-text-secondary)', marginTop: 2 }}>
-                  <StatusDot running={running} />{c.msgCount || 0} 条 · {fmtTime(c.updatedAt)}
+                  <StatusDot running={running} lastStatus={c.lastStatus} />{c.msgCount || 0} 条 · {fmtTime(c.updatedAt)}
                 </div>
               </div>
             </Dropdown>
@@ -111,7 +128,7 @@ export default function ConvList() {
                       >
                         <div style={{ fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', paddingRight: 18 }} title={ch.title || ch.projectId}>🤖 {ch.title || ch.projectId}</div>
                         <div style={{ fontSize: 10, color: 'var(--ant-color-text-secondary)', marginTop: 1 }}>
-                          <StatusDot running={chRunning} />{ch.msgCount || 0} 条 · {fmtTime(ch.updatedAt)}
+                          <StatusDot running={chRunning} lastStatus={ch.lastStatus} />{ch.msgCount || 0} 条 · {fmtTime(ch.updatedAt)}
                         </div>
                       </div>
                     </Dropdown>
