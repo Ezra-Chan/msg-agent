@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import { Tag, Button } from 'antd';
 import { mdInline, mdBlock } from '../utils/markdown.js';
 import { useStore } from '../store.js';
@@ -19,6 +19,15 @@ function stageSub(stage, detail = {}) {
   if (stage === 'dispatching') return (detail.resumed ? '续接上次会话 · ' : '') + (detail.isBackup ? '使用 backup 副本' : '');
   if (stage === 'subagent_start') return (detail.resumed ? '续接 · ' : '') + (detail.mode === 'readonly' ? '只读模式' : '写模式');
   return '';
+}
+
+// 剥掉结果正文里的内部标记([[NEEDS_INPUT:...]] 有专门的选项框、[[MEMORY:...]] 已入库)，避免重复显示
+function stripMarkers(text) {
+  return String(text || '')
+    .replace(/\[\[NEEDS_INPUT:[\s\S]*?\]\]/g, '')
+    .replace(/\[\[MEMORY:[\s\S]*?\]\]/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 // 把事件流规约成可渲染的视图模型：有序阶段行 + 活动流 + 任务清单 + 超时预警
@@ -135,33 +144,91 @@ function ResultBody({ msg, setInputValue }) {
     <div style={{ marginTop: 10, borderTop: '1px solid var(--ant-color-border)', paddingTop: 10 }}>
       {badges.length ? <div style={{ marginBottom: 6 }}>{badges}</div> : null}
       <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginBottom: 4 }}>{STATUS_LABEL[status] || status}</div>
-      {questions ? (
-        <div style={{ background: 'var(--ant-color-warning-bg)', border: '1px solid var(--ant-color-warning-border)', borderRadius: 8, padding: '8px 12px', marginBottom: 8 }}>
-          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>🙋 需要你拍板才能继续</div>
-          <ol style={{ margin: '4px 0', paddingLeft: 20 }}>
-            {questions.map((q, i) => {
-              const text = typeof q === 'string' ? q : (q.text || '');
-              const options = (typeof q === 'object' && Array.isArray(q.options)) ? q.options : [];
-              return (
-                <li key={i} style={{ fontSize: 13, marginBottom: 4 }}>
-                  <span dangerouslySetInnerHTML={{ __html: mdInline(text) }} />
-                  {options.length ? (
-                    <div style={{ marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {options.map((o, j) => <Button key={j} size="small" onClick={() => setInputValue(o, true)}>{o}</Button>)}
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ol>
-          <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>点选项一键回复，或在下方输入框自由补充后重新发送。</div>
-        </div>
-      ) : null}
       {d.taskDescription ? <div style={{ fontSize: 13, marginBottom: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.taskDescription) }} /> : null}
       {d.relatedNote ? <div style={{ color: 'var(--ant-color-warning)', fontSize: 12 }}>🔗 <span dangerouslySetInnerHTML={{ __html: mdInline(d.relatedNote) }} /></div> : null}
       {d.reason && (status === 'routed_only' || status === 'no_match' || status === 'low_confidence') ? <div style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 12, marginTop: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.reason) }} /> : null}
-      {msg.result ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(msg.result) }} onClick={onMdClick} /> : null}
+      {msg.result ? (() => { const body = stripMarkers(msg.result); return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} onClick={onMdClick} /> : null; })() : null}
       {msg.reason && (status === 'route_error' || status === 'dispatch_error' || status === 'aborted') ? <div style={{ color: 'var(--ant-color-warning)', marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdInline(msg.reason) }} /> : null}
+      {questions ? <NeedsInput questions={questions} setInputValue={setInputValue} /> : null}
+    </div>
+  );
+}
+
+// needs_input 多问题选择：每题选一个，全部选完出现「提交」按钮，点了才一起发送。
+function NeedsInput({ questions, setInputValue }) {
+  const [picks, setPicks] = useState({});   // 问题idx -> 选中项的 label
+
+  // 归一化选项：兼容旧数据(纯字符串)与新结构 {label,desc,recommended}
+  const normOptions = (q) => {
+    if (typeof q !== 'object' || !Array.isArray(q.options)) return [];
+    return q.options.map((o) => (typeof o === 'string' ? { label: o, desc: '', recommended: false } : o));
+  };
+  const withOptions = questions.filter((q) => normOptions(q).length);
+  const allPicked = withOptions.length > 0 && questions.every((q, i) => !normOptions(q).length || picks[i] != null);
+
+  function submit() {
+    // 单个带选项的问题：直接发选中项；多个问题：拼成「问题：答案」多行
+    const answered = questions.map((q, i) => ({ q, pick: picks[i] })).filter((x) => x.pick != null);
+    const text = (answered.length === 1 && withOptions.length === 1)
+      ? answered[0].pick
+      : answered.map(({ q, pick }) => `${(typeof q === 'string' ? q : q.text || '').trim()}：${pick}`).join('\n');
+    setInputValue(text, true);
+  }
+
+  return (
+    <div style={{ background: 'var(--ant-color-warning-bg)', border: '1px solid var(--ant-color-warning-border)', borderRadius: 8, padding: '10px 12px', marginBottom: 8 }}>
+      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>🙋 需要你拍板才能继续</div>
+      {questions.map((q, i) => {
+        const text = typeof q === 'string' ? q : (q.text || '');
+        const options = normOptions(q);
+        return (
+          <div key={i} style={{ marginBottom: 10 }}>
+            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 6 }}>
+              {withOptions.length > 1 ? `${i + 1}. ` : ''}<span dangerouslySetInnerHTML={{ __html: mdInline(text) }} />
+            </div>
+            {options.length ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {options.map((o, j) => {
+                  const active = picks[i] === o.label;
+                  return (
+                    <div key={j} onClick={() => setPicks((p) => ({ ...p, [i]: o.label }))}
+                      style={{
+                        display: 'flex', alignItems: 'flex-start', gap: 9, cursor: 'pointer',
+                        border: `1px solid ${active ? 'var(--ant-color-primary)' : 'var(--ant-color-border)'}`,
+                        background: active ? 'var(--ant-color-primary-bg)' : 'var(--ant-color-bg-container)',
+                        borderRadius: 8, padding: '7px 10px', transition: 'border-color .15s, background .15s',
+                      }}>
+                      <span style={{
+                        width: 14, height: 14, borderRadius: '50%', marginTop: 2, flex: '0 0 auto', boxSizing: 'border-box',
+                        border: `2px solid ${active ? 'var(--ant-color-primary)' : 'var(--ant-color-border)'}`,
+                        background: active ? 'var(--ant-color-primary)' : 'transparent',
+                        boxShadow: active ? 'inset 0 0 0 2px var(--ant-color-bg-container)' : 'none',
+                      }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: active ? 600 : 500, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {o.label}
+                          {o.recommended ? <Tag color="green" style={{ marginInlineEnd: 0, fontSize: 11, lineHeight: '16px', padding: '0 5px' }}>推荐</Tag> : null}
+                        </div>
+                        {o.desc ? <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginTop: 2, lineHeight: 1.5 }}>{o.desc}</div> : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {withOptions.length ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
+          <Button type="primary" size="small" disabled={!allPicked} onClick={submit}>提交</Button>
+          <span style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
+            {allPicked ? '点提交发送所选，或在下方输入框自由补充' : `请选择${withOptions.length > 1 ? '每个问题的' : ''}选项`}
+          </span>
+        </div>
+      ) : (
+        <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>在下方输入框回复后重新发送。</div>
+      )}
     </div>
   );
 }
