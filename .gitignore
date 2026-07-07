@@ -4,6 +4,7 @@ outputs/
 .watch.lock
 config.json
 dist-app/
+app/renderer/dist/
 memory/
 conversations/
 attachments/

@@ -1,0 +1,173 @@
+import React, { useRef, useEffect } from 'react';
+import { Tag, Button } from 'antd';
+import { mdInline, mdBlock } from '../utils/markdown.js';
+import { useStore } from '../store.js';
+
+const STAGE_LABEL = {
+  routing: '路由中：判断该交给哪个项目', routed: '已路由', queued: '排队等待工作区',
+  preparing: '准备工作区', dispatching: '调度到工作目录', subagent_start: 'subAgent 执行中',
+  executed: '完成', needs_input: '需要拍板', aborted: '已打断', error: '出错',
+};
+const STATUS_LABEL = {
+  routed_only: '已路由（未执行）', no_match: '未匹配到项目', low_confidence: '置信度过低，已停止',
+  scaffold: '识别为新建应用', skipped_write: '写操作已跳过（交人工确认）', needs_input: '🙋 需要你拍板',
+  executed: '已完成', aborted: '⏹ 已打断', route_error: '路由失败', dispatch_error: '执行失败', running: '执行中…',
+};
+
+function stageSub(stage, detail = {}) {
+  if (stage === 'routed') return `${detail.projectId || (detail.scaffold ? '新建应用' : '未匹配')} · ${detail.taskType || ''} · 置信度 ${detail.confidence ?? '-'}`;
+  if (stage === 'dispatching') return (detail.resumed ? '续接上次会话 · ' : '') + (detail.isBackup ? '使用 backup 副本' : '');
+  if (stage === 'subagent_start') return (detail.resumed ? '续接 · ' : '') + (detail.mode === 'readonly' ? '只读模式' : '写模式');
+  return '';
+}
+
+// 把事件流规约成可渲染的视图模型：有序阶段行 + 活动流 + 任务清单 + 超时预警
+function reduceEvents(events) {
+  const stages = [];   // {key,label,sub,state}
+  const stageIndex = {};
+  const activity = [];   // {kind,label}
+  let todos = null;    // {items,done}
+  let warn = null;
+  const upsert = (key, label, sub, state) => {
+    if (stageIndex[key] == null) { stageIndex[key] = stages.length; stages.push({ key, label, sub, state }); }
+    else { const r = stages[stageIndex[key]]; r.label = label; if (sub) r.sub = sub; r.state = state; }
+  };
+  const markPrevDone = (exceptKey) => stages.forEach((r) => { if (r.key !== exceptKey && r.state !== 'err') r.state = 'done'; });
+
+  for (const { stage, detail = {} } of events) {
+    if (stage === 'activity') {
+      markPrevDone('activity');
+      const label = detail.label || '';
+      if (activity.length && activity[activity.length - 1].label === label) continue;
+      activity.push({ kind: detail.kind || 'tool', label });
+      continue;
+    }
+    if (stage === 'warn') { warn = detail.text || '接近超时上限，仍在执行中…'; continue; }
+    if (stage === 'todos') {
+      const items = detail.items || [];
+      if (items.length) todos = { items, done: items.filter((i) => i.status === 'completed').length };
+      continue;
+    }
+    if (stage === 'preparing') { markPrevDone('preparing'); upsert('preparing', STAGE_LABEL.preparing, detail.step || '', 'active'); continue; }
+    if (stage === 'error') { upsert('error', '出错', detail.reason || '', 'err'); continue; }
+    if (stage === 'aborted') { upsert('aborted', STAGE_LABEL.aborted, '', 'err'); continue; }
+    markPrevDone(stage);
+    upsert(stage, STAGE_LABEL[stage] || stage, stageSub(stage, detail), 'active');
+  }
+  return { stages, activity, todos, warn };
+}
+
+const DOT = { done: '#10B981', active: '#3B82F6', err: '#EF4444' };
+const TODO_ICON = { completed: '✅', in_progress: '🔄', pending: '⬜' };
+
+// 实时进度卡片(消费 liveProgress 事件流) + 最终结果卡片(消费持久化 agent 消息)
+export default function TaskCard({ live, msg }) {
+  const setInputValue = useStore((s) => s.setInputValue);
+  const actRef = useRef(null);
+  // 结果来源：live 结束前无结果；持久化 msg 有 status/result
+  const done = msg && msg.status && msg.status !== 'running';
+
+  // live 用实时事件流；历史用持久化的 stages(结构一致，含 activity)。统一走 reduceEvents 还原。
+  const source = live ? live.events : (msg && msg.stages) || [];
+  const { stages, activity, todos, warn } = reduceEvents(source);
+  // 历史(非 live)任务已结束：把仍是 active 的阶段收尾为 done
+  const showStages = live ? stages : stages.map((r) => r.state === 'active' ? { ...r, state: 'done' } : r);
+
+  // 新 activity 到达时自动滚到底(实时看最新)
+  useEffect(() => { const el = actRef.current; if (el) el.scrollTop = el.scrollHeight; }, [activity.length]);
+
+  return (
+    <div style={{ background: 'var(--ant-color-bg-container)', border: '1px solid var(--ant-color-border)', borderRadius: 10, padding: '12px 14px', marginBottom: 12, maxWidth: 760 }}>
+      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>任务处理{live && live.source === 'inbox' ? <Tag style={{ marginLeft: 6 }}>📥 inbox</Tag> : ''}</div>
+      {showStages.map((r) => (
+        <div key={r.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '3px 0', opacity: r.state === 'done' ? 0.6 : 1 }}>
+          <span style={{ width: 8, height: 8, borderRadius: '50%', background: DOT[r.state] || '#999', marginTop: 5, flex: '0 0 auto' }} />
+          <div style={{ fontSize: 13 }}><b>{r.label}</b>{r.sub ? <span style={{ color: 'var(--ant-color-text-tertiary)', marginLeft: 6 }}>{r.sub}</span> : null}</div>
+        </div>
+      ))}
+
+      {todos ? (
+        <div style={{ marginTop: 8, padding: '8px 10px', background: 'var(--ant-color-fill-quaternary)', borderRadius: 8 }}>
+          <div style={{ fontSize: 12, marginBottom: 4 }}>📋 任务清单 <b>{todos.done}/{todos.items.length}</b></div>
+          {todos.items.map((it, i) => (
+            <div key={i} style={{ fontSize: 12, padding: '2px 0', opacity: it.status === 'completed' ? 0.6 : 1 }}>
+              <span style={{ marginRight: 6 }}>{TODO_ICON[it.status || 'pending']}</span>{it.subject || ''}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {activity.length ? (
+        <div style={{ marginTop: 8, borderTop: '1px dashed var(--ant-color-border)', paddingTop: 6 }}>
+          <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', marginBottom: 4 }}>执行明细 · {activity.length} 步</div>
+          <div ref={actRef} style={{ maxHeight: 180, overflowY: 'auto', paddingRight: 4 }}>
+            {activity.map((a, i) => (
+              <div key={i} style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', padding: '2px 0', display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+                <span style={{ flex: '0 0 auto' }}>{a.kind === 'text' ? '💬' : '🔧'}</span>
+                <span style={{ wordBreak: 'break-word' }}>{a.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {warn ? <div style={{ marginTop: 8, fontSize: 12, color: 'var(--ant-color-warning)' }}>⚠️ {warn}</div> : null}
+
+      {done ? <ResultBody msg={msg} setInputValue={setInputValue} /> : null}
+    </div>
+  );
+}
+
+// 汇总结果 body：badges + 状态 + needs_input 选项 + 结果 markdown
+function ResultBody({ msg, setInputValue }) {
+  const d = msg.decision || {};
+  const status = msg.status;
+  const badges = [];
+  if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
+  if (d.scaffold) badges.push(<Tag key="s">{d.scaffold}</Tag>);
+  if (d.taskType) badges.push(<Tag key="t" color={d.isWrite ? 'orange' : 'blue'}>{d.isWrite ? '写操作' : '只读'}</Tag>);
+  if (msg.isBackup) badges.push(<Tag key="b">backup 副本</Tag>);
+  if (msg.file) badges.push(<Tag key="f" color="geekblue" style={{ cursor: 'pointer' }} onClick={() => window.agent.openFile(msg.file)}>📄 打开归档</Tag>);
+
+  const questions = status === 'needs_input' && Array.isArray(msg.questions) ? msg.questions : null;
+
+  return (
+    <div style={{ marginTop: 10, borderTop: '1px solid var(--ant-color-border)', paddingTop: 10 }}>
+      {badges.length ? <div style={{ marginBottom: 6 }}>{badges}</div> : null}
+      <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginBottom: 4 }}>{STATUS_LABEL[status] || status}</div>
+      {questions ? (
+        <div style={{ background: 'var(--ant-color-warning-bg)', border: '1px solid var(--ant-color-warning-border)', borderRadius: 8, padding: '8px 12px', marginBottom: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>🙋 需要你拍板才能继续</div>
+          <ol style={{ margin: '4px 0', paddingLeft: 20 }}>
+            {questions.map((q, i) => {
+              const text = typeof q === 'string' ? q : (q.text || '');
+              const options = (typeof q === 'object' && Array.isArray(q.options)) ? q.options : [];
+              return (
+                <li key={i} style={{ fontSize: 13, marginBottom: 4 }}>
+                  <span dangerouslySetInnerHTML={{ __html: mdInline(text) }} />
+                  {options.length ? (
+                    <div style={{ marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {options.map((o, j) => <Button key={j} size="small" onClick={() => setInputValue(o, true)}>{o}</Button>)}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+          <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>点选项一键回复，或在下方输入框自由补充后重新发送。</div>
+        </div>
+      ) : null}
+      {d.taskDescription ? <div style={{ fontSize: 13, marginBottom: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.taskDescription) }} /> : null}
+      {d.relatedNote ? <div style={{ color: 'var(--ant-color-warning)', fontSize: 12 }}>🔗 <span dangerouslySetInnerHTML={{ __html: mdInline(d.relatedNote) }} /></div> : null}
+      {d.reason && (status === 'routed_only' || status === 'no_match' || status === 'low_confidence') ? <div style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 12, marginTop: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.reason) }} /> : null}
+      {msg.result ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(msg.result) }} onClick={onMdClick} /> : null}
+      {msg.reason && (status === 'route_error' || status === 'dispatch_error' || status === 'aborted') ? <div style={{ color: 'var(--ant-color-warning)', marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdInline(msg.reason) }} /> : null}
+    </div>
+  );
+}
+
+// markdown 里的外链点击 → 系统浏览器打开(事件委托)
+function onMdClick(e) {
+  const a = e.target.closest('a.md-link');
+  if (a && a.dataset.href) { e.preventDefault(); window.agent.openExternal(a.dataset.href); }
+}
