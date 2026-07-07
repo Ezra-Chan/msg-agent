@@ -88,7 +88,7 @@ export const useStore = create((set, get) => ({
   }),
 
   // 任务开始：建一条实时快照
-  startLive: (id, snap) => set((s) => ({ liveProgress: { ...s.liveProgress, [id]: { ...snap, events: [] } } })),
+  startLive: (id, snap) => set((s) => ({ liveProgress: { ...s.liveProgress, [id]: { ...snap, events: [], startedAt: Date.now() } } })),
   // 累积一个阶段事件到快照(即使当前不在该会话视图，切回来才能重建完整进度)
   pushLiveEvent: (id, stage, detail) => set((s) => {
     const lp = s.liveProgress[id];

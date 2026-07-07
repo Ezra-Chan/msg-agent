@@ -38,6 +38,7 @@ function reduceEvents(events) {
   const activity = [];   // {kind,label}
   let todos = null;    // {items,done}
   let warn = null;
+  let liveTokens = 0;  // 实时 token(取最新一轮 usage 事件的值)
   const upsert = (key, label, sub, state) => {
     if (stageIndex[key] == null) { stageIndex[key] = stages.length; stages.push({ key, label, sub, state }); }
     else { const r = stages[stageIndex[key]]; r.label = label; if (sub) r.sub = sub; r.state = state; }
@@ -45,6 +46,7 @@ function reduceEvents(events) {
   const markPrevDone = (exceptKey) => stages.forEach((r) => { if (r.key !== exceptKey && r.state !== 'err') r.state = 'done'; });
 
   for (const { stage, detail = {} } of events) {
+    if (stage === 'usage') { if (detail.tokensUsed) liveTokens = detail.tokensUsed; continue; }
     if (stage === 'activity') {
       markPrevDone('activity');
       const label = detail.label || '';
@@ -64,7 +66,7 @@ function reduceEvents(events) {
     markPrevDone(stage);
     upsert(stage, STAGE_LABEL[stage] || stage, stageSub(stage, detail), 'active');
   }
-  return { stages, activity, todos, warn };
+  return { stages, activity, todos, warn, liveTokens };
 }
 
 const DOT = { done: '#10B981', active: '#3B82F6', err: '#EF4444' };
@@ -74,21 +76,40 @@ const TODO_ICON = { completed: '✅', in_progress: '🔄', pending: '⬜' };
 export default function TaskCard({ live, msg }) {
   const setInputValue = useStore((s) => s.setInputValue);
   const actRef = useRef(null);
+  const [nowTick, setNowTick] = useState(0);   // 驱动实时耗时刷新
   // 结果来源：live 结束前无结果；持久化 msg 有 status/result
   const done = msg && msg.status && msg.status !== 'running';
 
   // live 用实时事件流；历史用持久化的 stages(结构一致，含 activity)。统一走 reduceEvents 还原。
   const source = live ? live.events : (msg && msg.stages) || [];
-  const { stages, activity, todos, warn } = reduceEvents(source);
+  const { stages, activity, todos, warn, liveTokens } = reduceEvents(source);
   // 历史(非 live)任务已结束：把仍是 active 的阶段收尾为 done
   const showStages = live ? stages : stages.map((r) => r.state === 'active' ? { ...r, state: 'done' } : r);
+
+  // 执行中每秒刷新耗时
+  useEffect(() => {
+    if (!live || !live.startedAt) return;
+    const t = setInterval(() => setNowTick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [live && live.startedAt]);
 
   // 新 activity 到达时自动滚到底(实时看最新)
   useEffect(() => { const el = actRef.current; if (el) el.scrollTop = el.scrollHeight; }, [activity.length]);
 
+  // 实时统计(执行中显示在标题右侧)
+  const liveElapsed = live && live.startedAt ? Date.now() - live.startedAt : 0;
+
   return (
     <div style={{ background: 'var(--ant-color-bg-container)', border: '1px solid var(--ant-color-border)', borderRadius: 10, padding: '12px 14px', marginBottom: 12, maxWidth: 760 }}>
-      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>任务处理{live && live.source === 'inbox' ? <Tag style={{ marginLeft: 6 }}>📥 inbox</Tag> : ''}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+        <span style={{ fontWeight: 600, fontSize: 13 }}>任务处理</span>
+        {live && live.source === 'inbox' ? <Tag style={{ margin: 0 }}>📥 inbox</Tag> : null}
+        {live ? (
+          <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--ant-color-text-tertiary)', fontVariantNumeric: 'tabular-nums' }}>
+            ⏱ {fmtDuration(liveElapsed)}{liveTokens ? ` · ⚡ ${fmtTokens(liveTokens)}` : ''}
+          </span>
+        ) : null}
+      </div>
       {showStages.map((r) => (
         <div key={r.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '3px 0', opacity: r.state === 'done' ? 0.6 : 1 }}>
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: DOT[r.state] || '#999', marginTop: 5, flex: '0 0 auto' }} />

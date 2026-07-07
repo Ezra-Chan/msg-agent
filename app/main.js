@@ -216,7 +216,7 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     onStage: (stage, detail) => {
       // warn 是纯瞬时预警(临近超时)，todos 每次全量重推(实时展示即可)，这两类不持久化避免污染历史；
       // activity(subAgent 工具调用/说话)逐条持久化，任务结束/重启后仍可完整回放。
-      if (stage !== 'warn' && stage !== 'todos') store.appendStage(convId, agentMsg.id, stage, detail);
+      if (stage !== 'warn' && stage !== 'todos' && stage !== 'usage') store.appendStage(convId, agentMsg.id, stage, detail);
       send('task:stage', { id, stage, detail });
       // 父会话正常路由：确定要执行(dispatching)时就先把 subAgent 子节点挂到树上，
       // 不必等整轮跑完(结束时 ensureChild 幂等，会用真实 sessionId 更新同一节点)。
