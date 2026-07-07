@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Tag, Button } from 'antd';
+import { Tag, Button, Tooltip } from 'antd';
 import { mdInline, mdBlock } from '../utils/markdown.js';
+import { fmtDuration, fmtTokens } from '../utils/format.js';
 import { useStore } from '../store.js';
 
 const STAGE_LABEL = {
@@ -137,6 +138,24 @@ function ResultBody({ msg, setInputValue }) {
   if (d.taskType) badges.push(<Tag key="t" color={d.isWrite ? 'orange' : 'blue'}>{d.isWrite ? '写操作' : '只读'}</Tag>);
   if (msg.isBackup) badges.push(<Tag key="b">backup 副本</Tag>);
   if (msg.file) badges.push(<Tag key="f" color="geekblue" style={{ cursor: 'pointer' }} onClick={() => window.agent.openFile(msg.file)}>📄 打开归档</Tag>);
+  if (msg.durationMs) badges.push(<Tag key="dur" bordered={false} style={{ background: 'var(--ant-color-fill-tertiary)' }}>⏱ {fmtDuration(msg.durationMs)}</Tag>);
+  if (msg.tokensUsed) {
+    const bd = msg.tokenBreakdown;
+    const tip = bd ? (
+      <div style={{ fontSize: 12, lineHeight: 1.7 }}>
+        <div>输入 {fmtTokens(bd.input)}</div>
+        <div>输出 {fmtTokens(bd.output)}</div>
+        <div>新建缓存 {fmtTokens(bd.cacheCreate)}</div>
+        <div>读取缓存 {fmtTokens(bd.cacheRead)}</div>
+        <div style={{ marginTop: 3, opacity: 0.7 }}>缓存为系统提示+工具定义等框架开销</div>
+      </div>
+    ) : '本次处理的总 token';
+    badges.push(
+      <Tooltip key="tok" title={tip}>
+        <Tag bordered={false} style={{ background: 'var(--ant-color-fill-tertiary)', cursor: 'help' }}>⚡ {fmtTokens(msg.tokensUsed)} tokens</Tag>
+      </Tooltip>
+    );
+  }
 
   const questions = status === 'needs_input' && Array.isArray(msg.questions) ? msg.questions : null;
 

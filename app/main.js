@@ -241,6 +241,9 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     questions: r.questions || null,
     file: r.file || null,
     isBackup: r.isBackup || false,
+    durationMs: r.durationMs || null,
+    tokensUsed: r.tokensUsed || null,
+    tokenBreakdown: r.tokenBreakdown || null,
     decision: r.decision ? {
       projectId: r.decision.projectId,
       scaffold: r.decision.scaffold || null,
@@ -311,7 +314,7 @@ async function handleMessage(message, source, convId, attachmentPaths) {
   }
 
   const ctxConv = ctxTargetConvId ? store.getConversation(ctxTargetConvId) : null;
-  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null,
+  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null,
     ctxConvId: ctxTargetConvId || null,
     contextTokens: ctxConv ? (ctxConv.contextTokens || 0) : 0,
     contextWindow: ctxConv ? (ctxConv.contextWindow || 200000) : 200000,
@@ -466,10 +469,11 @@ app.whenReady().then(() => {
   createWindow();
   syncInboxWatch();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
-  // 启动后延迟清理旧归档(保留最近 30 天且最多 500 个)，非阻塞
+  // 启动后延迟清理旧归档(保留天数/个数可在设置里配)，非阻塞
   setTimeout(() => {
     try {
-      const n = require('../lib/results').cleanupOutputs({ maxAgeDays: 30, maxCount: 500 });
+      const c = loadConfig();
+      const n = require('../lib/results').cleanupOutputs({ maxAgeDays: c.outputsRetainDays, maxCount: c.outputsMaxCount });
       if (n > 0) console.log(`[cleanup] 清理了 ${n} 个旧归档`);
     } catch (e) {}
   }, 5000);

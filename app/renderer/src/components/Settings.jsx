@@ -97,6 +97,16 @@ function GeneralSettings({ themeMode, onThemeChange }) {
         <Switch checked={!!cfg.bypass} onChange={(v) => patchCfg({ bypass: v })} />
       </Flex>
 
+      <Field label="归档清理" hint="任务归档(outputs)自动清理阈值，启动时执行；两个上限谁先命中删谁">
+        <Flex align="center" gap={8} wrap>
+          <span style={{ fontSize: 13 }}>保留</span>
+          <InputNumber size="small" min={1} max={3650} value={cfg.outputsRetainDays ?? 30} onChange={(v) => v && patchCfg({ outputsRetainDays: v })} style={{ width: 70 }} />
+          <span style={{ fontSize: 13 }}>天，最多</span>
+          <InputNumber size="small" min={10} max={100000} value={cfg.outputsMaxCount ?? 500} onChange={(v) => v && patchCfg({ outputsMaxCount: v })} style={{ width: 90 }} />
+          <span style={{ fontSize: 13 }}>个</span>
+        </Flex>
+      </Field>
+
       <Field label="版本与更新" hint={`当前版本 ${ver}`}>
         <Flex gap={8} wrap>
           <Button size="small" loading={checking} onClick={checkUpdate}>检查更新</Button>

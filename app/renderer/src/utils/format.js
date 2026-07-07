@@ -14,3 +14,20 @@ export function fmtSize(bytes) {
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
   return (bytes / 1024 / 1024).toFixed(2) + ' MB';
 }
+
+// 毫秒 → "3.2s" / "1分5秒"
+export function fmtDuration(ms) {
+  if (!ms || ms < 0) return '0s';
+  const s = ms / 1000;
+  if (s < 60) return s.toFixed(s < 10 ? 1 : 0) + 's';
+  const m = Math.floor(s / 60);
+  const rest = Math.round(s % 60);
+  return `${m}分${rest}秒`;
+}
+
+// token 数 → "1.2k" / "980"
+export function fmtTokens(n) {
+  if (!n) return '0';
+  if (n < 1000) return String(n);
+  return (n / 1000).toFixed(n < 100000 ? 1 : 0) + 'k';
+}
