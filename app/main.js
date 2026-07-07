@@ -466,6 +466,13 @@ app.whenReady().then(() => {
   createWindow();
   syncInboxWatch();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  // 启动后延迟清理旧归档(保留最近 30 天且最多 500 个)，非阻塞
+  setTimeout(() => {
+    try {
+      const n = require('../lib/results').cleanupOutputs({ maxAgeDays: 30, maxCount: 500 });
+      if (n > 0) console.log(`[cleanup] 清理了 ${n} 个旧归档`);
+    } catch (e) {}
+  }, 5000);
   // 启动后延迟自动检测更新（非阻塞，失败静默）
   setTimeout(async () => {
     try {
