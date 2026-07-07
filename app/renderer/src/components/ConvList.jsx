@@ -13,25 +13,24 @@ function deriveState(running, lastStatus) {
 }
 
 const DOT = {
-  running: { color: 'var(--ant-color-primary)', title: '执行中', pulse: true },
-  done: { color: 'var(--ant-color-success)', title: '已完成', pulse: false },
-  needs: { color: 'var(--ant-color-warning)', title: '需要拍板', pulse: true },
-  error: { color: 'var(--ant-color-error)', title: '已中断/出错', pulse: false },
+  running: { color: 'var(--ant-color-primary)', label: '执行中', pulse: true },
+  done: { color: 'var(--ant-color-success)', label: '已完成', pulse: false },
+  needs: { color: 'var(--ant-color-warning)', label: '需拍板', pulse: true },
+  error: { color: 'var(--ant-color-error)', label: '已中断', pulse: false },
 };
 
-// 会话行状态点：执行中(蓝脉动)/已完成(绿)/需拍板(黄脉动)/中断出错(红)
+// 会话行状态标记：彩色圆点 + 简短文字(执行中/已完成/需拍板/已中断)，四态区分。
 function StatusDot({ running, lastStatus }) {
   const s = DOT[deriveState(running, lastStatus)];
   return (
-    <span
-      title={s.title}
-      style={{
-        display: 'inline-block', width: 6, height: 6, borderRadius: '50%', marginRight: 6,
-        verticalAlign: 'middle',
+    <span title={s.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginRight: 8, verticalAlign: 'middle' }}>
+      <span style={{
+        display: 'inline-block', width: 7, height: 7, borderRadius: '50%', flex: '0 0 auto',
         background: s.color,
         animation: s.pulse ? 'msgPulse 1.1s ease-in-out infinite' : 'none',
-      }}
-    />
+      }} />
+      <span style={{ fontSize: 11, fontWeight: 600, color: s.color }}>{s.label}</span>
+    </span>
   );
 }
 
@@ -90,6 +89,7 @@ export default function ConvList() {
           <div key={c.id}>
             <Dropdown menu={menuFor(c.id, rawTitle, true, children)} trigger={['contextMenu']}>
               <div
+                className={running ? 'conv-row-running' : undefined}
                 style={{ ...rowBase, ...(isActive ? activeStyle : {}) }}
                 onClick={() => openConv(c.id)}
               >
@@ -103,7 +103,7 @@ export default function ConvList() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, paddingRight: 20, minWidth: 0 }} title={rawTitle}>
                   <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }}>{projName}</span>
                   {c.lastProject && (
-                    <span title={c.lastProject} style={{ fontSize: 10, fontWeight: 500, color: 'var(--ant-color-primary)', background: 'var(--ant-color-primary-bg)', padding: '1px 6px', borderRadius: 8, whiteSpace: 'nowrap', flexShrink: 0, maxWidth: '45%', overflow: 'hidden', textOverflow: 'ellipsis' }}>📁 {c.lastProject}</span>
+                    <span title={c.lastProject} style={{ fontSize: 10, fontWeight: 500, color: 'var(--ant-color-primary)', background: 'var(--ant-color-primary-bg)', padding: '1px 6px', borderRadius: 8, whiteSpace: 'nowrap', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>📁 {c.lastProject}</span>
                   )}
                 </div>
                 {reqName && (
@@ -123,7 +123,8 @@ export default function ConvList() {
                   return (
                     <Dropdown key={ch.id} menu={menuFor(ch.id, ch.title || ch.projectId, false, null)} trigger={['contextMenu']}>
                       <div
-                        style={{ padding: '7px 10px', borderRadius: 7, cursor: 'pointer', marginBottom: 2, borderLeftWidth: 2, borderLeftStyle: 'solid', borderLeftColor: 'transparent', ...(chActive ? activeStyle : {}) }}
+                        className={chRunning ? 'conv-row-running' : undefined}
+                        style={{ position: 'relative', padding: '7px 10px', borderRadius: 7, cursor: 'pointer', marginBottom: 2, borderLeftWidth: 2, borderLeftStyle: 'solid', borderLeftColor: 'transparent', ...(chActive ? activeStyle : {}) }}
                         onClick={() => openConv(ch.id)}
                       >
                         <div style={{ fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', paddingRight: 18 }} title={ch.title || ch.projectId}>🤖 {ch.title || ch.projectId}</div>

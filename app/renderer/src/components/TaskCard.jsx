@@ -142,7 +142,7 @@ function ResultBody({ msg, setInputValue }) {
 
   return (
     <div style={{ marginTop: 10, borderTop: '1px solid var(--ant-color-border)', paddingTop: 10 }}>
-      {badges.length ? <div style={{ marginBottom: 6 }}>{badges}</div> : null}
+      {badges.length ? <div style={{ marginBottom: 6, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>{badges}</div> : null}
       <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginBottom: 4 }}>{STATUS_LABEL[status] || status}</div>
       {d.taskDescription ? <div style={{ fontSize: 13, marginBottom: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.taskDescription) }} /> : null}
       {d.relatedNote ? <div style={{ color: 'var(--ant-color-warning)', fontSize: 12 }}>🔗 <span dangerouslySetInnerHTML={{ __html: mdInline(d.relatedNote) }} /></div> : null}
@@ -193,24 +193,24 @@ function NeedsInput({ questions, setInputValue }) {
                   return (
                     <div key={j} onClick={() => setPicks((p) => ({ ...p, [i]: o.label }))}
                       style={{
-                        display: 'flex', alignItems: 'flex-start', gap: 9, cursor: 'pointer',
+                        cursor: 'pointer',
                         border: `1px solid ${active ? 'var(--ant-color-primary)' : 'var(--ant-color-border)'}`,
                         background: active ? 'var(--ant-color-primary-bg)' : 'var(--ant-color-bg-container)',
-                        borderRadius: 8, padding: '7px 10px', transition: 'border-color .15s, background .15s',
+                        borderRadius: 8, padding: '8px 10px', transition: 'border-color .15s, background .15s',
                       }}>
-                      <span style={{
-                        width: 14, height: 14, borderRadius: '50%', marginTop: 2, flex: '0 0 auto', boxSizing: 'border-box',
-                        border: `2px solid ${active ? 'var(--ant-color-primary)' : 'var(--ant-color-border)'}`,
-                        background: active ? 'var(--ant-color-primary)' : 'transparent',
-                        boxShadow: active ? 'inset 0 0 0 2px var(--ant-color-bg-container)' : 'none',
-                      }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: active ? 600 : 500, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                        <span style={{
+                          width: 14, height: 14, borderRadius: '50%', flex: '0 0 auto', boxSizing: 'border-box',
+                          border: `2px solid ${active ? 'var(--ant-color-primary)' : 'var(--ant-color-border)'}`,
+                          background: active ? 'var(--ant-color-primary)' : 'transparent',
+                          boxShadow: active ? 'inset 0 0 0 2px var(--ant-color-bg-container)' : 'none',
+                        }} />
+                        <div style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: active ? 600 : 500, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           {o.label}
                           {o.recommended ? <Tag color="green" style={{ marginInlineEnd: 0, fontSize: 11, lineHeight: '16px', padding: '0 5px' }}>推荐</Tag> : null}
                         </div>
-                        {o.desc ? <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginTop: 2, lineHeight: 1.5 }}>{o.desc}</div> : null}
                       </div>
+                      {o.desc ? <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginTop: 3, marginLeft: 23, lineHeight: 1.5 }}>{o.desc}</div> : null}
                     </div>
                   );
                 })}

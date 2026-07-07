@@ -62,7 +62,12 @@ export default function App() {
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(realMode), cssVar: true, hashed: false }}>
       <AntApp>
-        <style>{`@keyframes msgPulse{0%,100%{opacity:1}50%{opacity:.35}}`}</style>
+        <style>{`
+          @keyframes msgPulse{0%,100%{opacity:1}50%{opacity:.3}}
+          @keyframes msgRowGlow{0%,100%{background:transparent}50%{background:var(--ant-color-primary-bg)}}
+          .conv-row-running{animation:msgRowGlow 1.6s ease-in-out infinite}
+          .conv-row-running::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--ant-color-primary);animation:msgPulse 1.6s ease-in-out infinite}
+        `}</style>
         <Layout style={{ height: '100vh' }}>
           <AntHeader style={{ display: 'flex', alignItems: 'center', padding: '0 16px', height: 48, lineHeight: '48px', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
             <Header onToggleSettings={() => setSettingsOpen((v) => !v)} settingsOpen={settingsOpen} />
