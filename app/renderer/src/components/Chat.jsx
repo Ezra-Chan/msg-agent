@@ -1,10 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { Empty, Input, Button, Flex, Tag } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, ArrowLeftOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
-import { mdInline } from '../utils/markdown.js';
 
 // 用户消息气泡
 function UserMsg({ text, attachments }) {
@@ -28,16 +27,15 @@ export default function Chat() {
   const sendTick = useStore((s) => s.sendTick);
   const pendingAttachments = useStore((s) => s.pendingAttachments);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
+  const backToInbox = useStore((s) => s.backToInbox);
   const scrollRef = useRef(null);
 
-  // 本会话相关的运行中任务(切回来重建进度卡片用)
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
   const liveMsgIds = new Set(liveIds.map((tid) => liveProgress[tid].msgId));
   const running = currentConvId && runningByConv[currentConvId];
 
   const messages = (conv && conv.messages) || [];
 
-  // 有新内容时滚到底
   useEffect(() => { const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; }, [conv, liveProgress]);
 
   async function doSend() {
@@ -54,7 +52,6 @@ export default function Chat() {
     } catch (e) { useStore.getState().setConvRunning(cid, null); }
   }
 
-  // 选项一键回复：setInputValue(v,true) 递增 sendTick，这里响应发送
   useEffect(() => { if (sendTick > 0) doSend(); /* eslint-disable-next-line */ }, [sendTick]);
 
   async function pickFiles() {
@@ -62,17 +59,24 @@ export default function Chat() {
     if (picked && picked.length) setPendingAttachments([...pendingAttachments, ...picked]);
   }
 
-  const isEmpty = !messages.length && !conv?.parentId && !conv?.selfDev && !liveIds.length;
+  const isEmpty = !messages.length && !conv?.selfDev && !liveIds.length;
+  const composerPlaceholder = conv?.selfDev
+    ? '说需求改 msg-agent 自身…'
+    : (conv && messages.length ? '继续追问（自动接着这个项目对话）…' : '输入消息，回车发送…');
 
   return (
     <Flex vertical style={{ height: '100%' }}>
       <div ref={scrollRef} style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
+        {conv && !conv.selfDev ? (
+          <div style={{ marginBottom: 12 }}>
+            <Button type="text" size="small" icon={<ArrowLeftOutlined />} onClick={backToInbox} style={{ paddingLeft: 0, color: 'var(--ant-color-text-secondary)' }}>返回收件箱</Button>
+          </div>
+        ) : null}
         {conv?.selfDev ? <Banner html="🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。" /> : null}
-        {conv?.parentId ? <Banner html={`🤖 正在直连 <b>${mdInline(conv.projectId || '')}</b> 的 subAgent（继续上次会话，发消息直接跟它对话，跳过路由）`} /> : null}
 
         {isEmpty ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={<>说点什么，比如"观星台首页打不开"、"有数报表导出坏了"<br />我会判断该去哪个项目、干什么活，并拉起 subAgent 执行。</>}
+            description={<>把要处理的东西丢进来，比如"观星台首页打不开"、"有数报表导出坏了"<br />我会判断该去哪个项目、干什么活，并拉起 subAgent 执行。</>}
             style={{ marginTop: '18vh' }} />
         ) : null}
 
@@ -100,7 +104,7 @@ export default function Chat() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             autoSize={{ minRows: 1, maxRows: 8 }}
-            placeholder="输入消息，回车发送…"
+            placeholder={composerPlaceholder}
             style={{ flex: 1, minWidth: 0 }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSend(); } }}
           />

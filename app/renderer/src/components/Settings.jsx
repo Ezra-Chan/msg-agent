@@ -67,12 +67,12 @@ function GeneralSettings({ themeMode, onThemeChange }) {
   return (
     <Flex vertical gap={18} style={{ paddingTop: 4 }}>
       <Field label="外观">
-        <Segmented value={themeMode} onChange={onThemeChange}
+        <Segmented block value={themeMode} onChange={onThemeChange}
           options={[{ label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'auto' }]} />
       </Field>
 
       <Field label="执行模式" hint={MODE_HINT[cfg.execMode]}>
-        <Segmented value={cfg.execMode} onChange={(v) => patchCfg({ execMode: v })}
+        <Segmented block value={cfg.execMode} onChange={(v) => patchCfg({ execMode: v })}
           options={[{ label: '只路由', value: 'dryRun' }, { label: '只读执行', value: 'readonly' }, { label: '含写操作', value: 'full' }]} />
       </Field>
 
@@ -128,7 +128,7 @@ export default function Settings({ themeMode, onThemeChange }) {
         className="settings-tabs"
         style={{ flex: 1, minHeight: 0 }}
         items={[
-          { key: 'general', label: '通用', children: <div style={{ height: '100%', overflow: 'auto' }}><GeneralSettings themeMode={themeMode} onThemeChange={onThemeChange} /></div> },
+          { key: 'general', label: '通用', children: <div style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden' }}><GeneralSettings themeMode={themeMode} onThemeChange={onThemeChange} /></div> },
           { key: 'projects', label: '项目', children: <ProjectSettings /> },
         ]}
       />

@@ -142,6 +142,10 @@ export default function TaskCard({ live, msg }) {
         </div>
       ) : null}
 
+      {live && live.liveText ? (
+        <div className="md-body" style={{ marginTop: 10, borderTop: '1px dashed var(--ant-color-border)', paddingTop: 8 }} dangerouslySetInnerHTML={{ __html: mdBlock(live.liveText) }} onClick={onMdClick} />
+      ) : null}
+
       {warn ? <div style={{ marginTop: 8, fontSize: 12, color: 'var(--ant-color-warning)' }}>⚠️ {warn}</div> : null}
 
       {done ? <ResultBody msg={msg} setInputValue={setInputValue} /> : null}

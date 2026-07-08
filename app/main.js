@@ -106,64 +106,55 @@ function projectLabel(projectId) {
   } catch (e) { return projectId; }
 }
 
-// 处理一条消息：路由 → (按会话)续接执行 → 存储 → 阶段事件实时推给渲染进程
+// 处理一条消息：路由 → (粘性)续接执行 → 存储 → 阶段/流式事件实时推给渲染进程。
+// 收件箱模型：一个 conv = 一个收件箱条目(消息串)，无父子。agent turn 自带 projectId/sessionId，
+// 同条目内可跨轮续接不同项目(projectSessions)。
 let msgSeq = 0;
 async function handleMessage(message, source, convId, attachmentPaths) {
   const cfg = loadConfig();
   const { execute, allowWrite } = modeToExecOpts(cfg.execMode);
   const id = `m${++msgSeq}`;
 
-  // 会话：没传 convId(如 inbox)则新建一个对话
+  // 条目：没传 convId(如 inbox)则新建
   let conv = convId ? store.getConversation(convId) : null;
   if (!conv) conv = store.createConversation(source === 'inbox' ? '📥 ' + store.autoTitle(message) : null);
   convId = conv.id;
 
-  // 子节点直连：conv 有 parentId → 跳过路由，直接 --resume 该项目 subAgent
-  const isChild = !!conv.parentId;
-  let directDispatch = null;
-  if (isChild) {
-    const { loadProjects } = require('../lib/router');
-    const project = loadProjects().find((p) => p.id === conv.projectId) || null;
-    // 写权限跟随全局模式：full/bypass 才允许写；否则只读
-    const canWrite = cfg.execMode === 'full';
-    directDispatch = { project, projectId: conv.projectId, taskType: 'chat', isWrite: canWrite };
-  }
-
-  // 元会话(开发 agent 自身)：跳过路由，直连 msg-agent 项目，默认可写(acceptEdits)
   const isSelfDev = !!conv.selfDev;
+  let directDispatch = null;
+
+  // 元条目(开发 agent 自身)：跳过路由，直连 msg-agent，默认可写
   if (isSelfDev) {
     const { loadProjects } = require('../lib/router');
     let project = loadProjects().find((p) => p.id === 'msg-agent') || null;
-    // 兜底：项目注册表里没有 msg-agent(如旧副本未同步)时，用本仓库根目录直接构造
-    if (!project) {
-      project = { id: 'msg-agent', path: CODE_ROOT, selfDev: true, capabilities: ['code', 'query'] };
-    }
+    if (!project) project = { id: 'msg-agent', path: CODE_ROOT, selfDev: true, capabilities: ['code', 'query'] };
     directDispatch = { project, projectId: 'msg-agent', taskType: 'code', isWrite: true };
   }
 
-  // 父会话续发：若上一条已路由到某项目，默认沿用它、直连该项目 subAgent，不再重新路由。
-  // 仅当本条消息明确命中"别的项目"关键词时，才放行走正常路由(下方 else 分支)。
+  // 粘性续接：本条目上一轮已路由到某项目，且本条消息没命中"别的项目"关键词 → 直连该项目、续接其 session。
   let followProjectId = null;
-  if (!isChild && !isSelfDev && conv.lastRoutedProject) {
-    const { loadProjects, matchOtherProject } = require('../lib/router');
-    const hitOther = matchOtherProject(message, conv.lastRoutedProject);
-    if (!hitOther) {
-      const project = loadProjects().find((p) => p.id === conv.lastRoutedProject) || null;
-      if (project) {
-        const canWrite = cfg.execMode === 'full';
-        directDispatch = { project, projectId: conv.lastRoutedProject, taskType: 'chat', isWrite: canWrite };
-        followProjectId = conv.lastRoutedProject;
+  if (!isSelfDev) {
+    const lastProject = lastRoutedOf(conv);
+    if (lastProject) {
+      const { loadProjects, matchOtherProject } = require('../lib/router');
+      const hitOther = matchOtherProject(message, lastProject);
+      if (!hitOther) {
+        const project = loadProjects().find((p) => p.id === lastProject) || null;
+        if (project) {
+          const canWrite = cfg.execMode === 'full';
+          directDispatch = { project, projectId: lastProject, taskType: 'chat', isWrite: canWrite };
+          followProjectId = lastProject;
+        }
       }
     }
   }
 
-  // 合并意图识别：上一条 agent 消息是"是否合并到预发"的 needs_input，且本条回复含确认词 → 带 allowMerge
+  // 合并意图识别：上一 agent turn 是"是否合并预发"的 needs_input 且本条含确认词 → allowMerge
   let allowMerge = false;
   try {
-    const msgs = conv.messages || [];
-    const lastAgent = [...msgs].reverse().find((m) => m.role === 'agent');
+    const lastAgent = [...(conv.messages || [])].reverse().find((m) => m.role === 'agent');
     const askedMerge = lastAgent && lastAgent.status === 'needs_input'
-      && (lastAgent.questions || []).some((q) => /合并|推送|预发|push|pre/i.test(q));
+      && (lastAgent.questions || []).some((q) => /合并|推送|预发|push|pre/i.test(typeof q === 'string' ? q : (q.text || '')));
     const confirmed = /^(是|好|好的|合|合并|确认|推|推送|可以|ok|yes|go)\b|合并|推送|确认/i.test(message.trim());
     if (askedMerge && confirmed) allowMerge = true;
   } catch (e) {}
@@ -173,13 +164,15 @@ async function handleMessage(message, source, convId, attachmentPaths) {
   const attachments = store.copyAttachments(convId, userMsg.id, attachmentPaths || []);
   if (attachments.length) store.updateMessage(convId, userMsg.id, { attachments });
 
-  // 先建一条 agent 占位消息，阶段进度往它身上追加
+  // agent turn 占位(阶段/流式往它身上追加)
   const agentMsg = store.appendMessage(convId, { role: 'agent', text: '', status: 'running', stages: [] });
 
-  send('task:start', { id, convId, msgId: agentMsg.id, message, source, execMode: cfg.execMode, attachments, isChild });
+  send('task:start', { id, convId, msgId: agentMsg.id, message, source, execMode: cfg.execMode, attachments });
 
   const ac = new AbortController();
   running.set(id, ac);
+
+  const followSession = followProjectId ? (store.getProjectSession(convId, followProjectId) || {}) : {};
 
   const r = await processMessage(message, {
     execute,
@@ -188,44 +181,31 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     attachments,
     signal: ac.signal,
     allowMerge,
-    // 合并任务需要写权限执行 checkout/merge/push
-    ...(allowMerge && !isChild && !isSelfDev ? { permissionMode: 'acceptEdits' } : {}),
-    // 元会话：直连 msg-agent、全权限(bypassPermissions,跳过所有拦截)、用本会话存的 session 续接
+    ...(allowMerge && !isSelfDev ? { permissionMode: 'acceptEdits' } : {}),
     ...(isSelfDev ? {
       directDispatch,
       permissionMode: 'bypassPermissions',
       resumeSessionId: conv.sessionId || null,
       lockedWorkdir: conv.workdir || null,
-    } : isChild ? {
-      // 子节点：直连(跳过路由/写确认)，用子节点存的 session+workdir 续接
-      directDispatch,
-      resumeSessionId: conv.sessionId || null,
-      lockedWorkdir: conv.workdir || null,
     } : followProjectId ? {
-      // 父会话续发：沿用上次项目，直连并续接该项目在本会话已存的 session+workdir
       directDispatch,
-      resumeSessionId: (store.getProjectSession(convId, followProjectId) || {}).sessionId || null,
-      lockedWorkdir: (store.getProjectSession(convId, followProjectId) || {}).workdir || null,
+      resumeSessionId: followSession.sessionId || null,
+      lockedWorkdir: followSession.workdir || null,
     } : {
       scheduler: getScheduler(),
-      // 智能续接：路由出项目后，查本对话该项目是否已有 session，有则续接
       resolveResume: (projectId) => store.getProjectSession(convId, projectId),
     }),
-    // 权限模式：仅在写任务且开了 bypass 时覆盖(只读任务仍走 default 白名单)
     ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
     onStage: (stage, detail) => {
-      // warn 是纯瞬时预警(临近超时)，todos 每次全量重推(实时展示即可)，这两类不持久化避免污染历史；
-      // activity(subAgent 工具调用/说话)逐条持久化，任务结束/重启后仍可完整回放。
-      if (stage !== 'warn' && stage !== 'todos' && stage !== 'usage') store.appendStage(convId, agentMsg.id, stage, detail);
-      send('task:stage', { id, stage, detail });
-      // 父会话正常路由：确定要执行(dispatching)时就先把 subAgent 子节点挂到树上，
-      // 不必等整轮跑完(结束时 ensureChild 幂等，会用真实 sessionId 更新同一节点)。
-      if (stage === 'dispatching' && !isChild && !isSelfDev && detail && detail.projectId) {
-        try {
-          store.ensureChild(convId, detail.projectId, { title: projectLabel(detail.projectId) });
-          send('tree:update', {});
-        } catch (e) { /* 提前挂子节点失败不阻断任务 */ }
+      // 段级流式：AI 说的整段实时追加到 agent turn 的 liveText，并下发
+      if (stage === 'text' && detail && detail.text) {
+        try { store.appendLiveText(convId, agentMsg.id, detail.text); } catch (e) {}
       }
+      // warn/todos/usage/text 是瞬时或已单独持久化，不进 stages；其余(路由/执行阶段/activity)落库供回放
+      if (stage !== 'warn' && stage !== 'todos' && stage !== 'usage' && stage !== 'text') {
+        store.appendStage(convId, agentMsg.id, stage, detail);
+      }
+      send('task:stage', { id, convId, msgId: agentMsg.id, stage, detail });
     },
   });
 
@@ -233,7 +213,7 @@ async function handleMessage(message, source, convId, attachmentPaths) {
 
   const projectId = r.decision && r.decision.projectId;
 
-  // 更新 agent 消息落库
+  // 更新 agent turn 落库
   const agentPatch = {
     status: r.status,
     result: r.result || null,
@@ -244,6 +224,9 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     durationMs: r.durationMs || null,
     tokensUsed: r.tokensUsed || null,
     tokenBreakdown: r.tokenBreakdown || null,
+    projectId: projectId || null,
+    sessionId: r.sessionId || null,
+    workdir: r.workdir || null,
     decision: r.decision ? {
       projectId: r.decision.projectId,
       scaffold: r.decision.scaffold || null,
@@ -258,74 +241,44 @@ async function handleMessage(message, source, convId, attachmentPaths) {
   };
   store.updateMessage(convId, agentMsg.id, agentPatch);
 
-  let ctxTargetConvId = null; // 本轮上下文占用记到哪个会话(元会话/子节点自身，或父节点下的项目子节点)
-  if (isSelfDev) {
-    // 元会话：更新自身 session(续接产生的 id)，便于下条消息继续
-    if (r.sessionId) { const c = store.getConversation(convId); if (c) { c.sessionId = r.sessionId; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); } }
-    store.setContextUsage(convId, r.contextTokens, r.contextWindow);
-    ctxTargetConvId = convId;
-  } else if (isChild) {
-    // 子节点：更新自身 session(可能续接产生新 id)，并刷新父的 children 摘要
-    if (r.sessionId) { const c = store.getConversation(convId); if (c) { c.sessionId = r.sessionId; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); } }
-    store.setContextUsage(convId, r.contextTokens, r.contextWindow);
-    ctxTargetConvId = convId;
-    store.touchChild(conv.parentId, convId);
-    send('tree:update', {});
-  } else if (projectId && r.sessionId) {
-    // 父节点：记录 projectSession(续接用) + 自动挂/更新该项目子节点，把这条 agent 消息也存进子节点
+  // selfDev：更新自身 session 供下条续接
+  if (isSelfDev && r.sessionId) {
+    const c = store.getConversation(convId);
+    if (c) { c.sessionId = r.sessionId; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
+  }
+  // 普通条目：记住该项目的 session(同条目内续接) + 回填标题
+  if (!isSelfDev && projectId && r.sessionId) {
     store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null);
-    // 记住父会话最近路由到的项目：下条消息默认沿用它、不再重新路由
-    { const pc = store.getConversation(convId); if (pc) { pc.lastRoutedProject = projectId; store.saveConversation(pc); } }
-    // 项目中文名：从 project.description 开头的【xxx】提取，无则用 projectId
     const label = projectLabel(projectId);
-    // 回填父对话标题为「中文名 · 任务摘要」(仅当标题还是自动生成的，不覆盖用户自定义)
-    const parentConv = store.getConversation(convId);
-    if (parentConv && (!parentConv.title || parentConv.title === '新对话' || parentConv.title === store.autoTitle(message))) {
+    const cur = store.getConversation(convId);
+    if (cur && (!cur.title || cur.title === '新消息' || cur.title === store.autoTitle(message))) {
       store.setTitle(convId, store.composeTitle(label, r.decision.taskDescription || message));
     }
-    const child = store.ensureChild(convId, projectId, {
-      title: label, sessionId: r.sessionId, workdir: r.workdir || null,
-    });
-    if (child) {
-      // 子节点里也留一份完整往来：用户消息 + agent 结果
-      store.appendMessage(child.id, { role: 'user', text: message, attachments });
-      store.appendMessage(child.id, { role: 'agent', ...agentPatch, text: '', stages: agentMsg.stages || [] });
-      // 上下文占用产生在 subAgent 会话上，记到子节点
-      store.setContextUsage(child.id, r.contextTokens, r.contextWindow);
-      ctxTargetConvId = child.id;
-      store.touchChild(convId, child.id);
-    }
-    send('tree:update', {});
-  } else if (projectId && !isChild && !isSelfDev) {
-    // 提前在 dispatching 挂过子节点，但本轮没拿到 sessionId(打断/超时/失败)：
-    // 若该子节点是本轮新建的空壳(无任何消息)，清掉它，别在树上留一个点进去空白的节点。
-    // 有历史消息的续接节点(续发场景)则保留。
-    try {
-      const parent = store.getConversation(convId);
-      const entry = parent && (parent.children || []).find((c) => c.projectId === projectId);
-      if (entry) {
-        const childConv = store.getConversation(entry.id);
-        if (childConv && !(childConv.messages || []).length) {
-          store.deleteConversation(entry.id);
-          send('tree:update', {});
-        }
-      }
-    } catch (e) { /* 清理失败不阻断 */ }
   }
+  // 上下文占用记在条目本身
+  store.setContextUsage(convId, r.contextTokens, r.contextWindow);
 
-  const ctxConv = ctxTargetConvId ? store.getConversation(ctxTargetConvId) : null;
+  const ctxConv = store.getConversation(convId);
   send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null,
-    ctxConvId: ctxTargetConvId || null,
     contextTokens: ctxConv ? (ctxConv.contextTokens || 0) : 0,
     contextWindow: ctxConv ? (ctxConv.contextWindow || 200000) : 200000,
   });
 
-  // 桌面通知（复用 notify 模块，避免与终端通知重复实现）
   if (cfg.notify) {
     try { require('../lib/notify').notifyResult(r, message); } catch (e) {}
   }
   return { ...r, convId };
 }
+
+// 条目最近一轮路由到的项目(粘性续接用)
+function lastRoutedOf(conv) {
+  const msgs = (conv && conv.messages) || [];
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].role === 'agent' && msgs[i].projectId) return msgs[i].projectId;
+  }
+  return null;
+}
+
 
 // ---- inbox 内置监听 ----
 function moveToProcessed(fname, status) {
@@ -395,7 +348,6 @@ ipcMain.handle('open:external', (e, url) => { if (url && /^https?:\/\//.test(url
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', () => store.listConversations());
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
-ipcMain.handle('conv:children', (e, id) => store.getChildren(id));
 ipcMain.handle('conv:create', () => store.createConversation());
 // 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
 ipcMain.handle('conv:selfdev', () => {
@@ -412,19 +364,30 @@ ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
 ipcMain.handle('conv:compact', async (e, id) => {
   const conv = store.getConversation(id);
   if (!conv) return { ok: false, error: '会话不存在' };
-  if (!conv.sessionId) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
+  // 找可压缩的 session：selfDev 用条目自身；普通条目用最近路由项目的 session
+  let sess = null, cwd = conv.workdir || CODE_ROOT;
+  if (conv.selfDev && conv.sessionId) {
+    sess = conv.sessionId;
+  } else {
+    const proj = lastRoutedOf(conv);
+    const ps = proj ? store.getProjectSession(id, proj) : null;
+    if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; }
+  }
+  if (!sess) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
   const { callClaude, usageToContextTokens } = require('../lib/claude');
-  const cwd = conv.workdir || CODE_ROOT;
   try {
     const res = await callClaude('/compact', {
       cwd,
       jsonOutput: true,
       permissionMode: 'default',
-      resumeSessionId: conv.sessionId,
+      resumeSessionId: sess,
       timeoutMs: 180000,
     });
     // 压缩会新起一段被压缩后的上下文，session_id 可能变化——续接到最新的
-    if (res.sessionId) { conv.sessionId = res.sessionId; store.saveConversation(conv); }
+    if (res.sessionId) {
+      if (conv.selfDev) { conv.sessionId = res.sessionId; store.saveConversation(conv); }
+      else { const proj = lastRoutedOf(conv); if (proj) store.updateProjectSession(id, proj, res.sessionId, cwd); }
+    }
     const tokens = usageToContextTokens(res.usage);
     if (tokens > 0) store.setContextUsage(id, tokens, res.contextWindow || conv.contextWindow || 200000);
     const fresh = store.getConversation(id);

@@ -1,45 +1,40 @@
 import { create } from 'zustand';
 
-// 全局 UI 状态。迁移期逐步把 renderer.js 里散落的模块级变量收敛到这里。
+// 全局 UI 状态（收件箱模型）。
+// convs = 收件箱条目列表(扁平，每项一条消息线)，按 lastStatus 分组展示。
+// 无父子树、无折叠。
 export const useStore = create((set, get) => ({
   cfg: null,
   setCfg: (cfg) => set({ cfg }),
 
-  // 会话列表(顶层，含 children 摘要)
-  convs: [],
-  // 当前打开的会话完整对象
-  currentConv: null,
+  convs: [],                 // 收件箱条目摘要列表
+  currentConv: null,         // 当前打开条目的完整对象
   currentConvId: null,
-  // 折叠了子节点的父会话 id 集合
-  collapsed: new Set(),
-  // convId -> taskId，某会话是否有任务在跑
-  runningByConv: {},
-  // taskId -> { convId, msgId, source, message, attachments, events:[{stage,detail}] }
-  // 运行中任务的完整实时快照，切走再切回同一会话时据此重建进度卡片
-  liveProgress: {},
-  // 附件待发送队列 [{name,path,size}]
+  runningByConv: {},         // convId -> taskId
+  liveProgress: {},          // taskId -> { convId, msgId, source, message, events:[], startedAt }
   pendingAttachments: [],
   setPendingAttachments: (list) => set({ pendingAttachments: list }),
-  // 输入框内容(受控)；needs_input 选项点击时回填 + 可选触发发送
   inputValue: '',
-  sendTick: 0,   // 自增触发一次发送(选项一键回复用)
+  sendTick: 0,
   setInputValue: (v, send = false) => set((s) => ({ inputValue: v, sendTick: send ? s.sendTick + 1 : s.sendTick })),
+  statusFilter: 'all',       // 收件箱状态过滤：all|active|needs|done
+  setStatusFilter: (f) => set({ statusFilter: f }),
 
-  // 拉取会话列表(左栏渲染源)
   refreshConvs: async () => {
     if (!window.agent) return;
     const list = await window.agent.listConversations();
     set({ convs: Array.isArray(list) ? list : [] });
   },
 
-  // 打开某会话(载入完整对象)
   openConv: async (id) => {
     if (!window.agent) return;
     const conv = await window.agent.getConversation(id);
     if (conv) set({ currentConv: conv, currentConvId: conv.id });
   },
 
-  // 新建普通会话并打开
+  // 回到收件箱(不选中任何条目)
+  backToInbox: () => set({ currentConv: null, currentConvId: null }),
+
   newConv: async () => {
     if (!window.agent) return;
     const conv = await window.agent.createConversation();
@@ -47,7 +42,6 @@ export const useStore = create((set, get) => ({
     set({ currentConv: conv, currentConvId: conv.id });
   },
 
-  // 进入 selfDev(开发 msg-agent)元会话
   openSelfDev: async () => {
     if (!window.agent) return;
     const conv = await window.agent.openSelfDev();
@@ -55,17 +49,13 @@ export const useStore = create((set, get) => ({
     set({ currentConv: conv, currentConvId: conv.id });
   },
 
-  // 删除会话(若命中当前视图则清空)
-  deleteConv: async (id, alsoIds = []) => {
+  deleteConv: async (id) => {
     if (!window.agent) return;
     await window.agent.deleteConversation(id);
-    const cur = get().currentConvId;
-    const hit = cur === id || alsoIds.includes(cur);
-    if (hit) set({ currentConv: null, currentConvId: null });
+    if (get().currentConvId === id) set({ currentConv: null, currentConvId: null });
     await get().refreshConvs();
   },
 
-  // 清空 selfDev 会话内容(保留会话本身，重开干净上下文)
   clearSelfDev: async () => {
     if (!window.agent) return;
     const conv = await window.agent.openSelfDev();
@@ -75,27 +65,23 @@ export const useStore = create((set, get) => ({
     await get().refreshConvs();
   },
 
-  toggleCollapse: (id) => set((s) => {
-    const next = new Set(s.collapsed);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return { collapsed: next };
-  }),
-
   setConvRunning: (convId, taskId) => set((s) => {
     const next = { ...s.runningByConv };
     if (taskId) next[convId] = taskId; else delete next[convId];
     return { runningByConv: next };
   }),
 
-  // 任务开始：建一条实时快照
-  startLive: (id, snap) => set((s) => ({ liveProgress: { ...s.liveProgress, [id]: { ...snap, events: [], startedAt: Date.now() } } })),
-  // 累积一个阶段事件到快照(即使当前不在该会话视图，切回来才能重建完整进度)
+  startLive: (id, snap) => set((s) => ({ liveProgress: { ...s.liveProgress, [id]: { ...snap, events: [], liveText: '', startedAt: Date.now() } } })),
   pushLiveEvent: (id, stage, detail) => set((s) => {
     const lp = s.liveProgress[id];
     if (!lp) return {};
+    // text 事件：累积到 liveText(段级流式回复)，不塞进 events
+    if (stage === 'text') {
+      const chunk = (detail && detail.text) || '';
+      return { liveProgress: { ...s.liveProgress, [id]: { ...lp, liveText: (lp.liveText ? lp.liveText + '\n' : '') + chunk } } };
+    }
     return { liveProgress: { ...s.liveProgress, [id]: { ...lp, events: [...lp.events, { stage, detail }] } } };
   }),
-  // 任务结束：清掉快照(结果已持久化，切回读历史即可)
   endLive: (id) => set((s) => {
     if (!s.liveProgress[id]) return {};
     const next = { ...s.liveProgress };
@@ -103,7 +89,6 @@ export const useStore = create((set, get) => ({
     return { liveProgress: next };
   }),
 
-  // 重新载入当前会话(任务结束后刷新出最终结果卡片)
   reloadCurrent: async () => {
     const id = get().currentConvId;
     if (!id || !window.agent) return;

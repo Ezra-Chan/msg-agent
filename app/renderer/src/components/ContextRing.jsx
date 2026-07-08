@@ -19,15 +19,6 @@ export default function ContextRing() {
     else {
       const conv = await window.agent.getConversation(currentConvId);
       if (conv) { tokens = conv.contextTokens || 0; win = conv.contextWindow || 200000; }
-      // 父会话自身不跑 claude：聚合名下所有子节点占用
-      if (!tokens && conv && conv.children && conv.children.length) {
-        let st = 0, sw = 0;
-        for (const k of conv.children) {
-          const kc = await window.agent.getConversation(k.id);
-          if (kc && kc.contextTokens) { st += kc.contextTokens; sw += (kc.contextWindow || 200000); }
-        }
-        if (st > 0) { tokens = st; win = sw || 200000; }
-      }
     }
     setInfo({ tokens, win, bytes });
   }, [currentConvId]);

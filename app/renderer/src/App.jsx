@@ -56,8 +56,8 @@ export default function App() {
 
   const realMode = themeMode.startsWith('auto') ? 'auto' : themeMode;
 
-  const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 236, min: 180, max: 480, dir: 1 });
-  const set = useResizable({ storageKey: 'settingsW', defaultWidth: 320, min: 240, max: 560, dir: -1 });
+  const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 260, min: 255, max: 480, dir: 1 });
+  const set = useResizable({ storageKey: 'settingsW', defaultWidth: 340, min: 320, max: 460, dir: -1 });
 
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(realMode), cssVar: true, hashed: false }}>

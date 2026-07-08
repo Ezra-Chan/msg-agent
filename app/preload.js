@@ -16,7 +16,6 @@ contextBridge.exposeInMainWorld('agent', {
   // 会话管理
   listConversations: () => ipcRenderer.invoke('conv:list'),
   getConversation: (id) => ipcRenderer.invoke('conv:get', id),
-  getChildren: (id) => ipcRenderer.invoke('conv:children', id),
   createConversation: () => ipcRenderer.invoke('conv:create'),
   openSelfDev: () => ipcRenderer.invoke('conv:selfdev'),
   deleteConversation: (id) => ipcRenderer.invoke('conv:delete', id),
@@ -38,7 +37,6 @@ contextBridge.exposeInMainWorld('agent', {
   onTaskStage: (cb) => ipcRenderer.on('task:stage', (e, d) => cb(d)),
   onTaskDone: (cb) => ipcRenderer.on('task:done', (e, d) => cb(d)),
   onInboxStatus: (cb) => ipcRenderer.on('inbox:status', (e, d) => cb(d)),
-  onTreeUpdate: (cb) => ipcRenderer.on('tree:update', (e, d) => cb(d)),
   onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (e, d) => cb(d)),
   onUpdateProgress: (cb) => ipcRenderer.on('update:progress', (e, d) => cb(d)),
 });
