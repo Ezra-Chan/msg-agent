@@ -196,6 +196,7 @@ async function handleMessage(message, source, convId, attachmentPaths) {
       resolveResume: (projectId) => store.getProjectSession(convId, projectId),
     }),
     ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
+    ...(conv.model ? { model: conv.model } : {}),
     onStage: (stage, detail) => {
       // 段级流式：AI 说的整段实时追加到 agent turn 的 liveText，并下发
       if (stage === 'text' && detail && detail.text) {
@@ -359,6 +360,13 @@ ipcMain.handle('conv:selfdev', () => {
 ipcMain.handle('conv:delete', (e, id) => { store.deleteConversation(id); return store.listConversations(); });
 ipcMain.handle('conv:clear', (e, id) => store.clearConversation(id));
 ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
+ipcMain.handle('conv:setModel', (e, id, model) => {
+  const conv = store.getConversation(id);
+  if (!conv) return null;
+  conv.model = model || null;   // null=用默认模型
+  store.saveConversation(conv);
+  return conv.model;
+});
 // 压缩上下文：对该会话的 subAgent/元会话 session 跑 `/compact`，压缩后回填新的上下文用量。
 // id 传当前底部展示所针对的会话(元会话自身 / 子节点自身 / 或父节点下的项目子节点)。
 ipcMain.handle('conv:compact', async (e, id) => {

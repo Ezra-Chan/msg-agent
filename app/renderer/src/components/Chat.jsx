@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Empty, Input, Button, Flex, Tag } from 'antd';
+import { Empty, Input, Button, Flex, Tag, Select } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
@@ -103,6 +103,24 @@ export default function Chat() {
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSend(); } }}
           />
           <ContextRing />
+          <Select
+            size="small"
+            variant="filled"
+            value={conv?.model || ''}
+            style={{ width: 92, flex: '0 0 auto' }}
+            title="本会话使用的模型，切换后下次发送生效"
+            onChange={async (v) => {
+              if (!currentConvId) return;
+              await window.agent.setConvModel(currentConvId, v || null);
+              await useStore.getState().reloadCurrent();
+            }}
+            options={[
+              { value: '', label: '默认模型' },
+              { value: 'opus', label: 'Opus' },
+              { value: 'sonnet', label: 'Sonnet' },
+              { value: 'haiku', label: 'Haiku' },
+            ]}
+          />
           <Button type="primary" danger={!!running} icon={running ? <CloseCircleOutlined /> : <SendOutlined />} onClick={doSend}>
             {running ? '停止' : '发送'}
           </Button>
