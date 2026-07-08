@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Empty, Input, Button, Flex, Tag } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, ArrowLeftOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -27,7 +27,6 @@ export default function Chat() {
   const sendTick = useStore((s) => s.sendTick);
   const pendingAttachments = useStore((s) => s.pendingAttachments);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
-  const backToInbox = useStore((s) => s.backToInbox);
   const scrollRef = useRef(null);
 
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
@@ -67,11 +66,6 @@ export default function Chat() {
   return (
     <Flex vertical style={{ height: '100%' }}>
       <div ref={scrollRef} style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
-        {conv && !conv.selfDev ? (
-          <div style={{ marginBottom: 12 }}>
-            <Button type="text" size="small" icon={<ArrowLeftOutlined />} onClick={backToInbox} style={{ paddingLeft: 0, color: 'var(--ant-color-text-secondary)' }}>返回收件箱</Button>
-          </div>
-        ) : null}
         {conv?.selfDev ? <Banner html="🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。" /> : null}
 
         {isEmpty ? (

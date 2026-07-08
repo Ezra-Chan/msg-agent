@@ -72,7 +72,7 @@ export default function App() {
           <AntHeader style={{ display: 'flex', alignItems: 'center', padding: '0 16px', height: 48, lineHeight: '48px', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
             <Header onToggleSettings={() => setSettingsOpen((v) => !v)} settingsOpen={settingsOpen} />
           </AntHeader>
-          <Layout>
+          <Layout style={{ position: 'relative' }}>
             <Sider width={sb.width} ref={(node) => { sb.panelRef.current = node || null; }} style={{ position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineEnd: '1px solid var(--ant-color-border)' }}>
               <Sidebar />
               <ResizeHandle side="right" dragging={sb.dragging} {...sb.handleProps} />
@@ -81,10 +81,17 @@ export default function App() {
               <Chat />
             </Content>
             {settingsOpen && (
-              <Sider width={set.width} ref={(node) => { set.panelRef.current = node || null; }} style={{ position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineStart: '1px solid var(--ant-color-border)', overflow: 'auto' }}>
-                <ResizeHandle side="left" dragging={set.dragging} {...set.handleProps} />
-                <Settings themeMode={realMode} onThemeChange={setThemeMode} />
-              </Sider>
+              <>
+                {/* 遮罩：点击关闭设置(覆盖层不参与三栏宽度竞争，左栏拖多宽都不会挤出设置面板) */}
+                <div onClick={() => setSettingsOpen(false)} style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.18)', zIndex: 20 }} />
+                <div
+                  ref={(node) => { set.panelRef.current = node || null; }}
+                  style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: set.width, minWidth: set.width, maxWidth: set.width, background: 'var(--ant-color-bg-container)', borderInlineStart: '1px solid var(--ant-color-border)', overflow: 'auto', zIndex: 21, boxShadow: '-4px 0 16px rgba(0,0,0,0.12)' }}
+                >
+                  <ResizeHandle side="left" dragging={set.dragging} {...set.handleProps} />
+                  <Settings themeMode={realMode} onThemeChange={setThemeMode} />
+                </div>
+              </>
             )}
           </Layout>
         </Layout>

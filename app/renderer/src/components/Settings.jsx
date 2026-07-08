@@ -3,7 +3,7 @@ import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tabs, Tag, Ap
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 const MODE_HINT = {
   dryRun: '只做路由判断，不实际执行任何任务（最安全）',
@@ -122,8 +122,7 @@ function GeneralSettings({ themeMode, onThemeChange }) {
 // 右侧设置面板：通用设置 + 项目管理两个 tab
 export default function Settings({ themeMode, onThemeChange }) {
   return (
-    <Flex vertical gap={12} style={{ padding: 16, height: '100%', boxSizing: 'border-box' }}>
-      <Title level={4} style={{ margin: 0 }}>⚙️ 设置</Title>
+    <Flex vertical style={{ padding: '10px 16px 16px', height: '100%', boxSizing: 'border-box' }}>
       <Tabs
         className="settings-tabs"
         style={{ flex: 1, minHeight: 0 }}
