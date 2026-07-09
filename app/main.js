@@ -270,6 +270,15 @@ async function handleMessage(message, source, convId, attachmentPaths) {
   // 上下文占用记在条目本身
   store.setContextUsage(convId, r.contextTokens, r.contextWindow);
 
+  // memory/chat 不跑 subAgent(无 sessionId)，上面的标题回填不会触发，这里单独给个可读标题
+  if (!isSelfDev && (r.status === 'memory_saved' || r.status === 'chat')) {
+    const cur = store.getConversation(convId);
+    if (cur && (!cur.title || cur.title === '新消息' || cur.title === store.autoTitle(message))) {
+      const prefix = r.status === 'memory_saved' ? '🧠 记忆' : '💬 闲聊';
+      store.setTitle(convId, `${prefix} · ${store.autoTitle(message)}`);
+    }
+  }
+
   const ctxConv = store.getConversation(convId);
   send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null,
     contextTokens: ctxConv ? (ctxConv.contextTokens || 0) : 0,
@@ -286,7 +295,9 @@ async function handleMessage(message, source, convId, attachmentPaths) {
 function lastRoutedOf(conv) {
   const msgs = (conv && conv.messages) || [];
   for (let i = msgs.length - 1; i >= 0; i--) {
-    if (msgs[i].role === 'agent' && msgs[i].projectId) return msgs[i].projectId;
+    const m = msgs[i];
+    // memory_saved/chat 只是记经验/闲聊，没真进项目干活，不建立粘性续接
+    if (m.role === 'agent' && m.status !== 'memory_saved' && m.status !== 'chat' && m.projectId) return m.projectId;
   }
   return null;
 }
@@ -377,6 +388,25 @@ ipcMain.handle('conv:setModel', (e, id, model) => {
   conv.model = model || null;   // null=用默认模型
   store.saveConversation(conv);
   return conv.model;
+});
+// 生成"在终端里继续这个会话"的完整命令：claude --resume 是目录绑定的，必须先 cd 到对应工作目录。
+// 取 session 规则同 compact：selfDev 用条目自身 session；普通条目用最近路由项目的 session。
+ipcMain.handle('conv:resumeCmd', (e, id) => {
+  const conv = store.getConversation(id);
+  if (!conv) return { ok: false, error: '会话不存在' };
+  let sess = null, cwd = conv.workdir || CODE_ROOT, model = conv.model || null;
+  if (conv.selfDev && conv.sessionId) {
+    sess = conv.sessionId;
+  } else {
+    const proj = lastRoutedOf(conv);
+    const ps = proj ? store.getProjectSession(id, proj) : null;
+    if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; }
+  }
+  if (!sess) return { ok: false, error: '该会话还没跑过任务，没有可续接的终端会话' };
+  // 路径可能含空格，加引号更稳妥
+  const q = (p) => /[\s'"]/.test(p) ? `'${String(p).replace(/'/g, `'\\''`)}'` : p;
+  const cmd = `cd ${q(cwd)} && claude --resume ${sess}${model ? ` --model ${model}` : ''}`;
+  return { ok: true, cmd, cwd, sessionId: sess };
 });
 // 压缩上下文：对该会话的 subAgent/元会话 session 跑 `/compact`，压缩后回填新的上下文用量。
 // id 传当前底部展示所针对的会话(元会话自身 / 子节点自身 / 或父节点下的项目子节点)。

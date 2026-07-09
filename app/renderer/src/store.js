@@ -19,6 +19,8 @@ export const useStore = create((set, get) => ({
   setInputValue: (v, send = false) => set((s) => ({ inputValue: v, sendTick: send ? s.sendTick + 1 : s.sendTick })),
   statusFilter: 'all',       // 收件箱状态过滤：all|active|needs|done
   setStatusFilter: (f) => set({ statusFilter: f }),
+  searchText: '',            // 收件箱搜索：按标题/描述/项目筛选
+  setSearchText: (v) => set({ searchText: v }),
 
   refreshConvs: async () => {
     if (!window.agent) return;

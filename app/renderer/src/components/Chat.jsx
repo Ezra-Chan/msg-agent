@@ -30,6 +30,7 @@ export default function Chat() {
   const pendingAttachments = useStore((s) => s.pendingAttachments);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
   const scrollRef = useRef(null);
+  const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
 
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
   const liveMsgIds = new Set(liveIds.map((tid) => liveProgress[tid].msgId));
@@ -130,7 +131,15 @@ export default function Chat() {
             autoSize={{ minRows: 1, maxRows: 8 }}
             placeholder={composerPlaceholder}
             style={{ flex: 1, minWidth: 0 }}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSend(); } }}
+            onCompositionStart={() => { composingRef.current = true; }}
+            onCompositionEnd={() => { composingRef.current = false; }}
+            onKeyDown={(e) => {
+              // 输入法组合中(拼中文/选候选词/输英文候选)按回车 = 确认，不发送。
+              // isComposing 是浏览器原生标志；composingRef 兜底(极少数输入法时序下 isComposing 已复位但组合刚结束)
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !composingRef.current) {
+                e.preventDefault(); doSend();
+              }
+            }}
           />
           <Button type="primary" danger={!!running} icon={running ? <CloseCircleOutlined /> : <SendOutlined />} onClick={doSend}>
             {running ? '停止' : '发送'}

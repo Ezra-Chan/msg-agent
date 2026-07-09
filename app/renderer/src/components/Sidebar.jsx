@@ -1,22 +1,42 @@
 import React, { useEffect } from 'react';
-import { Flex, Button, Segmented } from 'antd';
-import { EditOutlined } from '@ant-design/icons';
+import { Flex, Button, Segmented, Input } from 'antd';
+import { EditOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ConvList from './ConvList.jsx';
 
-// 左侧栏：写新消息 + 收件箱(状态过滤 + 条目列表)。
+// 状态过滤项的 label：文字 + 右上角绝对定位的数字徽标。
+// absolute 不占文字宽度、不影响布局；配合 CSS 解除 .ant-segmented-item-label 的 overflow 裁切。
+function FilterLabel({ text, count, color }) {
+  return (
+    <span style={{ position: 'relative', display: 'inline-block' }}>
+      {text}
+      {count ? (
+        <span style={{
+          position: 'absolute', top: -8, right: -14,
+          minWidth: 15, height: 15, lineHeight: '15px', padding: '0 4px',
+          borderRadius: 8, fontSize: 10, fontWeight: 600, color: '#fff',
+          background: color, textAlign: 'center', boxSizing: 'border-box', zIndex: 2,
+        }}>{count}</span>
+      ) : null}
+    </span>
+  );
+}
+
+// 左侧栏：写新消息 + 搜索 + 收件箱(状态过滤 + 条目列表)。
 // 「开发 msg-agent」入口移到顶部 logo 双击。
 export default function Sidebar() {
   const backToInbox = useStore((s) => s.backToInbox);
   const refreshConvs = useStore((s) => s.refreshConvs);
   const statusFilter = useStore((s) => s.statusFilter);
   const setStatusFilter = useStore((s) => s.setStatusFilter);
+  const searchText = useStore((s) => s.searchText);
+  const setSearchText = useStore((s) => s.setSearchText);
   const convs = useStore((s) => s.convs);
   const runningByConv = useStore((s) => s.runningByConv);
 
   useEffect(() => { refreshConvs(); }, [refreshConvs]);
 
-  // 各状态计数(给过滤器加角标)
+  // 各状态计数(给过滤器加徽标)
   const counts = { active: 0, needs: 0 };
   for (const c of convs) {
     if (c.selfDev) continue;
@@ -26,15 +46,20 @@ export default function Sidebar() {
 
   const filterOptions = [
     { label: '全部', value: 'all' },
-    { label: counts.active ? `进行中 ${counts.active}` : '进行中', value: 'active' },
-    { label: counts.needs ? `需拍板 ${counts.needs}` : '需拍板', value: 'needs' },
+    { label: <FilterLabel text="进行中" count={counts.active} color="#1677ff" />, value: 'active' },
+    { label: <FilterLabel text="需拍板" count={counts.needs} color="#fa8c16" />, value: 'needs' },
     { label: '已完成', value: 'done' },
   ];
 
   return (
     <Flex vertical style={{ height: '100%', padding: 12, boxSizing: 'border-box' }} gap={8}>
       <Button type="primary" icon={<EditOutlined />} block onClick={backToInbox}>写新消息</Button>
-      <Segmented size="small" block value={statusFilter} onChange={setStatusFilter} options={filterOptions} style={{ marginTop: 2 }} />
+      <Input
+        size="small" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
+        placeholder="搜索描述、项目" value={searchText}
+        onChange={(e) => setSearchText(e.target.value)}
+      />
+      <Segmented className="inbox-filter" size="small" block value={statusFilter} onChange={setStatusFilter} options={filterOptions} />
       <div style={{ flex: 1, overflow: 'auto', marginInline: -4 }}>
         <ConvList />
       </div>

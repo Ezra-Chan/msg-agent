@@ -36,6 +36,7 @@ export default function ConvList() {
   const currentConvId = useStore((s) => s.currentConvId);
   const runningByConv = useStore((s) => s.runningByConv);
   const statusFilter = useStore((s) => s.statusFilter);
+  const searchText = useStore((s) => s.searchText);
   const openConv = useStore((s) => s.openConv);
   const deleteConv = useStore((s) => s.deleteConv);
 
@@ -45,22 +46,34 @@ export default function ConvList() {
     return { ...c, _state: deriveState(running, c.lastStatus) };
   });
 
+  const kw = searchText.trim().toLowerCase();
   const filtered = items.filter((c) => {
-    if (statusFilter === 'all') return true;
-    if (statusFilter === 'active') return c._state === 'running';
-    if (statusFilter === 'needs') return c._state === 'needs';
-    if (statusFilter === 'done') return c._state === 'done';
+    // 状态过滤
+    if (statusFilter === 'active' && c._state !== 'running') return false;
+    if (statusFilter === 'needs' && c._state !== 'needs') return false;
+    if (statusFilter === 'done' && c._state !== 'done') return false;
+    // 搜索过滤：标题(含描述) + 项目名
+    if (kw) {
+      const hay = `${c.title || ''} ${(c.projects || []).join(' ')} ${c.lastProject || ''}`.toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
     return true;
   });
 
   const menuFor = (c) => ({
     items: [
+      { key: 'resume', label: '复制续接命令' },
       { key: 'copy', label: '复制条目 id' },
       { key: 'del', label: '删除', danger: true },
     ],
     onClick: async ({ key, domEvent }) => {
       domEvent.stopPropagation();
-      if (key === 'copy') { try { await navigator.clipboard.writeText(c.id); message.success('已复制'); } catch (e) {} }
+      if (key === 'resume') {
+        const r = await window.agent.resumeCmd(c.id);
+        if (r && r.ok) { try { await navigator.clipboard.writeText(r.cmd); message.success('已复制续接命令，终端粘贴即可继续对话'); } catch (e) {} }
+        else message.warning((r && r.error) || '无法生成续接命令');
+      }
+      else if (key === 'copy') { try { await navigator.clipboard.writeText(c.id); message.success('已复制'); } catch (e) {} }
       else if (key === 'del') {
         modal.confirm({
           title: '确认删除', content: `删除「${c.title || '新消息'}」？其处理记录和附件一并清理，不可恢复。`,
@@ -72,11 +85,19 @@ export default function ConvList() {
   });
 
   if (!filtered.length) {
-    return <div style={{ padding: '24px 12px' }}><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={statusFilter === 'all' ? '还没有消息' : '此状态下暂无消息'} /></div>;
+    const emptyDesc = kw ? '没有匹配的会话' : (statusFilter === 'all' ? '还没有消息' : '此状态下暂无消息');
+    return <div style={{ padding: '24px 12px' }}><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyDesc} /></div>;
   }
+
+  // 顶部计数栏：已完成筛选或搜索时显示"共 N 条"，让用户一眼知道规模
+  const showCount = statusFilter === 'done' || !!kw;
+  const countLabel = kw ? `匹配到 ${filtered.length} 条` : `已完成 ${filtered.length} 条`;
 
   return (
     <div style={{ padding: '0 8px' }}>
+      {showCount ? (
+        <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', padding: '2px 4px 6px' }}>{countLabel}</div>
+      ) : null}
       {filtered.map((c) => {
         const isActive = c.id === currentConvId;
         const projects = c.projects || (c.lastProject ? [c.lastProject] : []);

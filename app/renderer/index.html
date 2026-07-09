@@ -36,6 +36,10 @@
   .md-body .md-table th { background: var(--ant-color-fill-quaternary); font-weight: 600; }
   .md-body .md-link { color: var(--ant-color-primary); cursor: pointer; text-decoration: none; }
   .md-body .md-link:hover { text-decoration: underline; }
+  /* 收件箱状态过滤：让右上角绝对定位的数字徽标不被 Segmented 的 overflow:hidden 裁掉 */
+  .inbox-filter .ant-segmented-item-label { overflow: visible; }
+  .inbox-filter .ant-segmented-item { overflow: visible; }
+  .inbox-filter .ant-segmented-thumb { z-index: 0; }
 </style>
 </head>
 <body>

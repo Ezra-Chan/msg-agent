@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('agent', {
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),
   compactConversation: (id) => ipcRenderer.invoke('conv:compact', id),
   setConvModel: (id, model) => ipcRenderer.invoke('conv:setModel', id, model),
+  resumeCmd: (id) => ipcRenderer.invoke('conv:resumeCmd', id),
   // 记忆管理
   listMemory: () => ipcRenderer.invoke('memory:list'),
   deleteMemory: (name, line) => ipcRenderer.invoke('memory:delete', name, line),

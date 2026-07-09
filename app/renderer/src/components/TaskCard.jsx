@@ -8,17 +8,23 @@ const STAGE_LABEL = {
   routing: '路由中：判断该交给哪个项目', routed: '已路由', queued: '排队等待工作区',
   preparing: '准备工作区', dispatching: '调度到工作目录', subagent_start: 'subAgent 执行中',
   executed: '完成', needs_input: '需要拍板', aborted: '已打断', error: '出错',
+  memory_saved: '已记入记忆', chat: '闲聊回复',
 };
 const STATUS_LABEL = {
   routed_only: '已路由（未执行）', no_match: '未匹配到项目', low_confidence: '置信度过低，已停止',
   scaffold: '识别为新建应用', skipped_write: '写操作已跳过（交人工确认）', needs_input: '🙋 需要你拍板',
   executed: '已完成', aborted: '⏹ 已打断', route_error: '路由失败', dispatch_error: '执行失败', running: '执行中…',
+  memory_saved: '🧠 已记入记忆', chat: '💬 闲聊',
 };
+
+const MEM_SCOPE_LABEL = { global: '全局记忆', pref: '用户偏好', project: '项目记忆' };
 
 function stageSub(stage, detail = {}) {
   if (stage === 'routed') return `${detail.projectId || (detail.scaffold ? '新建应用' : '未匹配')} · ${detail.taskType || ''} · 置信度 ${detail.confidence ?? '-'}`;
   if (stage === 'dispatching') return (detail.resumed ? '续接上次会话 · ' : '') + (detail.isBackup ? '使用 backup 副本' : '');
   if (stage === 'subagent_start') return (detail.resumed ? '续接 · ' : '') + (detail.mode === 'readonly' ? '只读模式' : '写模式');
+  if (stage === 'memory_saved') return (MEM_SCOPE_LABEL[detail.scope] || detail.scope || '') + (detail.text ? ` · ${detail.text}` : '');
+  if (stage === 'chat') return detail.reply || '';
   return '';
 }
 
