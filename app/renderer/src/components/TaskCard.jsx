@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Tag, Button, Tooltip } from 'antd';
+import { Tag, Button, Tooltip, Dropdown, App } from 'antd';
 import { mdInline, mdBlock } from '../utils/markdown.js';
 import { fmtDuration, fmtTokens } from '../utils/format.js';
 import { useStore } from '../store.js';
@@ -153,12 +153,43 @@ export default function TaskCard({ live, msg }) {
   );
 }
 
+// C1 路由改投：路由错了时，用户点这里改投正确项目，采集为路由纠正样例(供 router 回流)
+function RerouteButton({ message, current }) {
+  const [projects, setProjects] = useState(null);
+  const { message: msg } = App.useApp();
+  const items = (projects || [])
+    .filter((p) => p.id !== current)
+    .map((p) => ({ key: p.id, label: `${p.name || p.id}` }));
+  return (
+    <Dropdown
+      trigger={['click']}
+      menu={{
+        items: items.length ? items : [{ key: '_empty', label: '加载中…', disabled: true }],
+        onClick: async ({ key }) => {
+          if (key === '_empty') return;
+          await window.agent.correctRoute(message, key);
+          msg.success('已记住：这类消息应路由到 ' + key);
+        },
+      }}
+      onOpenChange={async (open) => {
+        if (open && !projects) {
+          try { const { projects: list } = await window.agent.listProjects(); setProjects(list || []); }
+          catch (e) { setProjects([]); }
+        }
+      }}
+    >
+      <Tag style={{ cursor: 'pointer', borderStyle: 'dashed' }} title="路由错了？改投到正确的项目">⇄ 改投</Tag>
+    </Dropdown>
+  );
+}
+
 // 汇总结果 body：badges + 状态 + needs_input 选项 + 结果 markdown
 function ResultBody({ msg, setInputValue }) {
   const d = msg.decision || {};
   const status = msg.status;
   const badges = [];
   if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
+  if (d.projectId && !d.scaffold) badges.push(<RerouteButton key="rr" message={d.taskDescription || ''} current={d.projectId} />);
   if (d.scaffold) badges.push(<Tag key="s">{d.scaffold}</Tag>);
   if (d.taskType) badges.push(<Tag key="t" color={d.isWrite ? 'orange' : 'blue'}>{d.isWrite ? '写操作' : '只读'}</Tag>);
   if (msg.isBackup) badges.push(<Tag key="b">backup 副本</Tag>);
