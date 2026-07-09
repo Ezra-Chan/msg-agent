@@ -12,6 +12,7 @@ const DEFAULTS = {
   notify: true,            // 完成后是否发桌面通知
   bypass: false,           // subAgent 写任务是否用 bypassPermissions(全权限,跳过所有拦截,慎用)
   theme: 'auto',           // 外观主题：light(浅) | dark(深) | auto(跟随系统)
+  defaultModel: '',        // 全局默认模型(空=claude CLI 默认)；会话可单独覆盖
   sourceDir: '',           // 源码目录(git 仓库)，空=默认 ~/msg-agent；用于自检更新
   outputsRetainDays: 30,   // 归档保留天数(超过则清理)
   outputsMaxCount: 500,    // 归档最多保留个数(超过则清理最旧的)

@@ -76,6 +76,11 @@ function GeneralSettings({ themeMode, onThemeChange }) {
           options={[{ label: '只路由', value: 'dryRun' }, { label: '只读执行', value: 'readonly' }, { label: '含写操作', value: 'full' }]} />
       </Field>
 
+      <Field label="默认模型" hint="所有会话默认用它；单个会话可在发送框旁单独切换覆盖">
+        <Segmented block value={cfg.defaultModel || ''} onChange={(v) => patchCfg({ defaultModel: v })}
+          options={[{ label: 'CLI默认', value: '' }, { label: 'Opus', value: 'opus' }, { label: 'Sonnet', value: 'sonnet' }, { label: 'Haiku', value: 'haiku' }]} />
+      </Field>
+
       <Field label="并发任务上限" hint="同项目忙时自动分流到 backup 副本">
         <Flex align="center" gap={8}>
           <Button size="small" onClick={() => patchCfg({ concurrent: Math.max(1, (cfg.concurrent || 3) - 1) })}>−</Button>

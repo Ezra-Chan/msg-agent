@@ -196,7 +196,7 @@ async function handleMessage(message, source, convId, attachmentPaths) {
       resolveResume: (projectId) => store.getProjectSession(convId, projectId),
     }),
     ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
-    ...(conv.model ? { model: conv.model } : {}),
+    ...((conv.model || cfg.defaultModel) ? { model: conv.model || cfg.defaultModel } : {}),
     onStage: (stage, detail) => {
       // 段级流式：AI 说的整段实时追加到 agent turn 的 liveText，并下发
       if (stage === 'text' && detail && detail.text) {

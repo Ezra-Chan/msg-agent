@@ -115,7 +115,7 @@ export default function Chat() {
               await useStore.getState().reloadCurrent();
             }}
             options={[
-              { value: '', label: '默认模型' },
+              { value: '', label: '跟随默认' },
               { value: 'opus', label: 'Opus' },
               { value: 'sonnet', label: 'Sonnet' },
               { value: 'haiku', label: 'Haiku' },
