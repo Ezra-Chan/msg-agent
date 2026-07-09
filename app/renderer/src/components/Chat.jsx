@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import { Empty, Input, Button, Flex, Tag, Select } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined } from '@ant-design/icons';
+import { Empty, Input, Button, Flex, Tag, Dropdown } from 'antd';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
+
+const MODEL_LABEL = { '': '跟随默认', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 
 // 用户消息气泡
 function UserMsg({ text, attachments }) {
@@ -94,6 +96,33 @@ export default function Chat() {
       <div style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
         <Flex gap={10} align="flex-end">
           <Button icon={<PaperClipOutlined />} title="添加本地文件/图片" onClick={pickFiles} />
+          <ContextRing />
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              selectable: true,
+              selectedKeys: [conv?.model || ''],
+              items: [
+                { key: '', label: '跟随默认' },
+                { type: 'divider' },
+                { key: 'opus', label: 'Opus' },
+                { key: 'sonnet', label: 'Sonnet' },
+                { key: 'haiku', label: 'Haiku' },
+              ],
+              onClick: async ({ key }) => {
+                if (!currentConvId) return;
+                await window.agent.setConvModel(currentConvId, key || null);
+                await useStore.getState().reloadCurrent();
+              },
+            }}
+          >
+            <Button
+              type={conv?.model ? 'primary' : 'default'}
+              ghost={!!conv?.model}
+              icon={conv?.model ? null : <RobotOutlined />}
+              title={`模型：${MODEL_LABEL[conv?.model || ''] || '跟随默认'}（点击切换）`}
+            >{conv?.model ? conv.model.charAt(0).toUpperCase() : ''}</Button>
+          </Dropdown>
           <Input.TextArea
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
@@ -101,25 +130,6 @@ export default function Chat() {
             placeholder={composerPlaceholder}
             style={{ flex: 1, minWidth: 0 }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSend(); } }}
-          />
-          <ContextRing />
-          <Select
-            size="small"
-            variant="filled"
-            value={conv?.model || ''}
-            style={{ width: 92, flex: '0 0 auto' }}
-            title="本会话使用的模型，切换后下次发送生效"
-            onChange={async (v) => {
-              if (!currentConvId) return;
-              await window.agent.setConvModel(currentConvId, v || null);
-              await useStore.getState().reloadCurrent();
-            }}
-            options={[
-              { value: '', label: '跟随默认' },
-              { value: 'opus', label: 'Opus' },
-              { value: 'sonnet', label: 'Sonnet' },
-              { value: 'haiku', label: 'Haiku' },
-            ]}
           />
           <Button type="primary" danger={!!running} icon={running ? <CloseCircleOutlined /> : <SendOutlined />} onClick={doSend}>
             {running ? '停止' : '发送'}
