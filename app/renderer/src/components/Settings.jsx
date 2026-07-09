@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tabs, Tag, App } from 'antd';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
+import MemorySettings from './MemorySettings.jsx';
 
 const { Text } = Typography;
 
@@ -134,6 +135,7 @@ export default function Settings({ themeMode, onThemeChange }) {
         items={[
           { key: 'general', label: '通用', children: <div style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden' }}><GeneralSettings themeMode={themeMode} onThemeChange={onThemeChange} /></div> },
           { key: 'projects', label: '项目', children: <ProjectSettings /> },
+          { key: 'memory', label: '记忆', children: <MemorySettings /> },
         ]}
       />
     </Flex>

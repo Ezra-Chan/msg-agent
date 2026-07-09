@@ -159,6 +159,17 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     if (askedMerge && confirmed) allowMerge = true;
   } catch (e) {}
 
+  // B2 拍板沉淀：上一条是 needs_input，本条是用户对它的回复 → 把"问题+用户选择"记为偏好，下次同类决策可参考
+  try {
+    const lastAgent = [...(conv.messages || [])].reverse().find((m) => m.role === 'agent');
+    if (lastAgent && lastAgent.status === 'needs_input' && Array.isArray(lastAgent.questions) && lastAgent.questions.length) {
+      const q = lastAgent.questions[0];
+      const qtext = (typeof q === 'string' ? q : (q.text || '')).replace(/\s+/g, ' ').slice(0, 40);
+      const ans = message.replace(/\s+/g, ' ').slice(0, 40);
+      if (qtext && ans) require('../lib/memory').appendPreference(`遇到「${qtext}」时，选择：${ans}`);
+    }
+  } catch (e) {}
+
   // 存用户消息(含附件副本)
   const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
   const attachments = store.copyAttachments(convId, userMsg.id, attachmentPaths || []);
@@ -410,6 +421,18 @@ ipcMain.handle('conv:compact', async (e, id) => {
   }
 });
 ipcMain.handle('projects:list', () => projectsStore.listProjects());
+// 记忆管理
+ipcMain.handle('memory:list', () => { try { return require('../lib/memory').listAll(); } catch (e) { return []; } });
+ipcMain.handle('memory:delete', (e, name, line) => { try { return require('../lib/memory').deleteLine(name, line); } catch (_) { return false; } });
+ipcMain.handle('memory:clear', (e, name) => { try { return require('../lib/memory').clearFile(name); } catch (_) { return false; } });
+// 路由纠正采集(C1)：用户把某条消息改投到别的项目 → 沉淀为路由样例
+ipcMain.handle('memory:correctRoute', (e, message, toProject) => {
+  try {
+    const note = `消息「${String(message || '').replace(/\s+/g, ' ').slice(0, 40)}」应路由到 ${toProject}`;
+    require('../lib/memory').appendRoutingHint(note);
+    return true;
+  } catch (_) { return false; }
+});
 ipcMain.handle('projects:update', (e, id, patch) => projectsStore.updateProject(id, patch));
 ipcMain.handle('update:check', () => updater.checkUpdate(loadConfig()));
 ipcMain.handle('update:perform', async () => {

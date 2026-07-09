@@ -23,6 +23,11 @@ contextBridge.exposeInMainWorld('agent', {
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),
   compactConversation: (id) => ipcRenderer.invoke('conv:compact', id),
   setConvModel: (id, model) => ipcRenderer.invoke('conv:setModel', id, model),
+  // 记忆管理
+  listMemory: () => ipcRenderer.invoke('memory:list'),
+  deleteMemory: (name, line) => ipcRenderer.invoke('memory:delete', name, line),
+  clearMemory: (name) => ipcRenderer.invoke('memory:clear', name),
+  correctRoute: (message, toProject) => ipcRenderer.invoke('memory:correctRoute', message, toProject),
   // 项目注册表
   listProjects: () => ipcRenderer.invoke('projects:list'),
   updateProject: (id, patch) => ipcRenderer.invoke('projects:update', id, patch),
