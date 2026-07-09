@@ -120,6 +120,7 @@ export default function Chat() {
               type={conv?.model ? 'primary' : 'default'}
               ghost={!!conv?.model}
               icon={conv?.model ? null : <RobotOutlined />}
+              style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
               title={`模型：${MODEL_LABEL[conv?.model || ''] || '跟随默认'}（点击切换）`}
             >{conv?.model ? conv.model.charAt(0).toUpperCase() : ''}</Button>
           </Dropdown>
