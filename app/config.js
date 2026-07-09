@@ -16,6 +16,13 @@ const DEFAULTS = {
   sourceDir: '',           // 源码目录(git 仓库)，空=默认 ~/msg-agent；用于自检更新
   outputsRetainDays: 30,   // 归档保留天数(超过则清理)
   outputsMaxCount: 500,    // 归档最多保留个数(超过则清理最旧的)
+  mailBridge: {            // 邮件桥接：手机发邮件→电脑处理→回信。用 jdmail(需先登录)
+    enabled: false,        // 总开关
+    whitelist: [],         // 发件人白名单(只处理这些邮箱发来的)
+    secret: '#agent',      // 正文口令(含它才处理)
+    intervalSec: 60,       // 轮询间隔秒
+    allowWrite: false,     // 邮件渠道是否允许写操作(默认只读，更安全)
+  },
 };
 
 function loadConfig() {

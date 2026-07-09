@@ -478,5 +478,15 @@ app.whenReady().then(() => {
       if (info && info.hasUpdate) send('update:available', info);
     } catch (e) {}
   }, 3000);
+  // 邮件桥接：若在设置里开启，启动轮询(手机发邮件→处理→回信)
+  try {
+    const { startMailBridge } = require('../lib/mail-bridge');
+    startMailBridge({
+      processMessage,
+      audit: (ev, d) => { try { require('../lib/logger').audit(ev, d); } catch (e) {} },
+      getConfig: loadConfig,
+      log: (...a) => console.log(...a),
+    });
+  } catch (e) { console.log('[mail-bridge] 启动失败:', e.message); }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

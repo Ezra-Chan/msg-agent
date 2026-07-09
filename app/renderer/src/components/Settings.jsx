@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tabs, Tag, App } from 'antd';
+import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tabs, Tag, App, Input } from 'antd';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
@@ -44,6 +44,9 @@ function GeneralSettings({ themeMode, onThemeChange }) {
     const next = await window.agent.setConfig(patch);
     if (next) setCfg(next);
   }
+  // 邮件桥接是嵌套对象，合并后整体写回
+  const mail = cfg.mailBridge || {};
+  async function patchMail(patch) { await patchCfg({ mailBridge: { ...mail, ...patch } }); }
 
   async function checkUpdate() {
     setChecking(true); setUpdResult('检查中…');
@@ -102,6 +105,24 @@ function GeneralSettings({ themeMode, onThemeChange }) {
         <div style={{ maxWidth: '78%' }}><Text style={{ fontSize: 13 }}>subAgent 全权限(bypass)</Text><div style={{ fontSize: 12, color: 'var(--ant-color-error)' }}>⚠️ 跳过所有权限拦截，含 rm/git push/reset 等破坏性操作。仅在完全信任时开启。</div></div>
         <Switch checked={!!cfg.bypass} onChange={(v) => patchCfg({ bypass: v })} />
       </Flex>
+
+      <Field label="邮件桥接" hint="手机发邮件→电脑处理→回信。需先装 jdmail 并登录。安全：仅白名单发件人+含口令的邮件才处理，默认只读">
+        <Flex justify="space-between" align="center" style={{ marginBottom: 8 }}>
+          <span style={{ fontSize: 13 }}>启用邮件桥接</span>
+          <Switch checked={!!mail.enabled} onChange={(v) => patchMail({ enabled: v })} />
+        </Flex>
+        <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>发件人白名单(逗号分隔，只处理这些邮箱)</Text>
+        <Input size="small" placeholder="you@jd.com" style={{ marginTop: 4, marginBottom: 8 }}
+          defaultValue={(mail.whitelist || []).join(', ')}
+          onBlur={(e) => patchMail({ whitelist: e.target.value.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean) })} />
+        <Flex align="center" gap={8}>
+          <span style={{ fontSize: 13, flexShrink: 0 }}>口令</span>
+          <Input size="small" style={{ width: 120 }} defaultValue={mail.secret || '#agent'} onBlur={(e) => patchMail({ secret: e.target.value.trim() || '#agent' })} />
+          <span style={{ fontSize: 13, flexShrink: 0 }}>允许写</span>
+          <Switch size="small" checked={!!mail.allowWrite} onChange={(v) => patchMail({ allowWrite: v })} />
+        </Flex>
+        <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', marginTop: 6 }}>改动后需重启 app 生效。邮件正文含口令(如 "#agent 有客首页打不开")才会被处理。</div>
+      </Field>
 
       <Field label="归档清理" hint="任务归档(outputs)自动清理阈值，启动时执行；两个上限谁先命中删谁">
         <Flex align="center" gap={8} wrap>
