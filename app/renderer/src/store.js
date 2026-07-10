@@ -10,8 +10,10 @@ export const useStore = create((set, get) => ({
   convs: [],                 // 收件箱条目摘要列表
   currentConv: null,         // 当前打开条目的完整对象
   currentConvId: null,
-  runningByConv: {},         // convId -> taskId
+  runningByConv: {},         // convId -> taskId（串行：每会话同时只有一个在跑）
   liveProgress: {},          // taskId -> { convId, msgId, source, message, events:[], startedAt }
+  queueByConv: {},           // convId -> [{ message, attachments:[{name,path}] }]（排队中的消息）
+  pendingByConv: {},         // convId -> true（已 sendMessage 但 task:start 未到，防并发竞态）
   pendingAttachments: [],
   setPendingAttachments: (list) => set({ pendingAttachments: list }),
   inputValue: '',
@@ -72,6 +74,42 @@ export const useStore = create((set, get) => ({
     if (taskId) next[convId] = taskId; else delete next[convId];
     return { runningByConv: next };
   }),
+
+  // ——— 排队串行发送 ———
+  // 竞态守卫:sendMessage 发出到 task:start 到达之间置位，防两次快速发送都读到"未运行"而并行
+  clearPending: (convId) => set((s) => {
+    if (!s.pendingByConv[convId]) return {};
+    const next = { ...s.pendingByConv }; delete next[convId];
+    return { pendingByConv: next };
+  }),
+  enqueue: (convId, item) => set((s) => ({
+    queueByConv: { ...s.queueByConv, [convId]: [...(s.queueByConv[convId] || []), item] },
+  })),
+  clearQueue: (convId) => set((s) => {
+    if (!s.queueByConv[convId]) return {};
+    const next = { ...s.queueByConv }; delete next[convId];
+    return { queueByConv: next };
+  }),
+  // 串行泵:该会话有任务在跑或有 pending 则等待；否则取队首发出。task:done 后会再调它发下一个。
+  pump: (convId) => {
+    const s = useStore.getState();
+    if (s.runningByConv[convId] || s.pendingByConv[convId]) return;
+    const q = s.queueByConv[convId] || [];
+    if (!q.length) return;
+    const [item, ...rest] = q;
+    set((st) => ({
+      queueByConv: { ...st.queueByConv, [convId]: rest },
+      pendingByConv: { ...st.pendingByConv, [convId]: true },
+    }));
+    if (!window.agent) return;
+    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path) })
+      .catch(() => { useStore.getState().clearPending(convId); useStore.getState().pump(convId); });
+  },
+  // 入队 + 触发泵。即时发和排队发统一走这里。
+  submitMessage: (convId, message, attachments) => {
+    useStore.getState().enqueue(convId, { message, attachments: attachments || [] });
+    useStore.getState().pump(convId);
+  },
 
   startLive: (id, snap) => set((s) => ({ liveProgress: { ...s.liveProgress, [id]: { ...snap, events: [], liveText: '', startedAt: Date.now() } } })),
   pushLiveEvent: (id, stage, detail) => set((s) => {

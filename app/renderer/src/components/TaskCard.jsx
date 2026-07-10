@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { Tag, Button, Tooltip, Dropdown, App } from 'antd';
+import { CloseCircleOutlined } from '@ant-design/icons';
 import { mdInline, mdBlock } from '../utils/markdown.js';
 import { fmtDuration, fmtTokens } from '../utils/format.js';
 import { useStore } from '../store.js';
@@ -79,7 +80,7 @@ const DOT = { done: '#10B981', active: '#3B82F6', err: '#EF4444' };
 const TODO_ICON = { completed: '✅', in_progress: '🔄', pending: '⬜' };
 
 // 实时进度卡片(消费 liveProgress 事件流) + 最终结果卡片(消费持久化 agent 消息)
-export default function TaskCard({ live, msg }) {
+export default function TaskCard({ live, msg, taskId }) {
   const setInputValue = useStore((s) => s.setInputValue);
   const actRef = useRef(null);
   const [nowTick, setNowTick] = useState(0);   // 驱动实时耗时刷新
@@ -114,6 +115,10 @@ export default function TaskCard({ live, msg }) {
           <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--ant-color-text-tertiary)', fontVariantNumeric: 'tabular-nums' }}>
             ⏱ {fmtDuration(liveElapsed)}{liveTokens ? ` · ⚡ ${fmtTokens(liveTokens)}` : ''}
           </span>
+        ) : null}
+        {live && taskId ? (
+          <Button size="small" danger icon={<CloseCircleOutlined />} style={{ marginLeft: live ? 8 : 'auto' }}
+            onClick={() => window.agent.abort(taskId)} title="停止此任务(或按 Esc)">停止</Button>
         ) : null}
       </div>
       {showStages.map((r) => (

@@ -47,6 +47,12 @@ function GeneralSettings({ themeMode, onThemeChange }) {
   // 邮件桥接是嵌套对象，合并后整体写回
   const mail = cfg.mailBridge || {};
   async function patchMail(patch) { await patchCfg({ mailBridge: { ...mail, ...patch } }); }
+  // 语音交互(嵌套对象)
+  const voice = cfg.voice || {};
+  async function patchVoice(patch) { await patchCfg({ voice: { ...voice, ...patch } }); }
+  async function tryVoice() {
+    if (window.agent) await window.agent.speak({ text: '你好，我是 msg-agent，这是语音播报试听。', rate: voice.rate || 200, voiceName: voice.voiceName || '' });
+  }
 
   async function checkUpdate() {
     setChecking(true); setUpdResult('检查中…');
@@ -122,6 +128,40 @@ function GeneralSettings({ themeMode, onThemeChange }) {
           <Switch size="small" checked={!!mail.allowWrite} onChange={(v) => patchMail({ allowWrite: v })} />
         </Flex>
         <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', marginTop: 6 }}>改动后需重启 app 生效。邮件正文含口令(如 "#agent 有客首页打不开")才会被处理。</div>
+      </Field>
+
+      <Field label="语音交互" hint="开启后 agent 出结果时用系统语音念出来(macOS say，零依赖)。语音输入(说话→文字)将在后续版本加入">
+        <Flex justify="space-between" align="center" style={{ marginBottom: 8 }}>
+          <span style={{ fontSize: 13 }}>开启语音播报</span>
+          <Switch checked={!!voice.enabled} onChange={(v) => patchVoice({ enabled: v })} />
+        </Flex>
+        <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>播报范围</Text>
+        <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
+          value={voice.scope || 'result'} onChange={(v) => patchVoice({ scope: v })}
+          options={[{ label: '仅需拍板', value: 'needs' }, { label: '结果也念', value: 'result' }, { label: '全部', value: 'all' }]} />
+        <Flex align="center" gap={8} wrap style={{ marginBottom: 8 }}>
+          <span style={{ fontSize: 13, flexShrink: 0 }}>语速</span>
+          <InputNumber size="small" min={100} max={400} step={20} value={voice.rate ?? 200} onChange={(v) => v && patchVoice({ rate: v })} style={{ width: 76 }} />
+          <span style={{ fontSize: 13, flexShrink: 0 }}>嗓音</span>
+          <Input size="small" style={{ width: 110 }} placeholder="系统默认" defaultValue={voice.voiceName || ''} onBlur={(e) => patchVoice({ voiceName: e.target.value.trim() })} />
+          <Button size="small" onClick={tryVoice}>🔊 试听</Button>
+        </Flex>
+        <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', marginBottom: 8 }}>嗓音留空用系统默认；可填 Tingting / Meijia 等(终端 say -v ? 查全部)。</div>
+        <Flex justify="space-between" align="center" style={{ marginBottom: 6 }}>
+          <span style={{ fontSize: 13 }}>全自动对话(念完自动开麦)</span>
+          <Switch checked={!!voice.loop} onChange={(v) => patchVoice({ loop: v })} />
+        </Flex>
+        <Flex align="center" gap={8} wrap>
+          <span style={{ fontSize: 13, flexShrink: 0 }}>发送词</span>
+          <Input size="small" style={{ width: 70 }} defaultValue={voice.sendWord || '发送'} onBlur={(e) => patchVoice({ sendWord: e.target.value.trim() || '发送' })} />
+          <span style={{ fontSize: 13, flexShrink: 0 }}>停顿</span>
+          <InputNumber size="small" min={1} max={10} value={voice.pauseSec ?? 3} onChange={(v) => v && patchVoice({ pauseSec: v })} style={{ width: 52 }} />
+          <span style={{ fontSize: 13, flexShrink: 0 }}>秒转写</span>
+          <span style={{ fontSize: 13, flexShrink: 0 }}>闲置</span>
+          <InputNumber size="small" min={2} max={30} value={voice.idleSec ?? 5} onChange={(v) => v && patchVoice({ idleSec: v })} style={{ width: 52 }} />
+          <span style={{ fontSize: 13, flexShrink: 0 }}>秒退出</span>
+        </Flex>
+        <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', marginTop: 6 }}>开启后 agent 念完自动开麦连续听:停顿(如3秒)把刚说的转文字填入输入框并继续听;说"发送"立即发出;闲置(如5秒)没声音则停止监听。需 whisper 模型。</div>
       </Field>
 
       <Field label="归档清理" hint="任务归档(outputs)自动清理阈值，启动时执行；两个上限谁先命中删谁">

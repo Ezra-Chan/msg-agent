@@ -4,6 +4,7 @@ import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined } f
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
+import MicButton from './MicButton.jsx';
 
 const MODEL_LABEL = { '': '跟随默认', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 
@@ -41,7 +42,6 @@ export default function Chat() {
   useEffect(() => { const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; }, [conv, liveProgress]);
 
   async function doSend() {
-    if (running) { await window.agent.abort(running); return; }
     const msg = inputValue.trim();
     if (!msg && !pendingAttachments.length) return;
     let cid = currentConvId;
@@ -49,9 +49,8 @@ export default function Chat() {
     setInputValue('');
     const atts = pendingAttachments.slice();
     setPendingAttachments([]);
-    try {
-      await window.agent.sendMessage({ message: msg, convId: cid, attachments: atts.map((a) => a.path) });
-    } catch (e) { useStore.getState().setConvRunning(cid, null); }
+    // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
+    useStore.getState().submitMessage(cid, msg, atts);
   }
 
   useEffect(() => { if (sendTick > 0) doSend(); /* eslint-disable-next-line */ }, [sendTick]);
@@ -83,7 +82,7 @@ export default function Chat() {
           return <TaskCard key={m.id} msg={m} />;
         })}
 
-        {liveIds.map((tid) => <TaskCard key={tid} live={liveProgress[tid]} />)}
+        {liveIds.map((tid) => <TaskCard key={tid} taskId={tid} live={liveProgress[tid]} />)}
       </div>
 
       {pendingAttachments.length ? (
@@ -97,6 +96,7 @@ export default function Chat() {
       <div style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
         <Flex gap={10} align="flex-end">
           <Button icon={<PaperClipOutlined />} title="添加本地文件/图片" onClick={pickFiles} />
+          <MicButton />
           <ContextRing />
           <Dropdown
             trigger={['click']}
@@ -141,8 +141,8 @@ export default function Chat() {
               }
             }}
           />
-          <Button type="primary" danger={!!running} icon={running ? <CloseCircleOutlined /> : <SendOutlined />} onClick={doSend}>
-            {running ? '停止' : '发送'}
+          <Button type="primary" icon={<SendOutlined />} onClick={doSend}>
+            发送
           </Button>
         </Flex>
       </div>

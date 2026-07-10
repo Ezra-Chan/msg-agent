@@ -37,6 +37,18 @@ export default function App() {
   useTaskEvents();
   useScrollbarAutoHide();
 
+  // 全局 Esc:停掉当前会话正在跑的任务(像 Claude Code 终端按 esc)
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      const st = useStore.getState();
+      const tid = st.currentConvId && st.runningByConv[st.currentConvId];
+      if (tid && window.agent) window.agent.abort(tid);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   useEffect(() => {
     (async () => {
       if (!window.agent) return;

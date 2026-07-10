@@ -23,6 +23,19 @@ const DEFAULTS = {
     intervalSec: 60,       // 轮询间隔秒
     allowWrite: false,     // 邮件渠道是否允许写操作(默认只读，更安全)
   },
+  voice: {                 // 语音交互：agent 出结果时念出来(TTS)。阶段2+加语音输入
+    enabled: false,        // 总开关
+    scope: 'result',       // 播报范围：needs(仅需拍板) | result(结果+需拍板) | all(含闲聊全念)
+    rate: 200,             // say 语速(每分钟词数，越大越快)
+    voiceName: '',         // 嗓音名(空=系统默认；如 Tingting/Meijia)
+    maxChars: 180,         // 单次播报最多念多少字(结果太长只念开头摘要)
+    loop: false,           // 全自动闭环：念完自动开麦→连续听写→说"发送"立即发(阶段3)
+    sendWord: '发送',      // 闭环触发词:说出即立即发送
+    pauseSec: 3,           // 分段停顿:停多久把刚说的转成文字放入输入框(并继续听)
+    idleSec: 5,            // 闲置退出:填入后多久没再出声就停止监听、关麦
+    model: 'small',        // whisper 模型档(阶段2用)：base|small|medium
+    corrections: [],       // 术语纠正自定义词(阶段4用)：[{ from, to }]
+  },
 };
 
 function loadConfig() {

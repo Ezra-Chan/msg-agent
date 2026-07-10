@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useStore } from '../store.js';
+import { speakTask } from './voice.js';
 
 // preload 用 ipcRenderer.on 订阅且未暴露解绑，重复调用会叠加监听。
 // 用模块级 flag 保证整个应用生命周期只订阅一次(StrictMode 双挂载也安全)。
@@ -13,6 +14,7 @@ export function useTaskEvents() {
     const s = () => useStore.getState();
 
     window.agent.onTaskStart((d) => {
+      s().clearPending(d.convId);   // task:start 已到，解除竞态守卫
       s().setConvRunning(d.convId, d.id);
       s().startLive(d.id, { convId: d.convId, msgId: d.msgId, source: d.source, message: d.message, attachments: d.attachments || [] });
       if (d.convId && d.convId === s().currentConvId) s().reloadCurrent();
@@ -26,8 +28,12 @@ export function useTaskEvents() {
     window.agent.onTaskDone((d) => {
       s().setConvRunning(d.convId, null);
       s().endLive(d.id);
+      s().pump(d.convId);   // 串行:当前任务结束(含 aborted)→自动发队列里的下一个
       s().refreshConvs();
       if (d.convId === s().currentConvId) s().reloadCurrent();
+      // 语音播报：按配置念结果/需拍板(失败静默，不阻断)
+      const cfg = s().cfg;
+      if (cfg && cfg.voice) speakTask(d, cfg.voice);
     });
   }, []);
 }

@@ -52,6 +52,8 @@ const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
 const projectsStore = require('../lib/projects-store');
 const updater = require('../lib/updater');
+const voice = require('../lib/voice');
+const whisper = require('../lib/whisper');
 
 let mainWindow = null;
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
@@ -84,6 +86,10 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+  // 麦克风权限：语音输入需要 getUserMedia。放行 media 请求(macOS 首次仍会弹系统 TCC 授权框)
+  mainWindow.webContents.session.setPermissionRequestHandler((wc, permission, cb) => {
+    cb(permission === 'media' || permission === 'audioCapture' ? true : false);
   });
   // 渲染进程加载：
   // - 开发(MSG_AGENT_DEV=1)：连 Vite dev server，热更新 + 打开 devtools
@@ -388,6 +394,38 @@ ipcMain.handle('conv:setModel', (e, id, model) => {
   conv.model = model || null;   // null=用默认模型
   store.saveConversation(conv);
   return conv.model;
+});
+// 语音播报(TTS)：渲染进程在 agent 出结果时调 voice:speak 念出来；开麦/新播报前调 voice:stop 打断。
+ipcMain.handle('voice:speak', async (e, payload) => {
+  const { text, rate, voiceName } = payload || {};
+  const ok = await voice.speak(text, { rate: rate || 200, voice: voiceName || null });
+  return { ok };
+});
+ipcMain.handle('voice:stop', () => { voice.stop(); return { ok: true }; });
+// 语音转文字:渲染进程录音(16kHz WAV)→ base64 传来 → 写临时文件 → whisper 转 → 术语纠正 → 返文字。
+ipcMain.handle('audio:transcribe', async (e, payload) => {
+  const os = require('os');
+  const { data, model } = payload || {};
+  if (!data) return { ok: false, error: '无音频数据' };
+  const cfg = loadConfig();
+  const useModel = model || (cfg.voice && cfg.voice.model) || 'small';
+  const ready = whisper.checkReady(useModel);
+  if (!ready.ready) return { ok: false, error: `whisper 模型未就绪(${ready.modelPath})`, needSetup: true };
+
+  const tmpWav = path.join(os.tmpdir(), `msgagent-rec-${Date.now()}.wav`);
+  try {
+    fs.writeFileSync(tmpWav, Buffer.from(data, 'base64'));
+    const r = await whisper.transcribe(tmpWav, { model: useModel });
+    let text = (r && r.ok) ? (r.text || '') : '';
+    // 术语纠正(阶段4):把项目中文名等纠回来(如 游客→有客)
+    if (text) { try { text = require('../lib/term-correct').correct(text, cfg.voice && cfg.voice.corrections); } catch (_) {} }
+    if (!r || !r.ok) return { ok: false, error: (r && r.error) || '转写失败' };
+    return { ok: true, text };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    try { fs.unlinkSync(tmpWav); } catch (_) {}
+  }
 });
 // 生成"在终端里继续这个会话"的完整命令：claude --resume 是目录绑定的，必须先 cd 到对应工作目录。
 // 取 session 规则同 compact：selfDev 用条目自身 session；普通条目用最近路由项目的 session。

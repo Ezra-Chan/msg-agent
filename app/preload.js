@@ -39,6 +39,11 @@ contextBridge.exposeInMainWorld('agent', {
   abort: (taskId) => ipcRenderer.invoke('msg:abort', taskId),
   // 选本地文件
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
+  // 语音播报(TTS)
+  speak: (payload) => ipcRenderer.invoke('voice:speak', payload),
+  stopSpeak: () => ipcRenderer.invoke('voice:stop'),
+  // 语音转文字(whisper)
+  transcribeAudio: (payload) => ipcRenderer.invoke('audio:transcribe', payload),
   // 事件订阅
   onTaskStart: (cb) => ipcRenderer.on('task:start', (e, d) => cb(d)),
   onTaskStage: (cb) => ipcRenderer.on('task:stage', (e, d) => cb(d)),
