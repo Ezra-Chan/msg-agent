@@ -161,11 +161,11 @@ function GeneralSettings({ themeMode, onThemeChange }) {
       </Section>
 
       <Section title="邮件桥接">
-        <Field label="手机发邮件→电脑处理→回信" info="需先装 jdmail 并登录。安全：仅白名单发件人+含口令的邮件才处理，默认只读。改动后需重启 app 生效。">
-          <Flex justify="space-between" align="center" style={{ marginBottom: 8 }}>
-            <span style={{ fontSize: 13 }}>启用邮件桥接</span>
-            <Switch checked={!!mail.enabled} onChange={(v) => patchMail({ enabled: v })} />
-          </Flex>
+        <Field label="手机发邮件→电脑处理→回信" info="需先装 jdmail 并登录。安全：仅白名单发件人+含口令的邮件才处理，默认只读。自动模式=锁屏(离开)开、解锁(回来)关,并自动防睡眠保证轮询不断。">
+          <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>开关模式</Text>
+          <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
+            value={mail.mode || 'off'} onChange={(v) => patchMail({ mode: v })}
+            options={[{ label: '关', value: 'off' }, { label: '常开', value: 'on' }, { label: '自动(锁屏时)', value: 'auto' }]} />
           <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>发件人白名单(逗号分隔，只处理这些邮箱)</Text>
           <Input size="small" placeholder="you@jd.com" style={{ marginTop: 4, marginBottom: 8 }}
             defaultValue={(mail.whitelist || []).join(', ')}

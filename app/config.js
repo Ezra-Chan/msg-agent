@@ -17,7 +17,7 @@ const DEFAULTS = {
   outputsRetainDays: 30,   // 归档保留天数(超过则清理)
   outputsMaxCount: 500,    // 归档最多保留个数(超过则清理最旧的)
   mailBridge: {            // 邮件桥接：手机发邮件→电脑处理→回信。用 jdmail(需先登录)
-    enabled: false,        // 总开关
+    mode: 'off',           // 开关模式：off(关) | on(常开) | auto(跟随锁屏:锁屏=离开=开,解锁=回来=关)
     whitelist: [],         // 发件人白名单(只处理这些邮箱发来的)
     secret: '#agent',      // 正文口令(含它才处理)
     intervalSec: 60,       // 轮询间隔秒
@@ -41,7 +41,13 @@ const DEFAULTS = {
 function loadConfig() {
   try {
     const raw = fs.readFileSync(CONFIG_PATH, 'utf8');
-    return { ...DEFAULTS, ...JSON.parse(raw) };
+    const cfg = { ...DEFAULTS, ...JSON.parse(raw) };
+    // 迁移:旧版 mailBridge 用 enabled 布尔,新版用 mode(off/on/auto)。补 mode + 合并默认字段。
+    cfg.mailBridge = { ...DEFAULTS.mailBridge, ...(cfg.mailBridge || {}) };
+    if (cfg.mailBridge.mode === undefined) {
+      cfg.mailBridge.mode = cfg.mailBridge.enabled ? 'on' : 'off';
+    }
+    return cfg;
   } catch (e) {
     return { ...DEFAULTS };
   }

@@ -1,7 +1,11 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker } = require('electron');
 const path = require('path');
 const fs = require('fs');
+
+// 开发模式(Vite HMR 需 unsafe-eval,必然触发 Electron 的 CSP 安全警告)关掉这个开发者警告。
+// 打包版不用 unsafe-eval,本就无此警告,不受影响。
+if (process.env.MSG_AGENT_DEV) process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 
 // 1) 修复 PATH（必须在任何 spawn 之前）——Finder 启动拿不到 shell PATH
 const { fixPath } = require('./fix-path');
@@ -58,6 +62,26 @@ const whisper = require('../lib/whisper');
 let mainWindow = null;
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
 let inboxWatcher = null;      // fs.watch 句柄
+let mailBridge = null;        // 邮件桥接控制器 { start, stop, isRunning }
+let screenLocked = false;     // 屏幕是否锁定(powerMonitor 维护),auto 模式据此启停桥接
+let psbId = null;             // powerSaveBlocker id,桥接活跃期间阻止系统睡眠(锁屏但不睡,轮询才活)
+
+// 按 mailBridge.mode(off/on/auto)+ 锁屏态,决定桥接启停 + 防睡眠。手动 on/off 不看锁屏(满足"手动不受规则限制")。
+function applyMailState() {
+  if (!mailBridge) return;
+  const cfg = loadConfig();
+  const mode = (cfg.mailBridge && cfg.mailBridge.mode) || 'off';
+  const shouldRun = mode === 'on' || (mode === 'auto' && screenLocked);
+  try {
+    if (shouldRun && !mailBridge.isRunning()) {
+      mailBridge.start();
+      if (psbId == null) { try { psbId = powerSaveBlocker.start('prevent-app-suspension'); } catch (e) {} }
+    } else if (!shouldRun && mailBridge.isRunning()) {
+      mailBridge.stop();
+      if (psbId != null) { try { powerSaveBlocker.stop(psbId); } catch (e) {} psbId = null; }
+    }
+  } catch (e) { console.log('[mail-bridge] applyMailState 出错:', e.message); }
+}
 const INBOX = dataPath('inbox');
 const PROCESSED = path.join(INBOX, 'processed');
 const VALID_EXT = new Set(['.txt', '.md', '.message']);
@@ -367,6 +391,8 @@ ipcMain.handle('config:set', (e, patch) => {
   // 并发数变了要重建调度器（仅在空闲时安全，这里简单重建）
   if (patch.concurrent) scheduler = createScheduler({ maxConcurrent: cfg.concurrent });
   syncInboxWatch();
+  // 邮件桥接配置变更(手动切 mode)→ 立即按新状态启停(手动优先,覆盖自动)
+  if (patch.mailBridge) applyMailState();
   return cfg;
 });
 ipcMain.handle('msg:send', (e, payload) => {
@@ -558,10 +584,10 @@ app.whenReady().then(() => {
       if (info && info.hasUpdate) send('update:available', info);
     } catch (e) {}
   }, 3000);
-  // 邮件桥接：若在设置里开启，启动轮询(手机发邮件→处理→回信)
+  // 邮件桥接：按 mode(off/on/auto)+ 锁屏态自动启停。auto=锁屏(离开)开、解锁(回来)关。
   try {
     const { startMailBridge } = require('../lib/mail-bridge');
-    startMailBridge({
+    mailBridge = startMailBridge({
       processMessage,
       handleMessage,
       STATUS_TEXT: { executed: '已完成', needs_input: '需你拍板', memory_saved: '已记忆', chat: '闲聊', no_match: '未匹配项目', low_confidence: '置信度低', skipped_write: '写操作已跳过', dispatch_error: '执行失败', route_error: '路由失败', aborted: '已打断' },
@@ -569,6 +595,12 @@ app.whenReady().then(() => {
       getConfig: loadConfig,
       log: (...a) => console.log(...a),
     });
+    // 锁屏/解锁事件驱动(仅 auto 模式响应)
+    try {
+      powerMonitor.on('lock-screen', () => { screenLocked = true; applyMailState(); });
+      powerMonitor.on('unlock-screen', () => { screenLocked = false; applyMailState(); });
+    } catch (e) { console.log('[mail-bridge] powerMonitor 不可用:', e.message); }
+    applyMailState();   // 启动时按当前配置决定是否开
   } catch (e) { console.log('[mail-bridge] 启动失败:', e.message); }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
