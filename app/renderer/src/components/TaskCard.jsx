@@ -34,6 +34,7 @@ function stripMarkers(text) {
   return String(text || '')
     .replace(/\[\[NEEDS_INPUT:[\s\S]*?\]\]/g, '')
     .replace(/\[\[MEMORY:[\s\S]*?\]\]/g, '')
+    .replace(/\[\[SCREENSHOT:[\s\S]*?\]\]/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -205,6 +206,7 @@ function ResultBody({ msg, setInputValue }) {
   if (d.taskType) badges.push(<Tag key="t" color={d.isWrite ? 'orange' : 'blue'}>{d.isWrite ? '写操作' : '只读'}</Tag>);
   if (msg.isBackup) badges.push(<Tag key="b">backup 副本</Tag>);
   if (msg.file) badges.push(<Tag key="f" color="geekblue" style={{ cursor: 'pointer' }} onClick={() => window.agent.openFile(msg.file)}>📄 打开归档</Tag>);
+  if (msg.docLink) badges.push(<Tag key="doc" color="purple" style={{ cursor: 'pointer' }} onClick={() => window.agent.openExternal(msg.docLink)}>🖼 效果文档</Tag>);
   if (msg.durationMs) badges.push(<Tag key="dur" bordered={false} style={{ background: 'var(--ant-color-fill-tertiary)' }}>⏱ {fmtDuration(msg.durationMs)}</Tag>);
   if (msg.tokensUsed) {
     const bd = msg.tokenBreakdown;

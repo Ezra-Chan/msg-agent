@@ -116,14 +116,18 @@ function projectLabel(projectId) {
 // 收件箱模型：一个 conv = 一个收件箱条目(消息串)，无父子。agent turn 自带 projectId/sessionId，
 // 同条目内可跨轮续接不同项目(projectSessions)。
 let msgSeq = 0;
-async function handleMessage(message, source, convId, attachmentPaths) {
+async function handleMessage(message, source, convId, attachmentPaths, execOverride = null) {
   const cfg = loadConfig();
-  const { execute, allowWrite } = modeToExecOpts(cfg.execMode);
+  // 邮件等渠道可覆盖执行策略(如强制只读),不受 app execMode 影响
+  const { execute, allowWrite } = execOverride || modeToExecOpts(cfg.execMode);
   const id = `m${++msgSeq}`;
 
-  // 条目：没传 convId(如 inbox)则新建
+  // 条目：没传 convId(如 inbox/mail)则新建
   let conv = convId ? store.getConversation(convId) : null;
-  if (!conv) conv = store.createConversation(source === 'inbox' ? '📥 ' + store.autoTitle(message) : null);
+  if (!conv) {
+    const prefix = source === 'inbox' ? '📥 ' : source === 'mail' ? '📧 ' : '';
+    conv = store.createConversation(prefix ? prefix + store.autoTitle(message) : null);
+  }
   convId = conv.id;
 
   const isSelfDev = !!conv.selfDev;
@@ -242,6 +246,7 @@ async function handleMessage(message, source, convId, attachmentPaths) {
     durationMs: r.durationMs || null,
     tokensUsed: r.tokensUsed || null,
     tokenBreakdown: r.tokenBreakdown || null,
+    docLink: r.docLink || null,
     projectId: projectId || null,
     sessionId: r.sessionId || null,
     workdir: r.workdir || null,
@@ -286,7 +291,7 @@ async function handleMessage(message, source, convId, attachmentPaths) {
   }
 
   const ctxConv = store.getConversation(convId);
-  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null,
+  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null, docLink: r.docLink || null,
     contextTokens: ctxConv ? (ctxConv.contextTokens || 0) : 0,
     contextWindow: ctxConv ? (ctxConv.contextWindow || 200000) : 200000,
   });
@@ -558,6 +563,8 @@ app.whenReady().then(() => {
     const { startMailBridge } = require('../lib/mail-bridge');
     startMailBridge({
       processMessage,
+      handleMessage,
+      STATUS_TEXT: { executed: '已完成', needs_input: '需你拍板', memory_saved: '已记忆', chat: '闲聊', no_match: '未匹配项目', low_confidence: '置信度低', skipped_write: '写操作已跳过', dispatch_error: '执行失败', route_error: '路由失败', aborted: '已打断' },
       audit: (ev, d) => { try { require('../lib/logger').audit(ev, d); } catch (e) {} },
       getConfig: loadConfig,
       log: (...a) => console.log(...a),
