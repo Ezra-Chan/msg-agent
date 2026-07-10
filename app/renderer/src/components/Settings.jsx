@@ -33,12 +33,23 @@ function GeneralSettings({ themeMode, onThemeChange }) {
   const [checking, setChecking] = useState(false);
   const [updResult, setUpdResult] = useState('');
   const [updating, setUpdating] = useState('');
+  const [whisper, setWhisper] = useState(null);      // whisper 安装状态
+  const [wInstalling, setWInstalling] = useState(''); // 安装进度文案
 
   useEffect(() => {
     (async () => { if (window.agent) { const e = await window.agent.envInfo(); setVer(e?.version || '—'); } })();
     if (!window.agent) return;
     window.agent.onUpdateProgress(({ step }) => setUpdating(step || ''));
+    window.agent.onWhisperProgress(({ step }) => setWInstalling(step || ''));
+    (async () => { if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); })();
   }, []);
+
+  async function installWhisper() {
+    setWInstalling('准备中…');
+    const r = await window.agent.whisperInstall();
+    if (r && r.ok) { setWInstalling(''); if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); }
+    else { setWInstalling(''); message.error('安装失败：' + ((r && r.error) || '未知')); }
+  }
 
   async function patchCfg(patch) {
     const next = await window.agent.setConfig(patch);
@@ -162,6 +173,25 @@ function GeneralSettings({ themeMode, onThemeChange }) {
           <span style={{ fontSize: 13, flexShrink: 0 }}>秒退出</span>
         </Flex>
         <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', marginTop: 6 }}>开启后 agent 念完自动开麦连续听:停顿(如3秒)把刚说的转文字填入输入框并继续听;说"发送"立即发出;闲置(如5秒)没声音则停止监听。需 whisper 模型。</div>
+        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--ant-color-border)' }}>
+          <Flex align="center" gap={8} wrap>
+            <span style={{ fontSize: 13 }}>语音模型(whisper)</span>
+            {whisper == null ? <Tag>检测中…</Tag>
+              : whisper.ready ? <Tag color="green">✓ 已就绪</Tag>
+              : <Tag color="orange">未安装</Tag>}
+            {whisper && !whisper.ready ? (
+              <Button size="small" type="primary" loading={!!wInstalling} onClick={installWhisper}
+                disabled={!whisper.hasBrew && !whisper.binInstalled}>⬇️ 一键安装</Button>
+            ) : null}
+          </Flex>
+          {wInstalling ? <Tag color="processing" style={{ marginTop: 6 }}>⏳ {wInstalling}</Tag> : null}
+          {whisper && !whisper.ready && !wInstalling ? (
+            <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', marginTop: 6 }}>
+              {whisper.binInstalled ? '需下载中文模型(约 500MB)。' : (whisper.hasBrew ? '将用 brew 装 whisper-cpp + 下模型(约 500MB)。' : '未检测到 Homebrew，请先装 brew。')}
+              语音播报(念结果)不依赖它,可直接用。
+            </div>
+          ) : null}
+        </div>
       </Field>
 
       <Field label="归档清理" hint="任务归档(outputs)自动清理阈值，启动时执行；两个上限谁先命中删谁">

@@ -44,6 +44,9 @@ contextBridge.exposeInMainWorld('agent', {
   stopSpeak: () => ipcRenderer.invoke('voice:stop'),
   // 语音转文字(whisper)
   transcribeAudio: (payload) => ipcRenderer.invoke('audio:transcribe', payload),
+  whisperStatus: (model) => ipcRenderer.invoke('whisper:status', model),
+  whisperInstall: (model) => ipcRenderer.invoke('whisper:install', model),
+  onWhisperProgress: (cb) => ipcRenderer.on('whisper:progress', (e, d) => cb(d)),
   // 事件订阅
   onTaskStart: (cb) => ipcRenderer.on('task:start', (e, d) => cb(d)),
   onTaskStage: (cb) => ipcRenderer.on('task:stage', (e, d) => cb(d)),
