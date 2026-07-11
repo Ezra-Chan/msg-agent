@@ -46,6 +46,10 @@ contextBridge.exposeInMainWorld('agent', {
   transcribeAudio: (payload) => ipcRenderer.invoke('audio:transcribe', payload),
   whisperStatus: (model) => ipcRenderer.invoke('whisper:status', model),
   whisperInstall: (model) => ipcRenderer.invoke('whisper:install', model),
+  // 邮件登录态(jdmail)
+  mailStatus: () => ipcRenderer.invoke('mail:status'),
+  mailRelogin: () => ipcRenderer.invoke('mail:relogin'),
+  onMailOffline: (cb) => ipcRenderer.on('mail:offline', (e, d) => cb(d)),
   onWhisperProgress: (cb) => ipcRenderer.on('whisper:progress', (e, d) => cb(d)),
   // 事件订阅
   onTaskStart: (cb) => ipcRenderer.on('task:start', (e, d) => cb(d)),

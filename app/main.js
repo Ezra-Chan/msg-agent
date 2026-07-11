@@ -82,6 +82,34 @@ function applyMailState() {
     }
   } catch (e) { console.log('[mail-bridge] applyMailState 出错:', e.message); }
 }
+// 掉线后自动重登:打开网页(脚本登录)后,轮询跑 jdmail login 提取新 cookie。5s 一次,最多 2 分钟。
+let reloginTimer = null;
+function startReloginRetry() {
+  if (reloginTimer) return;   // 已在重试,不重复启动
+  const os = require('os');
+  const { execFile } = require('child_process');
+  const JDMAIL = path.join(os.homedir(), '.local', 'bin', 'jdmail');
+  let tries = 0;
+  const MAX = 24;   // 24 × 5s = 2 分钟
+  const tick = () => {
+    tries++;
+    execFile(JDMAIL, ['--json', 'login', '-y'], { timeout: 30000, env: process.env }, (err, stdout) => {
+      let ok = false;
+      try { const d = JSON.parse(String(stdout || '').trim()); ok = !!(d && (d.ok || d.ready)); } catch (e) {}
+      if (ok) {
+        clearInterval(reloginTimer); reloginTimer = null;
+        console.log(`📧 重登成功(第${tries}次),邮件恢复`);
+        send('mail:offline', {});   // 前端刷新为已登录(下轮轮询也会确认)
+        try { require('../lib/notify').notify({ title: '邮件已恢复', body: 'jdmail 重新登录成功,邮件收发继续。' }); } catch (e) {}
+      } else if (tries >= MAX) {
+        clearInterval(reloginTimer); reloginTimer = null;
+        console.log('📧 重登重试 2 分钟仍失败,放弃(可到设置手动重登)');
+      }
+    });
+  };
+  tick();   // 立即试一次(网页可能已登录)
+  reloginTimer = setInterval(tick, 5000);
+}
 const INBOX = dataPath('inbox');
 const PROCESSED = path.join(INBOX, 'processed');
 const VALID_EXT = new Set(['.txt', '.md', '.message']);
@@ -323,7 +351,32 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   if (cfg.notify) {
     try { require('../lib/notify').notifyResult(r, message); } catch (e) {}
   }
+  // 锁屏期间(人不在)非邮件渠道的任务完成 → 主动发邮件告知结果(邮件渠道自己会回信,不重复)
+  try { maybeMailNotify(r, source, message); } catch (e) {}
   return { ...r, convId };
+}
+
+// 锁屏时把任务结果用 jdmail 主动发到白名单邮箱。仅在:锁屏 + jdmail 就绪 + 非 mail 渠道 + 有实质结果。
+async function maybeMailNotify(r, source, message) {
+  if (source === 'mail') return;
+  if (!screenLocked) return;
+  if (!r || !['executed', 'needs_input', 'dispatch_error'].includes(r.status)) return;
+  const cfg = loadConfig();
+  const to = ((cfg.mailBridge && cfg.mailBridge.whitelist) || [])[0];
+  if (!to) return;
+  try {
+    const os = require('os');
+    const { execFile } = require('child_process');
+    const JDMAIL = path.join(os.homedir(), '.local', 'bin', 'jdmail');
+    const { buildReply } = require('../lib/mail-bridge');
+    const ST = { executed: '已完成', needs_input: '需你拍板', dispatch_error: '执行失败' };
+    const body = buildReply(r, ST);
+    const subject = `【msg-agent】任务完成通知：${String(message).replace(/\s+/g, ' ').slice(0, 20)}`;
+    execFile(JDMAIL, ['--json', 'send', '--to', to, '--subject', subject, '--body', body, '--confirm'],
+      { timeout: 60000, env: process.env }, (err) => {
+        if (!err) console.log(`📧 锁屏中,已推邮件通知结果到 ${to}`);
+      });
+  } catch (e) { console.log('[mail-notify] 推送失败:', e.message); }
 }
 
 // 条目最近一轮路由到的项目(粘性续接用)
@@ -419,6 +472,34 @@ ipcMain.handle('conv:selfdev', () => {
 ipcMain.handle('conv:delete', (e, id) => { store.deleteConversation(id); return store.listConversations(); });
 ipcMain.handle('conv:clear', (e, id) => store.clearConversation(id));
 ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
+// 邮件(jdmail)登录态查询 + 一键重新登录(jdmail 的 OWA cookie 约一天过期)
+ipcMain.handle('mail:status', async () => {
+  try {
+    const os = require('os');
+    const { execFile } = require('child_process');
+    const JDMAIL = path.join(os.homedir(), '.local', 'bin', 'jdmail');
+    return await new Promise((resolve) => {
+      execFile(JDMAIL, ['--json', 'doctor'], { timeout: 30000, env: process.env }, (err, stdout) => {
+        try { const d = JSON.parse(String(stdout || '').trim()); resolve({ ready: !!(d && d.ready), error: d && d.error }); }
+        catch (e) { resolve({ ready: false, error: 'jdmail 未安装或异常' }); }
+      });
+    });
+  } catch (e) { return { ready: false, error: e.message }; }
+});
+ipcMain.handle('mail:relogin', async () => {
+  try {
+    const os = require('os');
+    const { execFile } = require('child_process');
+    const JDMAIL = path.join(os.homedir(), '.local', 'bin', 'jdmail');
+    return await new Promise((resolve) => {
+      // jdmail login 会打开浏览器提取 Chrome 登录态,交互式,给足超时
+      execFile(JDMAIL, ['--json', 'login', '-y'], { timeout: 120000, env: process.env }, (err, stdout) => {
+        try { const d = JSON.parse(String(stdout || '').trim()); resolve({ ok: !!(d && (d.ok || d.ready)), user: d && d.user, error: d && d.error }); }
+        catch (e) { resolve({ ok: false, error: (err && err.message) || '登录失败' }); }
+      });
+    });
+  } catch (e) { return { ok: false, error: e.message }; }
+});
 ipcMain.handle('conv:setModel', (e, id, model) => {
   const conv = store.getConversation(id);
   if (!conv) return null;
@@ -594,6 +675,18 @@ app.whenReady().then(() => {
       audit: (ev, d) => { try { require('../lib/logger').audit(ev, d); } catch (e) {} },
       getConfig: loadConfig,
       log: (...a) => console.log(...a),
+      onOffline: () => {
+        try {
+          require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,正在打开 mail.jd.com 自动重登…' });
+        } catch (e) {}
+        send('mail:offline', {});   // 通知前端更新登录状态
+        // 自动打开邮箱网页(浏览器里的脚本会自动登录),恢复登录态。onOffline 已去重(掉线只触发一次),不会狂开
+        const c = loadConfig();
+        if (!c.mailBridge || c.mailBridge.autoReopen !== false) {
+          try { shell.openExternal('https://mail.jd.com/'); console.log('📧 掉线,已打开 mail.jd.com 等待自动登录'); } catch (e) {}
+          startReloginRetry();   // 打开网页后,轮询重试 jdmail login 提取新 cookie(5s×24=最多2分钟)
+        }
+      },
     });
     // 锁屏/解锁事件驱动(仅 auto 模式响应)
     try {

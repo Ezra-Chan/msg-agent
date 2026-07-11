@@ -97,6 +97,18 @@ function GeneralSettings({ themeMode, onThemeChange }) {
   // 邮件桥接是嵌套对象，合并后整体写回
   const mail = cfg.mailBridge || {};
   async function patchMail(patch) { await patchCfg({ mailBridge: { ...mail, ...patch } }); }
+  // 邮件登录态(jdmail 约一天过期)
+  const [mailReady, setMailReady] = useState(null);   // null=未查, true/false
+  const [relogining, setRelogining] = useState(false);
+  async function refreshMailStatus() { if (window.agent && window.agent.mailStatus) { const s = await window.agent.mailStatus(); setMailReady(!!(s && s.ready)); } }
+  useEffect(() => { refreshMailStatus(); if (window.agent && window.agent.onMailOffline) window.agent.onMailOffline(() => setMailReady(false)); }, []);
+  async function reloginMail() {
+    setRelogining(true);
+    const r = await window.agent.mailRelogin();
+    setRelogining(false);
+    if (r && r.ok) { setMailReady(true); message.success('邮箱已重新登录'); }
+    else { message.error('登录失败：' + ((r && r.error) || '请确认已在 Chrome 登录 mail.jd.com')); }
+  }
   // 语音交互(嵌套对象)
   const voice = cfg.voice || {};
   async function patchVoice(patch) { await patchCfg({ voice: { ...voice, ...patch } }); }
@@ -166,6 +178,12 @@ function GeneralSettings({ themeMode, onThemeChange }) {
           <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
             value={mail.mode || 'off'} onChange={(v) => patchMail({ mode: v })}
             options={[{ label: '关', value: 'off' }, { label: '常开', value: 'on' }, { label: '自动(锁屏时)', value: 'auto' }]} />
+          <Flex align="center" gap={8} style={{ marginBottom: 8 }}>
+            <span style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>邮箱登录</span>
+            {mailReady == null ? <Tag>检测中…</Tag> : mailReady ? <Tag color="green">✓ 已登录</Tag> : <Tag color="red">已掉线</Tag>}
+            <Button size="small" loading={relogining} onClick={reloginMail}>重新登录</Button>
+            <InfoTip text="jdmail 登录态约一天过期。掉线时会桌面通知,点「重新登录」从 Chrome 提取登录态(需先在 Chrome 登录 mail.jd.com)。" />
+          </Flex>
           <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>发件人白名单(逗号分隔，只处理这些邮箱)</Text>
           <Input size="small" placeholder="you@jd.com" style={{ marginTop: 4, marginBottom: 8 }}
             defaultValue={(mail.whitelist || []).join(', ')}

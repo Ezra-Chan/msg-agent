@@ -95,8 +95,6 @@ export default function Chat() {
 
       <div style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
         <Flex gap={10} align="flex-end">
-          <Button icon={<PaperClipOutlined />} title="添加本地文件/图片" onClick={pickFiles} />
-          <MicButton />
           <ContextRing />
           <Dropdown
             trigger={['click']}
@@ -125,6 +123,8 @@ export default function Chat() {
               title={`模型：${MODEL_LABEL[conv?.model || ''] || '跟随默认'}（点击切换）`}
             >{conv?.model ? conv.model.charAt(0).toUpperCase() : ''}</Button>
           </Dropdown>
+          <Button icon={<PaperClipOutlined />} title="添加本地文件/图片" onClick={pickFiles} />
+          <MicButton />
           <Input.TextArea
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
