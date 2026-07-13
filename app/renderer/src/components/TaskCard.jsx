@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Tag, Button, Tooltip, Dropdown, App } from 'antd';
+import { Tag, Button, Tooltip, Dropdown, App, Input } from 'antd';
 import { CloseCircleOutlined } from '@ant-design/icons';
 import { mdInline, mdBlock } from '../utils/markdown.js';
 import { fmtDuration, fmtTokens } from '../utils/format.js';
@@ -244,7 +244,9 @@ function ResultBody({ msg, setInputValue }) {
 
 // needs_input 多问题选择：每题选一个，全部选完出现「提交」按钮，点了才一起发送。
 function NeedsInput({ questions, setInputValue }) {
-  const [picks, setPicks] = useState({});   // 问题idx -> 选中项的 label
+  const [picks, setPicks] = useState({});     // 问题idx -> 选中项的 label
+  const [customs, setCustoms] = useState({}); // 问题idx -> 自定义输入文本
+  const [customOn, setCustomOn] = useState({}); // 问题idx -> 是否展开自定义输入
 
   // 归一化选项：兼容旧数据(纯字符串)与新结构 {label,desc,recommended}
   const normOptions = (q) => {
@@ -252,14 +254,15 @@ function NeedsInput({ questions, setInputValue }) {
     return q.options.map((o) => (typeof o === 'string' ? { label: o, desc: '', recommended: false } : o));
   };
   const withOptions = questions.filter((q) => normOptions(q).length);
-  const allPicked = withOptions.length > 0 && questions.every((q, i) => !normOptions(q).length || picks[i] != null);
+  // 每题的答案:选了选项 → picks[i];开了自定义且填了内容 → customs[i]。两者取其一即"已答"
+  const answerOf = (i) => (customOn[i] && customs[i] && customs[i].trim()) ? customs[i].trim() : (picks[i] != null ? picks[i] : null);
+  const allPicked = withOptions.length > 0 && questions.every((q, i) => !normOptions(q).length || answerOf(i) != null);
 
   function submit() {
-    // 单个带选项的问题：直接发选中项；多个问题：拼成「问题：答案」多行
-    const answered = questions.map((q, i) => ({ q, pick: picks[i] })).filter((x) => x.pick != null);
+    const answered = questions.map((q, i) => ({ q, ans: answerOf(i) })).filter((x) => x.ans != null);
     const text = (answered.length === 1 && withOptions.length === 1)
-      ? answered[0].pick
-      : answered.map(({ q, pick }) => `${(typeof q === 'string' ? q : q.text || '').trim()}：${pick}`).join('\n');
+      ? answered[0].ans
+      : answered.map(({ q, ans }) => `${(typeof q === 'string' ? q : q.text || '').trim()}：${ans}`).join('\n');
     setInputValue(text, true);
   }
 
@@ -277,9 +280,9 @@ function NeedsInput({ questions, setInputValue }) {
             {options.length ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {options.map((o, j) => {
-                  const active = picks[i] === o.label;
+                  const active = picks[i] === o.label && !customOn[i];
                   return (
-                    <div key={j} onClick={() => setPicks((p) => ({ ...p, [i]: o.label }))}
+                    <div key={j} onClick={() => { setPicks((p) => ({ ...p, [i]: o.label })); setCustomOn((c) => ({ ...c, [i]: false })); }}
                       style={{
                         cursor: 'pointer',
                         border: `1px solid ${active ? 'var(--ant-color-primary)' : 'var(--ant-color-border)'}`,
@@ -302,6 +305,30 @@ function NeedsInput({ questions, setInputValue }) {
                     </div>
                   );
                 })}
+                {/* 自定义输入:每题都可以不选预设、自己填 */}
+                <div onClick={() => setCustomOn((c) => ({ ...c, [i]: true }))}
+                  style={{
+                    cursor: 'pointer',
+                    border: `1px solid ${customOn[i] ? 'var(--ant-color-primary)' : 'var(--ant-color-border)'}`,
+                    background: customOn[i] ? 'var(--ant-color-primary-bg)' : 'var(--ant-color-bg-container)',
+                    borderRadius: 8, padding: '8px 10px', transition: 'border-color .15s, background .15s',
+                  }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                    <span style={{
+                      width: 14, height: 14, borderRadius: '50%', flex: '0 0 auto', boxSizing: 'border-box',
+                      border: `2px solid ${customOn[i] ? 'var(--ant-color-primary)' : 'var(--ant-color-border)'}`,
+                      background: customOn[i] ? 'var(--ant-color-primary)' : 'transparent',
+                      boxShadow: customOn[i] ? 'inset 0 0 0 2px var(--ant-color-bg-container)' : 'none',
+                    }} />
+                    <div style={{ fontSize: 13, fontWeight: customOn[i] ? 600 : 500 }}>其他(自己填)</div>
+                  </div>
+                  {customOn[i] ? (
+                    <Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} size="small" style={{ marginTop: 6 }}
+                      placeholder="输入你的答案…" value={customs[i] || ''} autoFocus
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setCustoms((c) => ({ ...c, [i]: e.target.value }))} />
+                  ) : null}
+                </div>
               </div>
             ) : null}
           </div>
@@ -311,7 +338,7 @@ function NeedsInput({ questions, setInputValue }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
           <Button type="primary" size="small" disabled={!allPicked} onClick={submit}>提交</Button>
           <span style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
-            {allPicked ? '点提交发送所选，或在下方输入框自由补充' : `请选择${withOptions.length > 1 ? '每个问题的' : ''}选项`}
+            {allPicked ? '点提交发送所选(可含自定义)' : `请为每个问题选一项或自己填`}
           </span>
         </div>
       ) : (
