@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Dropdown, App as AntApp, Empty } from 'antd';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
@@ -39,6 +39,21 @@ export default function ConvList() {
   const searchText = useStore((s) => s.searchText);
   const openConv = useStore((s) => s.openConv);
   const deleteConv = useStore((s) => s.deleteConv);
+
+  // 项目 id → 中文名映射(行1展示项目名用)。一次性加载。
+  const [projNames, setProjNames] = useState({});
+  useEffect(() => {
+    if (!window.agent) return;
+    window.agent.listProjects().then(({ projects }) => {
+      const map = {};
+      (projects || []).forEach((p) => { map[p.id] = p.name || p.id; });
+      setProjNames(map);
+    }).catch(() => {});
+  }, []);
+  const projName = (id) => {
+    if (id === '__general__') return '通用';
+    return projNames[id] || id;
+  };
 
   // 只显示普通条目(selfDev 在顶部入口，不进收件箱)
   const items = convs.filter((c) => !c.selfDev).map((c) => {
@@ -102,9 +117,12 @@ export default function ConvList() {
         const isActive = c.id === currentConvId;
         const projects = c.projects || (c.lastProject ? [c.lastProject] : []);
         const rawTitle = c.title || '新消息';
-        const sepIdx = rawTitle.indexOf(' · ');
-        const name = sepIdx >= 0 ? rawTitle.slice(0, sepIdx) : rawTitle;   // 项目中文名(或整标题)
-        const summary = sepIdx >= 0 ? rawTitle.slice(sepIdx + 3) : '';     // 任务摘要
+        // title 现为纯需求文本(可能带 📧/🧠/💬 来源标记前缀)。行1 展示项目中文名,行2 展示需求。
+        // 无项目的会话(闲聊/记忆/新消息)行1 回退到 title,行2 不再重复。
+        const cleanReq = rawTitle.replace(/^\p{Extended_Pictographic}️?\s*(·\s*)?/u, '').trim() || rawTitle;
+        const hasProject = projects.length > 0;
+        const name = hasProject ? projName(projects[0]) : cleanReq;   // 行1：项目中文名
+        const summary = hasProject ? cleanReq : '';                   // 行2：需求全文
         return (
           <Dropdown key={c.id} menu={menuFor(c)} trigger={['contextMenu']}>
             <div
@@ -116,12 +134,12 @@ export default function ConvList() {
               }}
               onClick={() => openConv(c.id)}
             >
-              {/* 行1：项目中文名 + 项目标签 */}
+              {/* 行1：项目中文名 + 多项目 +N 徽标 */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }} title={name}>{name}</span>
-                {projects.length ? (
-                  <span title={projects.join(' · ')} style={{ fontSize: 10, fontWeight: 500, color: 'var(--ant-color-primary)', background: 'var(--ant-color-primary-bg)', padding: '1px 6px', borderRadius: 8, whiteSpace: 'nowrap', flexShrink: 0, maxWidth: '55%', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    📁 {projects.length > 1 ? `${projects[0]} +${projects.length - 1}` : projects[0]}
+                {projects.length > 1 ? (
+                  <span title={projects.join(' · ')} style={{ fontSize: 10, fontWeight: 500, color: 'var(--ant-color-primary)', background: 'var(--ant-color-primary-bg)', padding: '1px 6px', borderRadius: 8, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    +{projects.length - 1}
                   </span>
                 ) : null}
               </div>
