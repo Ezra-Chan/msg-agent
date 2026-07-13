@@ -60,7 +60,7 @@ export default function MemorySettings() {
             <List.Item
               actions={[<Button key="d" type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => delLine(g.name, line)} />]}
             >
-              <div style={{ fontSize: 13, lineHeight: 1.6 }}>
+              <div style={{ fontSize: 13, lineHeight: 1.6, minWidth: 0, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
                 {p.cat ? <Tag color="orange" style={{ marginInlineEnd: 6 }}>{p.cat}</Tag> : null}
                 {p.text}
                 {p.date ? <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>{p.date}</Text> : null}
