@@ -57,14 +57,15 @@ export default function MemorySettings() {
         renderItem={(line) => {
           const p = parseLine(line);
           return (
-            <List.Item
-              actions={[<Button key="d" type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => delLine(g.name, line)} />]}
-            >
-              <div style={{ fontSize: 13, lineHeight: 1.6, minWidth: 0, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
-                {p.cat ? <Tag color="orange" style={{ marginInlineEnd: 6 }}>{p.cat}</Tag> : null}
-                {p.text}
-                {p.date ? <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>{p.date}</Text> : null}
-              </div>
+            <List.Item style={{ paddingInline: 0 }}>
+              <Flex align="flex-start" gap={11} style={{ width: '100%' }}>
+                <div style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.6, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                  {p.cat ? <Tag color="orange" style={{ marginInlineEnd: 6 }}>{p.cat}</Tag> : null}
+                  {p.text}
+                  {p.date ? <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>{p.date}</Text> : null}
+                </div>
+                <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => delLine(g.name, line)} style={{ flex: 'none', marginInlineEnd: -9 }} />
+              </Flex>
             </List.Item>
           );
         }}
