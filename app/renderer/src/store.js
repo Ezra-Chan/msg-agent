@@ -90,6 +90,15 @@ export const useStore = create((set, get) => ({
     const next = { ...s.queueByConv }; delete next[convId];
     return { queueByConv: next };
   }),
+  // 取消排队中的某一条(尚未发出)。index 为该会话队列里的下标。
+  dequeue: (convId, index) => set((s) => {
+    const q = s.queueByConv[convId] || [];
+    if (index < 0 || index >= q.length) return {};
+    const rest = q.filter((_, i) => i !== index);
+    const map = { ...s.queueByConv };
+    if (rest.length) map[convId] = rest; else delete map[convId];
+    return { queueByConv: map };
+  }),
   // 串行泵:该会话有任务在跑或有 pending 则等待；否则取队首发出。task:done 后会再调它发下一个。
   pump: (convId) => {
     const s = useStore.getState();
@@ -136,3 +145,8 @@ export const useStore = create((set, get) => ({
     if (conv) set({ currentConv: conv });
   },
 }));
+
+// 开发期暴露 store 给 CDP 验证用；打包(生产)不挂，避免污染 window。
+if (import.meta.env && import.meta.env.DEV) {
+  try { window.__STORE__ = useStore; } catch (e) {}
+}

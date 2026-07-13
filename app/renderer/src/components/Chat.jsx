@@ -9,12 +9,18 @@ import MicButton from './MicButton.jsx';
 const MODEL_LABEL = { '': '跟随默认', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 
 // 用户消息气泡
-function UserMsg({ text, attachments }) {
+function UserMsg({ text, attachments, queued, onCancel }) {
   return (
     <Flex vertical align="flex-end" style={{ marginBottom: 12 }}>
-      <div style={{ background: 'var(--ant-color-primary)', color: '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{text}</div>
+      <div style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
       {attachments && attachments.length ? (
         <div style={{ marginTop: 4 }}>{attachments.map((a, i) => <Tag key={i}>📎 {a.name}</Tag>)}</div>
+      ) : null}
+      {queued ? (
+        <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
+          <span>⏳ 排队中，上一条完成后自动发送</span>
+          <a onClick={onCancel} style={{ fontSize: 11 }}>取消</a>
+        </div>
       ) : null}
     </Flex>
   );
@@ -25,6 +31,8 @@ export default function Chat() {
   const currentConvId = useStore((s) => s.currentConvId);
   const liveProgress = useStore((s) => s.liveProgress);
   const runningByConv = useStore((s) => s.runningByConv);
+  const queue = useStore((s) => s.queueByConv[currentConvId]) || [];
+  const dequeue = useStore((s) => s.dequeue);
   const inputValue = useStore((s) => s.inputValue);
   const setInputValue = useStore((s) => s.setInputValue);
   const sendTick = useStore((s) => s.sendTick);
@@ -39,7 +47,7 @@ export default function Chat() {
 
   const messages = (conv && conv.messages) || [];
 
-  useEffect(() => { const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; }, [conv, liveProgress]);
+  useEffect(() => { const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; }, [conv, liveProgress, queue.length]);
 
   async function doSend() {
     const msg = inputValue.trim();
@@ -63,7 +71,8 @@ export default function Chat() {
   const isEmpty = !messages.length && !conv?.selfDev && !liveIds.length;
   const composerPlaceholder = conv?.selfDev
     ? '说需求改 msg-agent 自身…'
-    : (conv && messages.length ? '继续追问（自动接着这个项目对话）…' : '输入消息，回车发送…');
+    : (running ? '任务执行中，回车发送将排队；按 Esc 打断当前任务…'
+      : (conv && messages.length ? '继续追问（自动接着这个项目对话）…' : '输入消息，回车发送…'));
 
   return (
     <Flex vertical style={{ height: '100%' }}>
@@ -83,6 +92,10 @@ export default function Chat() {
         })}
 
         {liveIds.map((tid) => <TaskCard key={tid} taskId={tid} live={liveProgress[tid]} />)}
+
+        {queue.map((item, i) => (
+          <UserMsg key={`q-${i}`} text={item.message} attachments={item.attachments} queued onCancel={() => dequeue(currentConvId, i)} />
+        ))}
       </div>
 
       {pendingAttachments.length ? (
