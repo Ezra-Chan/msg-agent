@@ -84,6 +84,8 @@ function applyMailState() {
 }
 // 掉线后自动重登:打开网页(脚本登录)后,轮询跑 jdmail login 提取新 cookie。5s 一次,最多 2 分钟。
 let reloginTimer = null;
+// 掉线后:轮询用 doctor 检查登录态(只读、不开网页),等浏览器脚本登录完 jdmail 自动拿到 cookie。
+// 关键:不反复调 jdmail login(它会开/激活浏览器 → 几十个标签页失控)。login 只在打开网页时调一次(见 onOffline)。
 function startReloginRetry() {
   if (reloginTimer) return;   // 已在重试,不重复启动
   const os = require('os');
@@ -93,23 +95,30 @@ function startReloginRetry() {
   const MAX = 24;   // 24 × 5s = 2 分钟
   const tick = () => {
     tries++;
-    execFile(JDMAIL, ['--json', 'login', '-y'], { timeout: 30000, env: process.env }, (err, stdout) => {
+    // 只 doctor 检查(不开网页)。jdmail 会随浏览器登录态自动更新 cookie,doctor ready 即恢复。
+    execFile(JDMAIL, ['--json', 'doctor'], { timeout: 20000, env: process.env }, (err, stdout) => {
       let ok = false;
-      try { const d = JSON.parse(String(stdout || '').trim()); ok = !!(d && (d.ok || d.ready)); } catch (e) {}
+      try { const d = JSON.parse(String(stdout || '').trim()); ok = !!(d && d.ready); } catch (e) {}
       if (ok) {
         clearInterval(reloginTimer); reloginTimer = null;
-        console.log(`📧 重登成功(第${tries}次),邮件恢复`);
-        send('mail:offline', {});   // 前端刷新为已登录(下轮轮询也会确认)
-        try { require('../lib/notify').notify({ title: '邮件已恢复', body: 'jdmail 重新登录成功,邮件收发继续。' }); } catch (e) {}
+        clearOfflineFlag();   // 清持久掉线标记,下次掉线可再开网页
+        console.log(`📧 重登成功(第${tries}次 doctor 通过),邮件恢复`);
+        send('mail:offline', {});
+        try { require('../lib/notify').notify({ title: '邮件已恢复', body: 'jdmail 登录已恢复,邮件收发继续。' }); } catch (e) {}
       } else if (tries >= MAX) {
         clearInterval(reloginTimer); reloginTimer = null;
         console.log('📧 重登重试 2 分钟仍失败,放弃(可到设置手动重登)');
       }
     });
   };
-  tick();   // 立即试一次(网页可能已登录)
+  tick();
   reloginTimer = setInterval(tick, 5000);
 }
+// 持久化"本次掉线已开过网页"标记,重启不重置,避免每次重启掉线都开一个页
+const OFFLINE_FLAG = () => dataPath('.mail-offline-opened');
+function offlineOpened() { try { return fs.existsSync(OFFLINE_FLAG()); } catch (e) { return false; } }
+function markOfflineOpened() { try { fs.writeFileSync(OFFLINE_FLAG(), String(Date.now())); } catch (e) {} }
+function clearOfflineFlag() { try { fs.unlinkSync(OFFLINE_FLAG()); } catch (e) {} }
 const INBOX = dataPath('inbox');
 const PROCESSED = path.join(INBOX, 'processed');
 const VALID_EXT = new Set(['.txt', '.md', '.message']);
@@ -199,7 +208,10 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     const lastProject = lastRoutedOf(conv);
     if (lastProject) {
       const { loadProjects, matchOtherProject } = require('../lib/router');
-      const hitOther = matchOtherProject(message, lastProject);
+      // 上一轮是 needs_input(在问用户) → 本条是"回答",一律续接当前项目,不重新路由(回答里常含别项目名的描述,会误判)
+      const lastAgent = [...(conv.messages || [])].reverse().find((m) => m.role === 'agent');
+      const answeringQuestion = lastAgent && lastAgent.status === 'needs_input';
+      const hitOther = answeringQuestion ? null : matchOtherProject(message, lastProject);
       if (!hitOther) {
         const project = loadProjects().find((p) => p.id === lastProject) || null;
         if (project) {
@@ -676,15 +688,22 @@ app.whenReady().then(() => {
       getConfig: loadConfig,
       log: (...a) => console.log(...a),
       onOffline: () => {
-        try {
-          require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,正在打开 mail.jd.com 自动重登…' });
-        } catch (e) {}
         send('mail:offline', {});   // 通知前端更新登录状态
-        // 自动打开邮箱网页(浏览器里的脚本会自动登录),恢复登录态。onOffline 已去重(掉线只触发一次),不会狂开
         const c = loadConfig();
-        if (!c.mailBridge || c.mailBridge.autoReopen !== false) {
-          try { shell.openExternal('https://mail.jd.com/'); console.log('📧 掉线,已打开 mail.jd.com 等待自动登录'); } catch (e) {}
-          startReloginRetry();   // 打开网页后,轮询重试 jdmail login 提取新 cookie(5s×24=最多2分钟)
+        const autoReopen = !c.mailBridge || c.mailBridge.autoReopen !== false;
+        // 持久去重:本次掉线已开过网页就不再开(重启也不重开),避免几十个标签页失控。
+        if (autoReopen && !offlineOpened()) {
+          markOfflineOpened();
+          try { require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,正在打开 mail.jd.com 自动重登…' }); } catch (e) {}
+          // 只调一次 jdmail login(它会打开/激活浏览器,脚本自动登录);之后靠 doctor 轮询等恢复,绝不反复 login。
+          try {
+            const os = require('os'); const { execFile } = require('child_process');
+            execFile(path.join(os.homedir(), '.local', 'bin', 'jdmail'), ['--json', 'login', '-y'], { timeout: 120000, env: process.env }, () => {});
+            console.log('📧 掉线,已触发 jdmail login(打开网页等待自动登录)');
+          } catch (e) {}
+          startReloginRetry();   // doctor 轮询(不开网页),等登录恢复,5s×24=最多2分钟
+        } else if (!autoReopen) {
+          try { require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,到设置→邮件桥接点「重新登录」恢复。' }); } catch (e) {}
         }
       },
     });
