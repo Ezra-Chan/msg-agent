@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Input, Collapse, Select, Button, Tag, Typography, App, Flex } from 'antd';
-import { StarOutlined, StarFilled } from '@ant-design/icons';
+import { Input, Collapse, Select, Button, Tag, Typography, App, Flex, Modal, Space } from 'antd';
+import { StarOutlined, StarFilled, PlusOutlined, FolderOpenOutlined } from '@ant-design/icons';
 
 const { Text } = Typography;
 const RUN_OPTS = [
@@ -45,10 +45,79 @@ function ProjectEditor({ p, onSaved }) {
   );
 }
 
+// 新建项目弹窗：选目录→自动填 id(目录名,可改)+描述+关键词
+function NewProjectModal({ open, existingIds, onClose, onCreated }) {
+  const { message } = App.useApp();
+  const [dir, setDir] = useState('');
+  const [id, setId] = useState('');
+  const [desc, setDesc] = useState('');
+  const [kw, setKw] = useState('');
+  const [run, setRun] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  function reset() { setDir(''); setId(''); setDesc(''); setKw(''); setRun(''); setSaving(false); }
+
+  async function pickDir() {
+    const p = await window.agent.pickProjectDir();
+    if (!p) return;
+    setDir(p);
+    const base = p.split('/').filter(Boolean).pop() || '';
+    if (!id.trim()) setId(base); // 仅当用户还没手改过 id 时自动填
+  }
+
+  const idErr = (() => {
+    const v = id.trim();
+    if (!v) return '';
+    if (!/^[a-zA-Z0-9_-]+$/.test(v)) return 'id 只能含字母/数字/下划线/连字符';
+    if (existingIds.includes(v)) return `id「${v}」已存在`;
+    return '';
+  })();
+  const canSubmit = dir.trim() && id.trim() && !idErr;
+
+  async function submit() {
+    if (!canSubmit) return;
+    setSaving(true);
+    const res = await window.agent.addProject({ id: id.trim(), path: dir.trim(), description: desc, keywords: kw, runAccess: run });
+    setSaving(false);
+    if (res && res.ok) { message.success('已新建项目'); onCreated && onCreated(res.projects || []); reset(); onClose(); }
+    else message.error((res && res.error) || '新建失败');
+  }
+
+  const L = ({ children }) => <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', display: 'block', marginTop: 12, marginBottom: 4 }}>{children}</Text>;
+
+  return (
+    <Modal
+      title="新建项目"
+      open={open}
+      onCancel={() => { reset(); onClose(); }}
+      onOk={submit}
+      okText="创建"
+      okButtonProps={{ disabled: !canSubmit, loading: saving }}
+      destroyOnClose
+    >
+      <L>项目目录</L>
+      <Space.Compact style={{ width: '100%' }}>
+        <Input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="点右侧按钮选择，或直接粘贴绝对路径" />
+        <Button icon={<FolderOpenOutlined />} onClick={pickDir}>选择</Button>
+      </Space.Compact>
+      <L>项目 id（唯一标识，默认取目录名，可改）</L>
+      <Input value={id} onChange={(e) => setId(e.target.value)} placeholder="如 youshu-web" status={idErr ? 'error' : ''} />
+      {idErr ? <Text type="danger" style={{ fontSize: 12 }}>{idErr}</Text> : null}
+      <L>描述（开头用【中文名】会作为显示名）</L>
+      <Input.TextArea value={desc} onChange={(e) => setDesc(e.target.value)} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="【有数】数据分析平台前端…" />
+      <L>关键词（逗号分隔，影响路由匹配）</L>
+      <Input value={kw} onChange={(e) => setKw(e.target.value)} placeholder="有数, 数据分析, bi" />
+      <L>运行方式</L>
+      <Select value={run} onChange={setRun} options={RUN_OPTS} style={{ width: '100%' }} />
+    </Modal>
+  );
+}
+
 // 项目管理：搜索 + 列表 + 星标常用 + 展开编辑
 export default function ProjectSettings() {
   const [projects, setProjects] = useState([]);
   const [kw, setKw] = useState('');
+  const [newOpen, setNewOpen] = useState(false);
 
   async function load() {
     if (!window.agent) return;
@@ -85,11 +154,20 @@ export default function ProjectSettings() {
 
   return (
     <Flex vertical gap={10} style={{ height: '100%' }}>
-      <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>共 {projects.length} 个项目</Text>
+      <Flex align="center" justify="space-between" gap={8}>
+        <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>共 {projects.length} 个项目</Text>
+        <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => setNewOpen(true)}>新建项目</Button>
+      </Flex>
       <Input placeholder="搜索项目名 / id / 关键词…" value={kw} onChange={(e) => setKw(e.target.value)} allowClear />
       <div style={{ flex: 1, overflow: 'auto', marginInline: -4 }}>
         <Collapse items={items} accordion bordered={false} size="small" />
       </div>
+      <NewProjectModal
+        open={newOpen}
+        existingIds={projects.map((p) => p.id)}
+        onClose={() => setNewOpen(false)}
+        onCreated={(list) => setProjects(list)}
+      />
     </Flex>
   );
 }

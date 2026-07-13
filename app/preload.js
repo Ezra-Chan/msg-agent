@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld('agent', {
   // 项目注册表
   listProjects: () => ipcRenderer.invoke('projects:list'),
   updateProject: (id, patch) => ipcRenderer.invoke('projects:update', id, patch),
+  addProject: (project) => ipcRenderer.invoke('projects:add', project),
+  pickProjectDir: () => ipcRenderer.invoke('dialog:pickDir'),
   // 自检更新
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   performUpdate: () => ipcRenderer.invoke('update:perform'),

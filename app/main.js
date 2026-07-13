@@ -641,6 +641,19 @@ ipcMain.handle('memory:correctRoute', (e, message, toProject) => {
   } catch (_) { return false; }
 });
 ipcMain.handle('projects:update', (e, id, patch) => projectsStore.updateProject(id, patch));
+ipcMain.handle('projects:add', (e, project) => {
+  try { return projectsStore.addProject(project || {}); }
+  catch (err) { return { ok: false, error: err.message }; }
+});
+// 目录选择器：新建项目时选项目根目录，返回绝对路径
+ipcMain.handle('dialog:pickDir', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: '选择项目目录',
+    properties: ['openDirectory'],
+  });
+  if (res.canceled || !res.filePaths.length) return '';
+  return res.filePaths[0];
+});
 ipcMain.handle('update:check', () => updater.checkUpdate(loadConfig()));
 ipcMain.handle('update:perform', async () => {
   const r = await updater.performUpdate(loadConfig(), (step) => send('update:progress', { step }));
