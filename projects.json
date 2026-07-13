@@ -44,8 +44,19 @@
       "id": "msg-agent",
       "path": "/Users/chenxin559/msg-agent",
       "description": "【msg-agent】本工具自身：消息驱动的多项目自动化 agent(Electron 桌面 app + Node 后端)。改这个项目 = 开发/维护 agent 本身的功能。改完需重新打包(检查更新→立即更新)才在桌面版生效。",
-      "keywords": ["msg-agent", "本工具", "agent自身", "开发本工具", "这个应用", "app自身", "自身功能"],
-      "capabilities": ["code", "query"],
+      "keywords": [
+        "msg-agent",
+        "本工具",
+        "agent自身",
+        "开发本工具",
+        "这个应用",
+        "app自身",
+        "自身功能"
+      ],
+      "capabilities": [
+        "code",
+        "query"
+      ],
       "frequent": false,
       "selfDev": true
     },
@@ -66,11 +77,6 @@
       "frequent": true,
       "runAccess": {
         "type": "chenxin-proxy"
-      },
-      "dev": {
-        "featureBranch": "feature/crisisHandle",
-        "preBranch": "",
-        "requirement": "新增危机处理组能效分析看板"
       }
     },
     {
@@ -89,11 +95,6 @@
       "frequent": true,
       "runAccess": {
         "type": "chenxin-proxy"
-      },
-      "dev": {
-        "featureBranch": "feature/brandStoreBonus",
-        "preBranch": "pre",
-        "requirement": "品牌门店激励金"
       }
     },
     {
@@ -811,7 +812,10 @@
       ],
       "platform": "speedloop",
       "related": [
-        { "id": "gxt-web", "relation": "承载观星台前端(gxt-web)和销灵通(xlt-web)的部分接口(非全部)。改这里的 Lua 接口可能同时影响两端用到该接口的功能" }
+        {
+          "id": "gxt-web",
+          "relation": "承载观星台前端(gxt-web)和销灵通(xlt-web)的部分接口(非全部)。改这里的 Lua 接口可能同时影响两端用到该接口的功能"
+        }
       ]
     }
   ],

@@ -16,14 +16,11 @@ function ProjectEditor({ p, onSaved }) {
   const [desc, setDesc] = useState(p.description || '');
   const [kw, setKw] = useState((p.keywords || []).join(', '));
   const [run, setRun] = useState(p.runAccess || '');
-  const [req, setReq] = useState((p.dev && p.dev.requirement) || '');
-  const [feat, setFeat] = useState((p.dev && p.dev.featureBranch) || '');
-  const [pre, setPre] = useState((p.dev && p.dev.preBranch) || '');
   const [saving, setSaving] = useState(false);
 
   async function save() {
     setSaving(true);
-    const patch = { description: desc, keywords: kw, runAccess: run, dev: { requirement: req, featureBranch: feat, preBranch: pre } };
+    const patch = { description: desc, keywords: kw, runAccess: run };
     const res = await window.agent.updateProject(p.id, patch);
     setSaving(false);
     if (res) { message.success('已保存'); onSaved && onSaved(p.id, patch); }
@@ -41,13 +38,8 @@ function ProjectEditor({ p, onSaved }) {
       <Input value={kw} onChange={(e) => setKw(e.target.value)} />
       <L>运行方式</L>
       <Select value={run} onChange={setRun} options={RUN_OPTS} style={{ width: '100%' }} />
-      <L>当前需求</L>
-      <Input value={req} onChange={(e) => setReq(e.target.value)} placeholder="如：品牌门店激励金" />
-      <L>功能分支</L>
-      <Input value={feat} onChange={(e) => setFeat(e.target.value)} placeholder="如：feature/brandStoreBonus" />
-      <L>预发分支（合并到这里部署预发）</L>
-      <Input value={pre} onChange={(e) => setPre(e.target.value)} placeholder="如：pre" />
-      <div style={{ fontSize: 12, color: 'var(--ant-color-warning)', margin: '8px 0' }}>改描述/关键词/分支会影响路由与自动切分支，谨慎修改</div>
+      <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', margin: '10px 0 8px' }}>需求与对应功能分支不用在这里填——直接在对话里说「在 feature/xxx 上做 YY」，会自动记住并在下次相关任务时切到对应分支。</div>
+      <div style={{ fontSize: 12, color: 'var(--ant-color-warning)', margin: '8px 0' }}>改描述/关键词会影响路由匹配，谨慎修改</div>
       <Button type="primary" size="small" loading={saving} onClick={save}>保存</Button>
     </div>
   );
@@ -86,7 +78,6 @@ export default function ProjectSettings() {
         </span>
         <span style={{ fontWeight: 500, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
         {p.runAccess ? <Tag style={{ marginInlineEnd: 0 }}>{RUN_OPTS.find((o) => o.value === p.runAccess)?.label || p.runAccess}</Tag> : null}
-        {p.dev && p.dev.featureBranch ? <Tag color="green" style={{ marginInlineEnd: 0 }}>🌿</Tag> : null}
       </Flex>
     ),
     children: <ProjectEditor p={p} onSaved={(id, patch) => setProjects((arr) => arr.map((x) => x.id === id ? { ...x, ...patch } : x))} />,

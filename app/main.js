@@ -59,6 +59,14 @@ const updater = require('../lib/updater');
 const voice = require('../lib/voice');
 const whisper = require('../lib/whisper');
 
+// 一次性迁移：把旧 projects.json 里的 project.dev(单需求↔分支手填) 转成项目「需求」类记忆，
+// 之后需求↔分支改由对话自动沉淀。幂等，跑多次无副作用。
+try {
+  const mem = require('../lib/memory');
+  const pf = fs.existsSync(dataPath('projects.json')) ? dataPath('projects.json') : path.join(CODE_ROOT, 'projects.json');
+  mem.migrateDevToMemory(pf);
+} catch (e) {}
+
 let mainWindow = null;
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
 let inboxWatcher = null;      // fs.watch 句柄
