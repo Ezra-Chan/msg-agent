@@ -32,9 +32,16 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
 - lib/projects-store.js：projects.json 读写(设置面板用)，过滤 selfDev
 - lib/paths.js：dataPath(可写副本,优先) / codePath(仓库原件) 解析
 - app/main.js：Electron 主进程：IPC handlers、handleMessage(路由/直连/selfDev 分支)、task:start/stage/done 推送
-- app/preload.js：contextBridge 暴露 window.agent.* API
-- app/renderer/renderer.js：渲染进程：会话列表/消息/实时进度/任务清单/上下文环形图/右键菜单等全部 UI 逻辑
-- app/renderer/index.html：单文件 HTML + 全部 CSS(三档主题:浅/深/跟随系统)
+- app/preload.js：contextBridge 暴露 window.agent.* API（只读对象，测试时不可覆盖其方法）
+- app/renderer/：Vite + React 19 + antd 6 + Zustand 架构（不是单文件了）
+  - src/store.js：Zustand store，全局状态(convs/currentConvId/runningByConv/statusFilter…)
+  - src/App.jsx：根组件 + 全局键盘处理(Esc 打断当前会话任务)
+  - src/components/ConvList.jsx：会话列表(行1项目中文名 + 行2需求简介 clamp2行)
+  - src/components/Chat.jsx：消息区 + 实时进度 + 排队气泡
+  - src/components/Settings.jsx：设置弹窗(通用/项目/记忆 三 tab)
+  - src/components/ProjectSettings.jsx：项目管理 + 新建项目(目录选择器+自动 id)
+  - src/components/MemorySettings.jsx：记忆管理(按项目/全局分组，可删)
+  - src/components/{Header,Sidebar,TaskCard,ContextRing,MicButton}.jsx
 
 ## 核心概念
 
@@ -44,15 +51,18 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
 - 权限模式：只读=default(白名单 allowedTools) / 写=acceptEdits / 全权限=bypassPermissions(设置里开)。headless default 模式遇未 allow 的工具会自动跳过而非挂起。
 - 上下文占用：从 claude json 的 usage(input+cache_read+cache_creation) 算 token，modelUsage.contextWindow 取窗口。记在真正跑 claude 的会话上(子节点/元会话)。
 - 实时进度事件：dispatcher 通过 onStage(stage, detail) 推送。activity(工具动作/说话)、warn(临近超时)、todos(任务清单)是瞬时事件，main.js 只推送不持久化。
+- 会话列表展示(ConvList.jsx)：行1=项目中文名(前端拉 listProjects 建 id→中文名映射，__general__→通用)，行2=需求简介(title 去掉开头来源 emoji 后 clamp 2 行超出省略)。无项目的会话(projects 空)行1 回退显示需求本身、行2 留空。title 本身是纯需求文本(store.composeTitle 只取 summary 前24字，不含项目名)。
+- 需求↔分支记忆：不在设置里手填，靠对话自然沉淀。subAgent 输出 [[MEMORY:需求| YY 对应分支 feature/xxx]] 入库，下次相关任务读记忆自主切分支。dispatcher memoryHint 注入项目记忆。
+- 新建项目：设置-项目 tab 顶部「新建项目」→ 系统目录选择器(dialog:pickDir, openDirectory)选路径，id 默认取目录名可改并校验唯一/合法，projects-store.addProject 写 dataPath 副本，路由端下次读盘自动生效。
 
 ## 开发约定
 
-- 改完源码要重启才生效：npm start 起的 Electron 主进程会缓存 require 的 lib/*，改 lib 或 app/main.js 后必须重启进程；改 renderer.js/index.html 刷新窗口即可。
-- 打包：npm run repack（= dist + 装到 /Applications）。打包版数据在 ~/Library/Application Support/msg-agent/，开发版数据在仓库根目录。
-- 两份 projects.json：dataPath 副本(可写,设置面板改的是它)优先于 codePath 原件。main.js 启动时增量合并原件里的新项目到副本。
+- 改完源码要重启才生效：npm start 起的 Electron 主进程会缓存 require 的 lib/*，改 lib 或 app/main.js/preload.js 后必须重启进程；改 renderer(src/**) 靠 Vite HMR 自动热更，刷新窗口即可，无需重启。
+- 打包：npm run repack（= build:renderer + dist + 装到 /Applications）。打包版数据在 ~/Library/Application Support/msg-agent/，开发版数据在仓库根目录。
+- 两份 projects.json：dataPath 副本(可写,设置面板改的是它)优先于 codePath 原件。main.js 启动时增量合并原件里的新项目到副本。新建项目走设置面板「新建项目」(projects-store.addProject)，写的是 dataPath 副本。
 - 代码里中文直接写，不做 i18n。
-- 改前端后用 CDP(--remote-debugging-port=9222) + DOM 断言验证，别只靠截图。
-- 语法自查：node -c <file>。
+- 改前端后用 CDP(electron 起时带 --remote-debugging-port=9223) + DOM 断言验证，别只靠截图。9223 的 /json 里挑 url 含 5173 的 page 拿 webSocketDebuggerUrl。
+- 语法自查：lib/*.js 用 node -c；renderer 的 .jsx 不能 node -c(需 JSX 转译)，靠 Vite 转译是否报错为准(curl http://localhost:5173/src/... 看返回是否为编译后 JS)。
 - 提交/打包/push 需用户明确要求，不要自作主张。
 
 ## 常见坑

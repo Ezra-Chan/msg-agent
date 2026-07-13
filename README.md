@@ -51,11 +51,14 @@ node watch.js --execute --concurrent 3 # 最多并行 3 个任务
 
 ### 桌面应用特性
 
-- **会话树**：一条父会话（路由会话）下自动挂它路由到的项目 subAgent 子节点；父/子节点各自独立会话、可分别打开查看与续接。
+- **收件箱式会话列表**：每条会话一个条目，行1 显示项目中文名、行2 显示需求简介(最多 2 行超出省略)；顶部按状态筛选(全部/进行中/需拍板/已完成)，支持搜索项目名/需求。
 - **实时流式进度**：subAgent 执行时用 `stream-json` 逐步展示"正在做什么"——🔧 工具动作(读取/编辑/执行/搜索…带关键参数)、💬 agent 阶段性说话，不再是干等"执行中"。
-- **上下文占比环形图**：左下角环形图显示当前会话上下文用量(仿 Claude Code)，悬浮看百分比，颜色分级(绿<70%/黄70-90%/红≥90%)；点击环形即调 `/compact` 压缩历史，压缩时环形转圈动画。父会话显示其最近活跃子节点的占比。
-- **父会话续发沿用项目**：在父会话里连续发消息，默认沿用上一条路由到的项目、直连那个 subAgent 不再重新路由；只有消息命中别的项目关键词时才重新路由。
+- **上下文占比环形图**：左下角环形图显示当前会话上下文用量(仿 Claude Code)，悬浮看百分比，颜色分级(绿<70%/黄70-90%/红≥90%)；点击环形即调 `/compact` 压缩历史，压缩时环形转圈动画。
+- **排队与打断**：执行中再发消息即时显示为"排队"气泡，当前任务完成后自动接着处理；按 `Esc` 打断当前会话正在跑的任务。
+- **父会话续发沿用项目**：在会话里连续发消息，默认沿用上一条路由到的项目、直连那个 subAgent 不再重新路由；只有消息命中别的项目关键词时才重新路由。
 - **按会话记发送/停止**：每个会话各自维护运行态，切到哪个会话按钮就反映那个会话在跑/空闲；停止只作用于当前会话的任务，不误伤其他会话。
+- **需求↔分支自动记忆**：不用在设置里手填，直接在对话里说"在 feature/xxx 上做 YY"，agent 自动记住，下次相关任务自动切到对应分支。
+- **设置面板**：通用/项目/记忆三个 tab。项目 tab 可搜索/星标常用/编辑描述关键词，顶部「新建项目」用系统目录选择器选路径、id 默认取目录名可改；记忆 tab 按项目/全局分组查看与删除。
 - **会话右键菜单**：对话列表右键 → 复制会话 id / 删除。
 - **开发 msg-agent 元会话**：顶部「🛠 开发 msg-agent」按钮进入元会话，直接跟 Claude 说需求改 msg-agent 自身(直连本仓库、默认可写)。
 
@@ -73,18 +76,15 @@ npm start        # electron . 启动，改完 app/ 或 lib/ 重启即可看到�
 ```bash
 cd ~/msg-agent
 # 1. 改代码(app/ 或 lib/)，先用 npm start 验证效果
+#    (renderer 改动靠 Vite HMR 热更；改 lib/main.js/preload.js 要重启进程)
 npm start
-# 2. 重新打包
-npm run dist
-# 3. 重装到应用程序(覆盖旧版 + 去隔离属性,免"无法打开")
-rm -rf /Applications/msg-agent.app
-cp -R dist-app/mac-arm64/msg-agent.app /Applications/
-xattr -dr com.apple.quarantine /Applications/msg-agent.app
+# 2. 一步重新打包并重装到 /Applications(含 build:renderer + 去隔离属性)
+npm run repack
 ```
 
 > ⚠️ 注意：打包版读的是 `~/Library/Application Support/msg-agent/projects.json`（首次启动拷入的副本），不是代码里的。
-> - 只想加/改项目：直接编辑那个副本，重启 app 生效，**无需重新打包**。
-> - 改了代码逻辑：走上面的重新打包流程；`projects.json` 副本已存在时不会被覆盖，需要同步的话手动拷 `cp projects.json ~/Library/Application\ Support/msg-agent/`。
+> - 只想加/改项目：直接用 app 里「设置 → 项目 → 新建项目」，或手动编辑那个副本，重启 app 生效，**无需重新打包**。
+> - 改了代码逻辑：走 `npm run repack`；`projects.json` 副本已存在时不会被覆盖，需要同步的话手动拷 `cp projects.json ~/Library/Application\ Support/msg-agent/`。
 
 ## 目录结构
 
@@ -99,7 +99,11 @@ app/                Electron 桌面应用
   preload.js        安全 IPC 桥接
   config.js         开关配置读写(config.json)
   fix-path.js       修复 Finder 启动拿不到 shell PATH 的问题
-  renderer/         对话界面(index.html + renderer.js)
+  renderer/         对话界面(Vite + React 19 + antd 6 + Zustand)
+    index.html      Vite 入口
+    src/App.jsx     根组件 + 全局键盘(Esc 打断)
+    src/store.js    Zustand 全局状态
+    src/components/  ConvList/Chat/Settings/ProjectSettings/MemorySettings…
 lib/
   paths.js          统一可写目录解析(打包后指向 userData，CLI 用项目目录)
   router.js         AI 路由：读注册表+消息，结构化输出路由决策
