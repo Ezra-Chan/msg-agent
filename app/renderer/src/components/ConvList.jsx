@@ -122,6 +122,8 @@ export default function ConvList() {
         const cleanReq = rawTitle.replace(/^\p{Extended_Pictographic}️?\s*(·\s*)?/u, '').trim() || rawTitle;
         const hasProject = projects.length > 0;
         const name = hasProject ? projName(projects[0]) : cleanReq;   // 行1：项目中文名
+        const folder = hasProject ? projects[0] : '';                 // 文件夹名(项目 id，如 youke-web)
+        const showFolder = folder && folder !== name;                 // 中文名与目录名不同才补显目录名
         const summary = hasProject ? cleanReq : '';                   // 行2：需求全文
         return (
           <Dropdown key={c.id} menu={menuFor(c)} trigger={['contextMenu']}>
@@ -134,9 +136,13 @@ export default function ConvList() {
               }}
               onClick={() => openConv(c.id)}
             >
-              {/* 行1：项目中文名 + 多项目 +N 徽标 */}
+              {/* 行1：项目中文名 + 文件夹名 + 多项目 +N 徽标 */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }} title={name}>{name}</span>
+                <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flexShrink: 1 }} title={name}>{name}</span>
+                {showFolder ? (
+                  <span style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flexShrink: 2 }} title={folder}>{folder}</span>
+                ) : null}
+                <span style={{ flex: 1 }} />
                 {projects.length > 1 ? (
                   <span title={projects.join(' · ')} style={{ fontSize: 10, fontWeight: 500, color: 'var(--ant-color-primary)', background: 'var(--ant-color-primary-bg)', padding: '1px 6px', borderRadius: 8, whiteSpace: 'nowrap', flexShrink: 0 }}>
                     +{projects.length - 1}
@@ -145,7 +151,7 @@ export default function ConvList() {
               </div>
               {/* 行2：任务摘要(最多两行) */}
               {summary ? (
-                <div style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }} title={summary}>{summary}</div>
+                <div style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-all' }} title={summary}>{summary}</div>
               ) : null}
               {/* 行3：状态 + 时间 */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
