@@ -2,6 +2,7 @@
 logs/
 outputs/
 .watch.lock
+.mail-offline-opened
 config.json
 dist-app/
 app/renderer/dist/
