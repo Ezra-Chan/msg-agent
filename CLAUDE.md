@@ -15,7 +15,7 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
 用户消息
   → router.js       LLM 路由：判断 projectId / taskType / isWrite / confidence
   → pipeline.js     编排：路由→(写确认)→dispatch→归档→记忆，产出结构化结果
-  → scheduler.js    并发控制 + 工作区目录锁 + 同项目忙时分流 backup 副本
+  → scheduler.js    并发控制 + 工作区目录锁 + backup 副本「干净优先」选目录
   → dispatcher.js   执行前准备(切分支/codegraph sync/joycode) + 拉起 subAgent + 超时兜底
   → claude.js       claude -p headless 调用封装(权限模式/工具白名单/stream-json/超时/abort)
 
@@ -27,8 +27,8 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
 - lib/dispatcher.js：准备工作区 + 构造 taskPrompt + 调 claude；describeEvent/toolLabel 把 stream 事件转中文进度；makeTodoTracker 累积任务清单；超时分级
 - lib/claude.js：callClaude spawn claude -p。支持 streamJson+onEvent 逐行事件、resumeSessionId 续接、signal 打断。usageToContextTokens 算上下文占用
 - lib/pipeline.js：processMessage 全流程编排，返回结构化结果(decision/status/result/sessionId/contextTokens 等)
-- lib/store.js：会话持久化(conversations/)：会话树(parentId/children)、projectSessions、setContextUsage、deleteConversation(级联清子节点+附件)
-- lib/scheduler.js：并发上限 + 工作区锁 + backup 分流
+- lib/store.js：会话持久化(conversations/)：会话树(parentId/children)、projectSessions、setProjectWorkdir(只写目录不要求 sessionId)、setContextUsage、deleteConversation(级联清子节点+附件)
+- lib/scheduler.js：并发上限 + 工作区锁 + backup「干净优先」选目录(异步单飞 pump)
 - lib/projects-store.js：projects.json 读写(设置面板用)，过滤 selfDev
 - lib/paths.js：dataPath(可写副本,优先) / codePath(仓库原件) 解析
 - app/main.js：Electron 主进程：IPC handlers、handleMessage(路由/直连/selfDev 分支)、task:start/stage/done 推送
@@ -43,7 +43,7 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
   - src/components/MemorySettings.jsx：记忆管理(按项目/全局分组，可删)
   - src/components/WorkspacePanel.jsx：会话顶部固定工作区栏(当前分支/改动文件/点文件看 diff/一键 VSCode 打开)
   - src/components/{Header,Sidebar,TaskCard,ContextRing,MicButton}.jsx
-- lib/git-info.js：只读 git 查询(gitInfo 分支+改动文件+增删行；gitFileDiff 单文件 patch)。execFile 数组传参防注入、10s 超时、失败返回空
+- lib/git-info.js：只读 git 查询(gitInfo 分支+改动文件+增删行；gitFileDiff 单文件 patch；isClean 工作区是否干净，供调度器选目录用)。execFile 数组传参防注入、超时(8~10s)、失败返回空
 
 ## 核心概念
 
@@ -56,7 +56,9 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
 - 会话列表展示(ConvList.jsx)：行1=项目中文名(前端拉 listProjects 建 id→中文名映射，__general__→通用)，行2=需求简介(title 去掉开头来源 emoji 后 clamp 2 行超出省略)。无项目的会话(projects 空)行1 回退显示需求本身、行2 留空。title 本身是纯需求文本(store.composeTitle 只取 summary 前24字，不含项目名)。
 - 需求↔分支记忆：不在设置里手填，靠对话自然沉淀。subAgent 输出 [[MEMORY:需求| YY 对应分支 feature/xxx]] 入库，下次相关任务读记忆自主切分支。dispatcher memoryHint 注入项目记忆。
 - 新建项目：设置-项目 tab 顶部「新建项目」→ 系统目录选择器(dialog:pickDir, openDirectory)选路径，id 默认取目录名可改并校验唯一/合法，projects-store.addProject 写 dataPath 副本，路由端下次读盘自动生效。
-- 会话工作区面板(WorkspacePanel.jsx)：Chat 顶部固定栏(非空会话才显示)，展示当前会话工作目录的分支/改动文件，点文件懒加载 git diff。工作目录由 main.js 的 resolveConvWorkdir(id) 解析(selfDev→conv.workdir；否则 projectSession.workdir 即 backup 副本优先，没跑过任务回退 project.path)，resumeCmd/compact 共用此 helper。三个 IPC：workspace:info / workspace:fileDiff / workspace:openVscode(code CLI 优先，vscode:// 兜底)。任务结束(currentConv 变化)自动刷新。
+- backup 副本「干净优先」选目录：项目配了 backupWorkspaces[项目id] 时，scheduler 派发**新任务**前在 [主目录, backup] 里挑 git 工作区干净的那个(git-info.isClean 检测；都脏/都净按序取主目录；主目录被占用则自然用 backup)。用异步单飞 pump(pumping+pumpQueued)串行化目录预留，isClean 的 await 期间不会有第二个分配交错，杜绝两任务抢同一目录。会话内后续消息复用上次锁定目录(不重挑)，保证 --resume 续接不断。
+- 会话工作区面板(WorkspacePanel.jsx)：Chat 顶部固定栏(非空会话才显示)，展示当前会话工作目录的分支/改动文件，点文件懒加载 git diff。工作目录由 main.js 的 resolveConvWorkdir(id) 解析(selfDev→conv.workdir；否则读 projectSession.workdir=调度器实际选中的目录，没跑过任务回退 project.path)，resumeCmd/compact 共用此 helper。projectSession.workdir 在派发(dispatching 事件)时就由 store.setProjectWorkdir 提前落库，面板执行中/手动刷新即反映真实目录(含 backup)，不必等任务结束。三个 IPC：workspace:info / workspace:fileDiff / workspace:openVscode(code CLI 优先，vscode:// 兜底)。任务结束(currentConv 变化)自动刷新。
+- 消息区滚动跟随(Chat.jsx)：贴底(距底<60px)时新消息/进度流自动跟随到底；用户往上翻看历史时(stickRef=false)不打扰——即便别的会话在跑刷新了全局 liveProgress 也不强拉当前视图到底。切换会话时强制跳最新并重置为贴底。
 
 ## 开发约定
 
