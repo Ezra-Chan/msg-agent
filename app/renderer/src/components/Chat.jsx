@@ -5,6 +5,7 @@ import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
+import WorkspacePanel from './WorkspacePanel.jsx';
 
 const MODEL_LABEL = { '': '跟随默认', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 
@@ -76,6 +77,7 @@ export default function Chat() {
 
   return (
     <Flex vertical style={{ height: '100%' }}>
+      {!isEmpty ? <WorkspacePanel convId={currentConvId} /> : null}
       <div ref={scrollRef} style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
         {conv?.selfDev ? <Banner html="🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。" /> : null}
 

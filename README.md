@@ -53,6 +53,7 @@ node watch.js --execute --concurrent 3 # 最多并行 3 个任务
 
 - **收件箱式会话列表**：每条会话一个条目，行1 显示项目中文名、行2 显示需求简介(最多 2 行超出省略)；顶部按状态筛选(全部/进行中/需拍板/已完成)，支持搜索项目名/需求。
 - **实时流式进度**：subAgent 执行时用 `stream-json` 逐步展示"正在做什么"——🔧 工具动作(读取/编辑/执行/搜索…带关键参数)、💬 agent 阶段性说话，不再是干等"执行中"。
+- **会话工作区面板**：会话顶部固定一栏，显示当前工作目录的 🌿 分支、改动文件数(领先/落后上游标记)；展开列出每个改动文件(新增/修改/删除着色 + 增删行数)，点某文件内联展开该文件的 git diff(逐行 +绿/-红 着色)；一键「用 VSCode 打开当前文件夹」(`code` CLI 优先，`vscode://` 协议兜底)。任务结束自动刷新。
 - **上下文占比环形图**：左下角环形图显示当前会话上下文用量(仿 Claude Code)，悬浮看百分比，颜色分级(绿<70%/黄70-90%/红≥90%)；点击环形即调 `/compact` 压缩历史，压缩时环形转圈动画。
 - **排队与打断**：执行中再发消息即时显示为"排队"气泡，当前任务完成后自动接着处理；按 `Esc` 打断当前会话正在跑的任务。
 - **父会话续发沿用项目**：在会话里连续发消息，默认沿用上一条路由到的项目、直连那个 subAgent 不再重新路由；只有消息命中别的项目关键词时才重新路由。
@@ -103,12 +104,13 @@ app/                Electron 桌面应用
     index.html      Vite 入口
     src/App.jsx     根组件 + 全局键盘(Esc 打断)
     src/store.js    Zustand 全局状态
-    src/components/  ConvList/Chat/Settings/ProjectSettings/MemorySettings…
+    src/components/  ConvList/Chat/WorkspacePanel/Settings/ProjectSettings/MemorySettings…
 lib/
   paths.js          统一可写目录解析(打包后指向 userData，CLI 用项目目录)
   router.js         AI 路由：读注册表+消息，结构化输出路由决策
   scheduler.js      并发调度器：并发上限 + 工作区目录锁 + backup 分流
   dispatcher.js     执行前准备(切分支/sync/joycode) + 拉起 subAgent + 总超时兜底
+  git-info.js       只读 git 查询(分支/改动文件/单文件 diff)，供会话工作区面板用
   claude.js         claude -p headless 调用封装(权限模式/工具白名单/超时)
   pipeline.js       核心流程 processMessage()，CLI/watch/桌面应用共用
   results.js        结果落盘成 HTML(内置 Markdown 渲染)

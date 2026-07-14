@@ -410,6 +410,32 @@ function lastRoutedOf(conv) {
   return null;
 }
 
+// 解析一个会话当前的工作目录 + 项目信息。供 resumeCmd/compact/工作区面板复用。
+// selfDev → conv.workdir;普通会话 → 最近路由项目的 projectSession.workdir(backup 副本优先),
+// 没跑过任务则回退项目主目录 project.path;都没有则 CODE_ROOT。
+function resolveConvWorkdir(id) {
+  const conv = store.getConversation(id);
+  if (!conv) return { cwd: CODE_ROOT, projectId: null, label: '', sessionId: null };
+  if (conv.selfDev) {
+    return { cwd: conv.workdir || CODE_ROOT, projectId: null, label: 'msg-agent', sessionId: conv.sessionId || null };
+  }
+  const projectId = lastRoutedOf(conv);
+  let cwd = conv.workdir || CODE_ROOT;
+  let sessionId = null;
+  if (projectId) {
+    const ps = store.getProjectSession(id, projectId);
+    if (ps && ps.workdir) cwd = ps.workdir;
+    else {
+      try {
+        const p = require('../lib/router').loadProjects().find((x) => x.id === projectId);
+        if (p && p.path) cwd = p.path;
+      } catch (e) {}
+    }
+    if (ps && ps.sessionId) sessionId = ps.sessionId;
+  }
+  return { cwd, projectId, label: projectId ? projectLabel(projectId) : '', sessionId };
+}
+
 
 // ---- inbox 内置监听 ----
 function moveToProcessed(fname, status) {
@@ -477,6 +503,34 @@ ipcMain.handle('msg:send', (e, payload) => {
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
 ipcMain.handle('open:file', (e, file) => { if (file) shell.openPath(file); });
 ipcMain.handle('open:external', (e, url) => { if (url && /^https?:\/\//.test(url)) shell.openExternal(url); });
+
+// ---- 会话工作区面板：分支 / 改动文件 / 单文件 diff / VSCode 打开 ----
+ipcMain.handle('workspace:info', async (e, id) => {
+  try {
+    const { cwd, label, projectId } = resolveConvWorkdir(id);
+    const info = await require('../lib/git-info').gitInfo(cwd);
+    return { cwd, label, projectId, ...info };
+  } catch (err) { return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', files: [], ahead: 0, behind: 0, error: err.message }; }
+});
+ipcMain.handle('workspace:fileDiff', async (e, id, file) => {
+  try {
+    const { cwd } = resolveConvWorkdir(id);
+    return await require('../lib/git-info').gitFileDiff(cwd, file);
+  } catch (err) { return `(读取 diff 失败: ${err.message})`; }
+});
+ipcMain.handle('workspace:openVscode', (e, id) => {
+  const { cwd } = resolveConvWorkdir(id);
+  if (!cwd) return { ok: false, error: '无工作目录' };
+  const { execFile } = require('child_process');
+  return new Promise((resolve) => {
+    execFile('code', [cwd], { timeout: 8000, env: process.env }, (err) => {
+      if (!err) { resolve({ ok: true, via: 'cli' }); return; }
+      // 兜底：vscode:// 协议(需已装 VSCode 并注册协议)
+      try { shell.openExternal('vscode://file/' + cwd); resolve({ ok: true, via: 'protocol' }); }
+      catch (e2) { resolve({ ok: false, error: '未检测到 VSCode' }); }
+    });
+  });
+});
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', () => store.listConversations());

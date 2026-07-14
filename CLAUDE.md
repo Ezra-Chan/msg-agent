@@ -41,7 +41,9 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
   - src/components/Settings.jsx：设置弹窗(通用/项目/记忆 三 tab)
   - src/components/ProjectSettings.jsx：项目管理 + 新建项目(目录选择器+自动 id)
   - src/components/MemorySettings.jsx：记忆管理(按项目/全局分组，可删)
+  - src/components/WorkspacePanel.jsx：会话顶部固定工作区栏(当前分支/改动文件/点文件看 diff/一键 VSCode 打开)
   - src/components/{Header,Sidebar,TaskCard,ContextRing,MicButton}.jsx
+- lib/git-info.js：只读 git 查询(gitInfo 分支+改动文件+增删行；gitFileDiff 单文件 patch)。execFile 数组传参防注入、10s 超时、失败返回空
 
 ## 核心概念
 
@@ -54,6 +56,7 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
 - 会话列表展示(ConvList.jsx)：行1=项目中文名(前端拉 listProjects 建 id→中文名映射，__general__→通用)，行2=需求简介(title 去掉开头来源 emoji 后 clamp 2 行超出省略)。无项目的会话(projects 空)行1 回退显示需求本身、行2 留空。title 本身是纯需求文本(store.composeTitle 只取 summary 前24字，不含项目名)。
 - 需求↔分支记忆：不在设置里手填，靠对话自然沉淀。subAgent 输出 [[MEMORY:需求| YY 对应分支 feature/xxx]] 入库，下次相关任务读记忆自主切分支。dispatcher memoryHint 注入项目记忆。
 - 新建项目：设置-项目 tab 顶部「新建项目」→ 系统目录选择器(dialog:pickDir, openDirectory)选路径，id 默认取目录名可改并校验唯一/合法，projects-store.addProject 写 dataPath 副本，路由端下次读盘自动生效。
+- 会话工作区面板(WorkspacePanel.jsx)：Chat 顶部固定栏(非空会话才显示)，展示当前会话工作目录的分支/改动文件，点文件懒加载 git diff。工作目录由 main.js 的 resolveConvWorkdir(id) 解析(selfDev→conv.workdir；否则 projectSession.workdir 即 backup 副本优先，没跑过任务回退 project.path)，resumeCmd/compact 共用此 helper。三个 IPC：workspace:info / workspace:fileDiff / workspace:openVscode(code CLI 优先，vscode:// 兜底)。任务结束(currentConv 变化)自动刷新。
 
 ## 开发约定
 

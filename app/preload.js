@@ -41,6 +41,10 @@ contextBridge.exposeInMainWorld('agent', {
   abort: (taskId) => ipcRenderer.invoke('msg:abort', taskId),
   // 选本地文件
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
+  // 会话工作区(分支/改动文件/diff/VSCode 打开)
+  workspaceInfo: (id) => ipcRenderer.invoke('workspace:info', id),
+  workspaceFileDiff: (id, file) => ipcRenderer.invoke('workspace:fileDiff', id, file),
+  openVscode: (id) => ipcRenderer.invoke('workspace:openVscode', id),
   // 语音播报(TTS)
   speak: (payload) => ipcRenderer.invoke('voice:speak', payload),
   stopSpeak: () => ipcRenderer.invoke('voice:stop'),

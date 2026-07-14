@@ -1,0 +1,133 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { App, Button, Spin, Tag, Tooltip } from 'antd';
+import { DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined } from '@ant-design/icons';
+import { useStore } from '../store.js';
+
+// 改动状态 → 颜色/字样
+const ST = {
+  A: { c: '#10B981', t: '新增' },
+  M: { c: '#F59E0B', t: '修改' },
+  D: { c: '#EF4444', t: '删除' },
+  R: { c: '#3B82F6', t: '重命名' },
+};
+
+// 单文件 diff 逐行着色
+function DiffView({ text }) {
+  const lines = String(text || '').split('\n');
+  return (
+    <pre style={{ margin: 0, padding: '8px 10px', fontSize: 11.5, lineHeight: 1.5, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', background: 'var(--ant-color-fill-quaternary)', borderRadius: 6, overflowX: 'auto', maxHeight: 340, overflowY: 'auto' }}>
+      {lines.map((ln, i) => {
+        let color = 'var(--ant-color-text-secondary)';
+        let bg = 'transparent';
+        if (ln.startsWith('+') && !ln.startsWith('+++')) { color = '#10B981'; bg = 'rgba(16,185,129,.08)'; }
+        else if (ln.startsWith('-') && !ln.startsWith('---')) { color = '#EF4444'; bg = 'rgba(239,68,68,.08)'; }
+        else if (ln.startsWith('@@')) { color = '#06B6D4'; }
+        else if (ln.startsWith('diff ') || ln.startsWith('index ') || ln.startsWith('+++') || ln.startsWith('---')) { color = 'var(--ant-color-text-quaternary)'; }
+        return <div key={i} style={{ color, background: bg, whiteSpace: 'pre', minHeight: 16 }}>{ln || ' '}</div>;
+      })}
+    </pre>
+  );
+}
+
+// 单个改动文件行(可点开看 diff)
+function FileRow({ convId, file }) {
+  const [open, setOpen] = useState(false);
+  const [diff, setDiff] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const st = ST[file.status] || ST.M;
+
+  async function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next && diff === null && window.agent) {
+      setLoading(true);
+      const d = await window.agent.workspaceFileDiff(convId, file.path);
+      setDiff(d || '(无内容)');
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div style={{ borderBottom: '1px solid var(--ant-color-split)' }}>
+      <div onClick={toggle} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 4px', cursor: 'pointer', fontSize: 12 }}>
+        <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 10 }}>{open ? <DownOutlined /> : <RightOutlined />}</span>
+        <Tag color={st.c} style={{ marginInlineEnd: 0, minWidth: 20, textAlign: 'center', padding: '0 4px', fontSize: 10 }}>{file.status}</Tag>
+        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'left' }} title={file.path}>{file.path}</span>
+        {file.added ? <span style={{ color: '#10B981', flexShrink: 0 }}>+{file.added}</span> : null}
+        {file.deleted ? <span style={{ color: '#EF4444', flexShrink: 0 }}>-{file.deleted}</span> : null}
+      </div>
+      {open ? (loading ? <div style={{ padding: 12, textAlign: 'center' }}><Spin size="small" /></div> : <div style={{ padding: '0 4px 8px' }}><DiffView text={diff} /></div>) : null}
+    </div>
+  );
+}
+
+// 会话工作区面板：固定在 Chat 顶部，展示当前工作目录的分支/改动文件/单文件 diff + VSCode 打开。
+export default function WorkspacePanel({ convId }) {
+  const { message } = App.useApp();
+  const currentConv = useStore((s) => s.currentConv);
+  const running = useStore((s) => s.runningByConv[convId]);
+  const [info, setInfo] = useState(null);
+  const [expanded, setExpanded] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!convId || !window.agent) { setInfo(null); return; }
+    setLoading(true);
+    const r = await window.agent.workspaceInfo(convId);
+    setInfo(r);
+    setLoading(false);
+  }, [convId]);
+
+  // 会话切换 / 会话数据变化(任务结束会刷新 currentConv) / 运行态变化 时重新加载
+  useEffect(() => { refresh(); }, [refresh, currentConv, running]);
+
+  async function openVscode(e) {
+    e.stopPropagation();
+    const r = await window.agent.openVscode(convId);
+    if (r && r.ok) message.success('已用 VSCode 打开');
+    else message.error((r && r.error) || '打开失败');
+  }
+
+  if (!convId) return null;
+
+  const files = (info && info.files) || [];
+  const isRepo = info && info.isRepo;
+
+  return (
+    <div style={{ flexShrink: 0, borderBottom: '1px solid var(--ant-color-border)', background: 'var(--ant-color-bg-container)' }}>
+      {/* 折叠栏 */}
+      <div
+        onClick={() => isRepo && files.length && setExpanded((v) => !v)}
+        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 16px', fontSize: 12, cursor: isRepo && files.length ? 'pointer' : 'default', color: 'var(--ant-color-text-secondary)' }}
+      >
+        {isRepo ? (
+          <>
+            <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 10 }}>{files.length ? (expanded ? <DownOutlined /> : <RightOutlined />) : <span style={{ display: 'inline-block', width: 10 }} />}</span>
+            <BranchesOutlined style={{ color: 'var(--ant-color-primary)' }} />
+            <span style={{ fontWeight: 600, color: 'var(--ant-color-text)' }}>{info.branch || '(游离)'}</span>
+            {info.ahead ? <Tooltip title="领先上游"><Tag color="green" style={{ marginInlineEnd: 0 }}>↑{info.ahead}</Tag></Tooltip> : null}
+            {info.behind ? <Tooltip title="落后上游"><Tag color="orange" style={{ marginInlineEnd: 0 }}>↓{info.behind}</Tag></Tooltip> : null}
+            <span style={{ color: files.length ? 'var(--ant-color-warning)' : 'var(--ant-color-text-quaternary)' }}>
+              {files.length ? `${files.length} 个改动` : '无改动'}
+            </span>
+          </>
+        ) : (
+          <span style={{ color: 'var(--ant-color-text-quaternary)' }}>{loading ? '加载中…' : (info ? '非 git 目录' : '')}</span>
+        )}
+        <span style={{ flex: 1, minWidth: 8 }} />
+        {info && info.label ? <Tag style={{ marginInlineEnd: 0 }}>{info.label}</Tag> : null}
+        <Tooltip title={info && info.cwd ? info.cwd : ''}>
+          <Button type="text" size="small" icon={<CodeOutlined />} onClick={openVscode}>VSCode</Button>
+        </Tooltip>
+        <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={(e) => { e.stopPropagation(); refresh(); }} title="刷新" />
+      </div>
+
+      {/* 展开：改动文件列表 */}
+      {expanded && isRepo && files.length ? (
+        <div style={{ maxHeight: 380, overflowY: 'auto', padding: '0 16px 8px' }}>
+          {files.map((f) => <FileRow key={f.path} convId={convId} file={f} />)}
+        </div>
+      ) : null}
+    </div>
+  );
+}
