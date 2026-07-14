@@ -40,6 +40,7 @@ export default function Chat() {
   const pendingAttachments = useStore((s) => s.pendingAttachments);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
   const scrollRef = useRef(null);
+  const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
 
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
@@ -48,7 +49,26 @@ export default function Chat() {
 
   const messages = (conv && conv.messages) || [];
 
-  useEffect(() => { const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; }, [conv, liveProgress, queue.length]);
+  // 内容更新(新消息/进度流/排队)：只有用户当前贴在底部才自动跟随滚动；
+  // 往上翻看历史时(stickRef=false)不打扰——即便别的会话在跑刷新了 liveProgress 也不强拉到底。
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+  }, [conv, liveProgress, queue.length]);
+
+  // 切换会话：强制跳到最新并重置为贴底跟随。
+  useEffect(() => {
+    stickRef.current = true;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [currentConvId]);
+
+  // 监听用户滚动，实时更新"是否贴底"。阈值 60px，容忍一点误差。
+  function onScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+  }
 
   async function doSend() {
     const msg = inputValue.trim();
@@ -78,7 +98,7 @@ export default function Chat() {
   return (
     <Flex vertical style={{ height: '100%' }}>
       {!isEmpty ? <WorkspacePanel convId={currentConvId} /> : null}
-      <div ref={scrollRef} style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
+      <div ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
         {conv?.selfDev ? <Banner html="🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。" /> : null}
 
         {isEmpty ? (
