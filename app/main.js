@@ -295,6 +295,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       if (stage === 'text' && detail && detail.text) {
         try { store.appendLiveText(convId, agentMsg.id, detail.text); } catch (e) {}
       }
+      // 派发时提前落库所选工作目录：让工作区面板在执行中/手动刷新即能反映 agent 实际目录
+      // (尤其 backup 分流后目录变了)。此时可能还没 sessionId，用 setProjectWorkdir 只写目录。
+      if (stage === 'dispatching' && detail && detail.workdir && detail.projectId && !isSelfDev) {
+        try { store.setProjectWorkdir(convId, detail.projectId, detail.workdir); } catch (e) {}
+      }
       // warn/todos/usage/text 是瞬时或已单独持久化，不进 stages；其余(路由/执行阶段/activity)落库供回放
       if (stage !== 'warn' && stage !== 'todos' && stage !== 'usage' && stage !== 'text') {
         store.appendStage(convId, agentMsg.id, stage, detail);
