@@ -13,6 +13,7 @@ const RUN_OPTS = [
 // 单个项目的编辑表单(展开后显示)
 function ProjectEditor({ p, onSaved }) {
   const { message } = App.useApp();
+  const [name, setName] = useState(p.name || '');
   const [desc, setDesc] = useState(p.description || '');
   const [kw, setKw] = useState((p.keywords || []).join(', '));
   const [run, setRun] = useState(p.runAccess || '');
@@ -20,7 +21,7 @@ function ProjectEditor({ p, onSaved }) {
 
   async function save() {
     setSaving(true);
-    const patch = { description: desc, keywords: kw, runAccess: run };
+    const patch = { name, description: desc, keywords: kw, runAccess: run };
     const res = await window.agent.updateProject(p.id, patch);
     setSaving(false);
     if (res) { message.success('已保存'); onSaved && onSaved(p.id, patch); }
@@ -32,6 +33,8 @@ function ProjectEditor({ p, onSaved }) {
   return (
     <div>
       <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', wordBreak: 'break-all' }}>{p.path}</div>
+      <L>项目名（列表/路由显示用；留空则取描述开头的【名字】或 id）</L>
+      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={p.id} />
       <L>描述</L>
       <Input.TextArea value={desc} onChange={(e) => setDesc(e.target.value)} autoSize={{ minRows: 2, maxRows: 5 }} />
       <L>关键词（逗号分隔，影响路由匹配）</L>
