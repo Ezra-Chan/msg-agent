@@ -659,7 +659,8 @@ ipcMain.handle('conv:compact', async (e, id) => {
     if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; }
   }
   if (!sess) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
-  const { callClaude, usageToContextTokens } = require('../lib/claude');
+  const { callClaude, usageToContextTokens, modelUsageToContextTokens } = require('../lib/claude');
+  const before = conv.contextTokens || 0;
   try {
     const res = await callClaude('/compact', {
       cwd,
@@ -669,16 +670,34 @@ ipcMain.handle('conv:compact', async (e, id) => {
       timeoutMs: 180000,
     });
     // 压缩会新起一段被压缩后的上下文，session_id 可能变化——续接到最新的
+    const compactedSess = res.sessionId || sess;
     if (res.sessionId) {
       if (conv.selfDev) { conv.sessionId = res.sessionId; store.saveConversation(conv); }
       else { const proj = lastRoutedOf(conv); if (proj) store.updateProjectSession(id, proj, res.sessionId, cwd); }
     }
-    const tokens = usageToContextTokens(res.usage);
-    if (tokens > 0) store.setContextUsage(id, tokens, res.contextWindow || conv.contextWindow || 200000);
+    // /compact 返回的 usage 反映的是「读历史+生成摘要」的开销、且顶层字段常为 0(真实值在 modelUsage)，
+    // 都不是压缩后剩余量。发一个极小探针请求 resume 压缩后的 session，其 usage 才是压缩后真实上下文占用。
+    let tokens = 0, win = res.contextWindow || conv.contextWindow || 200000;
+    try {
+      const probe = await callClaude('只回复"ok"两个字，不要做任何其他操作。', {
+        cwd,
+        jsonOutput: true,
+        permissionMode: 'default',
+        resumeSessionId: compactedSess,
+        timeoutMs: 60000,
+      });
+      tokens = usageToContextTokens(probe.usage) || modelUsageToContextTokens(probe.modelUsage);
+      if (probe.contextWindow) win = probe.contextWindow;
+    } catch (probeErr) {
+      // 探针失败不影响压缩本身：退回用 /compact 的 modelUsage 估一个(偏大但非 0)
+      tokens = modelUsageToContextTokens(res.modelUsage) || usageToContextTokens(res.usage);
+    }
+    if (tokens > 0) store.setContextUsage(id, tokens, win);
     const fresh = store.getConversation(id);
     return {
       ok: true,
       note: res.result || '',
+      before,
       contextTokens: fresh ? (fresh.contextTokens || 0) : 0,
       contextWindow: fresh ? (fresh.contextWindow || 200000) : 200000,
     };

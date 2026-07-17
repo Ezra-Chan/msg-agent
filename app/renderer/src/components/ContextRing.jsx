@@ -33,23 +33,35 @@ export default function ContextRing() {
   async function doCompact() {
     if (compacting || !currentConvId || !info.tokens) return;
     setCompacting(true);
+    const beforeTok = info.tokens;
+    // 压缩要 20-40 秒，用常驻 loading 提示(返回的 hide 在结束时关闭)
+    const hide = message.loading('正在压缩上下文…(约 20-40 秒，请稍候)', 0);
     try {
       const res = await window.agent.compactConversation(currentConvId);
+      hide();
       if (res && res.ok) {
         await refresh({ tokens: res.contextTokens, window: res.contextWindow });
-        const note = (res.note || '').trim();
-        if (note && !/success|已压缩|compacted/i.test(note)) message.info(note.slice(0, 60));
-        else message.success('已压缩上下文');
+        const after = res.contextTokens || 0;
+        const fmtK = (t) => t >= 1000 ? (t / 1000).toFixed(t >= 100000 ? 0 : 1) + 'k' : String(t);
+        if (after > 0 && beforeTok > 0 && after < beforeTok) {
+          message.success(`已压缩：${fmtK(beforeTok)} → ${fmtK(after)} tokens`);
+        } else {
+          const note = (res.note || '').trim();
+          if (note && !/success|已压缩|compacted/i.test(note)) message.info(note.slice(0, 60));
+          else message.success('已压缩上下文');
+        }
       } else {
         message.error('压缩失败：' + ((res && res.error) || '未知错误'));
       }
-    } catch (e) { message.error('压缩失败：' + e.message); }
+    } catch (e) { hide(); message.error('压缩失败：' + e.message); }
     finally { setCompacting(false); }
   }
 
   if (!currentConvId) return null;
 
-  const tip = info.tokens ? (
+  const tip = compacting ? (
+    <div style={{ fontSize: 12, lineHeight: 1.6 }}>正在压缩上下文…<br />约 20-40 秒，请稍候</div>
+  ) : info.tokens ? (
     <div style={{ fontSize: 12, lineHeight: 1.6 }}>
       <div>上下文占用 <b>{pct}%</b></div>
       <div style={{ color: 'rgba(255,255,255,0.75)' }}>{kTok} / {kWin} tokens</div>
@@ -63,11 +75,11 @@ export default function ContextRing() {
   return (
     <Tooltip title={tip} placement="top">
       <div
-        style={{ display: 'flex', alignItems: 'center', cursor: info.tokens ? 'pointer' : 'default', flex: '0 0 auto' }}
+        style={{ display: 'flex', alignItems: 'center', cursor: compacting ? 'wait' : (info.tokens ? 'pointer' : 'default'), flex: '0 0 auto' }}
         onClick={doCompact}
       >
         <Progress type="circle" percent={pct} size={30} strokeColor={level} status={compacting ? 'active' : 'normal'}
-          format={() => <span style={{ fontSize: 9, color: 'var(--ant-color-text-secondary)' }}>{info.tokens ? pct + '%' : '—'}</span>} />
+          format={() => <span style={{ fontSize: compacting ? 7 : 9, color: 'var(--ant-color-text-secondary)' }}>{compacting ? '压缩' : (info.tokens ? pct + '%' : '—')}</span>} />
       </div>
     </Tooltip>
   );
