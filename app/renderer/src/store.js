@@ -111,12 +111,12 @@ export const useStore = create((set, get) => ({
       pendingByConv: { ...st.pendingByConv, [convId]: true },
     }));
     if (!window.agent) return;
-    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path) })
+    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate })
       .catch(() => { useStore.getState().clearPending(convId); useStore.getState().pump(convId); });
   },
   // 入队 + 触发泵。即时发和排队发统一走这里。
-  submitMessage: (convId, message, attachments) => {
-    useStore.getState().enqueue(convId, { message, attachments: attachments || [] });
+  submitMessage: (convId, message, attachments, orchestrate) => {
+    useStore.getState().enqueue(convId, { message, attachments: attachments || [], orchestrate: !!orchestrate });
     useStore.getState().pump(convId);
   },
 

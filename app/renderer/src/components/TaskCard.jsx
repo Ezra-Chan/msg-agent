@@ -47,6 +47,7 @@ function reduceEvents(events) {
   let todos = null;    // {items,done}
   let warn = null;
   let liveTokens = 0;  // 实时 token(取最新一轮 usage 事件的值)
+  let workers = null;  // 编排 worker 快照(最新一次 worker 事件的整表)
   const upsert = (key, label, sub, state) => {
     if (stageIndex[key] == null) { stageIndex[key] = stages.length; stages.push({ key, label, sub, state }); }
     else { const r = stages[stageIndex[key]]; r.label = label; if (sub) r.sub = sub; r.state = state; }
@@ -55,6 +56,8 @@ function reduceEvents(events) {
 
   for (const { stage, detail = {} } of events) {
     if (stage === 'usage') { if (detail.tokensUsed) liveTokens = detail.tokensUsed; continue; }
+    if (stage === 'worker') { if (Array.isArray(detail.workers)) workers = detail.workers; continue; }
+    if (stage === 'orchestration') { continue; }
     if (stage === 'activity') {
       markPrevDone('activity');
       const label = detail.label || '';
@@ -74,8 +77,11 @@ function reduceEvents(events) {
     markPrevDone(stage);
     upsert(stage, STAGE_LABEL[stage] || stage, stageSub(stage, detail), 'active');
   }
-  return { stages, activity, todos, warn, liveTokens };
+  return { stages, activity, todos, warn, liveTokens, workers };
 }
+
+const WORKER_ICON = { pending: '⬜', running: '🔄', reviewing: '🔍', done: '✅', needs_input: '🙋', error: '⚠️', aborted: '⏹', review_failed: '❌', paused: '⏸' };
+const WORKER_LABEL = { pending: '待执行', running: '执行中', reviewing: '验收中', done: '完成', needs_input: '需拍板', error: '出错', aborted: '已中断', review_failed: '验收未过', paused: '已暂停' };
 
 const DOT = { done: '#10B981', active: '#3B82F6', err: '#EF4444' };
 const TODO_ICON = { completed: '✅', in_progress: '🔄', pending: '⬜' };
@@ -90,7 +96,10 @@ export default function TaskCard({ live, msg, taskId }) {
 
   // live 用实时事件流；历史用持久化的 stages(结构一致，含 activity)。统一走 reduceEvents 还原。
   const source = live ? live.events : (msg && msg.stages) || [];
-  const { stages, activity, todos, warn, liveTokens } = reduceEvents(source);
+  const { stages, activity, todos, warn, liveTokens, workers } = reduceEvents(source);
+  // 编排视图数据：持久化的 orchestration 为基，live worker 快照覆盖 workers(实时进度)
+  const orch = (msg && msg.orchestration) || (live && live.orchestration) || null;
+  const liveWorkers = workers;
   // 历史(非 live)任务已结束：把仍是 active 的阶段收尾为 done
   const showStages = live ? stages : stages.map((r) => r.state === 'active' ? { ...r, state: 'done' } : r);
 
@@ -139,6 +148,8 @@ export default function TaskCard({ live, msg, taskId }) {
           ))}
         </div>
       ) : null}
+
+      {orch ? <OrchestrationPanel msg={msg} orch={orch} liveWorkers={liveWorkers} live={!!live} /> : null}
 
       {activity.length ? (
         <div style={{ marginTop: 8, borderTop: '1px dashed var(--ant-color-border)', paddingTop: 6 }}>
@@ -344,6 +355,79 @@ function NeedsInput({ questions, setInputValue }) {
       ) : (
         <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>在下方输入框回复后重新发送。</div>
       )}
+    </div>
+  );
+}
+
+// 编排面板：awaiting_confirm 时展示拆分清单+「开始执行」；running/done 时展示各子任务进度。
+function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
+  const currentConvId = useStore((s) => s.currentConvId);
+  const [starting, setStarting] = useState(false);
+  const plan = orch.plan || [];
+  // worker 实时态优先用 live 快照(执行中)，否则用持久化的 orch.workers
+  const workers = (liveWorkers && liveWorkers.length) ? liveWorkers : (orch.workers || []);
+  const wOf = (id) => workers.find((w) => String(w.subtaskId) === String(id)) || null;
+  const status = orch.status || 'awaiting_confirm';
+  const convId = (msg && msg.convId) || currentConvId;
+
+  const start = async (resumeFrom) => {
+    if (!convId || !msg) return;
+    setStarting(true);
+    try { await window.agent.startOrchestration(convId, msg.id, null, resumeFrom); } catch (e) {}
+    setStarting(false);
+  };
+
+  const doneN = workers.filter((w) => w.status === 'done').length;
+  const pausedAt = workers.findIndex((w) => w.status === 'needs_input' || w.status === 'paused' || w.status === 'error');
+
+  return (
+    <div style={{ margin: '8px 0', padding: 10, background: 'var(--ant-color-fill-quaternary)', borderRadius: 8, border: '1px solid var(--ant-color-border-secondary)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+        <span style={{ fontWeight: 600, fontSize: 13 }}>🧩 编排执行</span>
+        <Tag color={status === 'done' ? 'success' : status === 'running' ? 'processing' : 'default'} style={{ marginInlineEnd: 0 }}>
+          {status === 'awaiting_confirm' ? '待确认' : status === 'running' ? '执行中' : status === 'done' ? '已完成' : status === 'aborted' ? '已中断' : status}
+        </Tag>
+        {workers.length ? <span style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>{doneN}/{plan.length} 完成</span> : null}
+      </div>
+
+      {orch.background ? (
+        <div style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', marginBottom: 8, whiteSpace: 'pre-wrap' }}>{orch.background}</div>
+      ) : null}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {plan.map((st, i) => {
+          const w = wOf(st.id);
+          const ws = w ? w.status : 'pending';
+          return (
+            <div key={st.id} style={{ padding: '6px 8px', background: 'var(--ant-color-bg-container)', borderRadius: 6, border: '1px solid var(--ant-color-border-secondary)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                <span>{WORKER_ICON[ws] || '⬜'}</span>
+                <span style={{ fontWeight: 500 }}>{i + 1}. {st.title}</span>
+                {st.isWrite ? <Tag color="orange" style={{ marginInlineEnd: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>写</Tag> : <Tag style={{ marginInlineEnd: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>查</Tag>}
+                <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>{WORKER_LABEL[ws] || ''}{w && w.reviewRounds ? ` · 验收${w.reviewRounds}轮` : ''}</span>
+              </div>
+              {st.goal ? <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', marginTop: 2, marginLeft: 20 }}>{st.goal}</div> : null}
+              {w && w.status === 'needs_input' && w.questions && w.questions.length ? (
+                <div style={{ marginLeft: 20, marginTop: 4 }}>
+                  <div style={{ fontSize: 11, color: 'var(--ant-color-warning-text)' }}>🙋 需要你拍板：{w.questions.map((q) => (typeof q === 'string' ? q : q.question)).join('；')}</div>
+                </div>
+              ) : null}
+              {w && w.lastReview && w.status === 'review_failed' ? (
+                <div style={{ fontSize: 11, color: 'var(--ant-color-error-text)', marginTop: 2, marginLeft: 20 }}>验收未过：{w.lastReview}</div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+
+      {status === 'awaiting_confirm' && !live ? (
+        <div style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Button type="primary" size="small" loading={starting} onClick={() => start(pausedAt >= 0 ? pausedAt : (orch.resumeFrom || 0))}>
+            {pausedAt >= 0 ? '处理后继续执行' : (orch.resumeFrom ? '继续执行' : '开始执行')}
+          </Button>
+          {pausedAt >= 0 ? <span style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>在下方回复后再点继续</span> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

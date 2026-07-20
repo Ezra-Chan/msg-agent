@@ -116,7 +116,8 @@ export default function ConvList() {
       {filtered.map((c) => {
         const isActive = c.id === currentConvId;
         const projects = c.projects || (c.lastProject ? [c.lastProject] : []);
-        const rawTitle = c.title || '新消息';
+        // title 兜底成字符串：极少数历史脏数据可能把 title 写成对象/数字，直接 .replace 会整列表白屏
+        const rawTitle = typeof c.title === 'string' ? c.title : (c.title && typeof c.title.title === 'string' ? c.title.title : '新消息');
         // title 现为纯需求文本(可能带 📧/🧠/💬 来源标记前缀)。行1 展示项目中文名,行2 展示需求。
         // 无项目的会话(闲聊/记忆/新消息)行1 回退到 title,行2 不再重复。
         const cleanReq = rawTitle.replace(/^\p{Extended_Pictographic}️?\s*(·\s*)?/u, '').trim() || rawTitle;

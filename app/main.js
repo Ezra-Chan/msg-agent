@@ -49,7 +49,7 @@ if (app.isPackaged) {
 }
 
 // 3) 复用现有核心逻辑（此时 paths.js 已能读到 MSG_AGENT_DATA）
-const { processMessage } = require('../lib/pipeline');
+const { processMessage, runOrchestration } = require('../lib/pipeline');
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig, modeToExecOpts } = require('./config');
 const { dataPath } = require('../lib/paths');
@@ -185,11 +185,13 @@ function projectLabel(projectId) {
 // 收件箱模型：一个 conv = 一个收件箱条目(消息串)，无父子。agent turn 自带 projectId/sessionId，
 // 同条目内可跨轮续接不同项目(projectSessions)。
 let msgSeq = 0;
-async function handleMessage(message, source, convId, attachmentPaths, execOverride = null) {
+async function handleMessage(message, source, convId, attachmentPaths, execOverride = null, extraOpts = {}) {
   const cfg = loadConfig();
   // 邮件等渠道可覆盖执行策略(如强制只读),不受 app execMode 影响
   const { execute, allowWrite } = execOverride || modeToExecOpts(cfg.execMode);
   const id = `m${++msgSeq}`;
+  // 编排模式：仅聊天渠道 + 非 selfDev 生效。关键词兜底也算触发。
+  const orchestrate = !!(extraOpts && extraOpts.orchestrate) || /(^|\s)(编排|拆分执行|分步执行)(\s|$)/.test(message || '');
 
   // 条目：没传 convId(如 inbox/mail)则新建
   let conv = convId ? store.getConversation(convId) : null;
@@ -264,6 +266,36 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
 
   const ac = new AbortController();
   running.set(id, ac);
+
+  // === 编排模式：拆子任务 → 挂 plan → 等用户确认(不立即派工) ===
+  if (orchestrate && !isSelfDev) {
+    try {
+      const { route, planSubtasks, loadProjects } = require('../lib/router');
+      send('task:stage', { id, convId, msgId: agentMsg.id, stage: 'activity', detail: { kind: 'tool', label: '🧭 正在拆分子任务…' } });
+      // 定项目：粘性续接已定则用它，否则跑一次 route
+      let projectId, project;
+      if (directDispatch) { projectId = directDispatch.projectId; project = directDispatch.project; }
+      else {
+        const decision = await route(message, { signal: ac.signal });
+        projectId = decision.projectId; project = decision.project;
+      }
+      if (!project) throw new Error('未能确定目标项目，无法编排');
+      let memory = '';
+      try { memory = require('../lib/memory').readMemory(projectId) || ''; } catch (e) {}
+      const plan = await planSubtasks(message, { projectId, projectLabel: project.description || projectId, memory }, { signal: ac.signal });
+      running.delete(id);
+      if (!plan.subtasks.length) throw new Error('拆分结果为空');
+      const orchestration = { status: 'awaiting_confirm', projectId, background: plan.background, plan: plan.subtasks, workers: [], resumeFrom: 0, review: true };
+      store.updateMessage(convId, agentMsg.id, { status: 'awaiting_orchestration', orchestration });
+      send('task:done', { id, convId, msgId: agentMsg.id, status: 'awaiting_orchestration', orchestration });
+      return { status: 'awaiting_orchestration', orchestration };
+    } catch (e) {
+      running.delete(id);
+      if (e && e.message === 'aborted') { store.updateMessage(convId, agentMsg.id, { status: 'aborted', text: '已被用户打断' }); send('task:done', { id, convId, msgId: agentMsg.id, status: 'aborted' }); return { status: 'aborted' }; }
+      // 拆分失败：降级为普通单会话执行(不阻断用户)
+      send('task:stage', { id, convId, msgId: agentMsg.id, stage: 'warn', detail: { text: `拆分失败(${e.message})，改为直接执行` } });
+    }
+  }
 
   const followSession = followProjectId ? (store.getProjectSession(convId, followProjectId) || {}) : {};
 
@@ -500,10 +532,10 @@ ipcMain.handle('config:set', (e, patch) => {
   return cfg;
 });
 ipcMain.handle('msg:send', (e, payload) => {
-  // 兼容旧签名(纯字符串)与新签名({message, convId, attachments})
+  // 兼容旧签名(纯字符串)与新签名({message, convId, attachments, orchestrate})
   if (typeof payload === 'string') return handleMessage(payload, 'chat');
-  const { message, convId, attachments } = payload || {};
-  return handleMessage(message, 'chat', convId || null, attachments || []);
+  const { message, convId, attachments, orchestrate } = payload || {};
+  return handleMessage(message, 'chat', convId || null, attachments || [], null, { orchestrate: !!orchestrate });
 });
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
 ipcMain.handle('open:file', (e, file) => { if (file) shell.openPath(file); });
@@ -742,6 +774,57 @@ ipcMain.handle('msg:abort', (e, taskId) => {
   const ac = running.get(taskId);
   if (ac) { ac.abort(); return true; }
   return false;
+});
+
+// 编排执行：用户在 plan 确认后点「开始执行」，或某子任务 needs_input 处理后续跑。
+ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resumeFrom) => {
+  const conv = store.getConversation(convId);
+  if (!conv) return { ok: false, error: '会话不存在' };
+  const m = (conv.messages || []).find((x) => x.id === msgId);
+  if (!m || !m.orchestration) return { ok: false, error: '找不到编排计划' };
+  const orch = m.orchestration;
+  if (editedPlan && Array.isArray(editedPlan.subtasks)) { orch.plan = editedPlan.subtasks; if (editedPlan.background != null) orch.background = editedPlan.background; }
+  const project = require('../lib/router').loadProjects().find((p) => p.id === orch.projectId) || null;
+  if (!project) return { ok: false, error: `项目 ${orch.projectId} 未找到` };
+
+  const taskId = `orch-${msgId}`;
+  const ac = new AbortController();
+  running.set(taskId, ac);
+  const startFrom = Number.isInteger(resumeFrom) ? resumeFrom : (orch.resumeFrom || 0);
+  store.patchOrchestration(convId, msgId, { status: 'running', resumeFrom: startFrom });
+  send('task:start', { id: taskId, convId, msgId });
+  send('task:stage', { id: taskId, convId, msgId, stage: 'orchestration', detail: { status: 'running' } });
+
+  try {
+    const result = await runOrchestration(
+      { projectId: orch.projectId, project, background: orch.background, subtasks: orch.plan, workers: orch.workers || [], review: orch.review !== false },
+      {
+        scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, resumeFrom: startFrom,
+        onWorker: (subtaskId, patch) => {
+          store.patchWorker(convId, msgId, subtaskId, patch);
+          const cur = store.getConversation(convId);
+          const cm = cur && (cur.messages || []).find((x) => x.id === msgId);
+          send('task:stage', { id: taskId, convId, msgId, stage: 'worker', detail: { workers: cm ? cm.orchestration.workers : [] } });
+        },
+        onStage: (evt, detail) => { send('task:stage', { id: taskId, convId, msgId, stage: evt, detail }); },
+      }
+    );
+    running.delete(taskId);
+    const finalStatus = result.status === 'done' ? 'orchestration_done'
+      : result.status === 'aborted' ? 'aborted' : 'awaiting_orchestration';
+    store.patchOrchestration(convId, msgId, { status: result.status === 'done' ? 'done' : result.status === 'aborted' ? 'aborted' : 'awaiting_confirm', resumeFrom: result.resumeFrom || 0, lastReason: result.reason || null });
+    store.updateMessage(convId, msgId, { status: finalStatus });
+    const cur = store.getConversation(convId);
+    const cm = cur && (cur.messages || []).find((x) => x.id === msgId);
+    send('task:done', { id: taskId, convId, msgId, status: finalStatus, orchestration: cm ? cm.orchestration : orch });
+    return { ok: true, result };
+  } catch (err) {
+    running.delete(taskId);
+    store.patchOrchestration(convId, msgId, { status: 'awaiting_confirm' });
+    store.updateMessage(convId, msgId, { status: 'awaiting_orchestration' });
+    send('task:done', { id: taskId, convId, msgId, status: 'awaiting_orchestration' });
+    return { ok: false, error: err.message };
+  }
 });
 ipcMain.handle('dialog:pickFiles', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {

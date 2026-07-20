@@ -6,8 +6,10 @@ contextBridge.exposeInMainWorld('agent', {
   // 配置
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
-  // 发消息（新签名：{message, convId, attachments}）
+  // 发消息（新签名：{message, convId, attachments, orchestrate}）
   sendMessage: (payload) => ipcRenderer.invoke('msg:send', payload),
+  // 编排：确认 plan 后开始执行 / 从中断子任务续跑
+  startOrchestration: (convId, msgId, editedPlan, resumeFrom) => ipcRenderer.invoke('orchestration:start', convId, msgId, editedPlan, resumeFrom),
   // 环境信息
   envInfo: () => ipcRenderer.invoke('env:info'),
   // 打开归档文件

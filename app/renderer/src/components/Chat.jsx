@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Empty, Input, Button, Flex, Tag, Dropdown } from 'antd';
+import React, { useEffect, useRef, useState } from 'react';
+import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
@@ -42,6 +42,7 @@ export default function Chat() {
   const scrollRef = useRef(null);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
+  const [orchestrate, setOrchestrate] = useState(false);   // "拆分执行"开关：把大任务拆成子任务逐个 fresh worker 执行
 
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
   const liveMsgIds = new Set(liveIds.map((tid) => liveProgress[tid].msgId));
@@ -79,7 +80,7 @@ export default function Chat() {
     const atts = pendingAttachments.slice();
     setPendingAttachments([]);
     // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
-    useStore.getState().submitMessage(cid, msg, atts);
+    useStore.getState().submitMessage(cid, msg, atts, orchestrate);
   }
 
   useEffect(() => { if (sendTick > 0) doSend(); /* eslint-disable-next-line */ }, [sendTick]);
@@ -160,6 +161,15 @@ export default function Chat() {
           </Dropdown>
           <Button icon={<PaperClipOutlined />} title="添加本地文件/图片" onClick={pickFiles} />
           <MicButton />
+          {!conv?.selfDev ? (
+            <Tooltip title={orchestrate ? '拆分执行：已开启。大任务会先拆成子任务、逐个用全新会话执行（避免上下文写满）' : '拆分执行：开启后大任务先拆成子任务、逐个用全新会话执行，规避上下文写满'}>
+              <Button
+                onClick={() => setOrchestrate((v) => !v)}
+                type={orchestrate ? 'primary' : 'default'}
+                style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
+              >🧩</Button>
+            </Tooltip>
+          ) : null}
           <Input.TextArea
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
