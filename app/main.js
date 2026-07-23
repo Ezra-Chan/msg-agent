@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -675,6 +675,12 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
   const q = (p) => /[\s'"]/.test(p) ? `'${String(p).replace(/'/g, `'\\''`)}'` : p;
   const cmd = `cd ${q(cwd)} && claude --resume ${sess}${model ? ` --model ${model}` : ''}`;
   return { ok: true, cmd, cwd, sessionId: sess };
+});
+// 复制到系统剪贴板：走 Electron 原生 clipboard，比渲染进程的 navigator.clipboard 稳
+// (打包版 file:// 协议下、或右键菜单点击导致文档失焦时，navigator.clipboard 常写入失败且静默)。
+ipcMain.handle('clipboard:write', (e, text) => {
+  try { clipboard.writeText(String(text == null ? '' : text)); return { ok: true }; }
+  catch (err) { return { ok: false, error: err.message }; }
 });
 // 压缩上下文：对该会话的 subAgent/元会话 session 跑 `/compact`，压缩后回填新的上下文用量。
 // id 传当前底部展示所针对的会话(元会话自身 / 子节点自身 / 或父节点下的项目子节点)。

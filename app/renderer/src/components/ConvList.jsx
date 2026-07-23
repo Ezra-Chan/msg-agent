@@ -75,6 +75,16 @@ export default function ConvList() {
     return true;
   });
 
+  // 复制到剪贴板：优先走 Electron 原生 clipboard(打包版 file:// 下、右键菜单点击失焦时,
+  // 渲染进程的 navigator.clipboard 常静默失败)，失败再退回 navigator，全失败给可见错误提示。
+  const copyToClipboard = async (text, okMsg) => {
+    let ok = false;
+    try { const r = await window.agent.copyText(text); ok = !!(r && r.ok); } catch (e) {}
+    if (!ok) { try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {} }
+    if (ok) message.success(okMsg); else message.error('复制失败，请手动复制');
+    return ok;
+  };
+
   const menuFor = (c) => ({
     items: [
       { key: 'resume', label: '复制续接命令' },
@@ -85,10 +95,10 @@ export default function ConvList() {
       domEvent.stopPropagation();
       if (key === 'resume') {
         const r = await window.agent.resumeCmd(c.id);
-        if (r && r.ok) { try { await navigator.clipboard.writeText(r.cmd); message.success('已复制续接命令，终端粘贴即可继续对话'); } catch (e) {} }
+        if (r && r.ok) await copyToClipboard(r.cmd, '已复制续接命令，终端粘贴即可继续对话');
         else message.warning((r && r.error) || '无法生成续接命令');
       }
-      else if (key === 'copy') { try { await navigator.clipboard.writeText(c.id); message.success('已复制'); } catch (e) {} }
+      else if (key === 'copy') { await copyToClipboard(c.id, '已复制'); }
       else if (key === 'del') {
         modal.confirm({
           title: '确认删除', content: `删除「${c.title || '新消息'}」？其处理记录和附件一并清理，不可恢复。`,
