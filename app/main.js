@@ -676,6 +676,11 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
   const cmd = `cd ${q(cwd)} && claude --resume ${sess}${model ? ` --model ${model}` : ''}`;
   return { ok: true, cmd, cwd, sessionId: sess };
 });
+// 手动标记会话为「已完成」：用于需拍板/中断但其实不用再处理的会话。done=false 撤销。
+ipcMain.handle('conv:markDone', (e, id, done) => {
+  const ok = store.setManualDone(id, done !== false);
+  return { ok };
+});
 // 复制到系统剪贴板：走 Electron 原生 clipboard，比渲染进程的 navigator.clipboard 稳
 // (打包版 file:// 协议下、或右键菜单点击导致文档失焦时，navigator.clipboard 常写入失败且静默)。
 ipcMain.handle('clipboard:write', (e, text) => {

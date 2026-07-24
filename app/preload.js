@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('agent', {
   setConvModel: (id, model) => ipcRenderer.invoke('conv:setModel', id, model),
   resumeCmd: (id) => ipcRenderer.invoke('conv:resumeCmd', id),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
+  markDone: (id, done) => ipcRenderer.invoke('conv:markDone', id, done),
   // 记忆管理
   listMemory: () => ipcRenderer.invoke('memory:list'),
   deleteMemory: (name, line) => ipcRenderer.invoke('memory:delete', name, line),

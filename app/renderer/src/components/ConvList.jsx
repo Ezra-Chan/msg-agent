@@ -39,6 +39,7 @@ export default function ConvList() {
   const searchText = useStore((s) => s.searchText);
   const openConv = useStore((s) => s.openConv);
   const deleteConv = useStore((s) => s.deleteConv);
+  const refreshConvs = useStore((s) => s.refreshConvs);
 
   // 项目 id → 中文名映射(行1展示项目名用)。一次性加载。
   const [projNames, setProjNames] = useState({});
@@ -85,29 +86,46 @@ export default function ConvList() {
     return ok;
   };
 
-  const menuFor = (c) => ({
-    items: [
+  const menuFor = (c) => {
+    // 「标记为已完成」：需拍板/中断/未执行等非完成态且没在跑时可标记(用于无需再处理的会话)。
+    // 已手动标记的显示「撤销已完成」。执行中不给标记(还在跑)。
+    const canMarkDone = c._state !== 'running' && c._state !== 'done';
+    const menuItems = [];
+    if (canMarkDone) menuItems.push({ key: 'markDone', label: '标记为已完成' });
+    else if (c.manuallyDone) menuItems.push({ key: 'undoDone', label: '撤销「已完成」' });
+    menuItems.push(
       { key: 'resume', label: '复制续接命令' },
       { key: 'copy', label: '复制条目 id' },
       { key: 'del', label: '删除', danger: true },
-    ],
-    onClick: async ({ key, domEvent }) => {
-      domEvent.stopPropagation();
-      if (key === 'resume') {
-        const r = await window.agent.resumeCmd(c.id);
-        if (r && r.ok) await copyToClipboard(r.cmd, '已复制续接命令，终端粘贴即可继续对话');
-        else message.warning((r && r.error) || '无法生成续接命令');
-      }
-      else if (key === 'copy') { await copyToClipboard(c.id, '已复制'); }
-      else if (key === 'del') {
-        modal.confirm({
-          title: '确认删除', content: `删除「${c.title || '新消息'}」？其处理记录和附件一并清理，不可恢复。`,
-          okText: '删除', okType: 'danger', cancelText: '取消',
-          onOk: () => deleteConv(c.id),
-        });
-      }
-    },
-  });
+    );
+    return {
+      items: menuItems,
+      onClick: async ({ key, domEvent }) => {
+        domEvent.stopPropagation();
+        if (key === 'markDone' || key === 'undoDone') {
+          const done = key === 'markDone';
+          try {
+            const r = await window.agent.markDone(c.id, done);
+            if (r && r.ok) { await refreshConvs(); message.success(done ? '已标记为完成' : '已撤销'); }
+            else message.error('操作失败');
+          } catch (e) { message.error('操作失败'); }
+        }
+        else if (key === 'resume') {
+          const r = await window.agent.resumeCmd(c.id);
+          if (r && r.ok) await copyToClipboard(r.cmd, '已复制续接命令，终端粘贴即可继续对话');
+          else message.warning((r && r.error) || '无法生成续接命令');
+        }
+        else if (key === 'copy') { await copyToClipboard(c.id, '已复制'); }
+        else if (key === 'del') {
+          modal.confirm({
+            title: '确认删除', content: `删除「${c.title || '新消息'}」？其处理记录和附件一并清理，不可恢复。`,
+            okText: '删除', okType: 'danger', cancelText: '取消',
+            onOk: () => deleteConv(c.id),
+          });
+        }
+      },
+    };
+  };
 
   if (!filtered.length) {
     const emptyDesc = kw ? '没有匹配的会话' : (statusFilter === 'all' ? '还没有消息' : '此状态下暂无消息');
