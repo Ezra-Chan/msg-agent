@@ -24,7 +24,11 @@ function ProjectEditor({ p, onSaved }) {
     const patch = { name, description: desc, keywords: kw, runAccess: run };
     const res = await window.agent.updateProject(p.id, patch);
     setSaving(false);
-    if (res) { message.success('已保存'); onSaved && onSaved(p.id, patch); }
+    // updateProject 返回 { projects, runAccessTypes }(与 listProjects 同结构)。projects 里
+    // keywords 已规范化为数组、runAccess 为字符串。必须用它更新状态,不能拿本地 patch 去合并——
+    // patch.keywords 是逗号分隔字符串,合并会把 keywords 由数组污染成字符串,列表 .join() 直接崩→白屏。
+    const list = res && res.projects;
+    if (Array.isArray(list)) { message.success('已保存'); onSaved && onSaved(list); }
     else message.error('保存失败');
   }
 
@@ -152,7 +156,7 @@ export default function ProjectSettings() {
         {p.runAccess ? <Tag style={{ marginInlineEnd: 0 }}>{RUN_OPTS.find((o) => o.value === p.runAccess)?.label || p.runAccess}</Tag> : null}
       </Flex>
     ),
-    children: <ProjectEditor p={p} onSaved={(id, patch) => setProjects((arr) => arr.map((x) => x.id === id ? { ...x, ...patch } : x))} />,
+    children: <ProjectEditor p={p} onSaved={(list) => setProjects(list)} />,
   }));
 
   return (
