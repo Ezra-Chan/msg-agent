@@ -2,32 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Dropdown, App as AntApp, Empty } from 'antd';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
-
-// 状态派生：内存正在跑优先→执行中；否则看持久化 lastStatus。残留 running 视为中断。
-function deriveState(running, lastStatus) {
-  if (running) return 'running';
-  if (lastStatus === 'needs_input') return 'needs';
-  if (['aborted', 'error', 'route_error', 'dispatch_error', 'running'].includes(lastStatus)) return 'error';
-  if (lastStatus === 'routed_only' || lastStatus === 'no_match' || lastStatus === 'low_confidence' || lastStatus === 'skipped_write') return 'idle';
-  return 'done';
-}
-const DOT = {
-  running: { color: 'var(--ant-color-primary)', label: '执行中', pulse: true },
-  done: { color: 'var(--ant-color-success)', label: '已完成', pulse: false },
-  needs: { color: 'var(--ant-color-warning)', label: '需拍板', pulse: true },
-  error: { color: 'var(--ant-color-error)', label: '已中断', pulse: false },
-  idle: { color: 'var(--ant-color-text-quaternary)', label: '未执行', pulse: false },
-};
-
-function StatusBadge({ state }) {
-  const s = DOT[state] || DOT.idle;
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: '0 0 auto' }}>
-      <span style={{ width: 7, height: 7, borderRadius: '50%', background: s.color, animation: s.pulse ? 'msgPulse 1.1s ease-in-out infinite' : 'none' }} />
-      <span style={{ fontSize: 11, fontWeight: 600, color: s.color }}>{s.label}</span>
-    </span>
-  );
-}
+import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 
 // 收件箱条目列表：扁平，按状态过滤，点击进入详情。
 export default function ConvList() {
