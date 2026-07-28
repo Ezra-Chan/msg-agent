@@ -299,6 +299,10 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
 
   const followSession = followProjectId ? (store.getProjectSession(convId, followProjectId) || {}) : {};
 
+  // 用户显式指定用主目录/主副本、不走 backup → 强制调度器只认项目主目录(忙则排队等它，不分流 backup)。
+  // selfDev(msg-agent 自身)无 backup 概念，不适用。
+  const forceMain = !isSelfDev && /主(目录|副本|仓库|工作区)|不[用要走经想]{1,3}\s*backup|别用?\s*backup|backup.{0,3}(不用|不要|别用)/i.test(message || '');
+
   const r = await processMessage(message, {
     execute,
     allowWrite,
@@ -316,9 +320,14 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       directDispatch,
       resumeSessionId: followSession.sessionId || null,
       lockedWorkdir: followSession.workdir || null,
+      forceMainWorkspace: forceMain,
+      // 粘性续接默认无调度器(靠 lockedWorkdir 复用上次目录)。但用户指定主目录、而上次恰好锁在别处时，
+      // 需补上调度器让 pipeline 能重抢主目录(pipeline 会因此放弃续接、新起 session)。
+      ...(forceMain ? { scheduler: getScheduler() } : {}),
     } : {
       scheduler: getScheduler(),
       resolveResume: (projectId) => store.getProjectSession(convId, projectId),
+      forceMainWorkspace: forceMain,
     }),
     ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
     ...((conv.model || cfg.defaultModel) ? { model: conv.model || cfg.defaultModel } : {}),
