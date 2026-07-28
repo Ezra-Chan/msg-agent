@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined } from '@ant-design/icons';
+import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App } from 'antd';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -28,6 +28,7 @@ function UserMsg({ text, attachments, queued, onCancel }) {
 }
 
 export default function Chat() {
+  const { message } = App.useApp();
   const conv = useStore((s) => s.currentConv);
   const currentConvId = useStore((s) => s.currentConvId);
   const liveProgress = useStore((s) => s.liveProgress);
@@ -39,6 +40,7 @@ export default function Chat() {
   const sendTick = useStore((s) => s.sendTick);
   const pendingAttachments = useStore((s) => s.pendingAttachments);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
+  const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
@@ -100,7 +102,23 @@ export default function Chat() {
     <Flex vertical style={{ height: '100%' }}>
       {!isEmpty ? <WorkspacePanel convId={currentConvId} /> : null}
       <div ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
-        {conv?.selfDev ? <Banner html="🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。" /> : null}
+        {conv?.selfDev ? (
+          <Banner
+            html="🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。"
+            extra={
+              <Popconfirm
+                title="新开会话"
+                description="将清空当前对话并丢弃上下文，重新开始。此操作不可撤销。"
+                okText="新开"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+                onConfirm={async () => { await clearSelfDev(); message.success('已新开会话，上下文已丢弃'); }}
+              >
+                <Button size="small" icon={<PlusOutlined />} disabled={!!running}>新开会话</Button>
+              </Popconfirm>
+            }
+          />
+        ) : null}
 
         {isEmpty ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -195,6 +213,11 @@ export default function Chat() {
   );
 }
 
-function Banner({ html }) {
-  return <div style={{ background: 'var(--ant-color-info-bg)', border: '1px solid var(--ant-color-info-border)', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 13 }} dangerouslySetInnerHTML={{ __html: html }} />;
+function Banner({ html, extra }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--ant-color-info-bg)', border: '1px solid var(--ant-color-info-border)', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 13 }}>
+      <div style={{ flex: 1, minWidth: 0 }} dangerouslySetInnerHTML={{ __html: html }} />
+      {extra ? <div style={{ flexShrink: 0 }}>{extra}</div> : null}
+    </div>
+  );
 }
