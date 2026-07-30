@@ -115,7 +115,9 @@ function startReloginRetry() {
         try { require('../lib/notify').notify({ title: '邮件已恢复', body: 'jdmail 登录已恢复,邮件收发继续。' }); } catch (e) {}
       } else if (tries >= MAX) {
         clearInterval(reloginTimer); reloginTimer = null;
+        clearOfflineFlag();   // 放弃时清标记:否则标记永久残留,下次掉线 onOffline 里 !offlineOpened() 恒 false → 再也不开网页自动登录
         console.log('📧 重登重试 2 分钟仍失败,放弃(可到设置手动重登)');
+        try { require('../lib/notify').notify({ title: '邮件桥接仍未恢复', body: 'jdmail 自动重登 2 分钟仍失败,请到设置→邮件桥接手动点「重新登录」。' }); } catch (e) {}
       }
     });
   };
@@ -898,18 +900,24 @@ app.whenReady().then(() => {
         send('mail:offline', {});   // 通知前端更新登录状态
         const c = loadConfig();
         const autoReopen = !c.mailBridge || c.mailBridge.autoReopen !== false;
-        // 持久去重:本次掉线已开过网页就不再开(重启也不重开),避免几十个标签页失控。
-        if (autoReopen && !offlineOpened()) {
-          markOfflineOpened();
-          try { require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,正在打开 mail.jd.com 自动重登…' }); } catch (e) {}
-          // 只调一次 jdmail login(它会打开/激活浏览器,脚本自动登录);之后靠 doctor 轮询等恢复,绝不反复 login。
-          try {
-            const os = require('os'); const { execFile } = require('child_process');
-            execFile(path.join(os.homedir(), '.local', 'bin', 'jdmail'), ['--json', 'login', '-y'], { timeout: 120000, env: process.env }, () => {});
-            console.log('📧 掉线,已触发 jdmail login(打开网页等待自动登录)');
-          } catch (e) {}
-          startReloginRetry();   // doctor 轮询(不开网页),等登录恢复,5s×24=最多2分钟
-        } else if (!autoReopen) {
+        if (autoReopen) {
+          // 通知 + doctor 轮询每次掉线都做,不受持久标记门控——避免标记残留后彻底静默(不通知不重登)。
+          // 持久标记只门控「开网页 login」这一个副作用:重启后仍是同一次未恢复的掉线就不再开,避免几十个标签页失控。
+          if (!offlineOpened()) {
+            markOfflineOpened();
+            try { require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,正在打开 mail.jd.com 自动重登…' }); } catch (e) {}
+            // 只调一次 jdmail login(它会打开/激活浏览器,脚本自动登录);之后靠 doctor 轮询等恢复,绝不反复 login。
+            try {
+              const os = require('os'); const { execFile } = require('child_process');
+              execFile(path.join(os.homedir(), '.local', 'bin', 'jdmail'), ['--json', 'login', '-y'], { timeout: 120000, env: process.env }, () => {});
+              console.log('📧 掉线,已触发 jdmail login(打开网页等待自动登录)');
+            } catch (e) {}
+          } else {
+            // 标记残留(重启后同一次掉线,或上次重试已放弃):不再开网页,仅提醒并靠 doctor 轮询等恢复。
+            try { require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,正在后台重试登录…久未恢复可到设置→邮件桥接手动重新登录。' }); } catch (e) {}
+          }
+          startReloginRetry();   // doctor 轮询(不开网页),等登录恢复,5s×24=最多2分钟;自身防重复启动
+        } else {
           try { require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,到设置→邮件桥接点「重新登录」恢复。' }); } catch (e) {}
         }
       },
