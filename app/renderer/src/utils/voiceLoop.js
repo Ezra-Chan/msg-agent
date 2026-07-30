@@ -94,14 +94,14 @@ export async function runLoopTurn(voiceCfg, spokenText = '') {
         if (sendRe.test(t)) {
           // 命中发送词:去掉发送词,连同已填内容立即发送,并停止监听
           const body = t.replace(sendRe, '').trim();
-          const prev = store.inputValue;
+          const prev = store.getInputValue();
           const joined = [prev, body].filter(Boolean).join(' ').trim();
           console.log('[voiceLoop] 命中发送词→立即发送:', JSON.stringify(joined));
           stopAll();
           if (joined) store.setInputValue(joined, true);
         } else {
           // 普通段:追加进输入框,继续听
-          const prev = store.inputValue;
+          const prev = store.getInputValue();
           store.setInputValue(prev ? `${prev} ${t}` : t);
         }
       },

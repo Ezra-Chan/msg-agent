@@ -738,11 +738,11 @@ ipcMain.handle('conv:compact', async (e, id) => {
         resumeSessionId: compactedSess,
         timeoutMs: 60000,
       });
-      tokens = usageToContextTokens(probe.usage) || modelUsageToContextTokens(probe.modelUsage);
+      tokens = usageToContextTokens(probe.contextUsage || probe.usage) || modelUsageToContextTokens(probe.modelUsage);
       if (probe.contextWindow) win = probe.contextWindow;
     } catch (probeErr) {
       // 探针失败不影响压缩本身：退回用 /compact 的 modelUsage 估一个(偏大但非 0)
-      tokens = modelUsageToContextTokens(res.modelUsage) || usageToContextTokens(res.usage);
+      tokens = modelUsageToContextTokens(res.modelUsage) || usageToContextTokens(res.contextUsage || res.usage);
     }
     if (tokens > 0) store.setContextUsage(id, tokens, win);
     const fresh = store.getConversation(id);

@@ -16,9 +16,15 @@ export const useStore = create((set, get) => ({
   pendingByConv: {},         // convId -> true（已 sendMessage 但 task:start 未到，防并发竞态）
   pendingAttachments: [],
   setPendingAttachments: (list) => set({ pendingAttachments: list }),
-  inputValue: '',
+  draftByConv: {},           // convId -> 输入框草稿（按会话隔离；未选中会话用 '' 作 key）
   sendTick: 0,
-  setInputValue: (v, send = false) => set((s) => ({ inputValue: v, sendTick: send ? s.sendTick + 1 : s.sendTick })),
+  // 写当前会话的输入草稿。send=true 时同时 +1 sendTick 触发 Chat 发送。
+  setInputValue: (v, send = false) => set((s) => {
+    const key = s.currentConvId || '';
+    return { draftByConv: { ...s.draftByConv, [key]: v }, sendTick: send ? s.sendTick + 1 : s.sendTick };
+  }),
+  // 读当前会话的输入草稿。
+  getInputValue: () => { const s = get(); return s.draftByConv[s.currentConvId || ''] || ''; },
   statusFilter: 'all',       // 收件箱状态过滤：all|active|needs|done
   setStatusFilter: (f) => set({ statusFilter: f }),
   searchText: '',            // 收件箱搜索：按标题/描述/项目筛选

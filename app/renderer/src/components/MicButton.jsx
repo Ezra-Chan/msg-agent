@@ -18,7 +18,7 @@ export default function MicButton() {
     if (state === 'recording') {
       const text = await finishRecording();
       if (!text) { message.warning('没听清,再说一次'); return; }
-      const prev = useStore.getState().inputValue;
+      const prev = useStore.getState().getInputValue();
       setInputValue(prev ? `${prev} ${text}` : text);
       return;
     }

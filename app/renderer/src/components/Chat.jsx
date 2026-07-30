@@ -35,7 +35,7 @@ export default function Chat() {
   const runningByConv = useStore((s) => s.runningByConv);
   const queue = useStore((s) => s.queueByConv[currentConvId]) || [];
   const dequeue = useStore((s) => s.dequeue);
-  const inputValue = useStore((s) => s.inputValue);
+  const inputValue = useStore((s) => s.draftByConv[s.currentConvId || ''] || '');
   const setInputValue = useStore((s) => s.setInputValue);
   const sendTick = useStore((s) => s.sendTick);
   const pendingAttachments = useStore((s) => s.pendingAttachments);
@@ -76,9 +76,9 @@ export default function Chat() {
   async function doSend() {
     const msg = inputValue.trim();
     if (!msg && !pendingAttachments.length) return;
+    setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;
     if (!cid) { const c = await window.agent.createConversation(); cid = c.id; await useStore.getState().openConv(cid); await useStore.getState().refreshConvs(); }
-    setInputValue('');
     const atts = pendingAttachments.slice();
     setPendingAttachments([]);
     // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
@@ -105,18 +105,6 @@ export default function Chat() {
         {conv?.selfDev ? (
           <Banner
             html="🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。"
-            extra={
-              <Popconfirm
-                title="新开会话"
-                description="将清空当前对话并丢弃上下文，重新开始。此操作不可撤销。"
-                okText="新开"
-                cancelText="取消"
-                okButtonProps={{ danger: true }}
-                onConfirm={async () => { await clearSelfDev(); message.success('已新开会话，上下文已丢弃'); }}
-              >
-                <Button size="small" icon={<PlusOutlined />} disabled={!!running}>新开会话</Button>
-              </Popconfirm>
-            }
           />
         ) : null}
 
@@ -149,7 +137,20 @@ export default function Chat() {
 
       <div style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
         <Flex gap={10} align="flex-end">
-          <ContextRing />
+          {conv?.selfDev ? (
+            <Popconfirm
+              title="新开会话"
+              description="将清空当前对话并丢弃上下文，重新开始。此操作不可撤销。"
+              okText="新开"
+              cancelText="取消"
+              okButtonProps={{ danger: true }}
+              onConfirm={async () => { await clearSelfDev(); message.success('已新开会话，上下文已丢弃'); }}
+            >
+              <Button icon={<PlusOutlined />} disabled={!!running} style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }} title="新开会话（丢弃当前上下文）" />
+            </Popconfirm>
+          ) : (
+            <ContextRing />
+          )}
           <Dropdown
             trigger={['click']}
             menu={{
