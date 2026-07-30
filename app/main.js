@@ -302,6 +302,9 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // 用户显式指定用主目录/主副本、不走 backup → 强制调度器只认项目主目录(忙则排队等它，不分流 backup)。
   // selfDev(msg-agent 自身)无 backup 概念，不适用。
   const forceMain = !isSelfDev && /主(目录|副本|仓库|工作区)|不[用要走经想]{1,3}\s*backup|别用?\s*backup|backup.{0,3}(不用|不要|别用)/i.test(message || '');
+  // 对称：用户显式指定用 backup 副本 → 强制调度器只认 backup(忙则排队等它，不回退主目录)。
+  // forceMain 优先(同时命中时按主目录)，故这里用 !forceMain 兜底互斥。
+  const forceBackup = !isSelfDev && !forceMain && /(用|去|在|走|到|切到?|放到?|使用)\s*backup|backup\s*(目录|副本|仓库|工作区|文件夹|里|下|环境)|用\s*(备份|副本)|(备份|副本)\s*(目录|仓库|工作区|文件夹)/i.test(message || '');
 
   const r = await processMessage(message, {
     execute,
@@ -321,13 +324,15 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       resumeSessionId: followSession.sessionId || null,
       lockedWorkdir: followSession.workdir || null,
       forceMainWorkspace: forceMain,
-      // 粘性续接默认无调度器(靠 lockedWorkdir 复用上次目录)。但用户指定主目录、而上次恰好锁在别处时，
-      // 需补上调度器让 pipeline 能重抢主目录(pipeline 会因此放弃续接、新起 session)。
-      ...(forceMain ? { scheduler: getScheduler() } : {}),
+      forceBackupWorkspace: forceBackup,
+      // 粘性续接默认无调度器(靠 lockedWorkdir 复用上次目录)。但用户指定主目录/backup、而上次恰好锁在另一侧时，
+      // 需补上调度器让 pipeline 能重抢指定侧目录(pipeline 会因此放弃续接、新起 session)。
+      ...(forceMain || forceBackup ? { scheduler: getScheduler() } : {}),
     } : {
       scheduler: getScheduler(),
       resolveResume: (projectId) => store.getProjectSession(convId, projectId),
       forceMainWorkspace: forceMain,
+      forceBackupWorkspace: forceBackup,
     }),
     ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
     ...((conv.model || cfg.defaultModel) ? { model: conv.model || cfg.defaultModel } : {}),
