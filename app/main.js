@@ -299,7 +299,12 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     }
   }
 
+  // 本次生效引擎(会话覆盖 > 全局默认)。sessionId 是引擎特定的，续接前需按它门控：
+  // 只有产生该 sessionId 的引擎与本次一致时才复用 resume，否则新引擎开新会话(见下方各 resumeSessionId)。
+  const effEngine = conv.engine || cfg.defaultEngine || 'claude';
   const followSession = followProjectId ? (store.getProjectSession(convId, followProjectId) || {}) : {};
+  // 跨引擎不复用 sessionId：codex thread_id 拿去 claude --resume 会 "No conversation found"；反之丢上下文。
+  const canResume = (sess) => !!(sess && sess.sessionId && (sess.engine || 'claude') === effEngine);
 
   // 用户显式指定用主目录/主副本、不走 backup → 强制调度器只认项目主目录(忙则排队等它，不分流 backup)。
   // selfDev(msg-agent 自身)无 backup 概念，不适用。
@@ -319,11 +324,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     ...(isSelfDev ? {
       directDispatch,
       permissionMode: 'bypassPermissions',
-      resumeSessionId: conv.sessionId || null,
+      resumeSessionId: ((conv.sessionEngine || 'claude') === effEngine ? conv.sessionId : null) || null,
       lockedWorkdir: conv.workdir || null,
     } : followProjectId ? {
       directDispatch,
-      resumeSessionId: followSession.sessionId || null,
+      resumeSessionId: canResume(followSession) ? followSession.sessionId : null,
       lockedWorkdir: followSession.workdir || null,
       forceMainWorkspace: forceMain,
       forceBackupWorkspace: forceBackup,
@@ -332,7 +337,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       ...(forceMain || forceBackup ? { scheduler: getScheduler() } : {}),
     } : {
       scheduler: getScheduler(),
-      resolveResume: (projectId) => store.getProjectSession(convId, projectId),
+      // 跨引擎不续接：只有产生 sessionId 的引擎与本次一致才透出 sessionId(否则 pipeline 新起会话)。
+      resolveResume: (projectId) => {
+        const ps = store.getProjectSession(convId, projectId);
+        return canResume(ps) ? ps : (ps ? { ...ps, sessionId: null } : null);
+      },
       forceMainWorkspace: forceMain,
       forceBackupWorkspace: forceBackup,
     }),
@@ -390,14 +399,14 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   };
   store.updateMessage(convId, agentMsg.id, agentPatch);
 
-  // selfDev：更新自身 session 供下条续接
+  // selfDev：更新自身 session 供下条续接(记住产生它的引擎，切引擎后不跨引擎 resume)
   if (isSelfDev && r.sessionId) {
     const c = store.getConversation(convId);
-    if (c) { c.sessionId = r.sessionId; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
+    if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
   }
   // 普通条目：记住该项目的 session(同条目内续接) + 回填标题
   if (!isSelfDev && projectId && r.sessionId) {
-    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null);
+    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine);
     const label = projectLabel(projectId);
     const cur = store.getConversation(convId);
     if (cur && (!cur.title || cur.title === '新消息' || cur.title === store.autoTitle(message))) {
@@ -686,18 +695,22 @@ ipcMain.handle('audio:transcribe', async (e, payload) => {
 ipcMain.handle('conv:resumeCmd', (e, id) => {
   const conv = store.getConversation(id);
   if (!conv) return { ok: false, error: '会话不存在' };
-  let sess = null, cwd = conv.workdir || CODE_ROOT, model = conv.model || null;
+  let sess = null, cwd = conv.workdir || CODE_ROOT, model = conv.model || null, sessEngine = 'claude';
   if (conv.selfDev && conv.sessionId) {
-    sess = conv.sessionId;
+    sess = conv.sessionId; sessEngine = conv.sessionEngine || 'claude';
   } else {
     const proj = lastRoutedOf(conv);
     const ps = proj ? store.getProjectSession(id, proj) : null;
-    if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; }
+    if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; sessEngine = ps.engine || 'claude'; }
   }
   if (!sess) return { ok: false, error: '该会话还没跑过任务，没有可续接的终端会话' };
   // 路径可能含空格，加引号更稳妥
   const q = (p) => /[\s'"]/.test(p) ? `'${String(p).replace(/'/g, `'\\''`)}'` : p;
-  const cmd = `cd ${q(cwd)} && claude --resume ${sess}${model ? ` --model ${model}` : ''}`;
+  // 命令按产生该 session 的引擎生成：codex 用 `codex exec resume <id>`，claude 用 `claude --resume <id>`。
+  const resumePart = sessEngine === 'codex'
+    ? `codex exec resume ${sess}${model ? ` -m ${model}` : ''}`
+    : `claude --resume ${sess}${model ? ` --model ${model}` : ''}`;
+  const cmd = `cd ${q(cwd)} && ${resumePart}`;
   return { ok: true, cmd, cwd, sessionId: sess };
 });
 // 手动标记会话为「已完成」：用于需拍板/中断但其实不用再处理的会话。done=false 撤销。
@@ -717,15 +730,17 @@ ipcMain.handle('conv:compact', async (e, id) => {
   const conv = store.getConversation(id);
   if (!conv) return { ok: false, error: '会话不存在' };
   // 找可压缩的 session：selfDev 用条目自身；普通条目用最近路由项目的 session
-  let sess = null, cwd = conv.workdir || CODE_ROOT;
+  let sess = null, cwd = conv.workdir || CODE_ROOT, sessEngine = 'claude';
   if (conv.selfDev && conv.sessionId) {
-    sess = conv.sessionId;
+    sess = conv.sessionId; sessEngine = conv.sessionEngine || 'claude';
   } else {
     const proj = lastRoutedOf(conv);
     const ps = proj ? store.getProjectSession(id, proj) : null;
-    if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; }
+    if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; sessEngine = ps.engine || 'claude'; }
   }
   if (!sess) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
+  // /compact 是 claude 专属命令；codex 会话不支持压缩(其 usage 恒为 0，本就不统计上下文)。
+  if (sessEngine === 'codex') return { ok: false, error: 'Codex 引擎的会话不支持上下文压缩' };
   const { callClaude, usageToContextTokens, modelUsageToContextTokens } = require('../lib/claude');
   const before = conv.contextTokens || 0;
   try {
@@ -739,8 +754,8 @@ ipcMain.handle('conv:compact', async (e, id) => {
     // 压缩会新起一段被压缩后的上下文，session_id 可能变化——续接到最新的
     const compactedSess = res.sessionId || sess;
     if (res.sessionId) {
-      if (conv.selfDev) { conv.sessionId = res.sessionId; store.saveConversation(conv); }
-      else { const proj = lastRoutedOf(conv); if (proj) store.updateProjectSession(id, proj, res.sessionId, cwd); }
+      if (conv.selfDev) { conv.sessionId = res.sessionId; conv.sessionEngine = 'claude'; store.saveConversation(conv); }
+      else { const proj = lastRoutedOf(conv); if (proj) store.updateProjectSession(id, proj, res.sessionId, cwd, 'claude'); }
     }
     // /compact 返回的 usage 反映的是「读历史+生成摘要」的开销、且顶层字段常为 0(真实值在 modelUsage)，
     // 都不是压缩后剩余量。发一个极小探针请求 resume 压缩后的 session，其 usage 才是压缩后真实上下文占用。
