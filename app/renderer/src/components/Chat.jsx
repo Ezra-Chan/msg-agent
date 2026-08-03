@@ -40,6 +40,11 @@ export default function Chat() {
   const sendTick = useStore((s) => s.sendTick);
   const pendingAttachments = useStore((s) => s.pendingAttachments);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
+  // 空会话(currentConvId=null)时切的引擎/模型暂存在这，发消息建会话后应用
+  const pendingEngine = useStore((s) => s.pendingEngine);
+  const pendingModel = useStore((s) => s.pendingModel);
+  const setPendingEngine = useStore((s) => s.setPendingEngine);
+  const setPendingModel = useStore((s) => s.setPendingModel);
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
@@ -49,6 +54,13 @@ export default function Chat() {
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
   const liveMsgIds = new Set(liveIds.map((tid) => liveProgress[tid].msgId));
   const running = currentConvId && runningByConv[currentConvId];
+
+  // 引擎/模型选择器的当前值：空会话读暂存(pending，未设为 undefined)，有会话读 conv。
+  // '' 是合法值(claude 的"CLI默认")，故用 undefined 区分"未选择"；?? '' 归一成选中 key。
+  const curEngineSel = (currentConvId ? conv?.engine : pendingEngine) ?? '';
+  const curModelSel = (currentConvId ? conv?.model : pendingModel) ?? '';
+  // 实际生效引擎(用于取模型下拉列表和算模型标签)：选了就用选的，没选则全局默认。
+  const effEngineSel = normalizeEngine(curEngineSel || cfg?.defaultEngine || 'claude');
 
   const messages = (conv && conv.messages) || [];
 
@@ -78,7 +90,16 @@ export default function Chat() {
     if (!msg && !pendingAttachments.length) return;
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;
-    if (!cid) { const c = await window.agent.createConversation(); cid = c.id; await useStore.getState().openConv(cid); await useStore.getState().refreshConvs(); }
+    if (!cid) {
+      const c = await window.agent.createConversation();
+      cid = c.id;
+      // 应用空会话期间暂存的引擎/模型(必须在 openConv 前写盘，openConv 读回的 conv 才带上；
+      // 且 openConv 会清 pending)。undefined=未暂存则不动，沿用全局默认。
+      if (pendingEngine !== undefined) await window.agent.setConvEngine(cid, pendingEngine || null);
+      if (pendingModel !== undefined) await window.agent.setConvModel(cid, pendingModel || null);
+      await useStore.getState().openConv(cid);
+      await useStore.getState().refreshConvs();
+    }
     const atts = pendingAttachments.slice();
     setPendingAttachments([]);
     // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
@@ -155,7 +176,7 @@ export default function Chat() {
             trigger={['click']}
             menu={{
               selectable: true,
-              selectedKeys: [conv?.engine || ''],
+              selectedKeys: [curEngineSel],
               items: [
                 { key: '', label: '跟随默认' },
                 { type: 'divider' },
@@ -163,11 +184,18 @@ export default function Chat() {
                 { key: 'codex', label: 'Codex' },
               ],
               onClick: async ({ key }) => {
-                if (!currentConvId) return;
+                const effEngine = normalizeEngine(key || cfg?.defaultEngine || 'claude');
+                if (!currentConvId) {
+                  // 空会话：暂存，发消息建会话后应用。引擎变了，暂存的模型若在新引擎不可用则一并归一化。
+                  setPendingEngine(key || '');
+                  if (pendingModel !== undefined) {
+                    const nextModel = modelForEngine(effEngine, pendingModel);
+                    if (nextModel !== pendingModel) setPendingModel(nextModel);
+                  }
+                  return;
+                }
                 await window.agent.setConvEngine(currentConvId, key || null);
                 // 引擎联动模型：会话若已显式选过模型、但在新引擎不可用，则重置为新引擎默认模型。
-                // key='' 表示跟随全局默认引擎，用它算实际生效引擎再归一化。
-                const effEngine = normalizeEngine(key || cfg?.defaultEngine || 'claude');
                 if (conv?.model) {
                   const nextModel = modelForEngine(effEngine, conv.model);
                   if (nextModel !== conv.model) await window.agent.setConvModel(currentConvId, nextModel || null);
@@ -177,33 +205,32 @@ export default function Chat() {
             }}
           >
             <Button
-              type={conv?.engine ? 'primary' : 'default'}
-              ghost={!!conv?.engine}
+              type={curEngineSel ? 'primary' : 'default'}
+              ghost={!!curEngineSel}
               style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
-              title={`引擎：${ENGINE_LABEL[conv?.engine || ''] || '跟随默认'}（点击切换）`}
-            >{conv?.engine ? (conv.engine === 'codex' ? 'X' : 'C') : '引'}</Button>
+              title={`引擎：${ENGINE_LABEL[curEngineSel] || '跟随默认'}（点击切换）`}
+            >{curEngineSel ? (curEngineSel === 'codex' ? 'X' : 'C') : '引'}</Button>
           </Dropdown>
           <Dropdown
             trigger={['click']}
             menu={{
               selectable: true,
-              selectedKeys: [conv?.model || ''],
-              items: (ENGINE_MODELS[normalizeEngine(conv?.engine || cfg?.defaultEngine || 'claude')] || [])
-                .map((m) => ({ key: m.value, label: m.label })),
+              selectedKeys: [curModelSel],
+              items: (ENGINE_MODELS[effEngineSel] || []).map((m) => ({ key: m.value, label: m.label })),
               onClick: async ({ key }) => {
-                if (!currentConvId) return;
+                if (!currentConvId) { setPendingModel(key || ''); return; }
                 await window.agent.setConvModel(currentConvId, key || null);
                 await useStore.getState().reloadCurrent();
               },
             }}
           >
             <Button
-              type={conv?.model ? 'primary' : 'default'}
-              ghost={!!conv?.model}
-              icon={conv?.model ? null : <RobotOutlined />}
+              type={curModelSel ? 'primary' : 'default'}
+              ghost={!!curModelSel}
+              icon={curModelSel ? null : <RobotOutlined />}
               style={{ minWidth: 32, height: 32, padding: '0 6px', flex: '0 0 auto' }}
-              title={`模型：${modelLabel(conv?.engine || cfg?.defaultEngine || 'claude', conv?.model)}（点击切换）`}
-            >{conv?.model ? modelLabel(conv?.engine || cfg?.defaultEngine || 'claude', conv.model) : ''}</Button>
+              title={`模型：${modelLabel(effEngineSel, curModelSel)}（点击切换）`}
+            >{curModelSel ? modelLabel(effEngineSel, curModelSel) : ''}</Button>
           </Dropdown>
           <Button icon={<PaperClipOutlined />} title="添加本地文件/图片" onClick={pickFiles} />
           <MicButton />
