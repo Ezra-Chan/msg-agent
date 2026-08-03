@@ -31,7 +31,7 @@ function ResizeHandle({ side, dragging, ...rest }) {
 // 应用外壳：全 antd Layout —— Header(顶栏) + Sider(会话列表) + Content(对话) + Sider(设置抽屉)。
 export default function App() {
   const setCfg = useStore((s) => s.setCfg);
-  const [themeMode, setThemeMode] = useState('auto');
+  const [themeMode, setThemeMode] = useState('light');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useTaskEvents();
@@ -54,7 +54,7 @@ export default function App() {
       if (!window.agent) return;
       const c = await window.agent.getConfig();
       setCfg(c);
-      setThemeMode((c && c.theme) || 'auto');
+      setThemeMode((c && c.theme) || 'light');
     })();
   }, [setCfg]);
 
