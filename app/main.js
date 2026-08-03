@@ -346,7 +346,10 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       forceBackupWorkspace: forceBackup,
     }),
     ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
-    ...((conv.model || cfg.defaultModel) ? { model: conv.model || cfg.defaultModel } : {}),
+    // model 回落按引擎区分：cfg.defaultModel 是 claude 系模型名(opus/sonnet/…)，不能给 codex 用
+    // (codex 会静默忽略非法 -m、用自身 config.toml 默认，语义错且未来可能报错)。
+    // 会话显式选过 model 就用它(切引擎时已归一化成本引擎合法值)；没选则只有 claude 回落全局默认，codex 交给其 CLI 默认。
+    ...((conv.model || (effEngine === 'claude' ? cfg.defaultModel : '')) ? { model: conv.model || cfg.defaultModel } : {}),
     engine: conv.engine || cfg.defaultEngine || 'claude',
     onStage: (stage, detail) => {
       // 段级流式：AI 说的整段实时追加到 agent turn 的 liveText，并下发
