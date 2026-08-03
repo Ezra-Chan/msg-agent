@@ -338,6 +338,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     }),
     ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
     ...((conv.model || cfg.defaultModel) ? { model: conv.model || cfg.defaultModel } : {}),
+    engine: conv.engine || cfg.defaultEngine || 'claude',
     onStage: (stage, detail) => {
       // 段级流式：AI 说的整段实时追加到 agent turn 的 liveText，并下发
       if (stage === 'text' && detail && detail.text) {
@@ -634,6 +635,13 @@ ipcMain.handle('conv:setModel', (e, id, model) => {
   store.saveConversation(conv);
   return conv.model;
 });
+ipcMain.handle('conv:setEngine', (e, id, engine) => {
+  const conv = store.getConversation(id);
+  if (!conv) return null;
+  conv.engine = engine || null;   // null=用全局默认引擎(cfg.defaultEngine)
+  store.saveConversation(conv);
+  return conv.engine;
+});
 // 语音播报(TTS)：渲染进程在 agent 出结果时调 voice:speak 念出来；开麦/新播报前调 voice:stop 打断。
 ipcMain.handle('voice:speak', async (e, payload) => {
   const { text, rate, voiceName } = payload || {};
@@ -826,7 +834,7 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
     const result = await runOrchestration(
       { projectId: orch.projectId, project, background: orch.background, subtasks: orch.plan, workers: orch.workers || [], review: orch.review !== false },
       {
-        scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, resumeFrom: startFrom,
+        scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, engine: conv.engine || loadConfig().defaultEngine || 'claude', resumeFrom: startFrom,
         onWorker: (subtaskId, patch) => {
           store.patchWorker(convId, msgId, subtaskId, patch);
           const cur = store.getConversation(convId);

@@ -154,6 +154,10 @@ function GeneralSettings({ themeMode, onThemeChange }) {
           <Segmented block value={cfg.defaultModel || ''} onChange={(v) => patchCfg({ defaultModel: v })}
             options={[{ label: 'CLI默认', value: '' }, { label: 'Opus', value: 'opus' }, { label: 'Sonnet', value: 'sonnet' }, { label: 'Haiku', value: 'haiku' }]} />
         </Field>
+        <Field label="默认引擎" info="subAgent 派发任务用哪个 CLI；路由/压缩始终用 Claude。单个会话可在发送框旁单独切换覆盖">
+          <Segmented block value={cfg.defaultEngine || 'claude'} onChange={(v) => patchCfg({ defaultEngine: v })}
+            options={[{ label: 'Claude', value: 'claude' }, { label: 'Codex', value: 'codex' }]} />
+        </Field>
         <Field label="并发任务上限" info="同项目忙时自动分流到 backup 副本">
           <Flex align="center" gap={8}>
             <Button size="small" onClick={() => patchCfg({ concurrent: Math.max(1, (cfg.concurrent || 3) - 1) })}>−</Button>

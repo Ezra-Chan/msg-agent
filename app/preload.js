@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('agent', {
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),
   compactConversation: (id) => ipcRenderer.invoke('conv:compact', id),
   setConvModel: (id, model) => ipcRenderer.invoke('conv:setModel', id, model),
+  setConvEngine: (id, engine) => ipcRenderer.invoke('conv:setEngine', id, engine),
   resumeCmd: (id) => ipcRenderer.invoke('conv:resumeCmd', id),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   markDone: (id, done) => ipcRenderer.invoke('conv:markDone', id, done),

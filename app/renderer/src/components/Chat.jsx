@@ -8,6 +8,7 @@ import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 
 const MODEL_LABEL = { '': '跟随默认', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
+const ENGINE_LABEL = { '': '跟随默认', claude: 'Claude', codex: 'Codex' };
 
 // 用户消息气泡
 function UserMsg({ text, attachments, queued, onCancel }) {
@@ -177,6 +178,31 @@ export default function Chat() {
               style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
               title={`模型：${MODEL_LABEL[conv?.model || ''] || '跟随默认'}（点击切换）`}
             >{conv?.model ? conv.model.charAt(0).toUpperCase() : ''}</Button>
+          </Dropdown>
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              selectable: true,
+              selectedKeys: [conv?.engine || ''],
+              items: [
+                { key: '', label: '跟随默认' },
+                { type: 'divider' },
+                { key: 'claude', label: 'Claude' },
+                { key: 'codex', label: 'Codex' },
+              ],
+              onClick: async ({ key }) => {
+                if (!currentConvId) return;
+                await window.agent.setConvEngine(currentConvId, key || null);
+                await useStore.getState().reloadCurrent();
+              },
+            }}
+          >
+            <Button
+              type={conv?.engine ? 'primary' : 'default'}
+              ghost={!!conv?.engine}
+              style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
+              title={`引擎：${ENGINE_LABEL[conv?.engine || ''] || '跟随默认'}（点击切换）`}
+            >{conv?.engine ? (conv.engine === 'codex' ? 'X' : 'C') : '引'}</Button>
           </Dropdown>
           <Button icon={<PaperClipOutlined />} title="添加本地文件/图片" onClick={pickFiles} />
           <MicButton />
