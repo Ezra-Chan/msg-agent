@@ -4,6 +4,7 @@ import { InfoCircleOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
+import { ENGINE_MODELS, ENGINE_LABEL, modelForEngine } from '../constants/engines.js';
 
 const { Text } = Typography;
 
@@ -150,13 +151,14 @@ function GeneralSettings({ themeMode, onThemeChange }) {
           <Segmented block value={cfg.execMode} onChange={(v) => patchCfg({ execMode: v })}
             options={[{ label: '只路由', value: 'dryRun' }, { label: '只读执行', value: 'readonly' }, { label: '含写操作', value: 'full' }]} />
         </Field>
+        <Field label="默认引擎" info="subAgent 派发任务用哪个 CLI；路由/压缩始终用 Claude。切换引擎会自动把模型重置为该引擎的默认模型。单个会话可在发送框旁单独切换覆盖">
+          <Segmented block value={cfg.defaultEngine || 'claude'}
+            onChange={(v) => patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel) })}
+            options={[{ label: 'Claude', value: 'claude' }, { label: 'Codex', value: 'codex' }]} />
+        </Field>
         <Field label="默认模型" info="所有会话默认用它；单个会话可在发送框旁单独切换覆盖">
           <Segmented block value={cfg.defaultModel || ''} onChange={(v) => patchCfg({ defaultModel: v })}
-            options={[{ label: 'CLI默认', value: '' }, { label: 'Opus', value: 'opus' }, { label: 'Sonnet', value: 'sonnet' }, { label: 'Haiku', value: 'haiku' }]} />
-        </Field>
-        <Field label="默认引擎" info="subAgent 派发任务用哪个 CLI；路由/压缩始终用 Claude。单个会话可在发送框旁单独切换覆盖">
-          <Segmented block value={cfg.defaultEngine || 'claude'} onChange={(v) => patchCfg({ defaultEngine: v })}
-            options={[{ label: 'Claude', value: 'claude' }, { label: 'Codex', value: 'codex' }]} />
+            options={(ENGINE_MODELS[cfg.defaultEngine || 'claude'] || []).map((m) => ({ label: m.label, value: m.value }))} />
         </Field>
         <Field label="并发任务上限" info="同项目忙时自动分流到 backup 副本">
           <Flex align="center" gap={8}>

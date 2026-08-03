@@ -6,9 +6,7 @@ import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
-
-const MODEL_LABEL = { '': '跟随默认', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
-const ENGINE_LABEL = { '': '跟随默认', claude: 'Claude', codex: 'Codex' };
+import { ENGINE_MODELS, ENGINE_LABEL, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
 
 // 用户消息气泡
 function UserMsg({ text, attachments, queued, onCancel }) {
@@ -31,6 +29,7 @@ function UserMsg({ text, attachments, queued, onCancel }) {
 export default function Chat() {
   const { message } = App.useApp();
   const conv = useStore((s) => s.currentConv);
+  const cfg = useStore((s) => s.cfg);
   const currentConvId = useStore((s) => s.currentConvId);
   const liveProgress = useStore((s) => s.liveProgress);
   const runningByConv = useStore((s) => s.runningByConv);
@@ -156,14 +155,41 @@ export default function Chat() {
             trigger={['click']}
             menu={{
               selectable: true,
-              selectedKeys: [conv?.model || ''],
+              selectedKeys: [conv?.engine || ''],
               items: [
                 { key: '', label: '跟随默认' },
                 { type: 'divider' },
-                { key: 'opus', label: 'Opus' },
-                { key: 'sonnet', label: 'Sonnet' },
-                { key: 'haiku', label: 'Haiku' },
+                { key: 'claude', label: 'Claude' },
+                { key: 'codex', label: 'Codex' },
               ],
+              onClick: async ({ key }) => {
+                if (!currentConvId) return;
+                await window.agent.setConvEngine(currentConvId, key || null);
+                // 引擎联动模型：会话若已显式选过模型、但在新引擎不可用，则重置为新引擎默认模型。
+                // key='' 表示跟随全局默认引擎，用它算实际生效引擎再归一化。
+                const effEngine = normalizeEngine(key || cfg?.defaultEngine || 'claude');
+                if (conv?.model) {
+                  const nextModel = modelForEngine(effEngine, conv.model);
+                  if (nextModel !== conv.model) await window.agent.setConvModel(currentConvId, nextModel || null);
+                }
+                await useStore.getState().reloadCurrent();
+              },
+            }}
+          >
+            <Button
+              type={conv?.engine ? 'primary' : 'default'}
+              ghost={!!conv?.engine}
+              style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
+              title={`引擎：${ENGINE_LABEL[conv?.engine || ''] || '跟随默认'}（点击切换）`}
+            >{conv?.engine ? (conv.engine === 'codex' ? 'X' : 'C') : '引'}</Button>
+          </Dropdown>
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              selectable: true,
+              selectedKeys: [conv?.model || ''],
+              items: (ENGINE_MODELS[normalizeEngine(conv?.engine || cfg?.defaultEngine || 'claude')] || [])
+                .map((m) => ({ key: m.value, label: m.label })),
               onClick: async ({ key }) => {
                 if (!currentConvId) return;
                 await window.agent.setConvModel(currentConvId, key || null);
@@ -175,34 +201,9 @@ export default function Chat() {
               type={conv?.model ? 'primary' : 'default'}
               ghost={!!conv?.model}
               icon={conv?.model ? null : <RobotOutlined />}
-              style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
-              title={`模型：${MODEL_LABEL[conv?.model || ''] || '跟随默认'}（点击切换）`}
-            >{conv?.model ? conv.model.charAt(0).toUpperCase() : ''}</Button>
-          </Dropdown>
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              selectable: true,
-              selectedKeys: [conv?.engine || ''],
-              items: [
-                { key: '', label: '跟随默认' },
-                { type: 'divider' },
-                { key: 'claude', label: 'Claude' },
-                { key: 'codex', label: 'Codex' },
-              ],
-              onClick: async ({ key }) => {
-                if (!currentConvId) return;
-                await window.agent.setConvEngine(currentConvId, key || null);
-                await useStore.getState().reloadCurrent();
-              },
-            }}
-          >
-            <Button
-              type={conv?.engine ? 'primary' : 'default'}
-              ghost={!!conv?.engine}
-              style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
-              title={`引擎：${ENGINE_LABEL[conv?.engine || ''] || '跟随默认'}（点击切换）`}
-            >{conv?.engine ? (conv.engine === 'codex' ? 'X' : 'C') : '引'}</Button>
+              style={{ minWidth: 32, height: 32, padding: '0 6px', flex: '0 0 auto' }}
+              title={`模型：${modelLabel(conv?.engine || cfg?.defaultEngine || 'claude', conv?.model)}（点击切换）`}
+            >{conv?.model ? modelLabel(conv?.engine || cfg?.defaultEngine || 'claude', conv.model) : ''}</Button>
           </Dropdown>
           <Button icon={<PaperClipOutlined />} title="添加本地文件/图片" onClick={pickFiles} />
           <MicButton />
