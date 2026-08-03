@@ -1,5 +1,10 @@
 import { create } from 'zustand';
 
+// reloadCurrent 并发守卫：多处(切引擎/模型、task:start、task:done)会并发触发 reloadCurrent，
+// 各自 await getConversation 期间无顺序保证。用单调递增的序号，只让最后发起的那次生效，
+// 防止读到旧快照的慢请求覆盖刚切换的 engine/model(表现为"切了又跳回默认")。
+let reloadSeq = 0;
+
 // 全局 UI 状态（收件箱模型）。
 // convs = 收件箱条目列表(扁平，每项一条消息线)，按 lastStatus 分组展示。
 // 无父子树、无折叠。
@@ -147,7 +152,10 @@ export const useStore = create((set, get) => ({
   reloadCurrent: async () => {
     const id = get().currentConvId;
     if (!id || !window.agent) return;
+    const seq = ++reloadSeq;
     const conv = await window.agent.getConversation(id);
+    // 丢弃过期结果：期间又发起了更新的 reloadCurrent，或用户已切走会话。
+    if (seq !== reloadSeq || get().currentConvId !== id) return;
     if (conv) set({ currentConv: conv });
   },
 }));
