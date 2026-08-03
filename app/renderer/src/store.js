@@ -141,10 +141,12 @@ export const useStore = create((set, get) => ({
   pushLiveEvent: (id, stage, detail) => set((s) => {
     const lp = s.liveProgress[id];
     if (!lp) return {};
-    // text 事件：累积到 liveText(段级流式回复)，不塞进 events
+    // text 事件：累积到 liveText(段级流式回复)，不塞进 events。
+    // 段间用空行(\n\n)分隔：每段是完整 markdown，单 \n 会让块级元素(标题/列表)粘连、mdBlock 渲染错乱。
+    // claude 通常整段一个 text 事件(无副作用)；codex 常分多段，空行才能正确分块。
     if (stage === 'text') {
       const chunk = (detail && detail.text) || '';
-      return { liveProgress: { ...s.liveProgress, [id]: { ...lp, liveText: (lp.liveText ? lp.liveText + '\n' : '') + chunk } } };
+      return { liveProgress: { ...s.liveProgress, [id]: { ...lp, liveText: (lp.liveText ? lp.liveText + '\n\n' : '') + chunk } } };
     }
     return { liveProgress: { ...s.liveProgress, [id]: { ...lp, events: [...lp.events, { stage, detail }] } } };
   }),
