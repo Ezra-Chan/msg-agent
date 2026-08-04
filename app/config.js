@@ -6,11 +6,9 @@ const CONFIG_PATH = dataPath('config.json');
 
 // 默认配置（开关）
 const DEFAULTS = {
-  execMode: 'dryRun',      // dryRun(只路由) | readonly(执行只读,写操作交人工) | full(含写操作)
   concurrent: 3,           // 并发任务上限
   inboxWatch: false,       // 是否内置 inbox 文件夹监听
   notify: true,            // 完成后是否发桌面通知
-  bypass: false,           // subAgent 写任务是否用 bypassPermissions(全权限,跳过所有拦截,慎用)
   theme: 'light',          // 外观主题：light(浅) | dark(深) | auto(跟随系统)
   defaultModel: '',        // 全局默认模型(空=claude CLI 默认)；会话可单独覆盖
   defaultEngine: 'claude', // 全局默认执行引擎：claude | codex；会话可单独覆盖。路由/压缩始终用 claude
@@ -60,14 +58,4 @@ function saveConfig(cfg) {
   return merged;
 }
 
-// 把 execMode 开关翻译成 processMessage 的 execute/allowWrite 参数
-function modeToExecOpts(execMode) {
-  switch (execMode) {
-    case 'full':     return { execute: true, allowWrite: true };
-    case 'readonly': return { execute: true, allowWrite: false };
-    case 'dryRun':
-    default:         return { execute: false, allowWrite: false };
-  }
-}
-
-module.exports = { loadConfig, saveConfig, modeToExecOpts, DEFAULTS, CONFIG_PATH };
+module.exports = { loadConfig, saveConfig, DEFAULTS, CONFIG_PATH };

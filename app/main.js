@@ -50,8 +50,9 @@ if (app.isPackaged) {
 
 // 3) 复用现有核心逻辑（此时 paths.js 已能读到 MSG_AGENT_DATA）
 const { processMessage, runOrchestration } = require('../lib/pipeline');
+const { FULL_ACCESS_SANDBOX } = require('../lib/codex');
 const { createScheduler } = require('../lib/scheduler');
-const { loadConfig, saveConfig, modeToExecOpts } = require('./config');
+const { loadConfig, saveConfig } = require('./config');
 const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
 const projectsStore = require('../lib/projects-store');
@@ -189,8 +190,9 @@ function projectLabel(projectId) {
 let msgSeq = 0;
 async function handleMessage(message, source, convId, attachmentPaths, execOverride = null, extraOpts = {}) {
   const cfg = loadConfig();
-  // 邮件等渠道可覆盖执行策略(如强制只读),不受 app execMode 影响
-  const { execute, allowWrite } = execOverride || modeToExecOpts(cfg.execMode);
+  // 所有渠道统一执行并允许写入。
+  const execute = true;
+  const allowWrite = true;
   const id = `m${++msgSeq}`;
   // 编排模式：仅聊天渠道 + 非 selfDev 生效。关键词兜底也算触发。
   const orchestrate = !!(extraOpts && extraOpts.orchestrate) || /(^|\s)(编排|拆分执行|分步执行)(\s|$)/.test(message || '');
@@ -227,8 +229,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       if (!hitOther) {
         const project = loadProjects().find((p) => p.id === lastProject) || null;
         if (project) {
-          const canWrite = cfg.execMode === 'full';
-          directDispatch = { project, projectId: lastProject, taskType: 'chat', isWrite: canWrite };
+          directDispatch = { project, projectId: lastProject, taskType: 'chat', isWrite: true };
           followProjectId = lastProject;
         }
       }
@@ -264,7 +265,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // agent turn 占位(阶段/流式往它身上追加)
   const agentMsg = store.appendMessage(convId, { role: 'agent', text: '', status: 'running', stages: [] });
 
-  send('task:start', { id, convId, msgId: agentMsg.id, message, source, execMode: cfg.execMode, attachments });
+  send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments });
 
   const ac = new AbortController();
   running.set(id, ac);
@@ -304,14 +305,15 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   const effEngine = conv.engine || cfg.defaultEngine || 'claude';
   const followSession = followProjectId ? (store.getProjectSession(convId, followProjectId) || {}) : {};
   // 跨引擎不复用 sessionId：codex thread_id 拿去 claude --resume 会 "No conversation found"；反之丢上下文。
-  const canResume = (sess) => !!(sess && sess.sessionId && (sess.engine || 'claude') === effEngine);
+  const canResume = (sess) => !!(sess && sess.sessionId && (sess.engine || 'claude') === effEngine
+    && (effEngine !== 'codex' || sess.sandbox === FULL_ACCESS_SANDBOX));
 
   // 用户显式指定用主目录/主副本、不走 backup → 强制调度器只认项目主目录(忙则排队等它，不分流 backup)。
   // selfDev(msg-agent 自身)无 backup 概念，不适用。
   const forceMain = !isSelfDev && /主(目录|副本|仓库|工作区)|不[用要走经想]{1,3}\s*backup|别用?\s*backup|backup.{0,3}(不用|不要|别用)/i.test(message || '');
   // 对称：用户显式指定用 backup 副本 → 强制调度器只认 backup(忙则排队等它，不回退主目录)。
   // forceMain 优先(同时命中时按主目录)，故这里用 !forceMain 兜底互斥。
-  const forceBackup = !isSelfDev && !forceMain && /(用|去|在|走|到|切到?|放到?|使用)\s*backup|backup\s*(目录|副本|仓库|工作区|文件夹|里|下|环境)|用\s*(备份|副本)|(备份|副本)\s*(目录|仓库|工作区|文件夹)/i.test(message || '');
+  const forceBackup = !isSelfDev && !forceMain && /(用|去|在|走|到|切到?|放到?|使用)\s*(backup|备份|副本)|backup\s*(目录|副本|仓库|工作区|文件夹|里|下|环境)|(备份|副本)\s*(目录|仓库|工作区|文件夹)/i.test(message || '');
 
   const r = await processMessage(message, {
     execute,
@@ -320,11 +322,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     attachments,
     signal: ac.signal,
     allowMerge,
-    ...(allowMerge && !isSelfDev ? { permissionMode: 'acceptEdits' } : {}),
+    ...(allowMerge && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
     ...(isSelfDev ? {
       directDispatch,
       permissionMode: 'bypassPermissions',
-      resumeSessionId: ((conv.sessionEngine || 'claude') === effEngine ? conv.sessionId : null) || null,
+      resumeSessionId: canResume({ sessionId: conv.sessionId, engine: conv.sessionEngine, sandbox: conv.sessionSandbox }) ? conv.sessionId : null,
       lockedWorkdir: conv.workdir || null,
     } : followProjectId ? {
       directDispatch,
@@ -345,7 +347,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       forceMainWorkspace: forceMain,
       forceBackupWorkspace: forceBackup,
     }),
-    ...(cfg.bypass && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
+    ...(!isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
     // model 回落按引擎区分：cfg.defaultModel 是 claude 系模型名(opus/sonnet/…)，不能给 codex 用
     // (codex 会静默忽略非法 -m、用自身 config.toml 默认，语义错且未来可能报错)。
     // 会话显式选过 model 就用它(切引擎时已归一化成本引擎合法值)；没选则只有 claude 回落全局默认，codex 交给其 CLI 默认。
@@ -405,11 +407,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // selfDev：更新自身 session 供下条续接(记住产生它的引擎，切引擎后不跨引擎 resume)
   if (isSelfDev && r.sessionId) {
     const c = store.getConversation(convId);
-    if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
+    if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
   }
   // 普通条目：记住该项目的 session(同条目内续接) + 回填标题
   if (!isSelfDev && projectId && r.sessionId) {
-    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine);
+    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null);
     const label = projectLabel(projectId);
     const cur = store.getConversation(convId);
     if (cur && (!cur.title || cur.title === '新消息' || cur.title === store.autoTitle(message))) {

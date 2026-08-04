@@ -8,12 +8,6 @@ import { ENGINE_MODELS, ENGINE_LABEL, modelForEngine } from '../constants/engine
 
 const { Text } = Typography;
 
-const MODE_HINT = {
-  dryRun: '只做路由判断，不实际执行任何任务（最安全）',
-  readonly: '自动执行只读任务；写操作跳过交人工',
-  full: '含写操作也自动执行（无人值守，慎用）',
-};
-
 // 分组小标题：把设置按类别分区，减少平铺杂乱
 function Section({ title, children }) {
   return (
@@ -147,10 +141,6 @@ function GeneralSettings({ themeMode, onThemeChange }) {
       </Section>
 
       <Section title="执行">
-        <Field label="执行模式" info={MODE_HINT[cfg.execMode]}>
-          <Segmented block value={cfg.execMode} onChange={(v) => patchCfg({ execMode: v })}
-            options={[{ label: '只路由', value: 'dryRun' }, { label: '只读执行', value: 'readonly' }, { label: '含写操作', value: 'full' }]} />
-        </Field>
         <Field label="默认引擎" info="subAgent 派发任务用哪个 CLI；路由/压缩始终用 Claude。切换引擎会自动把模型重置为该引擎的默认模型。单个会话可在发送框旁单独切换覆盖">
           <Segmented block value={cfg.defaultEngine || 'claude'}
             onChange={(v) => patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel) })}
@@ -167,8 +157,6 @@ function GeneralSettings({ themeMode, onThemeChange }) {
             <Button size="small" onClick={() => patchCfg({ concurrent: Math.min(8, (cfg.concurrent || 3) + 1) })}>+</Button>
           </Flex>
         </Field>
-        <SwitchRow label="subAgent 全权限(bypass)" risk info="⚠️ 跳过所有权限拦截，含 rm/git push/reset 等破坏性操作。仅在完全信任时开启。"
-          checked={!!cfg.bypass} onChange={(v) => patchCfg({ bypass: v })} />
       </Section>
 
       <Section title="通知与监听">

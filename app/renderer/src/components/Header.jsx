@@ -4,8 +4,6 @@ import { SettingOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 
-const MODE_PILL = { dryRun: '只路由', readonly: '只读执行', full: '含写操作' };
-
 // 顶栏内容:logo(双击进入开发 msg-agent) + selfDev 会话状态 + 环境状态 + 模式标签 + 设置入口。
 export default function Header({ onToggleSettings, settingsOpen }) {
   const [env, setEnv] = useState(null);
@@ -50,7 +48,6 @@ export default function Header({ onToggleSettings, settingsOpen }) {
       </Tooltip>
       <Badge status={env ? (env.fallback ? 'warning' : 'success') : 'default'} title={env ? (env.fallback ? 'PATH 兜底' : 'PATH 已就绪') : ''} />
       <div style={{ flex: 1 }} />
-      <Tag color="blue">{cfg ? `模式: ${MODE_PILL[cfg.execMode] || cfg.execMode}` : '模式: 加载中…'}</Tag>
       <Button type={settingsOpen ? 'primary' : 'default'} icon={<SettingOutlined />} onClick={onToggleSettings}>设置</Button>
     </Flex>
   );
