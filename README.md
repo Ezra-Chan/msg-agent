@@ -11,7 +11,7 @@ AI 路由(router)          判断项目 + 任务类型 + 是否写操作 + 分�
    ↓
 调度器(scheduler)        并发控制 + 工作区目录锁 + backup 副本「干净优先」选目录
    ↓
-执行前准备(dispatcher)   按需切分支 → codegraph sync → .joycode 同步到 .claude
+执行前准备(dispatcher)   按需切分支 → codegraph sync → .joycode 复制到 .claude、软链接到 .codex
    ↓
 subAgent 执行            claude -p，只读用 default+只读白名单，写用 acceptEdits
    ↓
@@ -95,7 +95,7 @@ agent.js            CLI 入口(单条消息)
 watch.js            inbox 文件夹监听(自动接入 + 并发调度)
 projects.json       项目注册表(路由的唯一依据) —— 见下方"数据结构"
 build-codegraph.sh  批量给常用项目建 codegraph 索引
-sync-joycode.sh     把项目 .joycode/{rules,skills} 同步到 .claude/
+sync-joycode.sh     把项目 .joycode/{rules,skills} 复制到 .claude/、软链接到 .codex/
 app/                Electron 桌面应用
   main.js           主进程(窗口/IPC/PATH修复/打包时数据目录重定向/内置inbox监听)
   preload.js        安全 IPC 桥接
@@ -131,7 +131,7 @@ logs/               审计日志 + watch 运行日志
 - **切分支护栏**：仅 front-utils 这类分支即插件的库才切；有未提交改动就中止，绝不硬切/stash
 - **总超时兜底**：dispatch 硬超时(只读任务 12 分钟 / 写任务 21 分钟)，防任何一步 hang 卡死工作区锁；内部 subAgent 超时只读 10 分 / 写 18 分，超时前 1 分钟推临近预警，超时/中断时在错误里附带"最后进行的操作"便于回溯卡点
 - **低置信度停止**：路由置信度 <0.5 不执行
-- **全局忽略**：`.claude/` 和 `.codegraph/` 已加进 ~/.gitignore_global，不污染仓库
+- **全局忽略**：`.claude/`、`.codex/` 和 `.codegraph/` 应加进 ~/.gitignore_global，避免污染仓库
 
 ## projects.json 数据结构
 
