@@ -50,7 +50,7 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
 - 会话树：父会话(路由会话，parentId=null)下挂它路由到的项目 subAgent 子节点(独立 conv 文件)。父/子各自有 sessionId，靠 --resume 续接。
 - directDispatch：跳过 LLM 路由，直连指定项目。三种情况：子节点续发、selfDev 元会话、父会话沿用上次项目(lastRoutedProject + matchOtherProject 判断)。
 - selfDev 元会话：conv.selfDev=true，直连本仓库(msg-agent 自身)，默认可写。顶部「开发 msg-agent」进入，不混在业务项目列表。
-- 权限模式：只读=default(白名单 allowedTools) / 写=acceptEdits / 全权限=bypassPermissions(设置里开)。headless default 模式遇未 allow 的工具会自动跳过而非挂起。
+- 执行型 subAgent 新会话统一使用最高权限：Claude=`bypassPermissions`，Codex=`--dangerously-bypass-approvals-and-sandbox`；历史低权限 Codex 线程不续接。
 - 上下文占用：从 claude json 的 usage(input+cache_read+cache_creation) 算 token，modelUsage.contextWindow 取窗口。记在真正跑 claude 的会话上(子节点/元会话)。
 - 实时进度事件：dispatcher 通过 onStage(stage, detail) 推送。activity(工具动作/说话)、warn(临近超时)、todos(任务清单)是瞬时事件，main.js 只推送不持久化。
 - 会话列表展示(ConvList.jsx)：行1=项目中文名(前端拉 listProjects 建 id→中文名映射，__general__→通用)，行2=需求简介(title 去掉开头来源 emoji 后 clamp 2 行超出省略)。无项目的会话(projects 空)行1 回退显示需求本身、行2 留空。title 本身是纯需求文本(store.composeTitle 只取 summary 前24字，不含项目名)。

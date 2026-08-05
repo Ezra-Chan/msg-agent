@@ -13,7 +13,7 @@ AI 路由(router)          判断项目 + 任务类型 + 是否写操作 + 分�
    ↓
 执行前准备(dispatcher)   按需切分支 → codegraph sync → .joycode 复制到 .claude、软链接到 .codex
    ↓
-subAgent 执行            claude -p，只读用 default+只读白名单，写用 acceptEdits
+subAgent 执行            Claude/Codex 新会话统一使用最高权限
    ↓
 结果归档(results)        存成可在浏览器打开的 HTML
    ↓
@@ -126,7 +126,7 @@ logs/               审计日志 + watch 运行日志
 ## 安全设计
 
 - **默认 dry-run**：不加 `--execute` 只路由不执行
-- **权限分级**：只读任务用 `default` 模式 + 只读工具白名单(含 codegraph MCP)；写任务用 `acceptEdits`，禁危险 Bash(rm/push/reset/checkout)
+- **统一最高权限**：新会话固定使用最高权限，Claude=`bypassPermissions`，Codex=`--dangerously-bypass-approvals-and-sandbox`；历史低权限 Codex 线程不续接
 - **写操作确认**：CLI 交互确认；watch 无人值守默认跳过写操作交人工(除非 `--allow-write`)
 - **切分支护栏**：仅 front-utils 这类分支即插件的库才切；有未提交改动就中止，绝不硬切/stash
 - **总超时兜底**：dispatch 硬超时(只读任务 12 分钟 / 写任务 21 分钟)，防任何一步 hang 卡死工作区锁；内部 subAgent 超时只读 10 分 / 写 18 分，超时前 1 分钟推临近预警，超时/中断时在错误里附带"最后进行的操作"便于回溯卡点
