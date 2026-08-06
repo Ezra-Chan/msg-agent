@@ -131,8 +131,25 @@ export const useStore = create((set, get) => ({
     window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate })
       .catch(() => { useStore.getState().clearPending(convId); useStore.getState().pump(convId); });
   },
-  // 入队 + 触发泵。即时发和排队发统一走这里。
-  submitMessage: (convId, message, attachments, orchestrate) => {
+  // 运行中优先补充到当前 turn；引擎尚未就绪或不支持时回退排队。
+  submitMessage: async (convId, message, attachments, orchestrate) => {
+    const state = useStore.getState();
+    const taskId = state.runningByConv[convId];
+    if (taskId && !orchestrate && window.agent && window.agent.steerMessage) {
+      try {
+        const result = await window.agent.steerMessage({
+          taskId,
+          convId,
+          message,
+          attachments: (attachments || []).map((attachment) => attachment.path),
+        });
+        if (result && result.ok) {
+          if (convId === useStore.getState().currentConvId) await useStore.getState().reloadCurrent();
+          await useStore.getState().refreshConvs();
+          return;
+        }
+      } catch (_) {}
+    }
     useStore.getState().enqueue(convId, { message, attachments: attachments || [], orchestrate: !!orchestrate });
     useStore.getState().pump(convId);
   },

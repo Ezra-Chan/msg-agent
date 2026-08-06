@@ -20,7 +20,7 @@ function UserMsg({ text, attachments, queued, onCancel }) {
       ) : null}
       {queued ? (
         <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
-          <span>⏳ 排队中，上一条完成后自动发送</span>
+          <span>⏳ 暂未能加入当前任务，完成后自动发送</span>
           <a onClick={onCancel} style={{ fontSize: 11 }}>取消</a>
         </div>
       ) : null}
@@ -136,7 +136,7 @@ export default function Chat() {
   const isEmpty = !messages.length && !conv?.selfDev && !liveIds.length;
   const composerPlaceholder = conv?.selfDev
     ? '说需求改 msg-agent 自身…'
-    : (running ? '任务执行中，回车发送将排队；按 Esc 打断当前任务…'
+    : (running ? '任务执行中，回车发送会补充到当前任务；按 Esc 打断…'
       : (conv && messages.length ? '继续追问（自动接着这个项目对话）…' : '输入消息，回车发送…'));
 
   return (

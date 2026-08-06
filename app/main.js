@@ -260,7 +260,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments });
 
   const ac = new AbortController();
-  running.set(id, ac);
+  const control = { abortController: ac, convId, msgId: agentMsg.id, steer: null, steerChain: Promise.resolve() };
+  running.set(id, control);
 
   // === 编排模式：拆子任务 → 挂 plan → 等用户确认(不立即派工) ===
   if (orchestrate && !isSelfDev) {
@@ -350,6 +351,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     // 会话显式选过 model 就用它(切引擎时已归一化成本引擎合法值)；没选则只有 claude 回落全局默认，codex 交给其 CLI 默认。
     ...((conv.model || (effEngine === 'claude' ? cfg.defaultModel : '')) ? { model: conv.model || cfg.defaultModel } : {}),
     engine: conv.engine || cfg.defaultEngine || 'claude',
+    onSteerReady: (steer) => { control.steer = steer; },
     onStage: (stage, detail) => {
       if (detail && detail.projectId) activeProjectId = detail.projectId;
       if (detail && detail.workdir) activeWorkdir = detail.workdir;
@@ -583,6 +585,33 @@ ipcMain.handle('msg:send', (e, payload) => {
   if (typeof payload === 'string') return handleMessage(payload, 'chat');
   const { message, convId, attachments, orchestrate } = payload || {};
   return handleMessage(message, 'chat', convId || null, attachments || [], null, { orchestrate: !!orchestrate });
+});
+ipcMain.handle('msg:steer', async (e, payload) => {
+  const { taskId, convId, message, attachments = [] } = payload || {};
+  const control = running.get(taskId);
+  if (!control || control.convId !== convId || typeof control.steer !== 'function') return { ok: false };
+  const attachmentHint = attachments.length ? `\n\n补充附件：\n${attachments.map((file) => `- ${file}`).join('\n')}` : '';
+  try {
+    const steer = control.steer;
+    control.steerChain = control.steerChain.catch(() => {}).then(async () => {
+      await steer(String(message || '') + attachmentHint);
+      try {
+        const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
+        const copied = store.copyAttachments(convId, userMsg.id, attachments);
+        if (copied.length) store.updateMessage(convId, userMsg.id, { attachments: copied });
+        store.moveMessageToEnd(convId, control.msgId);
+        const detail = { kind: 'think', label: '已收到补充消息，继续当前任务' };
+        store.appendStage(convId, control.msgId, 'activity', detail);
+        send('task:stage', { id: taskId, convId, msgId: control.msgId, stage: 'activity', detail });
+      } catch (error) {
+        console.error('补充消息已送达引擎，但本地记录失败:', error.message);
+      }
+    });
+    await control.steerChain;
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
 });
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
 ipcMain.handle('open:file', (e, file) => { if (file) shell.openPath(file); });
@@ -852,8 +881,8 @@ ipcMain.handle('update:perform', async () => {
   return r;
 });
 ipcMain.handle('msg:abort', (e, taskId) => {
-  const ac = running.get(taskId);
-  if (ac) { ac.abort(); return true; }
+  const control = running.get(taskId);
+  if (control) { control.abortController.abort(); return true; }
   return false;
 });
 
@@ -870,7 +899,7 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
 
   const taskId = `orch-${msgId}`;
   const ac = new AbortController();
-  running.set(taskId, ac);
+  running.set(taskId, { abortController: ac, convId, msgId, steer: null, steerChain: Promise.resolve() });
   const startFrom = Number.isInteger(resumeFrom) ? resumeFrom : (orch.resumeFrom || 0);
   store.patchOrchestration(convId, msgId, { status: 'running', resumeFrom: startFrom });
   send('task:start', { id: taskId, convId, msgId });
