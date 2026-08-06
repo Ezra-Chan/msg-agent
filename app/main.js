@@ -66,6 +66,7 @@ try {
   const mem = require('../lib/memory');
   const pf = fs.existsSync(dataPath('projects.json')) ? dataPath('projects.json') : path.join(CODE_ROOT, 'projects.json');
   mem.migrateDevToMemory(pf);
+  mem.removeLegacyDecisionPreferences();
 } catch (e) {}
 
 let mainWindow = null;
@@ -244,17 +245,6 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       && (lastAgent.questions || []).some((q) => /合并|推送|预发|push|pre/i.test(typeof q === 'string' ? q : (q.text || '')));
     const confirmed = /^(是|好|好的|合|合并|确认|推|推送|可以|ok|yes|go)\b|合并|推送|确认/i.test(message.trim());
     if (askedMerge && confirmed) allowMerge = true;
-  } catch (e) {}
-
-  // B2 拍板沉淀：上一条是 needs_input，本条是用户对它的回复 → 把"问题+用户选择"记为偏好，下次同类决策可参考
-  try {
-    const lastAgent = [...(conv.messages || [])].reverse().find((m) => m.role === 'agent');
-    if (lastAgent && lastAgent.status === 'needs_input' && Array.isArray(lastAgent.questions) && lastAgent.questions.length) {
-      const q = lastAgent.questions[0];
-      const qtext = (typeof q === 'string' ? q : (q.text || '')).replace(/\s+/g, ' ').slice(0, 40);
-      const ans = message.replace(/\s+/g, ' ').slice(0, 40);
-      if (qtext && ans) require('../lib/memory').appendPreference(`遇到「${qtext}」时，选择：${ans}`);
-    }
   } catch (e) {}
 
   // 存用户消息(含附件副本)
