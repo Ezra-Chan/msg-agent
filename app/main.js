@@ -220,13 +220,14 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // 粘性续接：本条目上一轮已路由到某项目，且本条消息没命中"别的项目"关键词 → 直连该项目、续接其 session。
   let followProjectId = null;
   if (!isSelfDev) {
-    const lastProject = lastRoutedOf(conv);
+  const routedProject = lastRoutedOf(conv);
+  const lastProject = routedProject || conv.initialProjectId;
     if (lastProject) {
       const { loadProjects, matchOtherProject } = require('../lib/router');
       // 上一轮是 needs_input(在问用户) → 本条是"回答",一律续接当前项目,不重新路由(回答里常含别项目名的描述,会误判)
       const lastAgent = [...(conv.messages || [])].reverse().find((m) => m.role === 'agent');
       const answeringQuestion = lastAgent && lastAgent.status === 'needs_input';
-      const hitOther = answeringQuestion ? null : matchOtherProject(message, lastProject);
+    const hitOther = (answeringQuestion || !routedProject) ? null : matchOtherProject(message, lastProject);
       if (!hitOther) {
         const project = loadProjects().find((p) => p.id === lastProject) || null;
         if (project) {
@@ -593,7 +594,12 @@ ipcMain.handle('workspace:openVscode', (e, id) => {
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', () => store.listConversations());
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
-ipcMain.handle('conv:create', () => store.createConversation());
+ipcMain.handle('conv:create', (e, projectId) => {
+  if (!projectId) return store.createConversation();
+  const project = require('../lib/router').loadProjects().find((item) => item.id === projectId && !item.selfDev);
+  if (!project) throw new Error(`项目不存在：${projectId}`);
+  return store.createConversation(null, { initialProjectId: project.id });
+});
 // 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
 ipcMain.handle('conv:selfdev', () => {
   const existing = store.listConversations().find((c) => c.selfDev);

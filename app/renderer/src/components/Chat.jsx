@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App } from 'antd';
+import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
@@ -51,6 +51,20 @@ export default function Chat() {
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
   const [orchestrate, setOrchestrate] = useState(false);   // "拆分执行"开关：把大任务拆成子任务逐个 fresh worker 执行
 
+  const [projects, setProjects] = useState([]);
+  const [selectedProjectId, setSelectedProjectId] = useState();
+
+  useEffect(() => {
+    if (currentConvId || !window.agent) return;
+    window.agent.listProjects()
+      .then(({ projects: list }) => setProjects(list || []))
+      .catch(() => setProjects([]));
+  }, [currentConvId]);
+
+  useEffect(() => {
+    if (currentConvId) setSelectedProjectId(undefined);
+  }, [currentConvId]);
+
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
   const liveMsgIds = new Set(liveIds.map((tid) => liveProgress[tid].msgId));
   const running = currentConvId && runningByConv[currentConvId];
@@ -91,7 +105,7 @@ export default function Chat() {
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;
     if (!cid) {
-      const c = await window.agent.createConversation();
+      const c = await window.agent.createConversation(selectedProjectId);
       cid = c.id;
       // 应用空会话期间暂存的引擎/模型(必须在 openConv 前写盘，openConv 读回的 conv 才带上；
       // 且 openConv 会清 pending)。undefined=未暂存则不动，沿用全局默认。
@@ -157,6 +171,18 @@ export default function Chat() {
       ) : null}
 
       <div style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
+        {!currentConvId ? (
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder="选择项目（不选则自动判断）"
+            value={selectedProjectId}
+            onChange={setSelectedProjectId}
+            options={projects.map((project) => ({ value: project.id, label: project.name || project.id }))}
+            style={{ width: 260, marginBottom: 8 }}
+          />
+        ) : null}
         <Flex gap={10} align="flex-end">
           {conv?.selfDev ? (
             <Popconfirm
