@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('agent', {
   // 会话管理
   listConversations: () => ipcRenderer.invoke('conv:list'),
   getConversation: (id) => ipcRenderer.invoke('conv:get', id),
-  createConversation: (projectId) => ipcRenderer.invoke('conv:create', projectId),
+  createConversation: (projectId, workspaceMode) => ipcRenderer.invoke('conv:create', projectId, workspaceMode),
   openSelfDev: () => ipcRenderer.invoke('conv:selfdev'),
   deleteConversation: (id) => ipcRenderer.invoke('conv:delete', id),
   clearConversation: (id) => ipcRenderer.invoke('conv:clear', id),

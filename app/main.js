@@ -51,6 +51,7 @@ if (app.isPackaged) {
 // 3) 复用现有核心逻辑（此时 paths.js 已能读到 MSG_AGENT_DATA）
 const { processMessage, runOrchestration } = require('../lib/pipeline');
 const { FULL_ACCESS_SANDBOX } = require('../lib/codex');
+const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig } = require('./config');
 const { dataPath } = require('../lib/paths');
@@ -301,10 +302,13 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
 
   // 用户显式指定用主目录/主副本、不走 backup → 强制调度器只认项目主目录(忙则排队等它，不分流 backup)。
   // selfDev(msg-agent 自身)无 backup 概念，不适用。
-  const forceMain = !isSelfDev && /主(目录|副本|仓库|工作区)|不[用要走经想]{1,3}\s*backup|别用?\s*backup|backup.{0,3}(不用|不要|别用)/i.test(message || '');
+  const initialWorkspace = routedProject ? WORKSPACE_MODE.AUTO : (conv.initialWorkspace || WORKSPACE_MODE.AUTO);
+  const forceMain = !isSelfDev && (initialWorkspace === WORKSPACE_MODE.MAIN
+    || (initialWorkspace === WORKSPACE_MODE.AUTO && /主(目录|副本|仓库|工作区)|不[用要走经想]{1,3}\s*backup|别用?\s*backup|backup.{0,3}(不用|不要|别用)/i.test(message || '')));
   // 对称：用户显式指定用 backup 副本 → 强制调度器只认 backup(忙则排队等它，不回退主目录)。
   // forceMain 优先(同时命中时按主目录)，故这里用 !forceMain 兜底互斥。
-  const forceBackup = !isSelfDev && !forceMain && /(用|去|在|走|到|切到?|放到?|使用)\s*(backup|备份|副本)|backup\s*(目录|副本|仓库|工作区|文件夹|里|下|环境)|(备份|副本)\s*(目录|仓库|工作区|文件夹)/i.test(message || '');
+  const forceBackup = !isSelfDev && !forceMain && (initialWorkspace === WORKSPACE_MODE.BACKUP
+    || (initialWorkspace === WORKSPACE_MODE.AUTO && /(用|去|在|走|到|切到?|放到?|使用)\s*(backup|备份|副本)|backup\s*(目录|副本|仓库|工作区|文件夹|里|下|环境)|(备份|副本)\s*(目录|仓库|工作区|文件夹)/i.test(message || '')));
 
   const r = await processMessage(message, {
     execute,
@@ -594,11 +598,16 @@ ipcMain.handle('workspace:openVscode', (e, id) => {
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', () => store.listConversations());
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
-ipcMain.handle('conv:create', (e, projectId) => {
+ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
   if (!projectId) return store.createConversation();
-  const project = require('../lib/router').loadProjects().find((item) => item.id === projectId && !item.selfDev);
+  const { loadProjects, loadRegistry } = require('../lib/router');
+  const project = loadProjects().find((item) => item.id === projectId && !item.selfDev);
   if (!project) throw new Error(`项目不存在：${projectId}`);
-  return store.createConversation(null, { initialProjectId: project.id });
+  const initialWorkspace = Object.values(WORKSPACE_MODE).includes(workspaceMode) ? workspaceMode : WORKSPACE_MODE.AUTO;
+  const registry = loadRegistry();
+  const backupPath = registry.backupWorkspaces && registry.backupWorkspaces[project.id];
+  if (initialWorkspace === WORKSPACE_MODE.BACKUP && !backupPath) throw new Error(`项目未配置副本：${projectId}`);
+  return store.createConversation(null, { initialProjectId: project.id, initialWorkspace });
 });
 // 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
 ipcMain.handle('conv:selfdev', () => {

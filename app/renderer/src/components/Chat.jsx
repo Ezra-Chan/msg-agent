@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined } from '@ant-design/icons';
+import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented } from 'antd';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { ENGINE_MODELS, ENGINE_LABEL, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
+
+const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 
 // 用户消息气泡
 function UserMsg({ text, attachments, queued, onCancel }) {
@@ -53,6 +55,7 @@ export default function Chat() {
 
   const [projects, setProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState();
+  const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
 
   useEffect(() => {
     if (currentConvId || !window.agent) return;
@@ -62,7 +65,10 @@ export default function Chat() {
   }, [currentConvId]);
 
   useEffect(() => {
-    if (currentConvId) setSelectedProjectId(undefined);
+    if (currentConvId) {
+      setSelectedProjectId(undefined);
+      setSelectedWorkspace(WORKSPACE_MODE.AUTO);
+    }
   }, [currentConvId]);
 
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
@@ -105,7 +111,7 @@ export default function Chat() {
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;
     if (!cid) {
-      const c = await window.agent.createConversation(selectedProjectId);
+      const c = await window.agent.createConversation(selectedProjectId, selectedWorkspace);
       cid = c.id;
       // 应用空会话期间暂存的引擎/模型(必须在 openConv 前写盘，openConv 读回的 conv 才带上；
       // 且 openConv 会清 pending)。undefined=未暂存则不动，沿用全局默认。
@@ -172,16 +178,49 @@ export default function Chat() {
 
       <div style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
         {!currentConvId ? (
-          <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder="选择项目（不选则自动判断）"
-            value={selectedProjectId}
-            onChange={setSelectedProjectId}
-            options={projects.map((project) => ({ value: project.id, label: project.name || project.id }))}
-            style={{ width: 260, marginBottom: 8 }}
-          />
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, padding: '5px 8px',
+            border: '1px solid var(--ant-color-border-secondary)', borderRadius: 10,
+            background: 'var(--ant-color-fill-quaternary)',
+          }}>
+            <FolderOpenOutlined style={{ color: 'var(--ant-color-text-tertiary)', marginLeft: 2 }} />
+            <Select
+              allowClear
+              showSearch
+              variant="borderless"
+              optionFilterProp="label"
+              placeholder="自动识别项目"
+              value={selectedProjectId}
+              onChange={(projectId) => {
+                setSelectedProjectId(projectId);
+                setSelectedWorkspace(WORKSPACE_MODE.AUTO);
+              }}
+              options={projects.map((project) => ({
+                value: project.id,
+                label: project.name || project.id,
+                title: project.path,
+              }))}
+              style={{ flex: 1, minWidth: 160 }}
+            />
+            {selectedProjectId ? (
+              <Segmented
+                size="small"
+                value={selectedWorkspace}
+                onChange={setSelectedWorkspace}
+                options={[
+                  { label: '自动', value: WORKSPACE_MODE.AUTO },
+                  { label: '主目录', value: WORKSPACE_MODE.MAIN },
+                  {
+                    label: '项目副本',
+                    value: WORKSPACE_MODE.BACKUP,
+                    disabled: !projects.find((project) => project.id === selectedProjectId)?.backupPath,
+                  },
+                ]}
+              />
+            ) : (
+              <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 12, paddingRight: 4 }}>不选则自动判断</span>
+            )}
+          </div>
         ) : null}
         <Flex gap={10} align="flex-end">
           {conv?.selfDev ? (
