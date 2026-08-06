@@ -310,6 +310,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   const forceBackup = !isSelfDev && !forceMain && (initialWorkspace === WORKSPACE_MODE.BACKUP
     || (initialWorkspace === WORKSPACE_MODE.AUTO && /(用|去|在|走|到|切到?|放到?|使用)\s*(backup|备份|副本)|backup\s*(目录|副本|仓库|工作区|文件夹|里|下|环境)|(备份|副本)\s*(目录|仓库|工作区|文件夹)/i.test(message || '')));
 
+  let activeProjectId = null;
+  let activeWorkdir = null;
   const r = await processMessage(message, {
     execute,
     allowWrite,
@@ -349,6 +351,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     ...((conv.model || (effEngine === 'claude' ? cfg.defaultModel : '')) ? { model: conv.model || cfg.defaultModel } : {}),
     engine: conv.engine || cfg.defaultEngine || 'claude',
     onStage: (stage, detail) => {
+      if (detail && detail.projectId) activeProjectId = detail.projectId;
+      if (detail && detail.workdir) activeWorkdir = detail.workdir;
       // 段级流式：AI 说的整段实时追加到 agent turn 的 liveText，并下发
       if (stage === 'text' && detail && detail.text) {
         try { store.appendLiveText(convId, agentMsg.id, detail.text); } catch (e) {}
@@ -359,7 +363,24 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
         try { store.setProjectWorkdir(convId, detail.projectId, detail.workdir); } catch (e) {}
       }
       // warn/todos/usage/text 是瞬时或已单独持久化，不进 stages；其余(路由/执行阶段/activity)落库供回放
-      if (stage !== 'warn' && stage !== 'todos' && stage !== 'usage' && stage !== 'text') {
+      if (stage === 'session' && detail && detail.sessionId && effEngine === 'codex') {
+        try {
+          if (isSelfDev) {
+            const current = store.getConversation(convId);
+            if (current) {
+              current.sessionId = detail.sessionId;
+              current.sessionEngine = effEngine;
+              current.sessionSandbox = FULL_ACCESS_SANDBOX;
+              if (activeWorkdir) current.workdir = activeWorkdir;
+              store.saveConversation(current);
+            }
+          } else if (activeProjectId && activeProjectId !== '__general__') {
+            store.updateProjectSession(convId, activeProjectId, detail.sessionId, activeWorkdir, effEngine, FULL_ACCESS_SANDBOX);
+          }
+        } catch (e) {}
+      }
+      if (stage !== 'warn' && stage !== 'todos' && stage !== 'usage' && stage !== 'text' && stage !== 'session'
+        && !(stage === 'activity' && detail && detail.transient)) {
         store.appendStage(convId, agentMsg.id, stage, detail);
       }
       send('task:stage', { id, convId, msgId: agentMsg.id, stage, detail });
