@@ -376,8 +376,7 @@ export default function Chat() {
             }}
           />
           <Dropdown
-            trigger={['contextMenu']}
-            disabled={!currentConvId || !quickMessages.length}
+            trigger={currentConvId && quickMessages.length ? ['contextMenu'] : []}
             menu={{
               items: quickMessages.map((quickMessage, index) => ({
                 key: String(index),
