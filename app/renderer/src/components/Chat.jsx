@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined, FolderOpenOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -11,12 +11,18 @@ import { ENGINE_MODELS, ENGINE_LABEL, modelLabel, modelForEngine, normalizeEngin
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 
 // 用户消息气泡
-function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onCancel }) {
+function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend }) {
   return (
     <Flex vertical align="flex-end" style={{ marginBottom: 12 }}>
       <div style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
       {attachments && attachments.length ? (
         <div style={{ marginTop: 4 }}>{attachments.map((a, i) => <Tag key={i}>📎 {a.name}</Tag>)}</div>
+      ) : null}
+      {!queued ? (
+        <Flex gap={2} style={{ marginTop: 2 }}>
+          <Button type="text" size="small" icon={<CopyOutlined />} disabled={!text} onClick={onCopy}>复制</Button>
+          <Button type="text" size="small" icon={<RedoOutlined />} onClick={onResend}>重发</Button>
+        </Flex>
       ) : null}
       {queued ? (
         <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
@@ -83,6 +89,7 @@ export default function Chat() {
   const effEngineSel = normalizeEngine(curEngineSel || cfg?.defaultEngine || 'claude');
 
   const messages = (conv && conv.messages) || [];
+  const quickMessages = Array.isArray(cfg?.quickMessages) ? cfg.quickMessages.filter(Boolean) : [];
 
   // 内容更新(新消息/进度流/排队)：只有用户当前贴在底部才自动跟随滚动；
   // 往上翻看历史时(stickRef=false)不打扰——即便别的会话在跑刷新了 liveProgress 也不强拉到底。
@@ -133,6 +140,24 @@ export default function Chat() {
     if (picked && picked.length) setPendingAttachments([...pendingAttachments, ...picked]);
   }
 
+  async function copyUserMessage(text) {
+    try {
+      await window.agent.copyText(text);
+      message.success('已复制');
+    } catch {
+      message.error('复制失败');
+    }
+  }
+
+  function resendUserMessage(userMessage) {
+    useStore.getState().submitMessage(
+      currentConvId,
+      userMessage.text || '',
+      userMessage.attachments || [],
+      false,
+    );
+  }
+
   const isEmpty = !messages.length && !conv?.selfDev && !liveIds.length;
   const composerPlaceholder = conv?.selfDev
     ? '说需求改 msg-agent 自身…'
@@ -156,7 +181,15 @@ export default function Chat() {
         ) : null}
 
         {messages.map((m) => {
-          if (m.role === 'user') return <UserMsg key={m.id} text={m.text} attachments={m.attachments} />;
+          if (m.role === 'user') return (
+            <UserMsg
+              key={m.id}
+              text={m.text}
+              attachments={m.attachments}
+              onCopy={() => copyUserMessage(m.text)}
+              onResend={() => resendUserMessage(m)}
+            />
+          );
           if (m.id && liveMsgIds.has(m.id)) return null;   // 正在 live 的，用下方进度卡渲染
           return <TaskCard key={m.id} msg={m} />;
         })}
@@ -185,6 +218,19 @@ export default function Chat() {
       ) : null}
 
       <div style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
+        {currentConvId && quickMessages.length ? (
+          <Flex gap={6} wrap style={{ marginBottom: 8 }}>
+            {quickMessages.map((quickMessage, index) => (
+              <Button
+                key={`${quickMessage}-${index}`}
+                size="small"
+                onClick={() => useStore.getState().submitMessage(currentConvId, quickMessage, [], false)}
+              >
+                {quickMessage}
+              </Button>
+            ))}
+          </Flex>
+        ) : null}
         {!currentConvId ? (
           <div style={{
             display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, padding: '5px 8px',

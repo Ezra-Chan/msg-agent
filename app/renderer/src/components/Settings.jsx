@@ -157,6 +157,16 @@ function GeneralSettings({ themeMode, onThemeChange }) {
             <Button size="small" onClick={() => patchCfg({ concurrent: Math.min(8, (cfg.concurrent || 3) + 1) })}>+</Button>
           </Flex>
         </Field>
+        <Field label="快捷发送" info="每行一条，显示在消息输入框上方；点击后直接发送">
+          <Input.TextArea
+            defaultValue={(cfg.quickMessages || []).join('\n')}
+            autoSize={{ minRows: 2, maxRows: 5 }}
+            placeholder="继续"
+            onBlur={(e) => patchCfg({
+              quickMessages: e.target.value.split(/\n+/).map((item) => item.trim()).filter(Boolean),
+            })}
+          />
+        </Field>
       </Section>
 
       <Section title="通知与监听">
