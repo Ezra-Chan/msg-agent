@@ -48,6 +48,8 @@ export default function Chat() {
   const { message } = App.useApp();
   const conv = useStore((s) => s.currentConv);
   const cfg = useStore((s) => s.cfg);
+  const codexCurrentModel = useStore((s) => s.codexCurrentModel);
+  const refreshCodexCurrentModel = useStore((s) => s.refreshCodexCurrentModel);
   const currentConvId = useStore((s) => s.currentConvId);
   const liveProgress = useStore((s) => s.liveProgress);
   const runningByConv = useStore((s) => s.runningByConv);
@@ -114,6 +116,9 @@ export default function Chat() {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [currentConvId]);
+
+  // 挂载时读一次 ~/.codex/config.toml 的 model 当前值，供 codex 引擎下拉展示
+  useEffect(() => { refreshCodexCurrentModel(); }, []);
 
   // 监听用户滚动，实时更新"是否贴底"。阈值 60px，容忍一点误差。
   function onScroll() {
@@ -332,7 +337,11 @@ export default function Chat() {
             menu={{
               selectable: true,
               selectedKeys: [curModelSel],
-              items: (ENGINE_MODELS[effEngineSel] || []).map((m) => ({ key: m.value, label: m.label })),
+              items: (ENGINE_MODELS[effEngineSel] || []).map((m) => ({
+                key: m.value,
+                label: (m.value === '' && effEngineSel === 'codex' && codexCurrentModel)
+                  ? `${m.label}（当前: ${codexCurrentModel}）` : m.label,
+              })),
               onClick: async ({ key }) => {
                 if (!currentConvId) { setPendingModel(key || ''); return; }
                 await window.agent.setConvModel(currentConvId, key || null);
@@ -345,7 +354,7 @@ export default function Chat() {
               ghost={!!curModelSel}
               icon={curModelSel ? null : <RobotOutlined />}
               style={{ minWidth: 32, height: 32, padding: '0 6px', flex: '0 0 auto' }}
-              title={`模型：${modelLabel(effEngineSel, curModelSel)}（点击切换）`}
+              title={`模型：${effEngineSel === 'codex' && !curModelSel && codexCurrentModel ? `跟随 Codex 配置（当前: ${codexCurrentModel}）` : modelLabel(effEngineSel, curModelSel)}（点击切换）`}
             >{curModelSel ? modelLabel(effEngineSel, curModelSel) : ''}</Button>
           </Dropdown>
           <Button icon={<PaperClipOutlined />} title="添加本地文件/图片" onClick={pickFiles} />

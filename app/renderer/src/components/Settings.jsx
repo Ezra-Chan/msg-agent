@@ -60,6 +60,8 @@ function SwitchRow({ label, info, risk, checked, onChange }) {
 function GeneralSettings({ themeMode, onThemeChange }) {
   const cfg = useStore((s) => s.cfg);
   const setCfg = useStore((s) => s.setCfg);
+  const codexCurrentModel = useStore((s) => s.codexCurrentModel);
+  const refreshCodexCurrentModel = useStore((s) => s.refreshCodexCurrentModel);
   const { message } = App.useApp();
 
   const [ver, setVer] = useState('—');
@@ -76,6 +78,8 @@ function GeneralSettings({ themeMode, onThemeChange }) {
     window.agent.onUpdateProgress(({ step }) => setUpdating(step || ''));
     window.agent.onWhisperProgress(({ step }) => setWInstalling(step || ''));
     (async () => { if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); })();
+    // 每次打开设置读盘：拉取 ~/.codex/config.toml 的 model 当前值，供 codex 引擎展示
+    refreshCodexCurrentModel();
   }, []);
 
   async function installWhisper() {
@@ -148,7 +152,11 @@ function GeneralSettings({ themeMode, onThemeChange }) {
         </Field>
         <Field label="默认模型" info="所有会话默认用它；单个会话可在发送框旁单独切换覆盖">
           <Segmented block value={cfg.defaultModel || ''} onChange={(v) => patchCfg({ defaultModel: v })}
-            options={(ENGINE_MODELS[cfg.defaultEngine || 'claude'] || []).map((m) => ({ label: m.label, value: m.value }))} />
+            options={(ENGINE_MODELS[cfg.defaultEngine || 'claude'] || []).map((m) => ({
+              label: (m.value === '' && (cfg.defaultEngine || 'claude') === 'codex' && codexCurrentModel)
+                ? `${m.label}（当前: ${codexCurrentModel}）` : m.label,
+              value: m.value,
+            }))} />
         </Field>
         <Field label="并发任务上限" info="同项目忙时自动分流到 backup 副本">
           <Flex align="center" gap={8}>

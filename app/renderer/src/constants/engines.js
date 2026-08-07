@@ -5,7 +5,9 @@
 export const ENGINE_LABEL = { '': '跟随默认', claude: 'Claude', codex: 'Codex' };
 
 // 每引擎可选模型。value='' 表示用该引擎 CLI 的默认模型(不显式传 -m)。
-// claude: opus/sonnet/haiku 是 claude CLI 别名；codex: 内网 provider 的模型 slug。
+// claude: opus/sonnet/haiku 是 claude CLI 别名；
+// codex: 不在此列候选——用户手改 ~/.codex/config.toml 的 model 字段切模型，
+// UI 只展示"跟随 Codex 配置（当前: X）"，X 由 store.codexCurrentModel 实时读 toml 注入。
 export const ENGINE_MODELS = {
   claude: [
     { value: '', label: 'CLI默认' },
@@ -14,13 +16,13 @@ export const ENGINE_MODELS = {
     { value: 'haiku', label: 'Haiku' },
   ],
   codex: [
-    { value: 'GPT-5.6-Sol-joybuilder', label: 'GPT-5.6 Sol' },
-    { value: 'DeepSeek-V4-Pro-joybuilder', label: 'DeepSeek V4 Pro' },
+    { value: '', label: '跟随 Codex 配置' },
   ],
 };
 
 // 每引擎默认模型：切引擎且当前模型在新引擎不可选时回落到它。
-export const ENGINE_DEFAULT_MODEL = { claude: '', codex: 'GPT-5.6-Sol-joybuilder' };
+// codex 回落 ''（跟随 Codex 配置），不硬编码具体模型。
+export const ENGINE_DEFAULT_MODEL = { claude: '', codex: '' };
 
 export function normalizeEngine(v) {
   const s = String(v || '').toLowerCase().trim();

@@ -15,6 +15,14 @@ export const useStore = create((set, get) => ({
   cfg: null,
   setCfg: (cfg) => set({ cfg }),
 
+  // ~/.codex/config.toml 的 model 当前值（codex 引擎展示用，用户手改 toml 切模型）
+  codexCurrentModel: '',
+  refreshCodexCurrentModel: async () => {
+    if (!window.agent?.codexCurrentModel) return;
+    const m = await window.agent.codexCurrentModel();
+    set({ codexCurrentModel: m || '' });
+  },
+
   convs: [],                 // 收件箱条目摘要列表
   currentConv: null,         // 当前打开条目的完整对象
   currentConvId: null,

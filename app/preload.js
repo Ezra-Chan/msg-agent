@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('agent', {
   // 配置
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
+  // 读 ~/.codex/config.toml 的 model 当前值（codex 引擎展示用）
+  codexCurrentModel: () => ipcRenderer.invoke('codex:currentModel'),
   // 发消息（新签名：{message, convId, attachments, orchestrate}）
   sendMessage: (payload) => ipcRenderer.invoke('msg:send', payload),
   steerMessage: (payload) => ipcRenderer.invoke('msg:steer', payload),

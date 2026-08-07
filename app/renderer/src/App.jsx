@@ -55,6 +55,8 @@ export default function App() {
       const c = await window.agent.getConfig();
       setCfg(c);
       setThemeMode((c && c.theme) || 'light');
+      // 预加载 ~/.codex/config.toml 的 model 当前值，避免首次打开设置/会话下拉空白
+      useStore.getState().refreshCodexCurrentModel();
     })();
   }, [setCfg]);
 

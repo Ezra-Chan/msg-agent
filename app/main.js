@@ -581,7 +581,20 @@ function syncInboxWatch() {
 }
 
 // ---- IPC ----
+// 读 ~/.codex/config.toml 的 model 字段（单值，用户手改这里切 codex 模型）。
+// 读失败/不存在/没匹配到都返回 ''，不抛。UI 侧据此展示"跟随 Codex 配置（当前: X）"。
+function readCodexCurrentModel() {
+  try {
+    const os = require('os');
+    const toml = path.join(os.homedir(), '.codex', 'config.toml');
+    const txt = fs.readFileSync(toml, 'utf8');
+    const m = txt.match(/^\s*model\s*=\s*"([^"]+)"/m);
+    return m ? m[1] : '';
+  } catch { return ''; }
+}
+
 ipcMain.handle('config:get', () => loadConfig());
+ipcMain.handle('codex:currentModel', () => readCodexCurrentModel());
 ipcMain.handle('config:set', (e, patch) => {
   const cfg = saveConfig({ ...loadConfig(), ...patch });
   // 并发数变了要重建调度器（仅在空闲时安全，这里简单重建）
