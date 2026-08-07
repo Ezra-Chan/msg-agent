@@ -10,19 +10,29 @@ import { ENGINE_MODELS, ENGINE_LABEL, modelLabel, modelForEngine, normalizeEngin
 
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 
-// 用户消息气泡
+// 用户消息气泡（右键菜单：复制/重发）
 function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend }) {
+  const bubble = (
+    <div style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
+  );
   return (
     <Flex vertical align="flex-end" style={{ marginBottom: 12 }}>
-      <div style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
+      {queued ? bubble : (
+        <Dropdown
+          trigger={['contextMenu']}
+          menu={{
+            items: [
+              { key: 'copy', icon: <CopyOutlined />, label: '复制', disabled: !text },
+              { key: 'resend', icon: <RedoOutlined />, label: '重发' },
+            ],
+            onClick: ({ key }) => { if (key === 'copy') onCopy?.(); else if (key === 'resend') onResend?.(); },
+          }}
+        >
+          {bubble}
+        </Dropdown>
+      )}
       {attachments && attachments.length ? (
         <div style={{ marginTop: 4 }}>{attachments.map((a, i) => <Tag key={i}>📎 {a.name}</Tag>)}</div>
-      ) : null}
-      {!queued ? (
-        <Flex gap={2} style={{ marginTop: 2 }}>
-          <Button type="text" size="small" icon={<CopyOutlined />} disabled={!text} onClick={onCopy}>复制</Button>
-          <Button type="text" size="small" icon={<RedoOutlined />} onClick={onResend}>重发</Button>
-        </Flex>
       ) : null}
       {queued ? (
         <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
@@ -218,19 +228,6 @@ export default function Chat() {
       ) : null}
 
       <div style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
-        {currentConvId && quickMessages.length ? (
-          <Flex gap={6} wrap style={{ marginBottom: 8 }}>
-            {quickMessages.map((quickMessage, index) => (
-              <Button
-                key={`${quickMessage}-${index}`}
-                size="small"
-                onClick={() => useStore.getState().submitMessage(currentConvId, quickMessage, [], false)}
-              >
-                {quickMessage}
-              </Button>
-            ))}
-          </Flex>
-        ) : null}
         {!currentConvId ? (
           <div style={{
             display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, padding: '5px 8px',
@@ -378,9 +375,24 @@ export default function Chat() {
               }
             }}
           />
-          <Button type="primary" icon={<SendOutlined />} onClick={doSend}>
-            发送
-          </Button>
+          <Dropdown
+            trigger={['contextMenu']}
+            disabled={!currentConvId || !quickMessages.length}
+            menu={{
+              items: quickMessages.map((quickMessage, index) => ({
+                key: String(index),
+                label: quickMessage,
+              })),
+              onClick: ({ key }) => {
+                const quickMessage = quickMessages[Number(key)];
+                if (quickMessage) useStore.getState().submitMessage(currentConvId, quickMessage, [], false);
+              },
+            }}
+          >
+            <Button type="primary" icon={<SendOutlined />} onClick={doSend} title={currentConvId && quickMessages.length ? '右键选择快捷发送' : undefined}>
+              发送
+            </Button>
+          </Dropdown>
         </Flex>
       </div>
     </Flex>
