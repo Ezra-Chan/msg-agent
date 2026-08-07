@@ -11,7 +11,7 @@ import { ENGINE_MODELS, ENGINE_LABEL, modelLabel, modelForEngine, normalizeEngin
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 
 // 用户消息气泡
-function UserMsg({ text, attachments, queued, onCancel }) {
+function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onCancel }) {
   return (
     <Flex vertical align="flex-end" style={{ marginBottom: 12 }}>
       <div style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
@@ -20,8 +20,8 @@ function UserMsg({ text, attachments, queued, onCancel }) {
       ) : null}
       {queued ? (
         <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
-          <span>⏳ 暂未能加入当前任务，完成后自动发送</span>
-          <a onClick={onCancel} style={{ fontSize: 11 }}>取消</a>
+          <span>{queueLabel || '⏳ 暂未能加入当前任务，完成后自动发送'}</span>
+          {cancelable ? <a onClick={onCancel} style={{ fontSize: 11 }}>取消</a> : null}
         </div>
       ) : null}
     </Flex>
@@ -164,7 +164,15 @@ export default function Chat() {
         {liveIds.map((tid) => <TaskCard key={tid} taskId={tid} live={liveProgress[tid]} />)}
 
         {queue.map((item, i) => (
-          <UserMsg key={`q-${i}`} text={item.message} attachments={item.attachments} queued onCancel={() => dequeue(currentConvId, i)} />
+          <UserMsg
+            key={item.id || `q-${i}`}
+            text={item.message}
+            attachments={item.attachments}
+            queued
+            queueLabel={item.steer ? (item.sending ? '↗ 正在补充到当前任务' : '⏳ 等待补充到当前任务') : null}
+            cancelable={!item.sending}
+            onCancel={() => dequeue(currentConvId, i)}
+          />
         ))}
       </div>
 

@@ -4,6 +4,9 @@ import { create } from 'zustand';
 // 各自 await getConversation 期间无顺序保证。用单调递增的序号，只让最后发起的那次生效，
 // 防止读到旧快照的慢请求覆盖刚切换的 engine/model(表现为"切了又跳回默认")。
 let reloadSeq = 0;
+let queueSeq = 0;
+const STEER_SEND_DELAY_MS = 500;
+const steerTimers = new Map();
 
 // 全局 UI 状态（收件箱模型）。
 // convs = 收件箱条目列表(扁平，每项一条消息线)，按 lastStatus 分组展示。
@@ -25,6 +28,7 @@ export const useStore = create((set, get) => ({
   // null=未选，沿用全局默认；'' 是引擎/模型的合法值(claude 的"CLI默认")故用 undefined 表示"未暂存"。
   pendingEngine: undefined,
   pendingModel: undefined,
+  steeringByConv: {},
   setPendingEngine: (v) => set({ pendingEngine: v }),
   setPendingModel: (v) => set({ pendingModel: v }),
   draftByConv: {},           // convId -> 输入框草稿（按会话隔离；未选中会话用 '' 作 key）
@@ -117,11 +121,71 @@ export const useStore = create((set, get) => ({
     return { queueByConv: map };
   }),
   // 串行泵:该会话有任务在跑或有 pending 则等待；否则取队首发出。task:done 后会再调它发下一个。
+  pumpSteer: (convId) => {
+    const state = get();
+    const timerKey = String(convId);
+    if (state.steeringByConv[convId] || steerTimers.has(timerKey)) return;
+    const item = (state.queueByConv[convId] || []).find((queued) => queued.steer && !queued.sending);
+    if (!item) return;
+    const timer = setTimeout(async () => {
+      steerTimers.delete(timerKey);
+      const latest = get();
+      const queued = (latest.queueByConv[convId] || []).find((entry) => entry.id === item.id);
+      if (!queued) {
+        get().pumpSteer(convId);
+        return;
+      }
+      const taskId = latest.runningByConv[convId];
+      if (!taskId || !window.agent || !window.agent.steerMessage) {
+        set((current) => ({
+          queueByConv: { ...current.queueByConv, [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, steer: false, sending: false } : entry) },
+        }));
+        get().pump(convId);
+        return;
+      }
+      set((current) => ({
+        steeringByConv: { ...current.steeringByConv, [convId]: true },
+        queueByConv: { ...current.queueByConv, [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, sending: true } : entry) },
+      }));
+      let delivered = false;
+      try {
+        const result = await window.agent.steerMessage({
+          taskId,
+          convId,
+          message: queued.message,
+          attachments: (queued.attachments || []).map((attachment) => attachment.path),
+        });
+        delivered = !!(result && result.ok);
+      } catch (_) {}
+      set((current) => ({
+        steeringByConv: { ...current.steeringByConv, [convId]: false },
+        queueByConv: {
+          ...current.queueByConv,
+          [convId]: delivered
+            ? (current.queueByConv[convId] || []).filter((entry) => entry.id !== item.id)
+            : (current.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, steer: false, sending: false } : entry),
+        },
+      }));
+      if (delivered) {
+        if (convId === get().currentConvId) await get().reloadCurrent();
+        await get().refreshConvs();
+      }
+      get().pumpSteer(convId);
+      get().pump(convId);
+    }, STEER_SEND_DELAY_MS);
+    steerTimers.set(timerKey, timer);
+  },
+
   pump: (convId) => {
     const s = useStore.getState();
-    if (s.runningByConv[convId] || s.pendingByConv[convId]) return;
+    if (s.runningByConv[convId]) {
+      s.pumpSteer(convId);
+      return;
+    }
+    if (s.pendingByConv[convId]) return;
     const q = s.queueByConv[convId] || [];
     if (!q.length) return;
+    if (q[0].sending) return;
     const [item, ...rest] = q;
     set((st) => ({
       queueByConv: { ...st.queueByConv, [convId]: rest },
@@ -136,19 +200,16 @@ export const useStore = create((set, get) => ({
     const state = useStore.getState();
     const taskId = state.runningByConv[convId];
     if (taskId && !orchestrate && window.agent && window.agent.steerMessage) {
-      try {
-        const result = await window.agent.steerMessage({
-          taskId,
-          convId,
-          message,
-          attachments: (attachments || []).map((attachment) => attachment.path),
-        });
-        if (result && result.ok) {
-          if (convId === useStore.getState().currentConvId) await useStore.getState().reloadCurrent();
-          await useStore.getState().refreshConvs();
-          return;
-        }
-      } catch (_) {}
+      useStore.getState().enqueue(convId, {
+        id: `steer-${Date.now()}-${++queueSeq}`,
+        message,
+        attachments: attachments || [],
+        orchestrate: false,
+        steer: true,
+        sending: false,
+      });
+      useStore.getState().pumpSteer(convId);
+      return;
     }
     useStore.getState().enqueue(convId, { message, attachments: attachments || [], orchestrate: !!orchestrate });
     useStore.getState().pump(convId);

@@ -42,6 +42,9 @@ node watch.js --execute --concurrent 3 # 最多并行 3 个任务
 
 ## 桌面应用
 
+- Claude 与 Codex 都支持运行中补充消息；补充消息先显示为待发送气泡，真正注入当前任务前可取消。
+- Codex App Server 会把当前配置的任意 MCP server 工具动态桥接给模型，不依赖 Chrome、Deco 等服务的硬编码适配。
+
 命令行之外，还打包了一个 macOS 桌面应用（对话界面 + 实时进度 + 会话树 + 开关配置）。
 
 **日常使用**：双击 `/Applications/msg-agent.app`（或启动台搜 msg-agent）。

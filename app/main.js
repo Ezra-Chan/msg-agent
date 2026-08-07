@@ -50,7 +50,7 @@ if (app.isPackaged) {
 
 // 3) 复用现有核心逻辑（此时 paths.js 已能读到 MSG_AGENT_DATA）
 const { processMessage, runOrchestration } = require('../lib/pipeline');
-const { FULL_ACCESS_SANDBOX } = require('../lib/codex');
+const { FULL_ACCESS_SANDBOX, CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig } = require('./config');
@@ -220,9 +220,10 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
 
   // 粘性续接：本条目上一轮已路由到某项目，且本条消息没命中"别的项目"关键词 → 直连该项目、续接其 session。
   let followProjectId = null;
+  let routedProject = null;
   if (!isSelfDev) {
-  const routedProject = lastRoutedOf(conv);
-  const lastProject = routedProject || conv.initialProjectId;
+    routedProject = lastRoutedOf(conv);
+    const lastProject = routedProject || conv.initialProjectId;
     if (lastProject) {
       const { loadProjects, matchOtherProject } = require('../lib/router');
       // 上一轮是 needs_input(在问用户) → 本条是"回答",一律续接当前项目,不重新路由(回答里常含别项目名的描述,会误判)
@@ -299,7 +300,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   const followSession = followProjectId ? (store.getProjectSession(convId, followProjectId) || {}) : {};
   // 跨引擎不复用 sessionId：codex thread_id 拿去 claude --resume 会 "No conversation found"；反之丢上下文。
   const canResume = (sess) => !!(sess && sess.sessionId && (sess.engine || 'claude') === effEngine
-    && (effEngine !== 'codex' || sess.sandbox === FULL_ACCESS_SANDBOX));
+    && (effEngine !== 'codex' || (sess.sandbox === FULL_ACCESS_SANDBOX && sess.mcpBridgeVersion === CODEX_MCP_BRIDGE_VERSION)));
 
   // 用户显式指定用主目录/主副本、不走 backup → 强制调度器只认项目主目录(忙则排队等它，不分流 backup)。
   // selfDev(msg-agent 自身)无 backup 概念，不适用。
@@ -313,7 +314,9 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
 
   let activeProjectId = null;
   let activeWorkdir = null;
-  const r = await processMessage(message, {
+  let r;
+  try {
+    r = await processMessage(message, {
     execute,
     allowWrite,
     source,
@@ -373,11 +376,12 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
               current.sessionId = detail.sessionId;
               current.sessionEngine = effEngine;
               current.sessionSandbox = FULL_ACCESS_SANDBOX;
+              current.sessionMcpBridgeVersion = CODEX_MCP_BRIDGE_VERSION;
               if (activeWorkdir) current.workdir = activeWorkdir;
               store.saveConversation(current);
             }
           } else if (activeProjectId && activeProjectId !== '__general__') {
-            store.updateProjectSession(convId, activeProjectId, detail.sessionId, activeWorkdir, effEngine, FULL_ACCESS_SANDBOX);
+            store.updateProjectSession(convId, activeProjectId, detail.sessionId, activeWorkdir, effEngine, FULL_ACCESS_SANDBOX, CODEX_MCP_BRIDGE_VERSION);
           }
         } catch (e) {}
       }
@@ -387,7 +391,14 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       }
       send('task:stage', { id, convId, msgId: agentMsg.id, stage, detail });
     },
-  });
+    });
+  } catch (error) {
+    running.delete(id);
+    const reason = error && error.message ? error.message : String(error);
+    store.updateMessage(convId, agentMsg.id, { status: 'dispatch_error', reason });
+    send('task:done', { id, convId, msgId: agentMsg.id, status: 'dispatch_error', reason });
+    return { status: 'dispatch_error', reason };
+  }
 
   running.delete(id);
 
@@ -425,11 +436,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // selfDev：更新自身 session 供下条续接(记住产生它的引擎，切引擎后不跨引擎 resume)
   if (isSelfDev && r.sessionId) {
     const c = store.getConversation(convId);
-    if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
+    if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null; c.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
   }
   // 普通条目：记住该项目的 session(同条目内续接) + 回填标题
   if (!isSelfDev && projectId && r.sessionId) {
-    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null);
+    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null, effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null);
     const label = projectLabel(projectId);
     const cur = store.getConversation(convId);
     if (cur && (!cur.title || cur.title === '新消息' || cur.title === store.autoTitle(message))) {
