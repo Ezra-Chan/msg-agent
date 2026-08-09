@@ -102,10 +102,10 @@ export function createRecorder(opts = {}) {
             else if (now - idleStart >= idleMs) { running = false; if (onIdle) onIdle(); }
           }
         }
-      } else if (onSilence) {
+      } else {
         // 一次性:说过话后的持续静音 → 结束
         if (level >= silenceThreshold) { hasSpoken = true; silenceStart = 0; }
-        else if (hasSpoken) {
+        else if (hasSpoken && onSilence) {
           if (!silenceStart) silenceStart = now;
           else if (now - silenceStart >= silenceMs) { silenceStart = 0; onSilence(); }
         }
