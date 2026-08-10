@@ -357,7 +357,7 @@ export default function Chat() {
               title={`模型：${effEngineSel === 'codex' && !curModelSel && codexCurrentModel ? `跟随 Codex 配置（当前: ${codexCurrentModel}）` : modelLabel(effEngineSel, curModelSel)}（点击切换）`}
             >{curModelSel ? modelLabel(effEngineSel, curModelSel) : ''}</Button>
           </Dropdown>
-          <Button icon={<PaperClipOutlined />} title="添加本地文件/图片" onClick={pickFiles} />
+          <Button icon={<PaperClipOutlined />} title="添加附件（支持任意格式）" onClick={pickFiles} />
           <MicButton />
           {!conv?.selfDev ? (
             <Tooltip title={orchestrate ? '拆分执行：已开启。大任务会先拆成子任务、逐个用全新会话执行（避免上下文写满）' : '拆分执行：开启后大任务先拆成子任务、逐个用全新会话执行，规避上下文写满'}>

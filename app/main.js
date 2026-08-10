@@ -962,13 +962,8 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
 });
 ipcMain.handle('dialog:pickFiles', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
-    title: '选择要发给 subAgent 的文件',
+    title: '选择要发给 subAgent 的附件',
     properties: ['openFile', 'multiSelections'],
-    filters: [
-      { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] },
-      { name: '文本/代码', extensions: ['txt', 'md', 'json', 'js', 'ts', 'tsx', 'jsx', 'vue', 'css', 'less', 'scss', 'html', 'log', 'yml', 'yaml'] },
-      { name: '全部文件', extensions: ['*'] },
-    ],
   });
   if (res.canceled) return [];
   return res.filePaths.map((p) => ({ name: path.basename(p), path: p, size: (() => { try { return fs.statSync(p).size; } catch (_) { return 0; } })() }));
