@@ -50,6 +50,7 @@ if (app.isPackaged) {
 
 // 3) 复用现有核心逻辑（此时 paths.js 已能读到 MSG_AGENT_DATA）
 const { processMessage, runOrchestration } = require('../lib/pipeline');
+const { audit } = require('../lib/logger');
 const { FULL_ACCESS_SANDBOX, CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
@@ -216,12 +217,24 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     let project = loadProjects().find((p) => p.id === 'msg-agent') || null;
     if (!project) project = { id: 'msg-agent', path: CODE_ROOT, selfDev: true, capabilities: ['code', 'query'] };
     directDispatch = { project, projectId: 'msg-agent', taskType: 'code', isWrite: true };
+  } else if (extraOpts && extraOpts.confirmedProjectId) {
+    const { loadProjects } = require('../lib/router');
+    const project = loadProjects().find((item) => item.id === extraOpts.confirmedProjectId);
+    if (!project) throw new Error(`项目不存在：${extraOpts.confirmedProjectId}`);
+    directDispatch = {
+      project,
+      projectId: project.id,
+      taskType: extraOpts.confirmedTaskType || 'code',
+      taskDescription: message,
+      isWrite: extraOpts.confirmedIsWrite !== false,
+      confidence: 1,
+    };
   }
 
   // 粘性续接：本条目上一轮已路由到某项目，且本条消息没命中"别的项目"关键词 → 直连该项目、续接其 session。
   let followProjectId = null;
   let routedProject = null;
-  if (!isSelfDev) {
+  if (!isSelfDev && !directDispatch) {
     routedProject = lastRoutedOf(conv);
     const lastProject = routedProject || conv.initialProjectId;
     if (lastProject) {
@@ -250,10 +263,13 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     if (askedMerge && confirmed) allowMerge = true;
   } catch (e) {}
 
-  // 存用户消息(含附件副本)
-  const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
-  const attachments = store.copyAttachments(convId, userMsg.id, attachmentPaths || []);
-  if (attachments.length) store.updateMessage(convId, userMsg.id, { attachments });
+  // 存用户消息(含附件副本)。低置信度确认沿用原消息，不重复插入。
+  let attachments = [];
+  if (!(extraOpts && extraOpts.skipUserMessage)) {
+    const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
+    attachments = store.copyAttachments(convId, userMsg.id, attachmentPaths || []);
+    if (attachments.length) store.updateMessage(convId, userMsg.id, { attachments });
+  }
 
   // agent turn 占位(阶段/流式往它身上追加)
   const agentMsg = store.appendMessage(convId, { role: 'agent', text: '', status: 'running', stages: [] });
@@ -415,6 +431,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     durationMs: r.durationMs || null,
     tokensUsed: r.tokensUsed || null,
     tokenBreakdown: r.tokenBreakdown || null,
+    review: r.review || null,
     docLink: r.docLink || null,
     projectId: projectId || null,
     sessionId: r.sessionId || null,
@@ -460,7 +477,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   }
 
   const ctxConv = store.getConversation(convId);
-  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null, docLink: r.docLink || null,
+  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null, review: r.review || null, docLink: r.docLink || null,
     contextTokens: ctxConv ? (ctxConv.contextTokens || 0) : 0,
     contextWindow: ctxConv ? (ctxConv.contextWindow || 200000) : 200000,
   });
@@ -594,6 +611,7 @@ function readCodexCurrentModel() {
 }
 
 ipcMain.handle('config:get', () => loadConfig());
+ipcMain.handle('metrics:get', (e, periodDays) => require('../lib/metrics').getMetrics(periodDays));
 ipcMain.handle('codex:currentModel', () => readCodexCurrentModel());
 ipcMain.handle('config:set', (e, patch) => {
   const cfg = saveConfig({ ...loadConfig(), ...patch });
@@ -609,6 +627,25 @@ ipcMain.handle('msg:send', (e, payload) => {
   if (typeof payload === 'string') return handleMessage(payload, 'chat');
   const { message, convId, attachments, orchestrate } = payload || {};
   return handleMessage(message, 'chat', convId || null, attachments || [], null, { orchestrate: !!orchestrate });
+});
+ipcMain.handle('route:confirm', (e, payload) => {
+  const { message, convId, fromProjectId, toProjectId, taskType, isWrite } = payload || {};
+  if (!message || !convId || !toProjectId) throw new Error('缺少路由确认参数');
+  if (fromProjectId && fromProjectId !== toProjectId) {
+    recordRouteCorrection(message, toProjectId, fromProjectId);
+  }
+  audit('route_confirmed', {
+    message,
+    fromProjectId: fromProjectId || null,
+    toProjectId,
+    corrected: !!fromProjectId && fromProjectId !== toProjectId,
+  });
+  return handleMessage(message, 'chat', convId, [], null, {
+    confirmedProjectId: toProjectId,
+    confirmedTaskType: taskType,
+    confirmedIsWrite: isWrite,
+    skipUserMessage: true,
+  });
 });
 ipcMain.handle('msg:steer', async (e, payload) => {
   const { taskId, convId, message, attachments = [] } = payload || {};
@@ -876,12 +913,17 @@ ipcMain.handle('projects:list', () => projectsStore.listProjects());
 ipcMain.handle('memory:list', () => { try { return require('../lib/memory').listAll(); } catch (e) { return []; } });
 ipcMain.handle('memory:delete', (e, name, line) => { try { return require('../lib/memory').deleteLine(name, line); } catch (_) { return false; } });
 ipcMain.handle('memory:clear', (e, name) => { try { return require('../lib/memory').clearFile(name); } catch (_) { return false; } });
+function recordRouteCorrection(message, toProject, fromProject) {
+  const note = `消息「${String(message || '').replace(/\s+/g, ' ').slice(0, 40)}」应路由到 ${toProject}`;
+  require('../lib/memory').appendRoutingHint(note);
+  audit('route_corrected', { message, fromProjectId: fromProject || null, toProjectId: toProject });
+  return true;
+}
+
 // 路由纠正采集(C1)：用户把某条消息改投到别的项目 → 沉淀为路由样例
-ipcMain.handle('memory:correctRoute', (e, message, toProject) => {
+ipcMain.handle('memory:correctRoute', (e, message, toProject, fromProject) => {
   try {
-    const note = `消息「${String(message || '').replace(/\s+/g, ' ').slice(0, 40)}」应路由到 ${toProject}`;
-    require('../lib/memory').appendRoutingHint(note);
-    return true;
+    return recordRouteCorrection(message, toProject, fromProject);
   } catch (_) { return false; }
 });
 ipcMain.handle('projects:update', (e, id, patch) => projectsStore.updateProject(id, patch));

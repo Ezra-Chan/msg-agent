@@ -7,7 +7,7 @@ import { useStore } from '../store.js';
 
 const STAGE_LABEL = {
   routing: '路由中：判断该交给哪个项目', routed: '已路由', queued: '排队等待工作区',
-  preparing: '准备工作区', dispatching: '调度到工作目录', subagent_start: 'subAgent 执行中',
+  preparing: '准备工作区', dispatching: '调度到工作目录', subagent_start: 'subAgent 执行中', reviewing: '轻量 reviewer 验收中', reviewed: '验收完成',
   executed: '完成', needs_input: '需要拍板', aborted: '已打断', error: '出错',
   memory_saved: '已记入记忆', chat: '闲聊回复',
 };
@@ -190,7 +190,7 @@ function RerouteButton({ message, current }) {
         items: items.length ? items : [{ key: '_empty', label: '加载中…', disabled: true }],
         onClick: async ({ key }) => {
           if (key === '_empty') return;
-          await window.agent.correctRoute(message, key);
+          await window.agent.correctRoute(message, key, current);
           msg.success('已记住：这类消息应路由到 ' + key);
         },
       }}
@@ -206,18 +206,81 @@ function RerouteButton({ message, current }) {
   );
 }
 
+function RouteConfirmation({ decision }) {
+  const currentConvId = useStore((s) => s.currentConvId);
+  const [projects, setProjects] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const { message: messageApi } = App.useApp();
+
+  useEffect(() => {
+    let active = true;
+    window.agent.listProjects()
+      .then(({ projects: list }) => { if (active) setProjects(list || []); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const currentProject = projects.find((project) => project.id === decision.projectId);
+  const label = currentProject && currentProject.name
+    ? `${currentProject.name}（${decision.projectId}）`
+    : decision.projectId;
+  const alternatives = projects
+    .filter((project) => project.id !== decision.projectId && !project.selfDev)
+    .map((project) => ({ key: project.id, label: project.name ? `${project.name}（${project.id}）` : project.id }));
+
+  const confirm = async (toProjectId) => {
+    if (!currentConvId || submitting) return;
+    setSubmitting(true);
+    try {
+      await window.agent.confirmRoute({
+        message: decision.taskDescription || '',
+        convId: currentConvId,
+        fromProjectId: decision.projectId,
+        toProjectId,
+        taskType: decision.taskType,
+        isWrite: decision.isWrite,
+      });
+    } catch (error) {
+      messageApi.error(error.message || '路由确认失败');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 8, background: 'var(--ant-color-warning-bg)', border: '1px solid var(--ant-color-warning-border)' }}>
+      <div style={{ marginBottom: 8 }}>→ {label}，确认后执行？</div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <Button type="primary" size="small" loading={submitting} onClick={() => confirm(decision.projectId)}>确认并执行</Button>
+        <Dropdown
+          trigger={['click']}
+          menu={{ items: alternatives, onClick: ({ key }) => confirm(key) }}
+          disabled={!alternatives.length || submitting}
+        >
+          <Button size="small">改投其他项目</Button>
+        </Dropdown>
+      </div>
+    </div>
+  );
+}
+
 // 汇总结果 body：badges + 状态 + needs_input 选项 + 结果 markdown
 function ResultBody({ msg, setInputValue }) {
   const d = msg.decision || {};
   const status = msg.status;
   const badges = [];
   if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
-  if (d.projectId && !d.scaffold) badges.push(<RerouteButton key="rr" message={d.taskDescription || ''} current={d.projectId} />);
+  if (d.projectId && !d.scaffold && status !== 'low_confidence') badges.push(<RerouteButton key="rr" message={d.taskDescription || ''} current={d.projectId} />);
   if (d.scaffold) badges.push(<Tag key="s">{d.scaffold}</Tag>);
   if (d.taskType) badges.push(<Tag key="t" color={d.isWrite ? 'orange' : 'blue'}>{d.isWrite ? '写操作' : '只读'}</Tag>);
   if (msg.isBackup) badges.push(<Tag key="b">backup 副本</Tag>);
   if (msg.file) badges.push(<Tag key="f" color="geekblue" style={{ cursor: 'pointer' }} onClick={() => window.agent.openFile(msg.file)}>📄 打开归档</Tag>);
   if (msg.docLink) badges.push(<Tag key="doc" color="purple" style={{ cursor: 'pointer' }} onClick={() => window.agent.openExternal(msg.docLink)}>🖼 效果文档</Tag>);
+  if (msg.review) badges.push(
+    <Tooltip key="review" title={msg.review.note || (msg.review.passed ? 'reviewer 验收通过' : 'reviewer 对结果存疑')}>
+      <Tag color={msg.review.passed ? 'green' : 'gold'}>{msg.review.passed ? '✓ 验收通过' : '？验收存疑'}</Tag>
+    </Tooltip>,
+  );
   if (msg.durationMs) badges.push(<Tag key="dur" bordered={false} style={{ background: 'var(--ant-color-fill-tertiary)' }}>⏱ {fmtDuration(msg.durationMs)}</Tag>);
   if (msg.tokensUsed) {
     const bd = msg.tokenBreakdown;
@@ -246,6 +309,7 @@ function ResultBody({ msg, setInputValue }) {
       {d.taskDescription ? <div style={{ fontSize: 13, marginBottom: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.taskDescription) }} /> : null}
       {d.relatedNote ? <div style={{ color: 'var(--ant-color-warning)', fontSize: 12 }}>🔗 <span dangerouslySetInnerHTML={{ __html: mdInline(d.relatedNote) }} /></div> : null}
       {d.reason && (status === 'routed_only' || status === 'no_match' || status === 'low_confidence') ? <div style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 12, marginTop: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.reason) }} /> : null}
+      {status === 'low_confidence' && d.projectId ? <RouteConfirmation decision={d} /> : null}
       {msg.result ? (() => { const body = stripMarkers(msg.result); return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} onClick={onMdClick} /> : null; })() : null}
       {msg.reason && (status === 'route_error' || status === 'dispatch_error' || status === 'aborted') ? <div style={{ color: 'var(--ant-color-warning)', marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdInline(msg.reason) }} /> : null}
       {questions ? <NeedsInput questions={questions} setInputValue={setInputValue} /> : null}

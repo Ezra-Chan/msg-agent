@@ -5,11 +5,13 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('agent', {
   // 配置
   getConfig: () => ipcRenderer.invoke('config:get'),
+  getMetrics: (periodDays) => ipcRenderer.invoke('metrics:get', periodDays),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   // 读 ~/.codex/config.toml 的 model 当前值（codex 引擎展示用）
   codexCurrentModel: () => ipcRenderer.invoke('codex:currentModel'),
   // 发消息（新签名：{message, convId, attachments, orchestrate}）
   sendMessage: (payload) => ipcRenderer.invoke('msg:send', payload),
+  confirmRoute: (payload) => ipcRenderer.invoke('route:confirm', payload),
   steerMessage: (payload) => ipcRenderer.invoke('msg:steer', payload),
   // 编排：确认 plan 后开始执行 / 从中断子任务续跑
   startOrchestration: (convId, msgId, editedPlan, resumeFrom) => ipcRenderer.invoke('orchestration:start', convId, msgId, editedPlan, resumeFrom),
@@ -36,7 +38,7 @@ contextBridge.exposeInMainWorld('agent', {
   listMemory: () => ipcRenderer.invoke('memory:list'),
   deleteMemory: (name, line) => ipcRenderer.invoke('memory:delete', name, line),
   clearMemory: (name) => ipcRenderer.invoke('memory:clear', name),
-  correctRoute: (message, toProject) => ipcRenderer.invoke('memory:correctRoute', message, toProject),
+  correctRoute: (message, toProject, fromProject) => ipcRenderer.invoke('memory:correctRoute', message, toProject, fromProject),
   // 项目注册表
   listProjects: () => ipcRenderer.invoke('projects:list'),
   updateProject: (id, patch) => ipcRenderer.invoke('projects:update', id, patch),
