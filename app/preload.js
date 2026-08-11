@@ -1,5 +1,5 @@
 'use strict';
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // 安全桥接：只暴露需要的 API 给渲染进程
 contextBridge.exposeInMainWorld('agent', {
@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('agent', {
   abort: (taskId) => ipcRenderer.invoke('msg:abort', taskId),
   // 选本地文件
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
   // 会话工作区(分支/改动文件/diff/VSCode 打开)
   workspaceInfo: (id) => ipcRenderer.invoke('workspace:info', id),
   workspaceFileDiff: (id, file) => ipcRenderer.invoke('workspace:fileDiff', id, file),

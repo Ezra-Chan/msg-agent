@@ -67,6 +67,8 @@ export default function Chat() {
   const setPendingModel = useStore((s) => s.setPendingModel);
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
+  const fileDragDepthRef = useRef(0);
+  const [fileDragging, setFileDragging] = useState(false);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
   const [orchestrate, setOrchestrate] = useState(false);   // "拆分执行"开关：把大任务拆成子任务逐个 fresh worker 执行
@@ -155,6 +157,43 @@ export default function Chat() {
     if (picked && picked.length) setPendingAttachments([...pendingAttachments, ...picked]);
   }
 
+  function isFileDrag(event) {
+    return Array.from(event.dataTransfer?.types || []).includes('Files');
+  }
+
+  function handleFileDragEnter(event) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    fileDragDepthRef.current += 1;
+    setFileDragging(true);
+  }
+
+  function handleFileDragOver(event) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function handleFileDragLeave(event) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
+    if (!fileDragDepthRef.current) setFileDragging(false);
+  }
+
+  function handleFileDrop(event) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    fileDragDepthRef.current = 0;
+    setFileDragging(false);
+
+    const existingPaths = new Set(pendingAttachments.map((attachment) => attachment.path));
+    const dropped = Array.from(event.dataTransfer.files || [])
+      .map((file) => ({ name: file.name, path: window.agent.getPathForFile(file), size: file.size }))
+      .filter((file) => file.path && !existingPaths.has(file.path));
+    if (dropped.length) setPendingAttachments([...pendingAttachments, ...dropped]);
+  }
+
   async function copyUserMessage(text) {
     try {
       await window.agent.copyText(text);
@@ -180,7 +219,25 @@ export default function Chat() {
       : (conv && messages.length ? '继续追问（自动接着这个项目对话）…' : '输入消息，回车发送…'));
 
   return (
-    <Flex vertical style={{ height: '100%' }}>
+    <Flex
+      vertical
+      onDragEnter={handleFileDragEnter}
+      onDragOver={handleFileDragOver}
+      onDragLeave={handleFileDragLeave}
+      onDrop={handleFileDrop}
+      style={{ height: '100%', position: 'relative' }}
+    >
+      {fileDragging ? (
+        <div style={{
+          position: 'absolute', inset: 8, zIndex: 20, pointerEvents: 'none',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          border: '2px dashed var(--ant-color-primary)', borderRadius: 10,
+          background: 'var(--ant-color-primary-bg)', color: 'var(--ant-color-primary)',
+          fontSize: 16, fontWeight: 600,
+        }}>
+          松开鼠标添加文件
+        </div>
+      ) : null}
       {!isEmpty ? <WorkspacePanel convId={currentConvId} /> : null}
       <div ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
         {conv?.selfDev ? (
