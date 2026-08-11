@@ -53,9 +53,10 @@ export const useStore = create((set, get) => ({
   searchText: '',            // 收件箱搜索：按标题/描述/项目筛选
   setSearchText: (v) => set({ searchText: v }),
 
-  refreshConvs: async () => {
+  refreshConvs: async (query) => {
     if (!window.agent) return;
-    const list = await window.agent.listConversations();
+    const effectiveQuery = query === undefined ? get().searchText : query;
+    const list = await window.agent.listConversations(effectiveQuery);
     set({ convs: Array.isArray(list) ? list : [] });
   },
 

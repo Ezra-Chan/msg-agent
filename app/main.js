@@ -294,7 +294,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       }
       if (!project) throw new Error('未能确定目标项目，无法编排');
       let memory = '';
-      try { memory = require('../lib/memory').readMemory(projectId) || ''; } catch (e) {}
+      try { memory = require('../lib/memory').readMemory(projectId, message) || ''; } catch (e) {}
       const plan = await planSubtasks(message, { projectId, projectLabel: project.description || projectId, memory }, { signal: ac.signal });
       running.delete(id);
       if (!plan.subtasks.length) throw new Error('拆分结果为空');
@@ -707,7 +707,7 @@ ipcMain.handle('workspace:openVscode', (e, id) => {
 });
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
-ipcMain.handle('conv:list', () => store.listConversations());
+ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
 ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
   if (!projectId) return store.createConversation();
@@ -912,6 +912,7 @@ ipcMain.handle('projects:list', () => projectsStore.listProjects());
 // 记忆管理
 ipcMain.handle('memory:list', () => { try { return require('../lib/memory').listAll(); } catch (e) { return []; } });
 ipcMain.handle('memory:delete', (e, name, line) => { try { return require('../lib/memory').deleteLine(name, line); } catch (_) { return false; } });
+ipcMain.handle('memory:invalidate', (e, name, line) => { try { return require('../lib/memory').invalidateLine(name, line); } catch (_) { return false; } });
 ipcMain.handle('memory:clear', (e, name) => { try { return require('../lib/memory').clearFile(name); } catch (_) { return false; } });
 function recordRouteCorrection(message, toProject, fromProject) {
   const note = `消息「${String(message || '').replace(/\s+/g, ' ').slice(0, 40)}」应路由到 ${toProject}`;

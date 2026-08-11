@@ -46,7 +46,7 @@ export default function ConvList() {
     // 搜索过滤：标题(含描述) + 项目名
     if (kw) {
       const hay = `${c.title || ''} ${(c.projects || []).join(' ')} ${c.lastProject || ''}`.toLowerCase();
-      if (!hay.includes(kw)) return false;
+      if (!c.fullTextMatch && !hay.includes(kw)) return false;
     }
     return true;
   });

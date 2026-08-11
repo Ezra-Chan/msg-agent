@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('agent', {
   openFile: (file) => ipcRenderer.invoke('open:file', file),
   openExternal: (url) => ipcRenderer.invoke('open:external', url),
   // 会话管理
-  listConversations: () => ipcRenderer.invoke('conv:list'),
+  listConversations: (query) => ipcRenderer.invoke('conv:list', query),
   getConversation: (id) => ipcRenderer.invoke('conv:get', id),
   createConversation: (projectId, workspaceMode) => ipcRenderer.invoke('conv:create', projectId, workspaceMode),
   openSelfDev: () => ipcRenderer.invoke('conv:selfdev'),
@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('agent', {
   // 记忆管理
   listMemory: () => ipcRenderer.invoke('memory:list'),
   deleteMemory: (name, line) => ipcRenderer.invoke('memory:delete', name, line),
+  invalidateMemory: (name, line) => ipcRenderer.invoke('memory:invalidate', name, line),
   clearMemory: (name) => ipcRenderer.invoke('memory:clear', name),
   correctRoute: (message, toProject, fromProject) => ipcRenderer.invoke('memory:correctRoute', message, toProject, fromProject),
   // 项目注册表

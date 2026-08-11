@@ -35,7 +35,7 @@ export default function MetricsPanel() {
 
   const maxHeat = metrics.projectHeat.length ? metrics.projectHeat[0].count : 1;
   return (
-    <div style={{ height: '100%', overflowY: 'auto', paddingRight: 4 }}>
+    <div style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', paddingRight: 4 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
         <Text type="secondary">最近 {metrics.periodDays} 天 · 来自 audit 日志</Text>
         <Button size="small" loading={loading} onClick={load}>刷新</Button>

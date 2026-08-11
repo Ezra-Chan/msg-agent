@@ -35,6 +35,10 @@ export default function Sidebar() {
   const runningByConv = useStore((s) => s.runningByConv);
 
   useEffect(() => { refreshConvs(); }, [refreshConvs]);
+  useEffect(() => {
+    const timer = setTimeout(() => refreshConvs(searchText), 200);
+    return () => clearTimeout(timer);
+  }, [searchText, refreshConvs]);
 
   // 各状态计数(给过滤器加徽标)
   const counts = { active: 0, needs: 0 };
@@ -56,7 +60,7 @@ export default function Sidebar() {
       <Button type="primary" icon={<EditOutlined />} block onClick={backToInbox}>写新消息</Button>
       <Input
         size="small" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
-        placeholder="搜索描述、项目" value={searchText}
+        placeholder="搜索会话全文、项目" value={searchText}
         onChange={(e) => setSearchText(e.target.value)}
       />
       <Segmented className="inbox-filter" size="small" block value={statusFilter} onChange={setStatusFilter} options={filterOptions} />
