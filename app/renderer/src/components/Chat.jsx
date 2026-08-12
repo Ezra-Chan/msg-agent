@@ -154,7 +154,38 @@ export default function Chat() {
 
   async function pickFiles() {
     const picked = await window.agent.pickFiles();
-    if (picked && picked.length) setPendingAttachments([...pendingAttachments, ...picked]);
+    if (picked && picked.length) appendAttachments(picked);
+  }
+  function appendAttachments(files) {
+    const current = useStore.getState().pendingAttachments;
+    const existingPaths = new Set(current.map((attachment) => attachment.path));
+    const additions = files.filter((file) => file?.path && !existingPaths.has(file.path));
+    if (additions.length) setPendingAttachments([...current, ...additions]);
+  }
+  async function handlePaste(event) {
+    const clipboardData = event.clipboardData;
+    if (!clipboardData) return;
+    const pastedFiles = Array.from(clipboardData.files || [])
+      .map((file) => ({
+        name: file.name || '粘贴图片',
+        path: window.agent.getPathForFile(file),
+        size: file.size,
+        type: file.type,
+      }))
+      .filter((file) => file.path);
+    if (pastedFiles.length) appendAttachments(pastedFiles);
+
+    const hasRawImage = Array.from(clipboardData.items || [])
+      .some((item) => item.kind === 'file' && item.type.startsWith('image/'));
+    if (hasRawImage && !pastedFiles.length) {
+      if (!clipboardData.getData('text/plain')) event.preventDefault();
+      try {
+        const image = await window.agent.saveClipboardImage();
+        if (image) appendAttachments([image]);
+      } catch {
+        message.error('粘贴图片失败');
+      }
+    }
   }
 
   function isFileDrag(event) {
@@ -187,11 +218,10 @@ export default function Chat() {
     fileDragDepthRef.current = 0;
     setFileDragging(false);
 
-    const existingPaths = new Set(pendingAttachments.map((attachment) => attachment.path));
     const dropped = Array.from(event.dataTransfer.files || [])
       .map((file) => ({ name: file.name, path: window.agent.getPathForFile(file), size: file.size }))
-      .filter((file) => file.path && !existingPaths.has(file.path));
-    if (dropped.length) setPendingAttachments([...pendingAttachments, ...dropped]);
+      .filter((file) => file.path);
+    if (dropped.length) appendAttachments(dropped);
   }
 
   async function copyUserMessage(text) {
@@ -428,6 +458,7 @@ export default function Chat() {
           <Input.TextArea
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
+            onPaste={handlePaste}
             autoSize={{ minRows: 1, maxRows: 8 }}
             placeholder={composerPlaceholder}
             style={{ flex: 1, minWidth: 0 }}

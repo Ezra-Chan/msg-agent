@@ -12,10 +12,14 @@
       body { display: flex; justify-content: center; align-items: flex-start; -webkit-user-select: none; }
       button { font: inherit; }
       .island {
-        width: 392px; height: 76px; padding: 35px 14px 8px; border: 0; border-radius: 0 0 19px 19px;
+        position: relative; width: 392px; height: 52px; margin-top: 24px; padding: 10px 14px; border: 0; border-radius: 26px;
         color: rgba(255,255,255,.96); background: #050505; box-shadow: 0 8px 24px rgba(0,0,0,.28);
         cursor: pointer; opacity: 0; transform: translateY(-10px) scale(.96);
         transition: opacity .2s ease, transform .25s cubic-bezier(.2,.8,.2,1);
+      }
+      .island::before {
+        content: ""; position: absolute; z-index: -1; top: -24px; left: 50%; width: 184px; height: 32px;
+        transform: translateX(-50%); border-radius: 0 0 14px 14px; background: #050505;
       }
       .island.visible { opacity: 1; transform: translateY(0) scale(1); }
       .row { height: 33px; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px; }

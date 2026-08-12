@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('agent', {
   setConvEngine: (id, engine) => ipcRenderer.invoke('conv:setEngine', id, engine),
   resumeCmd: (id) => ipcRenderer.invoke('conv:resumeCmd', id),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
+  saveClipboardImage: () => ipcRenderer.invoke('clipboard:saveImage'),
   markDone: (id, done) => ipcRenderer.invoke('conv:markDone', id, done),
   // 记忆管理
   listMemory: () => ipcRenderer.invoke('memory:list'),

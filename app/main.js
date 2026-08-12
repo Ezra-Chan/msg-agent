@@ -384,20 +384,28 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
         try { store.setProjectWorkdir(convId, detail.projectId, detail.workdir); } catch (e) {}
       }
       // warn/todos/usage/text 是瞬时或已单独持久化，不进 stages；其余(路由/执行阶段/activity)落库供回放
-      if (stage === 'session' && detail && detail.sessionId && effEngine === 'codex') {
+      if (stage === 'session' && detail && detail.sessionId) {
         try {
           if (isSelfDev) {
             const current = store.getConversation(convId);
             if (current) {
               current.sessionId = detail.sessionId;
               current.sessionEngine = effEngine;
-              current.sessionSandbox = FULL_ACCESS_SANDBOX;
-              current.sessionMcpBridgeVersion = CODEX_MCP_BRIDGE_VERSION;
+              current.sessionSandbox = effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null;
+              current.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null;
               if (activeWorkdir) current.workdir = activeWorkdir;
               store.saveConversation(current);
             }
           } else if (activeProjectId && activeProjectId !== '__general__') {
-            store.updateProjectSession(convId, activeProjectId, detail.sessionId, activeWorkdir, effEngine, FULL_ACCESS_SANDBOX, CODEX_MCP_BRIDGE_VERSION);
+            store.updateProjectSession(
+              convId,
+              activeProjectId,
+              detail.sessionId,
+              activeWorkdir,
+              effEngine,
+              effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null,
+              effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+            );
           }
         } catch (e) {}
       }
@@ -995,6 +1003,17 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
     return { ok: false, error: err.message };
   }
 });
+ipcMain.handle('clipboard:saveImage', () => {
+  const image = clipboard.readImage();
+  if (image.isEmpty()) return null;
+  const dir = path.join(app.getPath('temp'), 'msg-agent-clipboard');
+  fs.mkdirSync(dir, { recursive: true });
+  const filePath = path.join(dir, `pasted-image-${Date.now()}.png`);
+  const buffer = image.toPNG();
+  fs.writeFileSync(filePath, buffer);
+  return { name: path.basename(filePath), path: filePath, size: buffer.length, type: 'image/png' };
+});
+
 ipcMain.handle('dialog:pickFiles', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
     title: '选择要发给 subAgent 的附件',
