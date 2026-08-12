@@ -62,6 +62,7 @@ const jdmail = require('../lib/adapters/jdmail');
 const updater = require('../lib/updater');
 const voice = require('../lib/voice');
 const whisper = require('../lib/whisper');
+const { createNotchController } = require('./notch-window');
 
 // 一次性迁移：把旧 projects.json 里的 project.dev(单需求↔分支手填) 转成项目「需求」类记忆，
 // 之后需求↔分支改由对话自动沉淀。幂等，跑多次无副作用。
@@ -73,6 +74,7 @@ try {
 } catch (e) {}
 
 let mainWindow = null;
+let notchController = null;
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
 let inboxWatcher = null;      // fs.watch 句柄
 let mailBridge = null;        // 邮件桥接控制器 { start, stop, isRunning }
@@ -145,6 +147,7 @@ function getScheduler() {
 // 向渲染进程推事件
 function send(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+  if (notchController) notchController.handleTaskEvent(channel, payload);
 }
 
 function createWindow() {
@@ -1003,8 +1006,16 @@ ipcMain.handle('dialog:pickFiles', async () => {
 
 app.whenReady().then(() => {
   createWindow();
+  notchController = createNotchController({
+    openMainWindow: () => {
+      if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    },
+  });
   syncInboxWatch();
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  app.on('activate', () => { if (!mainWindow || mainWindow.isDestroyed()) createWindow(); });
   // 启动后延迟清理旧归档(保留天数/个数可在设置里配)，非阻塞
   setTimeout(() => {
     try {
