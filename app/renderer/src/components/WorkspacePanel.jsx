@@ -81,6 +81,13 @@ export default function WorkspacePanel({ convId }) {
   // 会话切换 / 会话数据变化(任务结束会刷新 currentConv) / 运行态变化 时重新加载
   useEffect(() => { refresh(); }, [refresh, currentConv, running]);
 
+  // 应用重新获得焦点时，刷新当前 Git 工作区状态
+  useEffect(() => {
+    if (!info?.isRepo) return undefined;
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [info?.isRepo, refresh]);
+
   async function openVscode(e) {
     e.stopPropagation();
     const r = await window.agent.openVscode(convId);
