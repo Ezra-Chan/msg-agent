@@ -131,6 +131,7 @@ function GeneralSettings({ themeMode, onThemeChange }) {
     setUpdating('开始更新…');
     const res = await window.agent.performUpdate();
     if (res && res.ok) { message.success('更新完成，重启后生效'); setUpd(null); }
+    else if (res && res.canceled) { setUpdating(''); }
     else { message.error('更新失败：' + ((res && res.error) || '未知')); setUpdating(''); }
   }
 

@@ -943,6 +943,19 @@ ipcMain.handle('dialog:pickDir', async () => {
 });
 ipcMain.handle('update:check', () => updater.checkUpdate(loadConfig()));
 ipcMain.handle('update:perform', async () => {
+  if (running.size > 0) {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      title: '有任务正在执行',
+      message: `当前有 ${running.size} 个任务正在执行，是否仍要更新并重启？`,
+      detail: '继续操作会在更新完成后重启应用，并中断正在执行的任务。',
+      buttons: ['取消', '仍要更新并重启'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (response !== 1) return { ok: false, canceled: true };
+  }
   const r = await updater.performUpdate(loadConfig(), (step) => send('update:progress', { step }));
   if (r.ok) { setTimeout(() => { app.relaunch(); app.quit(); }, 800); }
   return r;
