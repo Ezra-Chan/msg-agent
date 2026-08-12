@@ -137,7 +137,28 @@ logs/               审计日志 + watch 运行日志
 - **低置信度停止**：路由置信度 <0.5 不执行
 - **全局忽略**：`.claude/`、`.codex/` 和 `.codegraph/` 应加进 ~/.gitignore_global，避免污染仓库
 
-## projects.json 数据结构
+## 项目自描述 `.msgagent.json`
+
+设置页“新建项目”会在所选项目根目录生成 `.msgagent.json`。项目名、路由描述、关键词、运行访问方式和特殊平台由项目自身维护；物理路径由配置文件所在目录推导。中央 `projects.json` 只需保留 `{ "id", "path" }` 作为发现索引，并继续兼容尚未迁移的旧条目。编辑旧项目时会自动把项目字段迁入项目根目录配置。
+
+```json
+{
+  "version": 1,
+  "project": {
+    "id": "demo-web",
+    "name": "演示项目",
+    "description": "演示项目 Web 前端",
+    "keywords": ["演示", "demo"],
+    "capabilities": ["code", "query"],
+    "runAccess": { "type": "devLogin" },
+    "platform": "speedloop"
+  }
+}
+```
+
+配置还可在顶层声明 `scaffolding`、`runAccessTypes` 和 `platforms`，应用加载时会与中央兼容配置合并。`o2`、JoySpace、SpeedLoop 仍是应用内置集成；`jdmail` 通过 `lib/adapters/jdmail.js` 适配，可用 `MSG_AGENT_JDMAIL` 覆盖可执行文件路径。
+
+## projects.json（兼容与全局配置）
 
 ```jsonc
 {

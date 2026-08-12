@@ -17,11 +17,12 @@ function ProjectEditor({ p, onSaved }) {
   const [desc, setDesc] = useState(p.description || '');
   const [kw, setKw] = useState((p.keywords || []).join(', '));
   const [run, setRun] = useState(p.runAccess || '');
+  const [platform, setPlatform] = useState(p.platform || '');
   const [saving, setSaving] = useState(false);
 
   async function save() {
     setSaving(true);
-    const patch = { name, description: desc, keywords: kw, runAccess: run };
+    const patch = { name, description: desc, keywords: kw, runAccess: run, platform };
     const res = await window.agent.updateProject(p.id, patch);
     setSaving(false);
     // updateProject 返回 { projects, runAccessTypes }(与 listProjects 同结构)。projects 里
@@ -45,6 +46,8 @@ function ProjectEditor({ p, onSaved }) {
       <Input value={kw} onChange={(e) => setKw(e.target.value)} />
       <L>运行方式</L>
       <Select value={run} onChange={setRun} options={RUN_OPTS} style={{ width: '100%' }} />
+      <L>特殊平台（可选）</L>
+      <Input value={platform} onChange={(e) => setPlatform(e.target.value)} placeholder="如 speedloop" />
       <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', margin: '10px 0 8px' }}>需求与对应功能分支不用在这里填——直接在对话里说「在 feature/xxx 上做 YY」，会自动记住并在下次相关任务时切到对应分支。</div>
       <div style={{ fontSize: 12, color: 'var(--ant-color-warning)', margin: '8px 0' }}>改描述/关键词会影响路由匹配，谨慎修改</div>
       <Button type="primary" size="small" loading={saving} onClick={save}>保存</Button>
@@ -60,9 +63,10 @@ function NewProjectModal({ open, existingIds, onClose, onCreated }) {
   const [desc, setDesc] = useState('');
   const [kw, setKw] = useState('');
   const [run, setRun] = useState('');
+  const [platform, setPlatform] = useState('');
   const [saving, setSaving] = useState(false);
 
-  function reset() { setDir(''); setId(''); setDesc(''); setKw(''); setRun(''); setSaving(false); }
+  function reset() { setDir(''); setId(''); setDesc(''); setKw(''); setRun(''); setPlatform(''); setSaving(false); }
 
   async function pickDir() {
     const p = await window.agent.pickProjectDir();
@@ -84,7 +88,7 @@ function NewProjectModal({ open, existingIds, onClose, onCreated }) {
   async function submit() {
     if (!canSubmit) return;
     setSaving(true);
-    const res = await window.agent.addProject({ id: id.trim(), path: dir.trim(), description: desc, keywords: kw, runAccess: run });
+    const res = await window.agent.addProject({ id: id.trim(), path: dir.trim(), description: desc, keywords: kw, runAccess: run, platform });
     setSaving(false);
     if (res && res.ok) { message.success('已新建项目'); onCreated && onCreated(res.projects || []); reset(); onClose(); }
     else message.error((res && res.error) || '新建失败');
@@ -116,6 +120,11 @@ function NewProjectModal({ open, existingIds, onClose, onCreated }) {
       <Input value={kw} onChange={(e) => setKw(e.target.value)} placeholder="有数, 数据分析, bi" />
       <L>运行方式</L>
       <Select value={run} onChange={setRun} options={RUN_OPTS} style={{ width: '100%' }} />
+      <L>特殊平台（可选）</L>
+      <Input value={platform} onChange={(e) => setPlatform(e.target.value)} placeholder="如 speedloop" />
+      <Text type="secondary" style={{ display: 'block', marginTop: 12, fontSize: 12 }}>
+        创建后会在项目根目录生成 .msgagent.json，项目名称、路由关键词、运行方式和平台均由项目自身维护。
+      </Text>
     </Modal>
   );
 }

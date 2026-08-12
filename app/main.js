@@ -58,6 +58,7 @@ const { loadConfig, saveConfig } = require('./config');
 const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
 const projectsStore = require('../lib/projects-store');
+const jdmail = require('../lib/adapters/jdmail');
 const updater = require('../lib/updater');
 const voice = require('../lib/voice');
 const whisper = require('../lib/whisper');
@@ -100,17 +101,13 @@ let reloginTimer = null;
 // 关键:不反复调 jdmail login(它会开/激活浏览器 → 几十个标签页失控)。login 只在打开网页时调一次(见 onOffline)。
 function startReloginRetry() {
   if (reloginTimer) return;   // 已在重试,不重复启动
-  const os = require('os');
-  const { execFile } = require('child_process');
-  const JDMAIL = path.join(os.homedir(), '.local', 'bin', 'jdmail');
   let tries = 0;
   const MAX = 24;   // 24 × 5s = 2 分钟
   const tick = () => {
     tries++;
     // 只 doctor 检查(不开网页)。jdmail 会随浏览器登录态自动更新 cookie,doctor ready 即恢复。
-    execFile(JDMAIL, ['--json', 'doctor'], { timeout: 20000, env: process.env }, (err, stdout) => {
-      let ok = false;
-      try { const d = JSON.parse(String(stdout || '').trim()); ok = !!(d && d.ready); } catch (e) {}
+    jdmail.doctor(20000).then((doctorResult) => {
+      const ok = !!(doctorResult && doctorResult.ready);
       if (ok) {
         clearInterval(reloginTimer); reloginTimer = null;
         clearOfflineFlag();   // 清持久掉线标记,下次掉线可再开网页
@@ -499,17 +496,12 @@ async function maybeMailNotify(r, source, message) {
   const to = ((cfg.mailBridge && cfg.mailBridge.whitelist) || [])[0];
   if (!to) return;
   try {
-    const os = require('os');
-    const { execFile } = require('child_process');
-    const JDMAIL = path.join(os.homedir(), '.local', 'bin', 'jdmail');
     const { buildReply } = require('../lib/mail-bridge');
     const ST = { executed: '已完成', needs_input: '需你拍板', dispatch_error: '执行失败' };
     const body = buildReply(r, ST);
     const subject = `【msg-agent】任务完成通知：${String(message).replace(/\s+/g, ' ').slice(0, 20)}`;
-    execFile(JDMAIL, ['--json', 'send', '--to', to, '--subject', subject, '--body', body, '--confirm'],
-      { timeout: 60000, env: process.env }, (err) => {
-        if (!err) console.log(`📧 锁屏中,已推邮件通知结果到 ${to}`);
-      });
+    const result = await jdmail.send({ to, subject, body });
+    if (result && result.ok !== false) console.log(`📧 锁屏中,已推邮件通知结果到 ${to}`);
   } catch (e) { console.log('[mail-notify] 推送失败:', e.message); }
 }
 
@@ -733,29 +725,13 @@ ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
 // 邮件(jdmail)登录态查询 + 一键重新登录(jdmail 的 OWA cookie 约一天过期)
 ipcMain.handle('mail:status', async () => {
   try {
-    const os = require('os');
-    const { execFile } = require('child_process');
-    const JDMAIL = path.join(os.homedir(), '.local', 'bin', 'jdmail');
-    return await new Promise((resolve) => {
-      execFile(JDMAIL, ['--json', 'doctor'], { timeout: 30000, env: process.env }, (err, stdout) => {
-        try { const d = JSON.parse(String(stdout || '').trim()); resolve({ ready: !!(d && d.ready), error: d && d.error }); }
-        catch (e) { resolve({ ready: false, error: 'jdmail 未安装或异常' }); }
-      });
-    });
+    const result = await jdmail.doctor(30000);
+    return { ready: !!(result && result.ready), error: result && result.error };
   } catch (e) { return { ready: false, error: e.message }; }
 });
 ipcMain.handle('mail:relogin', async () => {
   try {
-    const os = require('os');
-    const { execFile } = require('child_process');
-    const JDMAIL = path.join(os.homedir(), '.local', 'bin', 'jdmail');
-    return await new Promise((resolve) => {
-      // jdmail login 会打开浏览器提取 Chrome 登录态,交互式,给足超时
-      execFile(JDMAIL, ['--json', 'login', '-y'], { timeout: 120000, env: process.env }, (err, stdout) => {
-        try { const d = JSON.parse(String(stdout || '').trim()); resolve({ ok: !!(d && (d.ok || d.ready)), user: d && d.user, error: d && d.error }); }
-        catch (e) { resolve({ ok: false, error: (err && err.message) || '登录失败' }); }
-      });
-    });
+    return await jdmail.login(120000);
   } catch (e) { return { ok: false, error: e.message }; }
 });
 ipcMain.handle('conv:setModel', (e, id, model) => {
@@ -1066,8 +1042,7 @@ app.whenReady().then(() => {
             try { require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,正在打开 mail.jd.com 自动重登…' }); } catch (e) {}
             // 只调一次 jdmail login(它会打开/激活浏览器,脚本自动登录);之后靠 doctor 轮询等恢复,绝不反复 login。
             try {
-              const os = require('os'); const { execFile } = require('child_process');
-              execFile(path.join(os.homedir(), '.local', 'bin', 'jdmail'), ['--json', 'login', '-y'], { timeout: 120000, env: process.env }, () => {});
+              jdmail.login();
               console.log('📧 掉线,已触发 jdmail login(打开网页等待自动登录)');
             } catch (e) {}
           } else {
