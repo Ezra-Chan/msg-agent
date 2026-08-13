@@ -5,7 +5,9 @@ private let windowWidth: CGFloat = 420
 private let windowHeight: CGFloat = 82
 private let islandInset: CGFloat = 14
 private let islandTop: CGFloat = 0
-private let islandHeight: CGFloat = 52
+private let islandHeight: CGFloat = 60
+private let islandTopRadius: CGFloat = 8
+private let islandBottomRadius: CGFloat = 26
 
 private struct StatusPayload: Decodable {
     let visible: Bool?
@@ -47,16 +49,7 @@ private final class IslandView: NSView {
 
         NSColor.black.setFill()
         connectorPath().fill()
-        NSBezierPath(
-            roundedRect: NSRect(
-                x: islandInset,
-                y: islandTop,
-                width: bounds.width - islandInset * 2,
-                height: islandHeight
-            ),
-            xRadius: islandHeight / 2,
-            yRadius: islandHeight / 2
-        ).fill()
+        islandPath().fill()
 
         drawDot()
         drawText()
@@ -87,6 +80,46 @@ private final class IslandView: NSView {
             to: NSPoint(x: left, y: bottom - radius),
             controlPoint1: NSPoint(x: left + radius / 2, y: bottom),
             controlPoint2: NSPoint(x: left, y: bottom - radius / 2)
+        )
+        path.close()
+        return path
+    }
+
+    private func islandPath() -> NSBezierPath {
+        let rect = NSRect(
+            x: islandInset,
+            y: islandTop,
+            width: bounds.width - islandInset * 2,
+            height: islandHeight
+        )
+        let topControl = islandTopRadius * 0.55228475
+        let bottomControl = islandBottomRadius * 0.55228475
+        let path = NSBezierPath()
+
+        path.move(to: NSPoint(x: rect.minX + islandTopRadius, y: rect.minY))
+        path.line(to: NSPoint(x: rect.maxX - islandTopRadius, y: rect.minY))
+        path.curve(
+            to: NSPoint(x: rect.maxX, y: rect.minY + islandTopRadius),
+            controlPoint1: NSPoint(x: rect.maxX - islandTopRadius + topControl, y: rect.minY),
+            controlPoint2: NSPoint(x: rect.maxX, y: rect.minY + islandTopRadius - topControl)
+        )
+        path.line(to: NSPoint(x: rect.maxX, y: rect.maxY - islandBottomRadius))
+        path.curve(
+            to: NSPoint(x: rect.maxX - islandBottomRadius, y: rect.maxY),
+            controlPoint1: NSPoint(x: rect.maxX, y: rect.maxY - islandBottomRadius + bottomControl),
+            controlPoint2: NSPoint(x: rect.maxX - islandBottomRadius + bottomControl, y: rect.maxY)
+        )
+        path.line(to: NSPoint(x: rect.minX + islandBottomRadius, y: rect.maxY))
+        path.curve(
+            to: NSPoint(x: rect.minX, y: rect.maxY - islandBottomRadius),
+            controlPoint1: NSPoint(x: rect.minX + islandBottomRadius - bottomControl, y: rect.maxY),
+            controlPoint2: NSPoint(x: rect.minX, y: rect.maxY - islandBottomRadius + bottomControl)
+        )
+        path.line(to: NSPoint(x: rect.minX, y: rect.minY + islandTopRadius))
+        path.curve(
+            to: NSPoint(x: rect.minX + islandTopRadius, y: rect.minY),
+            controlPoint1: NSPoint(x: rect.minX, y: rect.minY + islandTopRadius - topControl),
+            controlPoint2: NSPoint(x: rect.minX + islandTopRadius - topControl, y: rect.minY)
         )
         path.close()
         return path
@@ -135,16 +168,21 @@ private final class IslandView: NSView {
             .paragraphStyle: detailParagraph
         ]
 
+        let notchWidth = min(max(notchSize.width, 160), 240)
+        let notchLeft = (bounds.width - notchWidth) / 2
+        let notchRight = notchLeft + notchWidth
+        let lowerRowY = min(max(notchSize.height + 2, 34), islandHeight - 18)
+
         NSString(string: payload.label ?? "执行中").draw(
-            in: NSRect(x: 51, y: 17, width: 72, height: 20),
+            in: NSRect(x: 51, y: 17, width: max(notchLeft - 59, 36), height: 20),
             withAttributes: labelAttributes
         )
         NSString(string: payload.message ?? "").draw(
-            in: NSRect(x: 121, y: 17, width: 145, height: 20),
+            in: NSRect(x: 30, y: lowerRowY, width: bounds.width - 60, height: 18),
             withAttributes: messageAttributes
         )
         NSString(string: payload.detail ?? "").draw(
-            in: NSRect(x: 260, y: 17.5, width: 126, height: 20),
+            in: NSRect(x: notchRight + 8, y: 17.5, width: max(378 - notchRight, 36), height: 20),
             withAttributes: detailAttributes
         )
     }
