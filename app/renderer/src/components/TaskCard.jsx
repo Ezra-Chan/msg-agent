@@ -90,6 +90,7 @@ const TODO_ICON = { completed: '✅', in_progress: '🔄', pending: '⬜' };
 export default function TaskCard({ live, msg, taskId }) {
   const setInputValue = useStore((s) => s.setInputValue);
   const actRef = useRef(null);
+  const [activityExpanded, setActivityExpanded] = useState(true);
   const [nowTick, setNowTick] = useState(0);   // 驱动实时耗时刷新
   // 结果来源：live 结束前无结果；持久化 msg 有 status/result
   const done = msg && msg.status && msg.status !== 'running';
@@ -111,7 +112,11 @@ export default function TaskCard({ live, msg, taskId }) {
   }, [live && live.startedAt]);
 
   // 新 activity 到达时自动滚到底(实时看最新)
-  useEffect(() => { const el = actRef.current; if (el) el.scrollTop = el.scrollHeight; }, [activity.length]);
+  useEffect(() => {
+    if (!activityExpanded) return;
+    const el = actRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [activity.length, activityExpanded]);
 
   // 实时统计(执行中显示在标题右侧)
   const liveElapsed = live && live.startedAt ? Date.now() - live.startedAt : 0;
@@ -153,15 +158,37 @@ export default function TaskCard({ live, msg, taskId }) {
 
       {activity.length ? (
         <div style={{ marginTop: 8, borderTop: '1px dashed var(--ant-color-border)', paddingTop: 6 }}>
-          <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', marginBottom: 4 }}>执行明细 · {activity.length} 步</div>
-          <div ref={actRef} style={{ maxHeight: 180, overflowY: 'auto', paddingRight: 4 }}>
-            {activity.map((a, i) => (
-              <div key={i} style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', padding: '2px 0', display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-                <span style={{ flex: '0 0 auto' }}>{a.kind === 'text' ? '💬' : '🔧'}</span>
-                <span style={{ wordBreak: 'break-word' }}>{a.label}</span>
-              </div>
-            ))}
-          </div>
+          <button
+            type="button"
+            aria-expanded={activityExpanded}
+            onClick={() => setActivityExpanded((expanded) => !expanded)}
+            style={{
+              alignItems: 'center',
+              background: 'transparent',
+              border: 0,
+              color: 'var(--ant-color-text-tertiary)',
+              cursor: 'pointer',
+              display: 'flex',
+              fontSize: 11,
+              justifyContent: 'space-between',
+              marginBottom: activityExpanded ? 4 : 0,
+              padding: 0,
+              width: '100%',
+            }}
+          >
+            <span><span aria-hidden="true">{activityExpanded ? '▾' : '▸'}</span> 执行明细 · {activity.length} 步</span>
+            <span>{activityExpanded ? '收起' : '展开'}</span>
+          </button>
+          {activityExpanded ? (
+            <div ref={actRef} style={{ maxHeight: 180, overflowY: 'auto', paddingRight: 4 }}>
+              {activity.map((a, i) => (
+                <div key={i} style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', padding: '2px 0', display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+                  <span style={{ flex: '0 0 auto' }}>{a.kind === 'text' ? '💬' : '🔧'}</span>
+                  <span style={{ wordBreak: 'break-word' }}>{a.label}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
