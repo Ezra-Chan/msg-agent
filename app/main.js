@@ -71,6 +71,7 @@ try {
   const pf = fs.existsSync(dataPath('projects.json')) ? dataPath('projects.json') : path.join(CODE_ROOT, 'projects.json');
   mem.migrateDevToMemory(pf);
   mem.removeLegacyDecisionPreferences();
+  mem.pruneTransientMemories();
 } catch (e) {}
 
 let mainWindow = null;
@@ -600,6 +601,27 @@ function syncInboxWatch() {
   else stopInboxWatch();
 }
 
+function scheduleMemoryBranchCleanup() {
+  const run = async () => {
+    try {
+      const projects = projectsStore.loadResolvedRegistry().projects || [];
+      const result = await require('../lib/memory').cleanupMergedRequirementBranches(projects);
+      if (result.removed.length || result.failed.length) {
+        audit('memory_branch_cleanup', {
+          removed: result.removed.map(({ projectId, branch }) => ({ projectId, branch })),
+          failed: result.failed.map(({ projectId, error }) => ({ projectId, error })),
+        });
+      }
+    } catch (error) {
+      audit('memory_branch_cleanup_error', { error: error.message });
+    }
+  };
+
+  setTimeout(run, 10000);
+  const timer = setInterval(run, 60 * 60 * 1000);
+  if (timer.unref) timer.unref();
+}
+
 // ---- IPC ----
 // 读 ~/.codex/config.toml 的 model 字段（单值，用户手改这里切 codex 模型）。
 // 读失败/不存在/没匹配到都返回 ''，不抛。UI 侧据此展示"跟随 Codex 配置（当前: X）"。
@@ -1034,6 +1056,7 @@ app.whenReady().then(() => {
     },
   });
   syncInboxWatch();
+  scheduleMemoryBranchCleanup();
   app.on('activate', () => { if (!mainWindow || mainWindow.isDestroyed()) createWindow(); });
   // 启动后延迟清理旧归档(保留天数/个数可在设置里配)，非阻塞
   setTimeout(() => {

@@ -4,7 +4,7 @@ import Foundation
 private let windowWidth: CGFloat = 420
 private let windowHeight: CGFloat = 82
 private let islandInset: CGFloat = 14
-private let islandTop: CGFloat = 24
+private let islandTop: CGFloat = 0
 private let islandHeight: CGFloat = 52
 
 private struct StatusPayload: Decodable {
@@ -108,7 +108,7 @@ private final class IslandView: NSView {
         }
 
         color.withAlphaComponent(alpha).setFill()
-        NSBezierPath(ovalIn: NSRect(x: 30, y: 45.5, width: 9, height: 9)).fill()
+        NSBezierPath(ovalIn: NSRect(x: 30, y: 21.5, width: 9, height: 9)).fill()
     }
 
     private func drawText() {
@@ -136,15 +136,15 @@ private final class IslandView: NSView {
         ]
 
         NSString(string: payload.label ?? "执行中").draw(
-            in: NSRect(x: 51, y: 41, width: 72, height: 20),
+            in: NSRect(x: 51, y: 17, width: 72, height: 20),
             withAttributes: labelAttributes
         )
         NSString(string: payload.message ?? "").draw(
-            in: NSRect(x: 121, y: 41, width: 145, height: 20),
+            in: NSRect(x: 121, y: 17, width: 145, height: 20),
             withAttributes: messageAttributes
         )
         NSString(string: payload.detail ?? "").draw(
-            in: NSRect(x: 260, y: 41.5, width: 126, height: 20),
+            in: NSRect(x: 260, y: 17.5, width: 126, height: 20),
             withAttributes: detailAttributes
         )
     }
