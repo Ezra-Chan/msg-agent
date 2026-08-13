@@ -205,11 +205,7 @@ function createNotchController({ openMainWindow }) {
     if (!channel.startsWith('task:') || !payload.id) return;
 
     if (channel === 'task:start') {
-      for (const [id, previous] of sessions) {
-        if (previous.convId !== payload.convId) continue;
-        clearRemovalTimer(id);
-        sessions.delete(id);
-      }
+      clearFinishedSessions();
       clearRemovalTimer(payload.id);
       sessions.set(payload.id, {
         id: payload.id,
