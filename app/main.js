@@ -280,7 +280,17 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments });
 
   const ac = new AbortController();
-  const control = { abortController: ac, convId, msgId: agentMsg.id, steer: null, steerChain: Promise.resolve() };
+  const control = {
+    abortController: ac,
+    convId,
+    msgId: agentMsg.id,
+    source,
+    message,
+    attachments,
+    startedAt: Date.now(),
+    steer: null,
+    steerChain: Promise.resolve(),
+  };
   running.set(id, control);
 
   // === 编排模式：拆子任务 → 挂 plan → 等用户确认(不立即派工) ===
@@ -982,6 +992,23 @@ ipcMain.handle('msg:abort', (e, taskId) => {
 });
 
 // 编排执行：用户在 plan 确认后点「开始执行」，或某子任务 needs_input 处理后续跑。
+ipcMain.handle('task:listRunning', () => Array.from(running, ([id, control]) => {
+  const conv = store.getConversation(control.convId);
+  const msg = conv && conv.messages.find((item) => item.id === control.msgId);
+  return {
+    id,
+    convId: control.convId,
+    msgId: control.msgId,
+    source: control.source,
+    message: control.message,
+    attachments: control.attachments || [],
+    events: (msg && msg.stages) || [],
+    liveText: (msg && (msg.liveText || msg.text)) || '',
+    orchestration: (msg && msg.orchestration) || null,
+    startedAt: control.startedAt,
+  };
+}));
+
 ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resumeFrom) => {
   const conv = store.getConversation(convId);
   if (!conv) return { ok: false, error: '会话不存在' };
@@ -994,7 +1021,15 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
 
   const taskId = `orch-${msgId}`;
   const ac = new AbortController();
-  running.set(taskId, { abortController: ac, convId, msgId, steer: null, steerChain: Promise.resolve() });
+  running.set(taskId, {
+    abortController: ac,
+    convId,
+    msgId,
+    source: 'orchestration',
+    startedAt: Date.now(),
+    steer: null,
+    steerChain: Promise.resolve(),
+  });
   const startFrom = Number.isInteger(resumeFrom) ? resumeFrom : (orch.resumeFrom || 0);
   store.patchOrchestration(convId, msgId, { status: 'running', resumeFrom: startFrom });
   send('task:start', { id: taskId, convId, msgId });

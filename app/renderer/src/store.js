@@ -224,7 +224,17 @@ export const useStore = create((set, get) => ({
     useStore.getState().pump(convId);
   },
 
-  startLive: (id, snap) => set((s) => ({ liveProgress: { ...s.liveProgress, [id]: { ...snap, events: [], liveText: '', startedAt: Date.now() } } })),
+  startLive: (id, snap) => set((s) => ({
+    liveProgress: {
+      ...s.liveProgress,
+      [id]: {
+        ...snap,
+        events: snap.events || [],
+        liveText: snap.liveText || '',
+        startedAt: snap.startedAt || Date.now(),
+      },
+    },
+  })),
   pushLiveEvent: (id, stage, detail) => set((s) => {
     const lp = s.liveProgress[id];
     if (!lp) return {};

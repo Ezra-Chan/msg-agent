@@ -5,6 +5,7 @@ import { speakTask } from './voice.js';
 // preload 用 ipcRenderer.on 订阅且未暴露解绑，重复调用会叠加监听。
 // 用模块级 flag 保证整个应用生命周期只订阅一次(StrictMode 双挂载也安全)。
 let subscribed = false;
+const finishedTaskIds = new Set();
 
 // 订阅主进程推来的任务事件，驱动实时进度 + 收件箱刷新 + 上下文占用。
 export function useTaskEvents() {
@@ -14,6 +15,7 @@ export function useTaskEvents() {
     const s = () => useStore.getState();
 
     window.agent.onTaskStart((d) => {
+      finishedTaskIds.delete(d.id);
       s().clearPending(d.convId);   // task:start 已到，解除竞态守卫
       s().setConvRunning(d.convId, d.id);
       s().startLive(d.id, { convId: d.convId, msgId: d.msgId, source: d.source, message: d.message, attachments: d.attachments || [] });
@@ -26,6 +28,7 @@ export function useTaskEvents() {
     });
 
     window.agent.onTaskDone((d) => {
+      finishedTaskIds.add(d.id);
       s().setConvRunning(d.convId, null);
       s().endLive(d.id);
       s().pump(d.convId);   // 串行:当前任务结束(含 aborted)→自动发队列里的下一个
@@ -35,5 +38,24 @@ export function useTaskEvents() {
       const cfg = s().cfg;
       if (cfg && cfg.voice) speakTask(d, cfg.voice);
     });
+    if (window.agent.listRunningTasks) {
+      window.agent.listRunningTasks().then((tasks) => {
+        for (const task of tasks || []) {
+          if (finishedTaskIds.has(task.id)) continue;
+          s().setConvRunning(task.convId, task.id);
+          s().startLive(task.id, {
+            convId: task.convId,
+            msgId: task.msgId,
+            source: task.source,
+            message: task.message,
+            attachments: task.attachments || [],
+            events: task.events || [],
+            liveText: task.liveText || '',
+            orchestration: task.orchestration || null,
+            startedAt: task.startedAt,
+          });
+        }
+      }).catch(() => {});
+    }
   }, []);
 }
