@@ -57,6 +57,7 @@ const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig } = require('./config');
 const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
+const { buildConversationContext } = require('../lib/conversation-context');
 const projectsStore = require('../lib/projects-store');
 const jdmail = require('../lib/adapters/jdmail');
 const updater = require('../lib/updater');
@@ -210,6 +211,9 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   convId = conv.id;
 
   const isSelfDev = !!conv.selfDev;
+  const previousMessages = Array.isArray(conv.messages) ? conv.messages : [];
+  const lastAgent = [...previousMessages].reverse().find((m) => m.role === 'agent');
+  const answeringQuestion = !!(lastAgent && lastAgent.status === 'needs_input');
   let directDispatch = null;
 
   // 元条目(开发 agent 自身)：跳过路由，直连 msg-agent，默认可写
@@ -241,9 +245,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     if (lastProject) {
       const { loadProjects, matchOtherProject } = require('../lib/router');
       // 上一轮是 needs_input(在问用户) → 本条是"回答",一律续接当前项目,不重新路由(回答里常含别项目名的描述,会误判)
-      const lastAgent = [...(conv.messages || [])].reverse().find((m) => m.role === 'agent');
-      const answeringQuestion = lastAgent && lastAgent.status === 'needs_input';
-    const hitOther = (answeringQuestion || !routedProject) ? null : matchOtherProject(message, lastProject);
+      const hitOther = (answeringQuestion || !routedProject) ? null : matchOtherProject(message, lastProject);
       if (!hitOther) {
         const project = loadProjects().find((p) => p.id === lastProject) || null;
         if (project) {
@@ -339,6 +341,10 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     source,
     attachments,
     signal: ac.signal,
+    conversationContext: (isSelfDev || answeringQuestion || followProjectId)
+      ? buildConversationContext(previousMessages)
+      : '',
+    forceConversationContext: answeringQuestion,
     allowMerge,
     ...(allowMerge && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
     ...(isSelfDev ? {
