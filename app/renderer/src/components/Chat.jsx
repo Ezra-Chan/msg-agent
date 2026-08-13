@@ -122,6 +122,10 @@ export default function Chat() {
   const currentModelLabel = effEngineSel === 'codex' && !curModelSel && codexCurrentModel
     ? codexCurrentModel
     : modelLabel(effEngineSel, curModelSel);
+  // 引擎/模型按钮角标：codex 统一显示 X；claude 选了具体模型显示首字母(Opus→O/Sonnet→S/Haiku→H)；未选具体模型则用机器人图标
+  const engineModelBadge = effEngineSel === 'codex'
+    ? 'X'
+    : (curModelSel ? curModelSel.charAt(0).toUpperCase() : null);
 
   const messages = (conv && conv.messages) || [];
   const quickMessages = Array.isArray(cfg?.quickMessages) ? cfg.quickMessages.filter(Boolean) : [];
@@ -429,14 +433,13 @@ export default function Chat() {
             <Button
               type={curEngineSel || curModelSel ? 'primary' : 'default'}
               ghost={!!(curEngineSel || curModelSel)}
-              icon={<RobotOutlined />}
-              style={{ height: 32, maxWidth: 176, padding: '0 8px', flex: '0 0 auto' }}
+              icon={engineModelBadge
+                ? <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1 }}>{engineModelBadge}</span>
+                : <RobotOutlined />}
+              style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
               title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}（点击切换）`}
-            >
-              <span style={{ display: 'inline-block', maxWidth: 132, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>
-                {currentEngineLabel} · {currentModelLabel}
-              </span>
-            </Button>
+              aria-label={`切换引擎和模型，当前为${currentEngineLabel}，${currentModelLabel}`}
+            />
           </Cascader>
           <Button icon={<PaperClipOutlined />} title="添加附件（支持任意格式）" onClick={pickFiles} />
           <MicButton />
