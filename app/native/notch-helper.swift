@@ -1,13 +1,13 @@
 import AppKit
 import Foundation
 
-private let windowWidth: CGFloat = 420
+private let windowWidth: CGFloat = 512
 private let windowHeight: CGFloat = 82
 private let islandInset: CGFloat = 14
 private let islandTop: CGFloat = 0
 private let islandHeight: CGFloat = 60
 private let islandTopRadius: CGFloat = 8
-private let islandBottomRadius: CGFloat = 26
+private let islandBottomRadius: CGFloat = 16
 
 private struct StatusPayload: Decodable {
     let visible: Bool?
@@ -182,7 +182,7 @@ private final class IslandView: NSView {
             withAttributes: messageAttributes
         )
         NSString(string: payload.detail ?? "").draw(
-            in: NSRect(x: notchRight + 8, y: 17.5, width: max(378 - notchRight, 36), height: 20),
+      in: NSRect(x: notchRight + 8, y: 17.5, width: max(bounds.width - notchRight - 42, 36), height: 20),
             withAttributes: detailAttributes
         )
     }

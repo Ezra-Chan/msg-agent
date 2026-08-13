@@ -6,7 +6,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 
 const COMPLETED_VISIBLE_MS = 6000;
-const WINDOW_WIDTH = 420;
+const WINDOW_WIDTH = 512;
 const WINDOW_HEIGHT = 82;
 const STICKY_STATUSES = new Set(['needs_input', 'awaiting_orchestration', 'low_confidence']);
 const STATUS_META = {
