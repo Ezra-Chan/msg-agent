@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented } from 'antd';
+import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Cascader } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
@@ -7,6 +7,9 @@ import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { ENGINE_MODELS, ENGINE_LABEL, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
+
+const DEFAULT_ENGINE_OPTION = '__default_engine__';
+const DEFAULT_MODEL_OPTION = '__default_model__';
 
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 
@@ -101,6 +104,24 @@ export default function Chat() {
   const curModelSel = (currentConvId ? conv?.model : pendingModel) ?? '';
   // 实际生效引擎(用于取模型下拉列表和算模型标签)：选了就用选的，没选则全局默认。
   const effEngineSel = normalizeEngine(curEngineSel || cfg?.defaultEngine || 'claude');
+  const engineModelValue = [curEngineSel || DEFAULT_ENGINE_OPTION, curModelSel || DEFAULT_MODEL_OPTION];
+  const engineModelOptions = [
+    { value: DEFAULT_ENGINE_OPTION, label: '跟随默认', engine: normalizeEngine(cfg?.defaultEngine || 'claude') },
+    { value: 'claude', label: ENGINE_LABEL.claude, engine: 'claude' },
+    { value: 'codex', label: ENGINE_LABEL.codex, engine: 'codex' },
+  ].map(({ engine, ...option }) => ({
+    ...option,
+    children: (ENGINE_MODELS[engine] || []).map((model) => ({
+      value: model.value || DEFAULT_MODEL_OPTION,
+      label: model.value === '' && engine === 'codex' && codexCurrentModel
+        ? `${model.label}（当前: ${codexCurrentModel}）`
+        : model.label,
+    })),
+  }));
+  const currentEngineLabel = ENGINE_LABEL[curEngineSel] || '跟随默认';
+  const currentModelLabel = effEngineSel === 'codex' && !curModelSel && codexCurrentModel
+    ? codexCurrentModel
+    : modelLabel(effEngineSel, curModelSel);
 
   const messages = (conv && conv.messages) || [];
   const quickMessages = Array.isArray(cfg?.quickMessages) ? cfg.quickMessages.filter(Boolean) : [];
@@ -380,70 +401,43 @@ export default function Chat() {
           ) : (
             <ContextRing />
           )}
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              selectable: true,
-              selectedKeys: [curEngineSel],
-              items: [
-                { key: '', label: '跟随默认' },
-                { type: 'divider' },
-                { key: 'claude', label: 'Claude' },
-                { key: 'codex', label: 'Codex' },
-              ],
-              onClick: async ({ key }) => {
-                const effEngine = normalizeEngine(key || cfg?.defaultEngine || 'claude');
-                if (!currentConvId) {
-                  // 空会话：暂存，发消息建会话后应用。引擎变了，暂存的模型若在新引擎不可用则一并归一化。
-                  setPendingEngine(key || '');
-                  if (pendingModel !== undefined) {
-                    const nextModel = modelForEngine(effEngine, pendingModel);
-                    if (nextModel !== pendingModel) setPendingModel(nextModel);
-                  }
-                  return;
-                }
-                await window.agent.setConvEngine(currentConvId, key || null);
-                // 引擎联动模型：会话若已显式选过模型、但在新引擎不可用，则重置为新引擎默认模型。
-                if (conv?.model) {
-                  const nextModel = modelForEngine(effEngine, conv.model);
-                  if (nextModel !== conv.model) await window.agent.setConvModel(currentConvId, nextModel || null);
-                }
-                await useStore.getState().reloadCurrent();
-              },
+          <Cascader
+            value={engineModelValue}
+            options={engineModelOptions}
+            allowClear={false}
+            expandTrigger="hover"
+            showSearch={false}
+            onChange={async (value) => {
+              if (!Array.isArray(value) || value.length < 2) return;
+              const [engineOption, modelOption] = value;
+              const nextEngine = engineOption === DEFAULT_ENGINE_OPTION ? '' : String(engineOption);
+              const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
+              const requestedModel = modelOption === DEFAULT_MODEL_OPTION ? '' : String(modelOption);
+              const nextModel = modelForEngine(effectiveEngine, requestedModel);
+
+              if (!currentConvId) {
+                setPendingEngine(nextEngine);
+                setPendingModel(nextModel);
+                return;
+              }
+
+              await window.agent.setConvEngine(currentConvId, nextEngine || null);
+              await window.agent.setConvModel(currentConvId, nextModel || null);
+              await useStore.getState().reloadCurrent();
             }}
           >
             <Button
-              type={curEngineSel ? 'primary' : 'default'}
-              ghost={!!curEngineSel}
-              style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
-              title={`引擎：${ENGINE_LABEL[curEngineSel] || '跟随默认'}（点击切换）`}
-            >{curEngineSel ? (curEngineSel === 'codex' ? 'X' : 'C') : '引'}</Button>
-          </Dropdown>
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              selectable: true,
-              selectedKeys: [curModelSel],
-              items: (ENGINE_MODELS[effEngineSel] || []).map((m) => ({
-                key: m.value,
-                label: (m.value === '' && effEngineSel === 'codex' && codexCurrentModel)
-                  ? `${m.label}（当前: ${codexCurrentModel}）` : m.label,
-              })),
-              onClick: async ({ key }) => {
-                if (!currentConvId) { setPendingModel(key || ''); return; }
-                await window.agent.setConvModel(currentConvId, key || null);
-                await useStore.getState().reloadCurrent();
-              },
-            }}
-          >
-            <Button
-              type={curModelSel ? 'primary' : 'default'}
-              ghost={!!curModelSel}
-              icon={curModelSel ? null : <RobotOutlined />}
-              style={{ minWidth: 32, height: 32, padding: '0 6px', flex: '0 0 auto' }}
-              title={`模型：${effEngineSel === 'codex' && !curModelSel && codexCurrentModel ? `跟随 Codex 配置（当前: ${codexCurrentModel}）` : modelLabel(effEngineSel, curModelSel)}（点击切换）`}
-            >{curModelSel ? modelLabel(effEngineSel, curModelSel) : ''}</Button>
-          </Dropdown>
+              type={curEngineSel || curModelSel ? 'primary' : 'default'}
+              ghost={!!(curEngineSel || curModelSel)}
+              icon={<RobotOutlined />}
+              style={{ height: 32, maxWidth: 176, padding: '0 8px', flex: '0 0 auto' }}
+              title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}（点击切换）`}
+            >
+              <span style={{ display: 'inline-block', maxWidth: 132, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>
+                {currentEngineLabel} · {currentModelLabel}
+              </span>
+            </Button>
+          </Cascader>
           <Button icon={<PaperClipOutlined />} title="添加附件（支持任意格式）" onClick={pickFiles} />
           <MicButton />
           {!conv?.selfDev ? (
