@@ -1,13 +1,14 @@
 'use strict';
 
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { existsSync } = require('fs');
+const { spawn } = require('child_process');
 const path = require('path');
-const { BrowserWindow, ipcMain, screen } = require('electron');
 
 const COMPLETED_VISIBLE_MS = 6000;
 const WINDOW_WIDTH = 420;
 const WINDOW_HEIGHT = 82;
 const STICKY_STATUSES = new Set(['needs_input', 'awaiting_orchestration', 'low_confidence']);
-
 const STATUS_META = {
   executed: { tone: 'success', label: '已完成' },
   chat: { tone: 'success', label: '已回复' },
@@ -52,6 +53,8 @@ function createNotchController({ openMainWindow }) {
   const removalTimers = new Map();
   let currentPayload = null;
   let notchWindow = null;
+  let nativeHelper = null;
+  let isQuitting = false;
 
   function targetDisplay() {
     return screen.getAllDisplays().find((display) => display.internal) || screen.getPrimaryDisplay();
@@ -64,10 +67,111 @@ function createNotchController({ openMainWindow }) {
     notchWindow.setBounds({ x, y: display.bounds.y, width: WINDOW_WIDTH, height: WINDOW_HEIGHT });
   }
 
+  function clearFinishedSessions() {
+    for (const [id, session] of sessions) {
+      if (session.running) continue;
+      clearRemovalTimer(id);
+      sessions.delete(id);
+    }
+  }
+
+  function handleOpen() {
+    openMainWindow();
+    clearFinishedSessions();
+    render();
+  }
+
+  function helperPath() {
+    if (app.isPackaged) return path.join(process.resourcesPath, 'notch-helper');
+    return path.join(__dirname, 'native', 'bin', 'notch-helper');
+  }
+
+  function createNativeHelper() {
+    const executable = helperPath();
+    if (!existsSync(executable)) return false;
+
+    const child = spawn(executable, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+    let output = '';
+    nativeHelper = child;
+
+    child.stdout.setEncoding('utf8');
+    child.stdin.on('error', () => {});
+    child.stdout.on('data', (chunk) => {
+      output += chunk;
+      let newlineIndex = output.indexOf('\n');
+      while (newlineIndex >= 0) {
+        const line = output.slice(0, newlineIndex);
+        output = output.slice(newlineIndex + 1);
+        try {
+          const event = JSON.parse(line);
+          if (event.event === 'open') handleOpen();
+        } catch (_) {}
+        newlineIndex = output.indexOf('\n');
+      }
+    });
+    child.once('error', () => {
+      if (nativeHelper === child) nativeHelper = null;
+      if (!isQuitting) activateFallback();
+    });
+    child.once('exit', () => {
+      if (nativeHelper === child) nativeHelper = null;
+      if (!isQuitting) activateFallback();
+    });
+    return true;
+  }
+
+  function createFallbackWindow() {
+    if (notchWindow && !notchWindow.isDestroyed()) return;
+    notchWindow = new BrowserWindow({
+      width: WINDOW_WIDTH,
+      height: WINDOW_HEIGHT,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      show: false,
+      skipTaskbar: true,
+      focusable: false,
+      hasShadow: false,
+      roundedCorners: false,
+      webPreferences: {
+        preload: path.join(__dirname, 'notch-preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    notchWindow.setAlwaysOnTop(true, 'main-menu', 3);
+    notchWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    notchWindow.loadFile(path.join(__dirname, 'notch.html'));
+    notchWindow.webContents.on('did-finish-load', () => {
+      if (currentPayload) notchWindow.webContents.send('notch:status', currentPayload);
+    });
+    positionWindow();
+  }
+
+  function activateFallback() {
+    if (nativeHelper || isQuitting) return;
+    createFallbackWindow();
+    if (currentPayload) sendPayload(currentPayload);
+  }
+
   function sendPayload(payload) {
     currentPayload = payload;
+    if (nativeHelper && nativeHelper.stdin.writable) {
+      nativeHelper.stdin.write(`${JSON.stringify({ command: 'status', payload })}\n`);
+      return;
+    }
     if (!notchWindow || notchWindow.isDestroyed() || notchWindow.webContents.isLoading()) return;
     notchWindow.webContents.send('notch:status', payload);
+    if (!payload.visible) {
+      notchWindow.hide();
+      return;
+    }
+    positionWindow();
+    if (!notchWindow.isVisible()) notchWindow.showInactive();
   }
 
   function render() {
@@ -78,21 +182,17 @@ function createNotchController({ openMainWindow }) {
 
     if (!selected) {
       sendPayload({ visible: false });
-      if (notchWindow && !notchWindow.isDestroyed()) notchWindow.hide();
       return;
     }
 
-    const payload = {
+    sendPayload({
       visible: true,
       tone: selected.tone,
       label: active.length > 1 ? `${active.length} 个会话执行中` : selected.label,
       message: selected.message,
       detail: selected.detail,
       activeCount: active.length,
-    };
-    sendPayload(payload);
-    positionWindow();
-    if (!notchWindow.isVisible()) notchWindow.showInactive();
+    });
   }
 
   function clearRemovalTimer(id) {
@@ -154,47 +254,17 @@ function createNotchController({ openMainWindow }) {
     }
   }
 
-  notchWindow = new BrowserWindow({
-    width: WINDOW_WIDTH,
-    height: WINDOW_HEIGHT,
-    frame: false,
-    transparent: true,
-    resizable: false,
-    movable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    show: false,
-    skipTaskbar: true,
-    focusable: false,
-    hasShadow: false,
-    webPreferences: {
-      preload: path.join(__dirname, 'notch-preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  });
-  notchWindow.setAlwaysOnTop(true, 'screen-saver', 1);
-  notchWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  notchWindow.loadFile(path.join(__dirname, 'notch.html'));
-  notchWindow.webContents.on('did-finish-load', () => {
-    if (currentPayload) notchWindow.webContents.send('notch:status', currentPayload);
-  });
-  positionWindow();
-
+  ipcMain.on('notch:open', handleOpen);
   const reposition = () => positionWindow();
   screen.on('display-added', reposition);
   screen.on('display-removed', reposition);
   screen.on('display-metrics-changed', reposition);
-  ipcMain.on('notch:open', () => {
-    openMainWindow();
-    for (const [id, session] of sessions) {
-      if (session.running) continue;
-      clearRemovalTimer(id);
-      sessions.delete(id);
-    }
-    render();
+  app.once('before-quit', () => {
+    isQuitting = true;
+    if (nativeHelper) nativeHelper.kill();
   });
+
+  if (!createNativeHelper()) createFallbackWindow();
 
   return { handleTaskEvent };
 }
