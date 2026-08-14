@@ -813,8 +813,8 @@ textarea {
 .task-cockpit {
   --cockpit-accent: var(--ant-color-primary);
   position: relative;
-  width: min(880px, 100%);
-  margin: 12px auto;
+  width: 100%;
+  margin: 12px 0;
   overflow: hidden;
   color: var(--ant-color-text);
   background:
@@ -917,10 +917,9 @@ textarea {
 }
 
 .task-cockpit__overview {
-  display: grid;
-  grid-template-columns: minmax(190px, 1fr) auto;
-  gap: 24px;
+  display: flex;
   align-items: center;
+  justify-content: flex-end;
   padding: 13px 20px;
   background: color-mix(in srgb, var(--ant-color-fill-quaternary) 65%, transparent);
   border-block: 1px solid var(--ant-color-border-secondary);
@@ -986,13 +985,12 @@ textarea {
 .task-cockpit__stages {
   display: flex;
   padding: 18px 20px 16px;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  overflow: hidden;
 }
 
 .task-stage {
   display: flex;
-  flex: 1 0 128px;
+  flex: 1 1 0;
   flex-direction: column;
   min-width: 0;
 }
@@ -1067,14 +1065,14 @@ textarea {
 .task-stage--active .task-stage__label { color: var(--ant-color-text); }
 
 .task-stage__sub {
-  display: -webkit-box;
+  display: block;
   margin-top: 2px;
   overflow: hidden;
   color: var(--ant-color-text-tertiary);
   font-size: 10px;
   line-height: 1.35;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .task-cockpit__warning {
@@ -1088,6 +1086,40 @@ textarea {
   background: var(--ant-color-warning-bg);
   border: 1px solid var(--ant-color-warning-border);
   border-radius: 9px;
+}
+
+.task-cockpit__conversation {
+  margin: 12px 20px 0;
+  overflow: hidden;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 10px;
+  background: var(--ant-color-bg-container);
+}
+
+.task-cockpit__conversation-title {
+  padding: 10px 12px;
+  color: var(--ant-color-text);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.task-cockpit__conversation-body {
+  max-height: 220px;
+  padding: 10px 12px;
+  overflow-y: auto;
+  color: var(--ant-color-text-secondary);
+  font-size: 11px;
+  line-height: 1.6;
+  scrollbar-width: thin;
+}
+
+.task-cockpit__conversation-body > :first-child {
+  margin-top: 0;
+}
+
+.task-cockpit__conversation-body > :last-child {
+  margin-bottom: 0;
 }
 
 .task-cockpit__workspace {
@@ -1205,7 +1237,7 @@ textarea {
   display: grid;
   grid-template-columns: 23px minmax(0, 1fr);
   gap: 8px;
-  align-items: start;
+  align-items: center;
   padding: 6px;
   border-radius: 7px;
 }

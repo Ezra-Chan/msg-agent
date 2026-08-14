@@ -9,7 +9,6 @@ import {
   ExclamationCircleOutlined,
   LoadingOutlined,
   RightOutlined,
-  TeamOutlined,
 } from '@ant-design/icons';
 import { mdInline, mdBlock } from '../utils/markdown.js';
 import { fmtDuration, fmtTokens } from '../utils/format.js';
@@ -450,6 +449,7 @@ function stageIcon(state) {
 function TaskCard({ live, msg, taskId }) {
   const setInputValue = useStore((s) => s.setInputValue);
   const activityRef = useRef(null);
+  const conversationRef = useRef(null);
   const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
   const [nowTick, setNowTick] = useState(Date.now());
   const done = Boolean(msg && msg.status && msg.status !== 'running');
@@ -473,37 +473,28 @@ function TaskCard({ live, msg, taskId }) {
     activityRef.current.scrollTop = activityRef.current.scrollHeight;
   }, [activity.length, activityExpanded]);
 
+  useEffect(() => {
+    if (!conversationRef.current) return;
+    conversationRef.current.scrollTop = conversationRef.current.scrollHeight;
+  }, [live && live.liveText]);
+
   const elapsed = live && live.startedAt
     ? Math.max(0, nowTick - live.startedAt)
     : (msg && msg.durationMs) || 0;
   const tokens = liveTokens || (msg && msg.tokensUsed) || 0;
-  const todoDone = todos ? todos.done : 0;
-  const todoTotal = todos ? todos.items.length : 0;
-  const workerDone = workers.filter((worker) => worker.status === 'done').length;
-  const workerTotal = workers.length;
-  const stageDone = visibleStages.filter((stage) => stage.state === 'done').length;
-  const stageTotal = visibleStages.length;
-  const progressBase = todoTotal
-    ? Math.round((todoDone / todoTotal) * 100)
-    : workerTotal
-      ? Math.round((workerDone / workerTotal) * 100)
-      : stageTotal
-        ? Math.round((stageDone / stageTotal) * 100)
-        : (done ? 100 : 0);
-  const progress = live ? Math.min(progressBase, 96) : (done && !ERROR_STATUSES.has(msg && msg.status) ? 100 : progressBase);
   const activeStage = [...visibleStages].reverse().find((stage) => stage.state === 'active')
     || visibleStages[visibleStages.length - 1];
   const decision = (msg && msg.decision) || (live && live.decision) || {};
-  const taskLabel = decision.projectId || (decision.scaffold ? '新建应用' : '智能任务');
-  const cockpitTitle = done && decision.taskDescription
-    ? decision.taskDescription
+  const taskLabel = decision.projectId || (decision.scaffold ? '新建应用' : '');
+  const taskDescription = decision.taskDescription || (live && live.message);
+  const cockpitTitle = taskDescription
+    ? taskDescription
     : activeStage
       ? activeStage.label
       : (STATUS_LABEL[msg && msg.status] || '任务处理结果');
-  const cockpitSubtitle = done && activeStage
-    ? activeStage.label
-    : activeStage && activeStage.sub;
+  const cockpitSubtitle = activeStage && activeStage.sub;
   const hasExecutionPanel = Boolean(todos || orch);
+  const liveConversation = live && live.liveText ? stripMarkers(live.liveText) : '';
 
   return (
     <section className={`task-cockpit task-cockpit--${statusMeta.tone}`}>
@@ -513,10 +504,6 @@ function TaskCard({ live, msg, taskId }) {
             {statusMeta.icon}
           </span>
           <div className="task-cockpit__title-wrap">
-            <div className="task-cockpit__eyebrow">
-              <span>{live && live.source === 'inbox' ? '收件箱自动任务' : '任务驾驶舱'}</span>
-              <span className="task-cockpit__status-label">{statusMeta.label}</span>
-            </div>
             <div className="task-cockpit__title">
               {cockpitTitle}
             </div>
@@ -524,7 +511,7 @@ function TaskCard({ live, msg, taskId }) {
           </div>
         </div>
         <div className="task-cockpit__header-actions">
-          <Tag className="task-cockpit__project-tag">{taskLabel}</Tag>
+          {taskLabel ? <Tag className="task-cockpit__project-tag">{taskLabel}</Tag> : null}
           {live && taskId ? (
             <Tooltip title="停止此任务（或按 Esc）">
               <Button
@@ -541,15 +528,6 @@ function TaskCard({ live, msg, taskId }) {
       </header>
 
       <div className="task-cockpit__overview">
-        <div className="task-cockpit__progress-block">
-          <div className="task-cockpit__progress-copy">
-            <span>总体进度</span>
-            <strong>{progress}%</strong>
-          </div>
-          <div className="task-cockpit__progress-track" aria-label={`总体进度 ${progress}%`}>
-            <span style={{ width: `${progress}%` }} />
-          </div>
-        </div>
         <div className="task-cockpit__metrics">
           <div className="task-cockpit__metric">
             <ClockCircleOutlined />
@@ -560,11 +538,6 @@ function TaskCard({ live, msg, taskId }) {
             <CodeOutlined />
             <span>Token</span>
             <strong>{tokens ? fmtTokens(tokens) : '—'}</strong>
-          </div>
-          <div className="task-cockpit__metric">
-            <TeamOutlined />
-            <span>{workerTotal ? 'Worker' : '步骤'}</span>
-            <strong>{workerTotal ? `${workerDone}/${workerTotal}` : `${stageDone}/${stageTotal || 1}`}</strong>
           </div>
         </div>
       </div>
@@ -579,7 +552,7 @@ function TaskCard({ live, msg, taskId }) {
               </div>
               <div className="task-stage__content">
                 <span className="task-stage__label">{stage.label}</span>
-                {stage.sub ? <span className="task-stage__sub">{stage.sub}</span> : null}
+                {stage.sub ? <span className="task-stage__sub" title={stage.sub}>{stage.sub}</span> : null}
               </div>
             </div>
           ))}
@@ -590,6 +563,17 @@ function TaskCard({ live, msg, taskId }) {
         <div className="task-cockpit__warning">
           <ExclamationCircleOutlined />
           <span>{warn}</span>
+        </div>
+      ) : null}
+
+      {liveConversation ? (
+        <div className="task-cockpit__conversation">
+          <div className="task-cockpit__conversation-title">会话过程</div>
+          <div
+            ref={conversationRef}
+            className="task-cockpit__conversation-body markdown-body"
+            dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
+          />
         </div>
       ) : null}
 
@@ -675,7 +659,6 @@ function TaskCard({ live, msg, taskId }) {
       {done ? (
         <div className="task-cockpit__result">
           <div className="task-cockpit__result-title">
-            <span>RESULT</span>
             <strong>执行结果</strong>
           </div>
           <ResultBody msg={msg} setInputValue={setInputValue} />
