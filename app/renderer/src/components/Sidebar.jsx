@@ -56,15 +56,19 @@ export default function Sidebar() {
   ];
 
   return (
-    <Flex vertical style={{ height: '100%', padding: 12, boxSizing: 'border-box' }} gap={8}>
-      <Button type="primary" icon={<EditOutlined />} block onClick={backToInbox}>写新消息</Button>
+    <Flex className="sidebar-inner" vertical style={{ height: '100%', padding: 14, boxSizing: 'border-box' }} gap={10}>
+      <div className="sidebar-section-heading">
+        <span>工作收件箱</span>
+        <span className="sidebar-count">{convs.filter((conv) => !conv.selfDev).length}</span>
+      </div>
+      <Button className="new-message-button" type="primary" icon={<EditOutlined />} block onClick={backToInbox}>发起新任务</Button>
       <Input
-        size="small" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
+        className="conversation-search" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
         placeholder="搜索会话全文、项目" value={searchText}
         onChange={(e) => setSearchText(e.target.value)}
       />
       <Segmented className="inbox-filter" size="small" block value={statusFilter} onChange={setStatusFilter} options={filterOptions} />
-      <div style={{ flex: 1, overflow: 'auto', marginInline: -4 }}>
+      <div className="conversation-list-scroll" style={{ flex: 1, overflow: 'auto', marginInline: -4 }}>
         <ConvList />
       </div>
     </Flex>

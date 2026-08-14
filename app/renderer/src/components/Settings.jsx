@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tabs, Tag, App, Input, Tooltip } from 'antd';
-import { InfoCircleOutlined } from '@ant-design/icons';
+import { CloseOutlined, InfoCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
@@ -59,7 +59,7 @@ function SwitchRow({ label, info, risk, checked, onChange }) {
 }
 
 function GeneralSettings({ themeMode, onThemeChange }) {
-  const cfg = useStore((s) => s.cfg);
+  const cfg = useStore((s) => s.cfg) || {};
   const setCfg = useStore((s) => s.setCfg);
   const codexCurrentModel = useStore((s) => s.codexCurrentModel);
   const refreshCodexCurrentModel = useStore((s) => s.refreshCodexCurrentModel);
@@ -192,22 +192,24 @@ function GeneralSettings({ themeMode, onThemeChange }) {
           <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
             value={mail.mode || 'off'} onChange={(v) => patchMail({ mode: v })}
             options={[{ label: '关', value: 'off' }, { label: '常开', value: 'on' }, { label: '自动(锁屏时)', value: 'auto' }]} />
-          <Flex align="center" gap={8} style={{ marginBottom: 8 }}>
-            <span style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>邮箱登录</span>
-            {mailReady == null ? <Tag>检测中…</Tag> : mailReady ? <Tag color="green">✓ 已登录</Tag> : <Tag color="red">已掉线</Tag>}
-            <Button size="small" loading={relogining} onClick={reloginMail}>重新登录</Button>
-            <InfoTip text="jdmail 登录态约一天过期。掉线时会桌面通知,点「重新登录」从 Chrome 提取登录态(需先在 Chrome 登录 mail.jd.com)。" />
-          </Flex>
-          <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>发件人白名单(逗号分隔，只处理这些邮箱)</Text>
-          <Input size="small" placeholder="you@jd.com" style={{ marginTop: 4, marginBottom: 8 }}
-            defaultValue={(mail.whitelist || []).join(', ')}
-            onBlur={(e) => patchMail({ whitelist: e.target.value.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean) })} />
-          <Flex align="center" gap={8}>
-            <span style={{ fontSize: 13, flexShrink: 0 }}>口令</span>
-            <Input size="small" style={{ width: 120 }} defaultValue={mail.secret || '#agent'} onBlur={(e) => patchMail({ secret: e.target.value.trim() || '#agent' })} />
-            <span style={{ fontSize: 13, flexShrink: 0 }}>允许写</span>
-            <Switch size="small" checked={!!mail.allowWrite} onChange={(v) => patchMail({ allowWrite: v })} />
-          </Flex>
+          {(mail.mode || 'off') !== 'off' ? <>
+            <Flex align="center" gap={8} style={{ marginBottom: 8 }}>
+              <span style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>邮箱登录</span>
+              {mailReady == null ? <Tag>检测中…</Tag> : mailReady ? <Tag color="green">✓ 已登录</Tag> : <Tag color="red">已掉线</Tag>}
+              <Button size="small" loading={relogining} onClick={reloginMail}>重新登录</Button>
+              <InfoTip text="jdmail 登录态约一天过期。掉线时会桌面通知,点「重新登录」从 Chrome 提取登录态(需先在 Chrome 登录 mail.jd.com)。" />
+            </Flex>
+            <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>发件人白名单(逗号分隔，只处理这些邮箱)</Text>
+            <Input size="small" placeholder="you@jd.com" style={{ marginTop: 4, marginBottom: 8 }}
+              defaultValue={(mail.whitelist || []).join(', ')}
+              onBlur={(e) => patchMail({ whitelist: e.target.value.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean) })} />
+            <Flex align="center" gap={8}>
+              <span style={{ fontSize: 13, flexShrink: 0 }}>口令</span>
+              <Input size="small" style={{ width: 120 }} defaultValue={mail.secret || '#agent'} onBlur={(e) => patchMail({ secret: e.target.value.trim() || '#agent' })} />
+              <span style={{ fontSize: 13, flexShrink: 0 }}>允许写</span>
+              <Switch size="small" checked={!!mail.allowWrite} onChange={(v) => patchMail({ allowWrite: v })} />
+            </Flex>
+          </> : null}
         </Field>
       </Section>
 
@@ -217,34 +219,36 @@ function GeneralSettings({ themeMode, onThemeChange }) {
             <span style={{ fontSize: 13 }}>开启语音播报</span>
             <Switch checked={!!voice.enabled} onChange={(v) => patchVoice({ enabled: v })} />
           </Flex>
-          <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>播报范围</Text>
-          <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
-            value={voice.scope || 'result'} onChange={(v) => patchVoice({ scope: v })}
-            options={[{ label: '仅需拍板', value: 'needs' }, { label: '结果也念', value: 'result' }, { label: '全部', value: 'all' }]} />
-          <Flex align="center" gap={8} wrap style={{ marginBottom: 8 }}>
-            <span style={{ fontSize: 13, flexShrink: 0 }}>语速</span>
-            <InputNumber size="small" min={100} max={400} step={20} value={voice.rate ?? 200} onChange={(v) => v && patchVoice({ rate: v })} style={{ width: 76 }} />
-            <span style={{ fontSize: 13, flexShrink: 0 }}>嗓音</span>
-            <Input size="small" style={{ width: 110 }} placeholder="系统默认" defaultValue={voice.voiceName || ''} onBlur={(e) => patchVoice({ voiceName: e.target.value.trim() })} />
-            <Button size="small" onClick={tryVoice}>🔊 试听</Button>
-          </Flex>
-          <Flex justify="space-between" align="center" style={{ marginBottom: 6 }}>
-            <div style={{ display: 'flex', alignItems: 'center' }}>
-              <span style={{ fontSize: 13 }}>全自动对话</span>
-              <InfoTip text="念完自动开麦连续听:停顿(如3秒)把刚说的转文字填入并继续听;说'发送'立即发出;闲置(如5秒)没声音则停止。需 whisper 模型。" />
-            </div>
-            <Switch checked={!!voice.loop} onChange={(v) => patchVoice({ loop: v })} />
-          </Flex>
-          <Flex align="center" gap={8} wrap>
-            <span style={{ fontSize: 13, flexShrink: 0 }}>发送词</span>
-            <Input size="small" style={{ width: 70 }} defaultValue={voice.sendWord || '发送'} onBlur={(e) => patchVoice({ sendWord: e.target.value.trim() || '发送' })} />
-            <span style={{ fontSize: 13, flexShrink: 0 }}>停顿</span>
-            <InputNumber size="small" min={1} max={10} value={voice.pauseSec ?? 3} onChange={(v) => v && patchVoice({ pauseSec: v })} style={{ width: 52 }} />
-            <span style={{ fontSize: 13, flexShrink: 0 }}>秒</span>
-            <span style={{ fontSize: 13, flexShrink: 0 }}>闲置</span>
-            <InputNumber size="small" min={2} max={30} value={voice.idleSec ?? 5} onChange={(v) => v && patchVoice({ idleSec: v })} style={{ width: 52 }} />
-            <span style={{ fontSize: 13, flexShrink: 0 }}>秒</span>
-          </Flex>
+          {voice.enabled ? <>
+            <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>播报范围</Text>
+            <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
+              value={voice.scope || 'result'} onChange={(v) => patchVoice({ scope: v })}
+              options={[{ label: '仅需拍板', value: 'needs' }, { label: '结果也念', value: 'result' }, { label: '全部', value: 'all' }]} />
+            <Flex align="center" gap={8} wrap style={{ marginBottom: 8 }}>
+              <span style={{ fontSize: 13, flexShrink: 0 }}>语速</span>
+              <InputNumber size="small" min={100} max={400} step={20} value={voice.rate ?? 200} onChange={(v) => v && patchVoice({ rate: v })} style={{ width: 76 }} />
+              <span style={{ fontSize: 13, flexShrink: 0 }}>嗓音</span>
+              <Input size="small" style={{ width: 110 }} placeholder="系统默认" defaultValue={voice.voiceName || ''} onBlur={(e) => patchVoice({ voiceName: e.target.value.trim() })} />
+              <Button size="small" onClick={tryVoice}>🔊 试听</Button>
+            </Flex>
+            <Flex justify="space-between" align="center" style={{ marginBottom: voice.loop ? 6 : 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center' }}>
+                <span style={{ fontSize: 13 }}>全自动对话</span>
+                <InfoTip text="念完自动开麦连续听:停顿(如3秒)把刚说的转文字填入并继续听;说'发送'立即发出;闲置(如5秒)没声音则停止。需 whisper 模型。" />
+              </div>
+              <Switch checked={!!voice.loop} onChange={(v) => patchVoice({ loop: v })} />
+            </Flex>
+            {voice.loop ? <Flex align="center" gap={8} wrap>
+              <span style={{ fontSize: 13, flexShrink: 0 }}>发送词</span>
+              <Input size="small" style={{ width: 70 }} defaultValue={voice.sendWord || '发送'} onBlur={(e) => patchVoice({ sendWord: e.target.value.trim() || '发送' })} />
+              <span style={{ fontSize: 13, flexShrink: 0 }}>停顿</span>
+              <InputNumber size="small" min={1} max={10} value={voice.pauseSec ?? 3} onChange={(v) => v && patchVoice({ pauseSec: v })} style={{ width: 52 }} />
+              <span style={{ fontSize: 13, flexShrink: 0 }}>秒</span>
+              <span style={{ fontSize: 13, flexShrink: 0 }}>闲置</span>
+              <InputNumber size="small" min={2} max={30} value={voice.idleSec ?? 5} onChange={(v) => v && patchVoice({ idleSec: v })} style={{ width: 52 }} />
+              <span style={{ fontSize: 13, flexShrink: 0 }}>秒</span>
+            </Flex> : null}
+          </> : null}
           <Flex align="center" gap={8} wrap style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--ant-color-border)' }}>
             <span style={{ fontSize: 13 }}>语音模型</span>
             {whisper == null ? <Tag>检测中…</Tag>
@@ -285,9 +289,16 @@ function GeneralSettings({ themeMode, onThemeChange }) {
 }
 
 // 右侧设置面板：通用设置 + 项目管理两个 tab
-export default function Settings({ themeMode, onThemeChange }) {
+export default function Settings({ themeMode, onThemeChange, onClose }) {
   return (
-    <Flex vertical style={{ padding: '10px 16px 16px', height: '100%', boxSizing: 'border-box' }}>
+    <Flex className="settings-panel" vertical style={{ padding: '10px 18px 18px', height: '100%', boxSizing: 'border-box' }}>
+      <div className="settings-panel-header">
+        <div className="settings-panel-title">
+          <span className="settings-panel-icon"><SettingOutlined /></span>
+          <span><strong>偏好设置</strong><small>配置 Agent 与工作空间</small></span>
+        </div>
+        <Button type="text" icon={<CloseOutlined />} onClick={onClose} aria-label="关闭设置" />
+      </div>
       <Tabs
         className="settings-tabs"
         style={{ flex: 1, minHeight: 0 }}

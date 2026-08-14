@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Empty, Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Cascader } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined } from '@ant-design/icons';
+import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Cascader } from 'antd';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -275,6 +275,7 @@ export default function Chat() {
 
   return (
     <Flex
+      className="chat-surface"
       vertical
       onDragEnter={handleFileDragEnter}
       onDragOver={handleFileDragOver}
@@ -294,7 +295,7 @@ export default function Chat() {
         </div>
       ) : null}
       {!isEmpty ? <WorkspacePanel convId={currentConvId} /> : null}
-      <div ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
+      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
         {conv?.selfDev ? (
           <Banner
             html="🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。"
@@ -302,9 +303,28 @@ export default function Chat() {
         ) : null}
 
         {isEmpty ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={<>把要处理的东西丢进来，比如"观星台首页打不开"、"有数报表导出坏了"<br />我会判断该去哪个项目、干什么活，并拉起 subAgent 执行。</>}
-            style={{ marginTop: '18vh' }} />
+          <div className="empty-workspace">
+            <div className="empty-orbit" aria-hidden="true">
+              <span className="empty-orbit-dot" />
+              <span className="empty-core"><ThunderboltFilled /></span>
+            </div>
+            <div className="empty-eyebrow"><SafetyCertificateOutlined /> 多项目任务智能路由</div>
+            <h1>今天想推进什么？</h1>
+            <p>描述目标或直接拖入文件，我会识别项目、规划步骤，并启动合适的 Agent 执行。</p>
+            <div className="prompt-grid">
+              {[
+                ['排查线上问题', '分析报错与日志，定位根因'],
+                ['实现一个需求', '从需求拆解到代码验证'],
+                ['评审现有代码', '检查风险、性能与可维护性'],
+              ].map(([title, description]) => (
+                <button key={title} type="button" className="prompt-card" onClick={() => setInputValue(`${title}：`)}>
+                  <span><strong>{title}</strong><small>{description}</small></span>
+                  <ArrowRightOutlined />
+                </button>
+              ))}
+            </div>
+            <span className="empty-hint">支持文件拖入 · 自动匹配项目 · 全程可打断</span>
+          </div>
         ) : null}
 
         {messages.map((m) => {
@@ -344,9 +364,9 @@ export default function Chat() {
         </div>
       ) : null}
 
-      <div style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
+      <div className="composer-wrap" style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
         {!currentConvId ? (
-          <div style={{
+          <div className="composer-context-bar" style={{
             display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, padding: '5px 8px',
             border: '1px solid var(--ant-color-border-secondary)', borderRadius: 10,
             background: 'var(--ant-color-fill-quaternary)',
@@ -390,7 +410,7 @@ export default function Chat() {
             )}
           </div>
         ) : null}
-        <Flex gap={10} align="flex-end">
+        <Flex className="composer-card" gap={8} align="flex-end">
           {conv?.selfDev ? (
             <Popconfirm
               title="新开会话"
@@ -453,6 +473,7 @@ export default function Chat() {
             </Tooltip>
           ) : null}
           <Input.TextArea
+            className="composer-input"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onPaste={handlePaste}
@@ -482,8 +503,8 @@ export default function Chat() {
               },
             }}
           >
-            <Button type="primary" icon={<SendOutlined />} onClick={doSend} title={currentConvId && quickMessages.length ? '右键选择快捷发送' : undefined}>
-              发送
+            <Button className="composer-send" type="primary" icon={<SendOutlined />} onClick={doSend} title={currentConvId && quickMessages.length ? '右键选择快捷发送' : undefined}>
+              执行
             </Button>
           </Dropdown>
         </Flex>

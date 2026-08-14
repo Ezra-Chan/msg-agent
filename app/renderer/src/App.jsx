@@ -82,28 +82,29 @@ export default function App() {
           .conv-row-running{animation:msgRowGlow 1.6s ease-in-out infinite}
           .conv-row-running::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--ant-color-primary);animation:msgPulse 1.6s ease-in-out infinite}
         `}</style>
-        <Layout style={{ height: '100vh' }}>
-          <AntHeader style={{ display: 'flex', alignItems: 'center', padding: '0 16px', height: 48, lineHeight: '48px', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
+        <Layout className="app-shell" style={{ height: '100vh' }}>
+          <AntHeader className="app-header" style={{ display: 'flex', alignItems: 'center', padding: '0 18px', height: 58, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
             <Header onToggleSettings={() => setSettingsOpen((v) => !v)} settingsOpen={settingsOpen} />
           </AntHeader>
-          <Layout style={{ position: 'relative' }}>
-            <Sider width={sb.width} ref={(node) => { sb.panelRef.current = node || null; }} style={{ position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineEnd: '1px solid var(--ant-color-border)' }}>
+          <Layout className="app-body" style={{ position: 'relative' }}>
+            <Sider className="app-sidebar" width={sb.width} ref={(node) => { sb.panelRef.current = node || null; }} style={{ position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineEnd: '1px solid var(--ant-color-border)' }}>
               <Sidebar />
               <ResizeHandle side="right" dragging={sb.dragging} {...sb.handleProps} />
             </Sider>
-            <Content style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--ant-color-bg-layout)', minWidth: 360 }}>
+            <Content className="app-content" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--ant-color-bg-layout)', minWidth: 360 }}>
               <Chat />
             </Content>
             {settingsOpen && (
               <>
                 {/* 遮罩：点击关闭设置(覆盖层不参与三栏宽度竞争，左栏拖多宽都不会挤出设置面板) */}
-                <div onClick={() => setSettingsOpen(false)} style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.18)', zIndex: 20 }} />
+                <div className="settings-backdrop" onClick={() => setSettingsOpen(false)} style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.18)', zIndex: 20 }} />
                 <div
                   ref={(node) => { set.panelRef.current = node || null; }}
+                  className="settings-drawer"
                   style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: set.width, minWidth: set.width, maxWidth: set.width, background: 'var(--ant-color-bg-container)', borderInlineStart: '1px solid var(--ant-color-border)', overflow: 'auto', zIndex: 21, boxShadow: '-4px 0 16px rgba(0,0,0,0.12)' }}
                 >
                   <ResizeHandle side="left" dragging={set.dragging} {...set.handleProps} />
-                  <Settings themeMode={realMode} onThemeChange={setThemeMode} />
+                  <Settings themeMode={realMode} onThemeChange={setThemeMode} onClose={() => setSettingsOpen(false)} />
                 </div>
               </>
             )}

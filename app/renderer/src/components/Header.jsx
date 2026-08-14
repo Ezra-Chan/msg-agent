@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Flex, Badge, Tag, Button, Tooltip } from 'antd';
-import { SettingOutlined } from '@ant-design/icons';
+import { Flex, Badge, Button, Tooltip } from 'antd';
+import { SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 
@@ -30,25 +30,27 @@ export default function Header({ onToggleSettings, settingsOpen }) {
   }, []);
 
   return (
-    <Flex align="center" gap={12} style={{ width: '100%' }}>
+    <Flex className="product-header" align="center" gap={12} style={{ width: '100%' }}>
       <Tooltip title="双击进入「开发 msg-agent」">
         <span
+          className={`product-brand${selfDevActive ? ' is-active' : ''}`}
           onDoubleClick={openSelfDev}
-          style={{
-            fontSize: 15, fontWeight: 600, cursor: 'pointer', userSelect: 'none', padding: '3px 8px', borderRadius: 6,
-            display: 'inline-flex', alignItems: 'center', gap: 8, lineHeight: 1,
-            border: selfDevActive ? '1px solid var(--ant-color-primary)' : '1px solid transparent',
-            background: selfDevActive ? 'var(--ant-color-primary-bg)' : 'transparent',
-            transition: 'background .15s, border-color .15s',
-          }}
+          style={{ cursor: 'pointer', userSelect: 'none' }}
         >
-          <span style={{ lineHeight: 1 }}><span style={{ color: 'var(--ant-color-primary)' }}>msg</span>-agent</span>
+          <span className="product-mark"><ThunderboltFilled /></span>
+          <span className="product-name-wrap">
+            <span className="product-name">msg-agent</span>
+            <span className="product-tagline">Agent Command Center</span>
+          </span>
           {selfDevState ? <StatusBadge state={selfDevState} showDot={false} /> : null}
         </span>
       </Tooltip>
-      <Badge status={env ? (env.fallback ? 'warning' : 'success') : 'default'} title={env ? (env.fallback ? 'PATH 兜底' : 'PATH 已就绪') : ''} />
+      <span className="environment-pill" title={env ? (env.fallback ? 'PATH 兜底' : 'PATH 已就绪') : '正在检查运行环境'}>
+        <Badge status={env ? (env.fallback ? 'warning' : 'success') : 'default'} />
+        {env ? (env.fallback ? '兼容环境' : '系统就绪') : '检查中'}
+      </span>
       <div style={{ flex: 1 }} />
-      <Button type={settingsOpen ? 'primary' : 'default'} icon={<SettingOutlined />} onClick={onToggleSettings}>设置</Button>
+      <Button className="header-settings-button" type={settingsOpen ? 'primary' : 'default'} icon={<SettingOutlined />} onClick={onToggleSettings}>设置</Button>
     </Flex>
   );
 }

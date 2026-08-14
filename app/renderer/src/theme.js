@@ -4,11 +4,11 @@ import { theme as antdTheme } from 'antd';
 // 浅/深两套；auto 跟随系统由 App 里根据 prefers-color-scheme 选择。
 const shared = {
   token: {
-    colorPrimary: '#3B82F6',
-    colorSuccess: '#10B981',
+    colorPrimary: '#5B5CF0',
+    colorSuccess: '#16A47A',
     colorWarning: '#F59E0B',
-    colorError: '#EF4444',
-    borderRadius: 8,
+    colorError: '#EF5261',
+    borderRadius: 10,
     fontFamily: '-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif',
   },
 };
@@ -17,10 +17,10 @@ export const lightTheme = {
   algorithm: antdTheme.defaultAlgorithm,
   token: {
     ...shared.token,
-    colorPrimary: '#3B82F6',
-    colorBgLayout: '#F8F9FB',
+    colorPrimary: '#5B5CF0',
+    colorBgLayout: '#F4F5F9',
     colorBgContainer: '#FFFFFF',
-    colorBorder: '#E6E8EC',
+    colorBorder: '#E3E5EC',
   },
 };
 
@@ -28,10 +28,10 @@ export const darkTheme = {
   algorithm: antdTheme.darkAlgorithm,
   token: {
     ...shared.token,
-    colorPrimary: '#60A5FA',
-    colorBgLayout: '#0F1420',
-    colorBgContainer: '#161B26',
-    colorBorder: '#232A38',
+    colorPrimary: '#8B8CF8',
+    colorBgLayout: '#0C1019',
+    colorBgContainer: '#131824',
+    colorBorder: '#282F40',
   },
 };
 

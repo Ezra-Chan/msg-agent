@@ -112,7 +112,7 @@ export default function ConvList() {
   const countLabel = kw ? `匹配到 ${filtered.length} 条` : `已完成 ${filtered.length} 条`;
 
   return (
-    <div style={{ padding: '0 8px' }}>
+    <div className="conversation-list" style={{ padding: '0 6px' }}>
       {showCount ? (
         <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', padding: '2px 4px 6px' }}>{countLabel}</div>
       ) : null}
@@ -132,7 +132,7 @@ export default function ConvList() {
         return (
           <Dropdown key={c.id} menu={menuFor(c)} trigger={['contextMenu']}>
             <div
-              className={c._state === 'running' ? 'conv-row-running' : undefined}
+              className={`conversation-row${c._state === 'running' ? ' conv-row-running' : ''}${currentConvId === c.id ? ' is-selected' : ''}`}
               style={{
                 position: 'relative', padding: '9px 10px', borderRadius: 8, cursor: 'pointer', marginBottom: 3,
                 borderLeftWidth: 2, borderLeftStyle: 'solid', borderLeftColor: 'transparent',
