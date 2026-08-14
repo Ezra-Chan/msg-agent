@@ -448,11 +448,14 @@ function stageIcon(state) {
 
 function TaskCard({ live, msg, taskId }) {
   const setInputValue = useStore((s) => s.setInputValue);
+  const currentConvId = useStore((s) => s.currentConvId);
+  const { message: messageApi } = App.useApp();
   const activityRef = useRef(null);
   const conversationRef = useRef(null);
   const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
   const [conversationExpanded, setConversationExpanded] = useState(true);
   const [autoReview, setAutoReview] = useState(live?.autoReview !== false);
+  const [reviewRunning, setReviewRunning] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
   const done = Boolean(msg && msg.status && msg.status !== 'running');
   const source = live ? live.events : (msg && msg.stages) || [];
@@ -497,12 +500,28 @@ function TaskCard({ live, msg, taskId }) {
   const hasExecutionPanel = Boolean(todos || orch);
   const liveConversation = live && live.liveText ? stripMarkers(live.liveText) : '';
   const reviewLocked = visibleStages.some((stage) => stage.key === 'reviewing' || stage.key === 'reviewed');
+  const canRunReview = done
+    && msg?.status === 'executed'
+    && msg?.autoReview === false
+    && msg?.decision?.taskType === 'code'
+    && !msg?.review;
 
   const toggleAutoReview = async () => {
     if (!taskId || reviewLocked || !window.agent?.setTaskAutoReview) return;
     const next = !autoReview;
     const result = await window.agent.setTaskAutoReview(taskId, next);
     if (result?.ok) setAutoReview(result.autoReview);
+  };
+
+  const runReview = async () => {
+    if (!currentConvId || !msg?.id || reviewRunning || !window.agent?.runTaskReview) return;
+    setReviewRunning(true);
+    try {
+      const result = await window.agent.runTaskReview(currentConvId, msg.id);
+      if (!result?.ok) messageApi.error(result?.error || '轻量验收失败');
+    } finally {
+      setReviewRunning(false);
+    }
   };
 
   return (
@@ -536,6 +555,13 @@ function TaskCard({ live, msg, taskId }) {
             <Tooltip title={autoReview ? '任务完成后执行轻量 reviewer 验收，点击可关闭' : '任务完成后不验收，点击可开启'}>
               <Button size="small" type={autoReview ? 'primary' : 'default'} disabled={reviewLocked} onClick={toggleAutoReview}>
                 轻量验收{autoReview ? '：开' : '：关'}
+              </Button>
+            </Tooltip>
+          ) : null}
+          {canRunReview ? (
+            <Tooltip title="使用只读 reviewer 对已完成任务执行轻量验收">
+              <Button size="small" loading={reviewRunning} onClick={runReview}>
+                执行轻量验收
               </Button>
             </Tooltip>
           ) : null}

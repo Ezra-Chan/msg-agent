@@ -49,7 +49,7 @@ if (app.isPackaged) {
 }
 
 // 3) 复用现有核心逻辑（此时 paths.js 已能读到 MSG_AGENT_DATA）
-const { processMessage, runOrchestration } = require('../lib/pipeline');
+const { processMessage, runOrchestration, runLightReview } = require('../lib/pipeline');
 const { audit } = require('../lib/logger');
 const { FULL_ACCESS_SANDBOX, CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
@@ -451,6 +451,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // 更新 agent turn 落库
   const agentPatch = {
     status: r.status,
+    autoReview: control.autoReview,
     result: r.result || null,
     reason: r.reason || null,
     questions: r.questions || null,
@@ -1033,6 +1034,64 @@ ipcMain.handle('task:setAutoReview', (e, taskId, enabled) => {
 });
 
 // 编排执行：用户在 plan 确认后点「开始执行」，或某子任务 needs_input 处理后续跑。
+ipcMain.handle('task:runReview', async (e, convId, msgId) => {
+  const conv = store.getConversation(convId);
+  const messages = conv && Array.isArray(conv.messages) ? conv.messages : [];
+  const messageIndex = messages.findIndex((item) => item.id === msgId);
+  const target = messageIndex >= 0 ? messages[messageIndex] : null;
+  if (!target || target.status !== 'executed') return { ok: false, error: '仅支持验收已完成任务' };
+  if (target.decision?.taskType !== 'code') return { ok: false, error: '轻量验收仅适用于代码任务' };
+
+  const projectId = target.decision?.projectId || target.projectId;
+  const { loadProjects } = require('../lib/router');
+  const project = loadProjects().find((item) => item.id === projectId);
+  if (!project) return { ok: false, error: '未找到任务所属项目' };
+
+  const taskId = `review-${msgId}`;
+  if (running.has(taskId)) return { ok: false, error: '轻量验收正在执行' };
+
+  const originalMessage = messages.slice(0, messageIndex).reverse().find((item) => item.role === 'user')?.text || target.decision?.taskDescription || '';
+  const abortController = new AbortController();
+  running.set(taskId, { abortController, autoReview: false, convId, msgId });
+  send('task:start', {
+    id: taskId,
+    convId,
+    msgId,
+    source: 'manual-review',
+    message: target.decision?.taskDescription || originalMessage,
+    autoReview: false,
+  });
+  const reviewingDetail = { projectId, manual: true };
+  store.appendStage(convId, msgId, 'reviewing', reviewingDetail);
+  send('task:stage', { id: taskId, convId, msgId, stage: 'reviewing', detail: reviewingDetail });
+
+  try {
+    const engine = conv.engine || loadConfig().defaultEngine || 'claude';
+    const review = await runLightReview({
+      message: originalMessage,
+      taskDescription: target.decision?.taskDescription,
+      result: target.result || target.text || '',
+      project,
+      projectId,
+      scheduler: getScheduler(),
+      signal: abortController.signal,
+      model: conv.model || null,
+      engine,
+    });
+    store.updateMessage(convId, msgId, { review });
+    store.appendStage(convId, msgId, 'reviewed', review);
+    send('task:stage', { id: taskId, convId, msgId, stage: 'reviewed', detail: review });
+    send('task:done', { id: taskId, convId, msgId, status: target.status, review });
+    return { ok: true, review };
+  } catch (error) {
+    const reason = error?.message || '轻量验收失败';
+    send('task:done', { id: taskId, convId, msgId, status: target.status, reason });
+    return { ok: false, error: reason };
+  } finally {
+    running.delete(taskId);
+  }
+});
+
 ipcMain.handle('task:listRunning', () => Array.from(running, ([id, control]) => {
   const conv = store.getConversation(control.convId);
   const msg = conv && conv.messages.find((item) => item.id === control.msgId);

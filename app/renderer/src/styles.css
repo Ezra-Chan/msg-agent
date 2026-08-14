@@ -694,12 +694,16 @@ textarea {
 }
 
 .composer-card .composer-engine-model {
-  width: auto;
-  max-width: min(320px, 36vw);
+  width: 220px;
+  max-width: 36vw;
   padding: 0 8px;
   border-radius: 9px;
   color: var(--ant-color-text-secondary);
   background: transparent;
+}
+
+.composer-engine-model-popup .ant-cascader-menu {
+  width: 220px;
 }
 
 .composer-engine-model__badge {
@@ -730,6 +734,7 @@ textarea {
   }
 
   .composer-card .composer-engine-model {
+    width: 132px;
     max-width: 150px;
   }
 

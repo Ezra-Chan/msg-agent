@@ -37,7 +37,8 @@ export default function ConvList() {
 
   useEffect(() => {
     if (!window.agent) return;
-    window.agent.listProjects().then((projects) => {
+    window.agent.listProjects().then((result) => {
+      const projects = Array.isArray(result) ? result : (result?.projects || []);
       const meta = {};
       for (const project of projects || []) {
         const normalizedPath = String(project.path || '').replace(/\\/g, '/').replace(/\/$/, '');
