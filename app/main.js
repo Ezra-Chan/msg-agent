@@ -278,7 +278,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // agent turn 占位(阶段/流式往它身上追加)
   const agentMsg = store.appendMessage(convId, { role: 'agent', text: '', status: 'running', stages: [] });
 
-  send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments });
+  send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments, autoReview: true });
 
   const ac = new AbortController();
   const control = {
@@ -289,6 +289,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     message,
     attachments,
     startedAt: Date.now(),
+    autoReview: true,
     steer: null,
     steerChain: Promise.resolve(),
   };
@@ -388,6 +389,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     // 会话显式选过 model 就用它(切引擎时已归一化成本引擎合法值)；没选则只有 claude 回落全局默认，codex 交给其 CLI 默认。
     ...((conv.model || (effEngine === 'claude' ? cfg.defaultModel : '')) ? { model: conv.model || cfg.defaultModel } : {}),
     engine: conv.engine || cfg.defaultEngine || 'claude',
+    autoReview: () => control.autoReview,
     onSteerReady: (steer) => { control.steer = steer; },
     onStage: (stage, detail) => {
       if (detail && detail.projectId) activeProjectId = detail.projectId;
@@ -1023,6 +1025,13 @@ ipcMain.handle('msg:abort', (e, taskId) => {
   return false;
 });
 
+ipcMain.handle('task:setAutoReview', (e, taskId, enabled) => {
+  const control = running.get(taskId);
+  if (!control) return { ok: false, error: '任务已结束' };
+  control.autoReview = enabled !== false;
+  return { ok: true, autoReview: control.autoReview };
+});
+
 // 编排执行：用户在 plan 确认后点「开始执行」，或某子任务 needs_input 处理后续跑。
 ipcMain.handle('task:listRunning', () => Array.from(running, ([id, control]) => {
   const conv = store.getConversation(control.convId);
@@ -1038,6 +1047,7 @@ ipcMain.handle('task:listRunning', () => Array.from(running, ([id, control]) => 
     liveText: (msg && (msg.liveText || msg.text)) || '',
     orchestration: (msg && msg.orchestration) || null,
     startedAt: control.startedAt,
+    autoReview: control.autoReview !== false,
   };
 }));
 

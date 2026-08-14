@@ -18,7 +18,7 @@ export function useTaskEvents() {
       finishedTaskIds.delete(d.id);
       s().clearPending(d.convId);   // task:start 已到，解除竞态守卫
       s().setConvRunning(d.convId, d.id);
-      s().startLive(d.id, { convId: d.convId, msgId: d.msgId, source: d.source, message: d.message, attachments: d.attachments || [] });
+      s().startLive(d.id, { convId: d.convId, msgId: d.msgId, source: d.source, message: d.message, attachments: d.attachments || [], autoReview: d.autoReview !== false });
       if (d.convId && d.convId === s().currentConvId) s().reloadCurrent();
       s().refreshConvs();
     });

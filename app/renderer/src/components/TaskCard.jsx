@@ -195,7 +195,6 @@ function ResultBody({ msg, setInputValue }) {
   const d = msg.decision || {};
   const status = msg.status;
   const badges = [];
-  if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
   if (d.projectId && !d.scaffold && status !== 'low_confidence') badges.push(<RerouteButton key="rr" message={d.taskDescription || ''} current={d.projectId} />);
   if (d.scaffold) badges.push(<Tag key="s">{d.scaffold}</Tag>);
   if (d.taskType) badges.push(<Tag key="t" color={d.isWrite ? 'orange' : 'blue'}>{d.isWrite ? '写操作' : '只读'}</Tag>);
@@ -451,6 +450,8 @@ function TaskCard({ live, msg, taskId }) {
   const activityRef = useRef(null);
   const conversationRef = useRef(null);
   const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
+  const [conversationExpanded, setConversationExpanded] = useState(true);
+  const [autoReview, setAutoReview] = useState(live?.autoReview !== false);
   const [nowTick, setNowTick] = useState(Date.now());
   const done = Boolean(msg && msg.status && msg.status !== 'running');
   const source = live ? live.events : (msg && msg.stages) || [];
@@ -474,9 +475,9 @@ function TaskCard({ live, msg, taskId }) {
   }, [activity.length, activityExpanded]);
 
   useEffect(() => {
-    if (!conversationRef.current) return;
+    if (!conversationExpanded || !conversationRef.current) return;
     conversationRef.current.scrollTop = conversationRef.current.scrollHeight;
-  }, [live && live.liveText]);
+  }, [live && live.liveText, conversationExpanded]);
 
   const elapsed = live && live.startedAt
     ? Math.max(0, nowTick - live.startedAt)
@@ -495,6 +496,14 @@ function TaskCard({ live, msg, taskId }) {
   const cockpitSubtitle = activeStage && activeStage.sub;
   const hasExecutionPanel = Boolean(todos || orch);
   const liveConversation = live && live.liveText ? stripMarkers(live.liveText) : '';
+  const reviewLocked = visibleStages.some((stage) => stage.key === 'reviewing' || stage.key === 'reviewed');
+
+  const toggleAutoReview = async () => {
+    if (!taskId || reviewLocked || !window.agent?.setTaskAutoReview) return;
+    const next = !autoReview;
+    const result = await window.agent.setTaskAutoReview(taskId, next);
+    if (result?.ok) setAutoReview(result.autoReview);
+  };
 
   return (
     <section className={`task-cockpit task-cockpit--${statusMeta.tone}`}>
@@ -511,7 +520,26 @@ function TaskCard({ live, msg, taskId }) {
           </div>
         </div>
         <div className="task-cockpit__header-actions">
+          <div className="task-cockpit__metrics">
+            <div className="task-cockpit__metric">
+              <ClockCircleOutlined />
+              <span>耗时</span>
+              <strong>{fmtDuration(elapsed)}</strong>
+            </div>
+            <div className="task-cockpit__metric">
+              <CodeOutlined />
+              <span>Token</span>
+              <strong>{tokens ? fmtTokens(tokens) : '—'}</strong>
+            </div>
+          </div>
           {taskLabel ? <Tag className="task-cockpit__project-tag">{taskLabel}</Tag> : null}
+          {live && taskId && !orch ? (
+            <Tooltip title={autoReview ? '任务完成后执行轻量 reviewer 验收，点击可关闭' : '任务完成后不验收，点击可开启'}>
+              <Button size="small" type={autoReview ? 'primary' : 'default'} disabled={reviewLocked} onClick={toggleAutoReview}>
+                轻量验收{autoReview ? '：开' : '：关'}
+              </Button>
+            </Tooltip>
+          ) : null}
           {live && taskId ? (
             <Tooltip title="停止此任务（或按 Esc）">
               <Button
@@ -526,21 +554,6 @@ function TaskCard({ live, msg, taskId }) {
           ) : null}
         </div>
       </header>
-
-      <div className="task-cockpit__overview">
-        <div className="task-cockpit__metrics">
-          <div className="task-cockpit__metric">
-            <ClockCircleOutlined />
-            <span>耗时</span>
-            <strong>{fmtDuration(elapsed)}</strong>
-          </div>
-          <div className="task-cockpit__metric">
-            <CodeOutlined />
-            <span>Token</span>
-            <strong>{tokens ? fmtTokens(tokens) : '—'}</strong>
-          </div>
-        </div>
-      </div>
 
       {visibleStages.length ? (
         <div className="task-cockpit__stages" aria-label="任务阶段">
@@ -563,17 +576,6 @@ function TaskCard({ live, msg, taskId }) {
         <div className="task-cockpit__warning">
           <ExclamationCircleOutlined />
           <span>{warn}</span>
-        </div>
-      ) : null}
-
-      {liveConversation ? (
-        <div className="task-cockpit__conversation">
-          <div className="task-cockpit__conversation-title">会话过程</div>
-          <div
-            ref={conversationRef}
-            className="task-cockpit__conversation-body markdown-body"
-            dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
-          />
         </div>
       ) : null}
 
@@ -613,8 +615,7 @@ function TaskCard({ live, msg, taskId }) {
                 aria-expanded={activityExpanded}
               >
                 <div>
-                  <span className="task-cockpit__panel-kicker">LIVE</span>
-                  <strong>执行明细</strong>
+                <strong>执行明细</strong>
                 </div>
                 <span className="task-cockpit__panel-count">
                   {activity.length} 条
@@ -652,6 +653,27 @@ function TaskCard({ live, msg, taskId }) {
                 </div>
               ) : null}
             </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {liveConversation ? (
+        <div className="task-cockpit__conversation">
+          <button
+            type="button"
+            className="task-cockpit__conversation-title"
+            aria-expanded={conversationExpanded}
+            onClick={() => setConversationExpanded((expanded) => !expanded)}
+          >
+            <span>会话过程</span>
+            {conversationExpanded ? <DownOutlined /> : <RightOutlined />}
+          </button>
+          {conversationExpanded ? (
+            <div
+              ref={conversationRef}
+              className="task-cockpit__conversation-body markdown-body"
+              dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
+            />
           ) : null}
         </div>
       ) : null}

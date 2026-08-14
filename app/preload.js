@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('agent', {
   performUpdate: () => ipcRenderer.invoke('update:perform'),
   // 打断某个正在跑的任务
   abort: (taskId) => ipcRenderer.invoke('msg:abort', taskId),
+  setTaskAutoReview: (taskId, enabled) => ipcRenderer.invoke('task:setAutoReview', taskId, enabled),
   listRunningTasks: () => ipcRenderer.invoke('task:listRunning'),
   // 选本地文件
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),

@@ -313,7 +313,9 @@ textarea {
   font-size: 12px;
   font-weight: 590;
   line-height: 1.45;
-  word-break: break-all;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
@@ -607,6 +609,8 @@ textarea {
   box-shadow: none !important;
   font-size: 13px;
   line-height: 1.6;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
 }
 
 .composer-card .composer-send {
@@ -833,7 +837,7 @@ textarea {
 .task-cockpit__header {
   display: flex;
   gap: 20px;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   padding: 18px 20px 15px;
 }
@@ -842,7 +846,7 @@ textarea {
   display: flex;
   min-width: 0;
   gap: 12px;
-  align-items: flex-start;
+  align-items: center;
 }
 
 .task-cockpit__status {
@@ -904,6 +908,17 @@ textarea {
   flex: 0 0 auto;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.task-cockpit__header .task-cockpit__metrics {
+  gap: 10px;
+  padding-right: 2px;
+}
+
+.task-cockpit__header .task-cockpit__metric {
+  min-width: 58px;
 }
 
 .task-cockpit__project-tag.ant-tag {
@@ -1097,11 +1112,26 @@ textarea {
 }
 
 .task-cockpit__conversation-title {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
   padding: 10px 12px;
   color: var(--ant-color-text);
   border-bottom: 1px solid var(--ant-color-border-secondary);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border-top: 0;
+  border-right: 0;
+  border-left: 0;
+}
+
+.task-cockpit__conversation-title:hover {
+  background: var(--ant-color-fill-quaternary);
 }
 
 .task-cockpit__conversation-body {
@@ -1227,7 +1257,7 @@ textarea {
 }
 
 .task-cockpit__activity {
-  max-height: 230px;
+  max-height: 176px;
   padding: 7px;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -1345,7 +1375,6 @@ textarea {
 
 .task-cockpit__result {
   padding: 16px 20px 20px;
-  border-top: 1px solid var(--ant-color-border-secondary);
 }
 
 .task-cockpit__result-title {

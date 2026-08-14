@@ -31,23 +31,31 @@ export default function ConvList() {
   const openConv = useStore((state) => state.openConv);
   const deleteConv = useStore((state) => state.deleteConv);
   const refreshConvs = useStore((state) => state.refreshConvs);
-  const [projectNames, setProjectNames] = useState({});
+  const [projectMeta, setProjectMeta] = useState({});
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const [visibleByGroup, setVisibleByGroup] = useState({});
 
   useEffect(() => {
     if (!window.agent) return;
     window.agent.listProjects().then((projects) => {
-      const names = {};
-      for (const project of projects || []) names[project.id] = project.name || project.id;
-      setProjectNames(names);
+      const meta = {};
+      for (const project of projects || []) {
+        const normalizedPath = String(project.path || '').replace(/\\/g, '/').replace(/\/$/, '');
+        meta[project.id] = {
+          name: project.name || project.id,
+          folder: normalizedPath.split('/').pop() || project.id,
+        };
+      }
+      setProjectMeta(meta);
     }).catch(() => {});
   }, []);
 
   const projectName = (projectId) => {
     if (projectId === GENERAL_GROUP) return '通用会话';
-    return projectNames[projectId] || projectId;
+    return projectMeta[projectId]?.name || projectId;
   };
+
+  const projectFolder = (projectId) => projectMeta[projectId]?.folder || projectId;
 
   const items = (convs || [])
     .filter((conversation) => !conversation.selfDev)
@@ -72,7 +80,7 @@ export default function ConvList() {
     const groupId = projects[0] || GENERAL_GROUP;
     let group = groupById.get(groupId);
     if (!group) {
-      group = { id: groupId, name: projectName(groupId), conversations: [] };
+        group = { id: groupId, name: projectName(groupId), folder: projectFolder(groupId), conversations: [] };
       groupById.set(groupId, group);
       groups.push(group);
     }
@@ -192,8 +200,8 @@ export default function ConvList() {
               <span className="conversation-group__chevron">{collapsed ? <RightOutlined /> : <DownOutlined />}</span>
               <FolderOutlined className="conversation-group__folder" />
               <span className="conversation-group__name" title={group.name}>{group.name}</span>
-              {group.id !== GENERAL_GROUP && group.id !== group.name ? (
-                <span className="conversation-group__id" title={group.id}>{group.id}</span>
+              {group.id !== GENERAL_GROUP ? (
+                <span className="conversation-group__id" title={group.folder}>{group.folder}</span>
               ) : null}
               <span className="conversation-group__count">{group.conversations.length}</span>
             </button>
