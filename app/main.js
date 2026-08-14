@@ -272,6 +272,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
     attachments = store.copyAttachments(convId, userMsg.id, attachmentPaths || []);
     if (attachments.length) store.updateMessage(convId, userMsg.id, { attachments });
+    for (const filePath of attachmentPaths || []) discardClipboardTemp(filePath);
   }
 
   // agent turn 占位(阶段/流式往它身上追加)
@@ -658,6 +659,7 @@ ipcMain.handle('config:set', (e, patch) => {
   const cfg = saveConfig({ ...loadConfig(), ...patch });
   // 并发数变了要重建调度器（仅在空闲时安全，这里简单重建）
   if (patch.concurrent) scheduler = createScheduler({ maxConcurrent: cfg.concurrent });
+  if (Object.prototype.hasOwnProperty.call(patch, 'showNotch') && notchController) notchController.setEnabled(cfg.showNotch !== false);
   syncInboxWatch();
   // 邮件桥接配置变更(手动切 mode)→ 立即按新状态启停(手动优先,覆盖自动)
   if (patch.mailBridge) applyMailState();
@@ -716,8 +718,38 @@ ipcMain.handle('msg:steer', async (e, payload) => {
   }
 });
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
-ipcMain.handle('open:file', (e, file) => { if (file) shell.openPath(file); });
+ipcMain.handle('open:file', async (e, file) => (file ? shell.openPath(file) : '文件路径为空'));
 ipcMain.handle('open:external', (e, url) => { if (url && /^https?:\/\//.test(url)) shell.openExternal(url); });
+ipcMain.handle('attachment:imageData', (e, filePath) => {
+  const ext = path.extname(String(filePath || '')).toLowerCase();
+  const mimeByExt = {
+    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+    '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
+  };
+  const mime = mimeByExt[ext];
+  if (!mime) return { ok: false, error: '不是支持预览的图片格式' };
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) return { ok: false, error: '图片文件不存在' };
+    if (stat.size > 30 * 1024 * 1024) return { ok: false, error: '图片超过 30MB，请使用系统应用打开' };
+    return { ok: true, dataUrl: `data:${mime};base64,${fs.readFileSync(filePath).toString('base64')}` };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+function discardClipboardTemp(filePath) {
+  const tempRoot = path.resolve(path.join(app.getPath('temp'), 'msg-agent-clipboard'));
+  const resolvedPath = path.resolve(String(filePath || ''));
+  if (!resolvedPath.startsWith(`${tempRoot}${path.sep}`)) return false;
+  try {
+    fs.rmSync(resolvedPath, { force: true });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+ipcMain.handle('attachment:discardTemp', (e, filePath) => ({ ok: true, removed: discardClipboardTemp(filePath) }));
+ipcMain.handle('attachment:delete', (e, { convId, msgId, filePath }) => store.deleteAttachment(convId, msgId, filePath));
 
 // ---- 会话工作区面板：分支 / 改动文件 / 单文件 diff / VSCode 打开 ----
 ipcMain.handle('workspace:info', async (e, id) => {
@@ -1096,6 +1128,7 @@ app.whenReady().then(() => {
       mainWindow.focus();
     },
   });
+  notchController.setEnabled(cfg.showNotch !== false);
   syncInboxWatch();
   scheduleMemoryBranchCleanup();
   app.on('activate', () => { if (!mainWindow || mainWindow.isDestroyed()) createWindow(); });

@@ -1,73 +1,106 @@
 import React, { useEffect, useState } from 'react';
 import { Dropdown, App as AntApp, Empty } from 'antd';
+import { DownOutlined, FolderOutlined, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 
-// 收件箱条目列表：扁平，按状态过滤，点击进入详情。
+const INITIAL_VISIBLE = 5;
+const LOAD_MORE_STEP = 5;
+const GENERAL_GROUP = '__general__';
+
+function conversationProjects(conversation) {
+  if (Array.isArray(conversation.projects) && conversation.projects.length) return conversation.projects;
+  return conversation.lastProject ? [conversation.lastProject] : [];
+}
+
+function conversationTitle(conversation) {
+  const rawTitle = typeof conversation.title === 'string'
+    ? conversation.title
+    : (conversation.title && typeof conversation.title.title === 'string' ? conversation.title.title : '新消息');
+  return rawTitle.replace(/^\p{Extended_Pictographic}️?\s*(·\s*)?/u, '').trim() || rawTitle;
+}
+
 export default function ConvList() {
   const { modal, message } = AntApp.useApp();
-  const convs = useStore((s) => s.convs);
-  const currentConvId = useStore((s) => s.currentConvId);
-  const runningByConv = useStore((s) => s.runningByConv);
-  const statusFilter = useStore((s) => s.statusFilter);
-  const searchText = useStore((s) => s.searchText);
-  const openConv = useStore((s) => s.openConv);
-  const deleteConv = useStore((s) => s.deleteConv);
-  const refreshConvs = useStore((s) => s.refreshConvs);
+  const convs = useStore((state) => state.convs);
+  const currentConvId = useStore((state) => state.currentConvId);
+  const runningByConv = useStore((state) => state.runningByConv);
+  const statusFilter = useStore((state) => state.statusFilter);
+  const searchText = useStore((state) => state.searchText);
+  const openConv = useStore((state) => state.openConv);
+  const deleteConv = useStore((state) => state.deleteConv);
+  const refreshConvs = useStore((state) => state.refreshConvs);
+  const [projectNames, setProjectNames] = useState({});
+  const [collapsedGroups, setCollapsedGroups] = useState({});
+  const [visibleByGroup, setVisibleByGroup] = useState({});
 
-  // 项目 id → 中文名映射(行1展示项目名用)。一次性加载。
-  const [projNames, setProjNames] = useState({});
   useEffect(() => {
     if (!window.agent) return;
-    window.agent.listProjects().then(({ projects }) => {
-      const map = {};
-      (projects || []).forEach((p) => { map[p.id] = p.name || p.id; });
-      setProjNames(map);
+    window.agent.listProjects().then((projects) => {
+      const names = {};
+      for (const project of projects || []) names[project.id] = project.name || project.id;
+      setProjectNames(names);
     }).catch(() => {});
   }, []);
-  const projName = (id) => {
-    if (id === '__general__') return '通用';
-    return projNames[id] || id;
+
+  const projectName = (projectId) => {
+    if (projectId === GENERAL_GROUP) return '通用会话';
+    return projectNames[projectId] || projectId;
   };
 
-  // 只显示普通条目(selfDev 在顶部入口，不进收件箱)
-  const items = convs.filter((c) => !c.selfDev).map((c) => {
-    const running = !!runningByConv[c.id];
-    return { ...c, _state: deriveState(running, c.lastStatus) };
+  const items = (convs || [])
+    .filter((conversation) => !conversation.selfDev)
+    .map((conversation) => ({
+      ...conversation,
+      _state: deriveState(!!runningByConv[conversation.id], conversation.lastStatus, conversation.manuallyDone),
+    }));
+  const keyword = (searchText || '').trim().toLowerCase();
+  const filtered = items.filter((conversation) => {
+    if (statusFilter === 'active' && conversation._state !== 'running') return false;
+    if (statusFilter === 'needs' && conversation._state !== 'needs') return false;
+    if (statusFilter === 'done' && conversation._state !== 'done') return false;
+    if (!keyword) return true;
+    const haystack = `${conversationTitle(conversation)} ${conversationProjects(conversation).join(' ')}`.toLowerCase();
+    return haystack.includes(keyword);
   });
 
-  const kw = searchText.trim().toLowerCase();
-  const filtered = items.filter((c) => {
-    // 状态过滤
-    if (statusFilter === 'active' && c._state !== 'running') return false;
-    if (statusFilter === 'needs' && c._state !== 'needs') return false;
-    if (statusFilter === 'done' && c._state !== 'done') return false;
-    // 搜索过滤：标题(含描述) + 项目名
-    if (kw) {
-      const hay = `${c.title || ''} ${(c.projects || []).join(' ')} ${c.lastProject || ''}`.toLowerCase();
-      if (!c.fullTextMatch && !hay.includes(kw)) return false;
+  const groups = [];
+  const groupById = new Map();
+  for (const conversation of filtered) {
+    const projects = conversationProjects(conversation);
+    const groupId = projects[0] || GENERAL_GROUP;
+    let group = groupById.get(groupId);
+    if (!group) {
+      group = { id: groupId, name: projectName(groupId), conversations: [] };
+      groupById.set(groupId, group);
+      groups.push(group);
     }
-    return true;
-  });
+    group.conversations.push(conversation);
+  }
 
-  // 复制到剪贴板：优先走 Electron 原生 clipboard(打包版 file:// 下、右键菜单点击失焦时,
-  // 渲染进程的 navigator.clipboard 常静默失败)，失败再退回 navigator，全失败给可见错误提示。
-  const copyToClipboard = async (text, okMsg) => {
-    let ok = false;
-    try { const r = await window.agent.copyText(text); ok = !!(r && r.ok); } catch (e) {}
-    if (!ok) { try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {} }
-    if (ok) message.success(okMsg); else message.error('复制失败，请手动复制');
-    return ok;
+  const copyToClipboard = async (text, successText) => {
+    let copied = false;
+    try {
+      const result = await window.agent.copyText(text);
+      copied = !!(result && result.ok);
+    } catch (_) {}
+    if (!copied) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch (_) {}
+    }
+    if (copied) message.success(successText);
+    else message.error('复制失败，请手动复制');
+    return copied;
   };
 
-  const menuFor = (c) => {
-    // 「标记为已完成」：需拍板/中断/未执行等非完成态且没在跑时可标记(用于无需再处理的会话)。
-    // 已手动标记的显示「撤销已完成」。执行中不给标记(还在跑)。
-    const canMarkDone = c._state !== 'running' && c._state !== 'done';
+  const menuFor = (conversation) => {
+    const canMarkDone = conversation._state !== 'running' && conversation._state !== 'done';
     const menuItems = [];
     if (canMarkDone) menuItems.push({ key: 'markDone', label: '标记为已完成' });
-    else if (c.manuallyDone) menuItems.push({ key: 'undoDone', label: '撤销「已完成」' });
+    else if (conversation.manuallyDone) menuItems.push({ key: 'undoDone', label: '撤销「已完成」' });
     menuItems.push(
       { key: 'resume', label: '复制续接命令' },
       { key: 'copy', label: '复制条目 id' },
@@ -80,90 +113,108 @@ export default function ConvList() {
         if (key === 'markDone' || key === 'undoDone') {
           const done = key === 'markDone';
           try {
-            const r = await window.agent.markDone(c.id, done);
-            if (r && r.ok) { await refreshConvs(); message.success(done ? '已标记为完成' : '已撤销'); }
-            else message.error('操作失败');
-          } catch (e) { message.error('操作失败'); }
-        }
-        else if (key === 'resume') {
-          const r = await window.agent.resumeCmd(c.id);
-          if (r && r.ok) await copyToClipboard(r.cmd, '已复制续接命令，终端粘贴即可继续对话');
-          else message.warning((r && r.error) || '无法生成续接命令');
-        }
-        else if (key === 'copy') { await copyToClipboard(c.id, '已复制'); }
-        else if (key === 'del') {
+            const result = await window.agent.markDone(conversation.id, done);
+            if (result && result.ok) {
+              await refreshConvs();
+              message.success(done ? '已标记为完成' : '已撤销');
+            } else message.error('操作失败');
+          } catch (_) {
+            message.error('操作失败');
+          }
+        } else if (key === 'resume') {
+          const result = await window.agent.resumeCmd(conversation.id);
+          if (result && result.ok) await copyToClipboard(result.cmd, '已复制续接命令，终端粘贴即可继续对话');
+          else message.warning((result && result.error) || '无法生成续接命令');
+        } else if (key === 'copy') {
+          await copyToClipboard(conversation.id, '已复制');
+        } else if (key === 'del') {
           modal.confirm({
-            title: '确认删除', content: `删除「${c.title || '新消息'}」？其处理记录和附件一并清理，不可恢复。`,
-            okText: '删除', okType: 'danger', cancelText: '取消',
-            onOk: () => deleteConv(c.id),
+            title: '确认删除',
+            content: `删除「${conversation.title || '新消息'}」？其处理记录和附件一并清理，不可恢复。`,
+            okText: '删除',
+            okType: 'danger',
+            cancelText: '取消',
+            onOk: () => deleteConv(conversation.id),
           });
         }
       },
     };
   };
 
+  const renderConversation = (conversation) => {
+    const projects = conversationProjects(conversation);
+    const title = conversationTitle(conversation);
+    return (
+      <Dropdown key={conversation.id} menu={menuFor(conversation)} trigger={['contextMenu']}>
+        <div
+          className={`conversation-row${conversation._state === 'running' ? ' conv-row-running' : ''}${currentConvId === conversation.id ? ' is-selected' : ''}`}
+          onClick={() => openConv(conversation.id)}
+        >
+          <div className="conversation-row__title-line">
+            <span className="conversation-row__title" title={title}>{title}</span>
+            {projects.length > 1 ? (
+              <span className="conversation-row__project-count" title={projects.map(projectName).join(' · ')}>+{projects.length - 1}</span>
+            ) : null}
+          </div>
+          <div className="conversation-row__meta">
+            <StatusBadge state={conversation._state} />
+            <span className="conversation-row__time">{conversation.msgCount || 0} 条 · {fmtTime(conversation.updatedAt)}</span>
+          </div>
+        </div>
+      </Dropdown>
+    );
+  };
+
   if (!filtered.length) {
-    const emptyDesc = kw ? '没有匹配的会话' : (statusFilter === 'all' ? '还没有消息' : '此状态下暂无消息');
-    return <div style={{ padding: '24px 12px' }}><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyDesc} /></div>;
+    const emptyDescription = keyword ? '没有匹配的会话' : (statusFilter === 'all' ? '还没有消息' : '此状态下暂无消息');
+    return <div className="conversation-list__empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyDescription} /></div>;
   }
 
-  // 顶部计数栏：已完成筛选或搜索时显示"共 N 条"，让用户一眼知道规模
-  const showCount = statusFilter === 'done' || !!kw;
-  const countLabel = kw ? `匹配到 ${filtered.length} 条` : `已完成 ${filtered.length} 条`;
+  const showCount = statusFilter === 'done' || !!keyword;
+  const countLabel = keyword ? `匹配到 ${filtered.length} 条` : `已完成 ${filtered.length} 条`;
 
   return (
-    <div className="conversation-list" style={{ padding: '0 6px' }}>
-      {showCount ? (
-        <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', padding: '2px 4px 6px' }}>{countLabel}</div>
-      ) : null}
-      {filtered.map((c) => {
-        const isActive = c.id === currentConvId;
-        const projects = c.projects || (c.lastProject ? [c.lastProject] : []);
-        // title 兜底成字符串：极少数历史脏数据可能把 title 写成对象/数字，直接 .replace 会整列表白屏
-        const rawTitle = typeof c.title === 'string' ? c.title : (c.title && typeof c.title.title === 'string' ? c.title.title : '新消息');
-        // title 现为纯需求文本(可能带 📧/🧠/💬 来源标记前缀)。行1 展示项目中文名,行2 展示需求。
-        // 无项目的会话(闲聊/记忆/新消息)行1 回退到 title,行2 不再重复。
-        const cleanReq = rawTitle.replace(/^\p{Extended_Pictographic}️?\s*(·\s*)?/u, '').trim() || rawTitle;
-        const hasProject = projects.length > 0;
-        const name = hasProject ? projName(projects[0]) : cleanReq;   // 行1：项目中文名
-        const folder = hasProject ? projects[0] : '';                 // 文件夹名(项目 id，如 youke-web)
-        const showFolder = folder && folder !== name;                 // 中文名与目录名不同才补显目录名
-        const summary = hasProject ? cleanReq : '';                   // 行2：需求全文
+    <div className="conversation-list">
+      {showCount ? <div className="conversation-list__count">{countLabel}</div> : null}
+      {groups.map((group) => {
+        const collapsed = !!collapsedGroups[group.id];
+        const visibleCount = visibleByGroup[group.id] || INITIAL_VISIBLE;
+        const visibleConversations = group.conversations.slice(0, visibleCount);
+        const remaining = Math.max(0, group.conversations.length - visibleConversations.length);
         return (
-          <Dropdown key={c.id} menu={menuFor(c)} trigger={['contextMenu']}>
-            <div
-              className={`conversation-row${c._state === 'running' ? ' conv-row-running' : ''}${currentConvId === c.id ? ' is-selected' : ''}`}
-              style={{
-                position: 'relative', padding: '9px 10px', borderRadius: 8, cursor: 'pointer', marginBottom: 3,
-                borderLeftWidth: 2, borderLeftStyle: 'solid', borderLeftColor: 'transparent',
-                ...(isActive ? { background: 'var(--ant-color-primary-bg)', borderLeftColor: 'var(--ant-color-primary)' } : {}),
-              }}
-              onClick={() => openConv(c.id)}
+          <section className="conversation-group" key={group.id}>
+            <button
+              type="button"
+              className="conversation-group__header"
+              aria-expanded={!collapsed}
+              onClick={() => setCollapsedGroups((current) => ({ ...current, [group.id]: !current[group.id] }))}
             >
-              {/* 行1：项目中文名 + 文件夹名 + 多项目 +N 徽标 */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flexShrink: 1 }} title={name}>{name}</span>
-                {showFolder ? (
-                  <span style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flexShrink: 2 }} title={folder}>{folder}</span>
-                ) : null}
-                <span style={{ flex: 1 }} />
-                {projects.length > 1 ? (
-                  <span title={projects.join(' · ')} style={{ fontSize: 10, fontWeight: 500, color: 'var(--ant-color-primary)', background: 'var(--ant-color-primary-bg)', padding: '1px 6px', borderRadius: 8, whiteSpace: 'nowrap', flexShrink: 0 }}>
-                    +{projects.length - 1}
-                  </span>
-                ) : null}
-              </div>
-              {/* 行2：任务摘要(最多两行) */}
-              {summary ? (
-                <div style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-all' }} title={summary}>{summary}</div>
+              <span className="conversation-group__chevron">{collapsed ? <RightOutlined /> : <DownOutlined />}</span>
+              <FolderOutlined className="conversation-group__folder" />
+              <span className="conversation-group__name" title={group.name}>{group.name}</span>
+              {group.id !== GENERAL_GROUP && group.id !== group.name ? (
+                <span className="conversation-group__id" title={group.id}>{group.id}</span>
               ) : null}
-              {/* 行3：状态 + 时间 */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                <StatusBadge state={c._state} />
-                <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--ant-color-text-tertiary)', flex: '0 0 auto' }}>{c.msgCount || 0} 条 · {fmtTime(c.updatedAt)}</span>
+              <span className="conversation-group__count">{group.conversations.length}</span>
+            </button>
+            {!collapsed ? (
+              <div className="conversation-group__items">
+                {visibleConversations.map(renderConversation)}
+                {remaining ? (
+                  <button
+                    type="button"
+                    className="conversation-group__more"
+                    onClick={() => setVisibleByGroup((current) => ({
+                      ...current,
+                      [group.id]: Math.min((current[group.id] || INITIAL_VISIBLE) + LOAD_MORE_STEP, group.conversations.length),
+                    }))}
+                  >
+                    加载更多 <span>剩余 {remaining} 条</span>
+                  </button>
+                ) : null}
               </div>
-            </div>
-          </Dropdown>
+            ) : null}
+          </section>
         );
       })}
     </div>

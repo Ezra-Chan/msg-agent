@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld('agent', {
   envInfo: () => ipcRenderer.invoke('env:info'),
   // 打开归档文件
   openFile: (file) => ipcRenderer.invoke('open:file', file),
+  readAttachmentImage: (file) => ipcRenderer.invoke('attachment:imageData', file),
+  discardTemporaryAttachment: (file) => ipcRenderer.invoke('attachment:discardTemp', file),
+  deleteAttachment: (payload) => ipcRenderer.invoke('attachment:delete', payload),
   openExternal: (url) => ipcRenderer.invoke('open:external', url),
   // 会话管理
   listConversations: (query) => ipcRenderer.invoke('conv:list', query),

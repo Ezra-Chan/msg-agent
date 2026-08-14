@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Cascader } from 'antd';
+import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Cascader, Modal } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
@@ -12,9 +12,14 @@ const DEFAULT_ENGINE_OPTION = '__default_engine__';
 const DEFAULT_MODEL_OPTION = '__default_model__';
 
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|svg|ico)$/i;
+
+function isImageAttachment(attachment) {
+  return String(attachment?.type || '').startsWith('image/') || IMAGE_EXTENSIONS.test(String(attachment?.name || attachment?.path || ''));
+}
 
 // 用户消息气泡（右键菜单：复制/重发）
-function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend }) {
+function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend, onOpenAttachment, onDeleteAttachment }) {
   const bubble = (
     <div style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
   );
@@ -35,7 +40,16 @@ function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onC
         </Dropdown>
       )}
       {attachments && attachments.length ? (
-        <div style={{ marginTop: 4 }}>{attachments.map((a, i) => <Tag key={i}>📎 {a.name}</Tag>)}</div>
+        <div className="message-attachments">{attachments.map((attachment, index) => (
+          <Tag
+            className="message-attachment"
+            key={attachment.path || index}
+            closable={!!onDeleteAttachment}
+            onClose={(event) => { event.preventDefault(); onDeleteAttachment?.(attachment); }}
+          >
+            <button type="button" onClick={() => onOpenAttachment?.(attachment)} title={`打开 ${attachment.name}`}>📎 {attachment.name}</button>
+          </Tag>
+        ))}</div>
       ) : null}
       {queued ? (
         <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
@@ -48,7 +62,7 @@ function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onC
 }
 
 export default function Chat() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const conv = useStore((s) => s.currentConv);
   const cfg = useStore((s) => s.cfg);
   const codexCurrentModel = useStore((s) => s.codexCurrentModel);
@@ -72,6 +86,7 @@ export default function Chat() {
   const scrollRef = useRef(null);
   const fileDragDepthRef = useRef(0);
   const [fileDragging, setFileDragging] = useState(false);
+  const [attachmentPreview, setAttachmentPreview] = useState(null);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
   const [orchestrate, setOrchestrate] = useState(false);   // "拆分执行"开关：把大任务拆成子任务逐个 fresh worker 执行
@@ -186,6 +201,41 @@ export default function Chat() {
     const existingPaths = new Set(current.map((attachment) => attachment.path));
     const additions = files.filter((file) => file?.path && !existingPaths.has(file.path));
     if (additions.length) setPendingAttachments([...current, ...additions]);
+  }
+
+  async function openAttachment(attachment) {
+    if (!attachment?.path) return;
+    if (isImageAttachment(attachment)) {
+      const result = await window.agent.readAttachmentImage(attachment.path);
+      if (result?.ok) {
+        setAttachmentPreview({ name: attachment.name || '图片预览', dataUrl: result.dataUrl });
+        return;
+      }
+      message.warning(result?.error || '图片预览失败，将使用系统应用打开');
+    }
+    const error = await window.agent.openFile(attachment.path);
+    if (error) message.error(`打开文件失败：${error}`);
+  }
+
+  async function removePendingAttachment(attachment) {
+    setPendingAttachments(useStore.getState().pendingAttachments.filter((item) => item.path !== attachment.path));
+    await window.agent.discardTemporaryAttachment(attachment.path);
+  }
+
+  function deleteSentAttachment(msgId, attachment) {
+    modal.confirm({
+      title: '删除附件？',
+      content: `将从此会话中永久删除「${attachment.name}」。`,
+      okText: '删除',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: async () => {
+        const result = await window.agent.deleteAttachment({ convId: currentConvId, msgId, filePath: attachment.path });
+        if (!result?.ok) throw new Error(result?.error || '删除失败');
+        await useStore.getState().reloadCurrent();
+        message.success('附件已删除');
+      },
+    });
   }
   async function handlePaste(event) {
     const clipboardData = event.clipboardData;
@@ -332,9 +382,11 @@ export default function Chat() {
             <UserMsg
               key={m.id}
               text={m.text}
-              attachments={m.attachments}
-              onCopy={() => copyUserMessage(m.text)}
-              onResend={() => resendUserMessage(m)}
+            attachments={m.attachments}
+            onCopy={() => copyUserMessage(m.text)}
+            onResend={() => resendUserMessage(m)}
+            onOpenAttachment={openAttachment}
+            onDeleteAttachment={(attachment) => deleteSentAttachment(m.id, attachment)}
             />
           );
           if (m.id && liveMsgIds.has(m.id)) return null;   // 正在 live 的，用下方进度卡渲染
@@ -352,14 +404,22 @@ export default function Chat() {
             queueLabel={item.steer ? (item.sending ? '↗ 正在补充到当前任务' : '⏳ 等待补充到当前任务') : null}
             cancelable={!item.sending}
             onCancel={() => dequeue(currentConvId, i)}
+            onOpenAttachment={openAttachment}
           />
         ))}
       </div>
 
       {pendingAttachments.length ? (
         <div style={{ padding: '6px 16px 0' }}>
-          {pendingAttachments.map((a, i) => (
-            <Tag key={i} closable onClose={() => setPendingAttachments(pendingAttachments.filter((_, j) => j !== i))} style={{ marginBottom: 4 }}>📎 {a.name}</Tag>
+          {pendingAttachments.map((attachment, index) => (
+            <Tag
+              className="message-attachment"
+              key={attachment.path || index}
+              closable
+              onClose={(event) => { event.preventDefault(); removePendingAttachment(attachment); }}
+            >
+              <button type="button" onClick={() => openAttachment(attachment)} title={`打开 ${attachment.name}`}>📎 {attachment.name}</button>
+            </Tag>
           ))}
         </div>
       ) : null}
@@ -410,68 +470,7 @@ export default function Chat() {
             )}
           </div>
         ) : null}
-        <Flex className="composer-card" gap={8} align="flex-end">
-          {conv?.selfDev ? (
-            <Popconfirm
-              title="新开会话"
-              description="将清空当前对话并丢弃上下文，重新开始。此操作不可撤销。"
-              okText="新开"
-              cancelText="取消"
-              okButtonProps={{ danger: true }}
-              onConfirm={async () => { await clearSelfDev(); message.success('已新开会话，上下文已丢弃'); }}
-            >
-              <Button icon={<PlusOutlined />} disabled={!!running} style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }} title="新开会话（丢弃当前上下文）" />
-            </Popconfirm>
-          ) : (
-            <ContextRing />
-          )}
-          <Cascader
-            value={engineModelValue}
-            options={engineModelOptions}
-            allowClear={false}
-            expandTrigger="hover"
-            showSearch={false}
-            onChange={async (value) => {
-              if (!Array.isArray(value) || value.length < 2) return;
-              const [engineOption, modelOption] = value;
-              const nextEngine = engineOption === DEFAULT_ENGINE_OPTION ? '' : String(engineOption);
-              const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
-              const requestedModel = modelOption === DEFAULT_MODEL_OPTION ? '' : String(modelOption);
-              const nextModel = modelForEngine(effectiveEngine, requestedModel);
-
-              if (!currentConvId) {
-                setPendingEngine(nextEngine);
-                setPendingModel(nextModel);
-                return;
-              }
-
-              await window.agent.setConvEngine(currentConvId, nextEngine || null);
-              await window.agent.setConvModel(currentConvId, nextModel || null);
-              await useStore.getState().reloadCurrent();
-            }}
-          >
-            <Button
-              type={curEngineSel || curModelSel ? 'primary' : 'default'}
-              ghost={!!(curEngineSel || curModelSel)}
-              icon={engineModelBadge
-                ? <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1 }}>{engineModelBadge}</span>
-                : <RobotOutlined />}
-              style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
-              title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}（点击切换）`}
-              aria-label={`切换引擎和模型，当前为${currentEngineLabel}，${currentModelLabel}`}
-            />
-          </Cascader>
-          <Button icon={<PaperClipOutlined />} title="添加附件（支持任意格式）" onClick={pickFiles} />
-          <MicButton />
-          {!conv?.selfDev ? (
-            <Tooltip title={orchestrate ? '拆分执行：已开启。大任务会先拆成子任务、逐个用全新会话执行（避免上下文写满）' : '拆分执行：开启后大任务先拆成子任务、逐个用全新会话执行，规避上下文写满'}>
-              <Button
-                onClick={() => setOrchestrate((v) => !v)}
-                type={orchestrate ? 'primary' : 'default'}
-                style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
-              >🧩</Button>
-            </Tooltip>
-          ) : null}
+        <div className="composer-card">
           <Input.TextArea
             className="composer-input"
             value={inputValue}
@@ -490,25 +489,103 @@ export default function Chat() {
               }
             }}
           />
-          <Dropdown
-            trigger={currentConvId && quickMessages.length ? ['contextMenu'] : []}
-            menu={{
-              items: quickMessages.map((quickMessage, index) => ({
-                key: String(index),
-                label: quickMessage,
-              })),
-              onClick: ({ key }) => {
-                const quickMessage = quickMessages[Number(key)];
-                if (quickMessage) useStore.getState().submitMessage(currentConvId, quickMessage, [], false);
-              },
-            }}
-          >
-            <Button className="composer-send" type="primary" icon={<SendOutlined />} onClick={doSend} title={currentConvId && quickMessages.length ? '右键选择快捷发送' : undefined}>
-              执行
-            </Button>
-          </Dropdown>
-        </Flex>
+          <div className="composer-toolbar">
+            <div className="composer-toolbar__left">
+              {conv?.selfDev ? (
+                <Popconfirm
+                  title="新开会话"
+                  description="将清空当前对话并丢弃上下文，重新开始。此操作不可撤销。"
+                  okText="新开"
+                  cancelText="取消"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={async () => { await clearSelfDev(); message.success('已新开会话，上下文已丢弃'); }}
+                >
+                  <Button icon={<PlusOutlined />} disabled={!!running} title="新开会话（丢弃当前上下文）" />
+                </Popconfirm>
+              ) : (
+                <ContextRing />
+              )}
+              <Button icon={<PaperClipOutlined />} title="添加附件（支持任意格式）" onClick={pickFiles} />
+              <MicButton />
+              {!conv?.selfDev ? (
+                <Tooltip title={orchestrate ? '拆分执行：已开启。大任务会先拆成子任务、逐个用全新会话执行（避免上下文写满）' : '拆分执行：开启后大任务先拆成子任务、逐个用全新会话执行，规避上下文写满'}>
+                  <Button
+                    onClick={() => setOrchestrate((value) => !value)}
+                    type={orchestrate ? 'primary' : 'default'}
+                    aria-label="切换拆分执行"
+                  >🧩</Button>
+                </Tooltip>
+              ) : null}
+            </div>
+            <div className="composer-toolbar__right">
+              <Cascader
+                value={engineModelValue}
+                options={engineModelOptions}
+                allowClear={false}
+                expandTrigger="hover"
+                showSearch={false}
+                onChange={async (value) => {
+                  if (!Array.isArray(value) || value.length < 2) return;
+                  const [engineOption, modelOption] = value;
+                  const nextEngine = engineOption === DEFAULT_ENGINE_OPTION ? '' : String(engineOption);
+                  const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
+                  const requestedModel = modelOption === DEFAULT_MODEL_OPTION ? '' : String(modelOption);
+                  const nextModel = modelForEngine(effectiveEngine, requestedModel);
+
+                  if (!currentConvId) {
+                    setPendingEngine(nextEngine);
+                    setPendingModel(nextModel);
+                    return;
+                  }
+
+                  await window.agent.setConvEngine(currentConvId, nextEngine || null);
+                  await window.agent.setConvModel(currentConvId, nextModel || null);
+                  await useStore.getState().reloadCurrent();
+                }}
+              >
+                <Button
+                  className="composer-engine-model"
+                  type="text"
+                  icon={engineModelBadge
+                    ? <span className="composer-engine-model__badge">{engineModelBadge}</span>
+                    : <RobotOutlined />}
+                  title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}（点击切换）`}
+                  aria-label={`切换引擎和模型，当前为${currentEngineLabel}，${currentModelLabel}`}
+                >
+                  <span className="composer-engine-model__text">{currentEngineLabel} · {currentModelLabel}</span>
+                </Button>
+              </Cascader>
+              <Dropdown
+                trigger={currentConvId && quickMessages.length ? ['contextMenu'] : []}
+                menu={{
+                  items: quickMessages.map((quickMessage, index) => ({
+                    key: String(index),
+                    label: quickMessage,
+                  })),
+                  onClick: ({ key }) => {
+                    const quickMessage = quickMessages[Number(key)];
+                    if (quickMessage) useStore.getState().submitMessage(currentConvId, quickMessage, [], false);
+                  },
+                }}
+              >
+                <Button className="composer-send" type="primary" icon={<SendOutlined />} onClick={doSend} title={currentConvId && quickMessages.length ? '右键选择快捷发送' : '发送'} aria-label="发送消息" />
+              </Dropdown>
+            </div>
+          </div>
+        </div>
       </div>
+      <Modal
+        className="attachment-preview"
+        open={!!attachmentPreview}
+        title={attachmentPreview?.name}
+        footer={null}
+        width="min(900px, 92vw)"
+        centered
+        destroyOnHidden
+        onCancel={() => setAttachmentPreview(null)}
+      >
+        {attachmentPreview ? <img src={attachmentPreview.dataUrl} alt={attachmentPreview.name} /> : null}
+      </Modal>
     </Flex>
   );
 }

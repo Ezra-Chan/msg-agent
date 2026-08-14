@@ -1,6 +1,16 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { Tag, Button, Tooltip, Dropdown, App, Input } from 'antd';
-import { CloseCircleOutlined } from '@ant-design/icons';
+import {
+  CheckOutlined,
+  CloseCircleOutlined,
+  ClockCircleOutlined,
+  CodeOutlined,
+  DownOutlined,
+  ExclamationCircleOutlined,
+  LoadingOutlined,
+  RightOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
 import { mdInline, mdBlock } from '../utils/markdown.js';
 import { fmtDuration, fmtTokens } from '../utils/format.js';
 import { useStore } from '../store.js';
@@ -58,11 +68,21 @@ function reduceEvents(events) {
     if (stage === 'usage') { if (detail.tokensUsed) liveTokens = detail.tokensUsed; continue; }
     if (stage === 'worker') { if (Array.isArray(detail.workers)) workers = detail.workers; continue; }
     if (stage === 'orchestration') { continue; }
+    if (stage === 'memory_hit') {
+      const items = Array.isArray(detail.items) ? detail.items : [];
+      activity.push({ kind: 'memory', label: `命中 ${detail.count || items.length} 条记忆`, memoryItems: items });
+      continue;
+    }
     if (stage === 'activity') {
       markPrevDone('activity');
       const label = detail.label || '';
-      if (activity.length && activity[activity.length - 1].label === label) continue;
-      activity.push({ kind: detail.kind || 'tool', label });
+      if (detail.kind !== 'file_change' && activity.length && activity[activity.length - 1].label === label) continue;
+      activity.push({
+        kind: detail.kind || 'tool',
+        label,
+        files: Array.isArray(detail.files) ? detail.files : [],
+        changeId: detail.changeId || null,
+      });
       continue;
     }
     if (stage === 'warn') { warn = detail.text || '接近超时上限，仍在执行中…'; continue; }
@@ -82,126 +102,6 @@ function reduceEvents(events) {
 
 const WORKER_ICON = { pending: '⬜', running: '🔄', reviewing: '🔍', done: '✅', needs_input: '🙋', error: '⚠️', aborted: '⏹', review_failed: '❌', paused: '⏸' };
 const WORKER_LABEL = { pending: '待执行', running: '执行中', reviewing: '验收中', done: '完成', needs_input: '需拍板', error: '出错', aborted: '已中断', review_failed: '验收未过', paused: '已暂停' };
-
-const DOT = { done: '#10B981', active: '#3B82F6', err: '#EF4444' };
-const TODO_ICON = { completed: '✅', in_progress: '🔄', pending: '⬜' };
-
-// 实时进度卡片(消费 liveProgress 事件流) + 最终结果卡片(消费持久化 agent 消息)
-export default function TaskCard({ live, msg, taskId }) {
-  const setInputValue = useStore((s) => s.setInputValue);
-  const actRef = useRef(null);
-  const [activityExpanded, setActivityExpanded] = useState(true);
-  const [nowTick, setNowTick] = useState(0);   // 驱动实时耗时刷新
-  // 结果来源：live 结束前无结果；持久化 msg 有 status/result
-  const done = msg && msg.status && msg.status !== 'running';
-
-  // live 用实时事件流；历史用持久化的 stages(结构一致，含 activity)。统一走 reduceEvents 还原。
-  const source = live ? live.events : (msg && msg.stages) || [];
-  const { stages, activity, todos, warn, liveTokens, workers } = reduceEvents(source);
-  // 编排视图数据：持久化的 orchestration 为基，live worker 快照覆盖 workers(实时进度)
-  const orch = (msg && msg.orchestration) || (live && live.orchestration) || null;
-  const liveWorkers = workers;
-  // 历史(非 live)任务已结束：把仍是 active 的阶段收尾为 done
-  const showStages = live ? stages : stages.map((r) => r.state === 'active' ? { ...r, state: 'done' } : r);
-
-  // 执行中每秒刷新耗时
-  useEffect(() => {
-    if (!live || !live.startedAt) return;
-    const t = setInterval(() => setNowTick((n) => n + 1), 1000);
-    return () => clearInterval(t);
-  }, [live && live.startedAt]);
-
-  // 新 activity 到达时自动滚到底(实时看最新)
-  useEffect(() => {
-    if (!activityExpanded) return;
-    const el = actRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [activity.length, activityExpanded]);
-
-  // 实时统计(执行中显示在标题右侧)
-  const liveElapsed = live && live.startedAt ? Date.now() - live.startedAt : 0;
-
-  return (
-    <div style={{ background: 'var(--ant-color-bg-container)', border: '1px solid var(--ant-color-border)', borderRadius: 10, padding: '12px 14px', marginBottom: 12, maxWidth: 760 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <span style={{ fontWeight: 600, fontSize: 13 }}>任务处理</span>
-        {live && live.source === 'inbox' ? <Tag style={{ margin: 0 }}>📥 inbox</Tag> : null}
-        {live ? (
-          <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--ant-color-text-tertiary)', fontVariantNumeric: 'tabular-nums' }}>
-            ⏱ {fmtDuration(liveElapsed)}{liveTokens ? ` · ⚡ ${fmtTokens(liveTokens)}` : ''}
-          </span>
-        ) : null}
-        {live && taskId ? (
-          <Button size="small" danger icon={<CloseCircleOutlined />} style={{ marginLeft: live ? 8 : 'auto' }}
-            onClick={() => window.agent.abort(taskId)} title="停止此任务(或按 Esc)">停止</Button>
-        ) : null}
-      </div>
-      {showStages.map((r) => (
-        <div key={r.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '3px 0', opacity: r.state === 'done' ? 0.6 : 1 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: DOT[r.state] || '#999', marginTop: 5, flex: '0 0 auto' }} />
-          <div style={{ fontSize: 13 }}><b>{r.label}</b>{r.sub ? <span style={{ color: 'var(--ant-color-text-tertiary)', marginLeft: 6 }}>{r.sub}</span> : null}</div>
-        </div>
-      ))}
-
-      {todos ? (
-        <div style={{ marginTop: 8, padding: '8px 10px', background: 'var(--ant-color-fill-quaternary)', borderRadius: 8 }}>
-          <div style={{ fontSize: 12, marginBottom: 4 }}>📋 任务清单 <b>{todos.done}/{todos.items.length}</b></div>
-          {todos.items.map((it, i) => (
-            <div key={i} style={{ fontSize: 12, padding: '2px 0', opacity: it.status === 'completed' ? 0.6 : 1 }}>
-              <span style={{ marginRight: 6 }}>{TODO_ICON[it.status || 'pending']}</span>{it.subject || ''}
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {orch ? <OrchestrationPanel msg={msg} orch={orch} liveWorkers={liveWorkers} live={!!live} /> : null}
-
-      {activity.length ? (
-        <div style={{ marginTop: 8, borderTop: '1px dashed var(--ant-color-border)', paddingTop: 6 }}>
-          <button
-            type="button"
-            aria-expanded={activityExpanded}
-            onClick={() => setActivityExpanded((expanded) => !expanded)}
-            style={{
-              alignItems: 'center',
-              background: 'transparent',
-              border: 0,
-              color: 'var(--ant-color-text-tertiary)',
-              cursor: 'pointer',
-              display: 'flex',
-              fontSize: 11,
-              justifyContent: 'space-between',
-              marginBottom: activityExpanded ? 4 : 0,
-              padding: 0,
-              width: '100%',
-            }}
-          >
-            <span><span aria-hidden="true">{activityExpanded ? '▾' : '▸'}</span> 执行明细 · {activity.length} 步</span>
-            <span>{activityExpanded ? '收起' : '展开'}</span>
-          </button>
-          {activityExpanded ? (
-            <div ref={actRef} style={{ maxHeight: 180, overflowY: 'auto', paddingRight: 4 }}>
-              {activity.map((a, i) => (
-                <div key={i} style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', padding: '2px 0', display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-                  <span style={{ flex: '0 0 auto' }}>{a.kind === 'text' ? '💬' : '🔧'}</span>
-                  <span style={{ wordBreak: 'break-word' }}>{a.label}</span>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {live && live.liveText ? (
-        <div className="md-body" style={{ marginTop: 10, borderTop: '1px dashed var(--ant-color-border)', paddingTop: 8 }} dangerouslySetInnerHTML={{ __html: mdBlock(live.liveText) }} onClick={onMdClick} />
-      ) : null}
-
-      {warn ? <div style={{ marginTop: 8, fontSize: 12, color: 'var(--ant-color-warning)' }}>⚠️ {warn}</div> : null}
-
-      {done ? <ResultBody msg={msg} setInputValue={setInputValue} /> : null}
-    </div>
-  );
-}
 
 // C1 路由改投：路由错了时，用户点这里改投正确项目，采集为路由纠正样例(供 router 回流)
 function RerouteButton({ message, current }) {
@@ -528,3 +428,261 @@ function onMdClick(e) {
   const a = e.target.closest('a.md-link');
   if (a && a.dataset.href) { e.preventDefault(); window.agent.openExternal(a.dataset.href); }
 }
+
+const SUCCESS_STATUSES = new Set(['executed', 'routed', 'routed_only', 'memory_saved']);
+const ERROR_STATUSES = new Set(['error', 'route_error', 'aborted', 'review_failed']);
+const WAITING_STATUSES = new Set(['needs_input', 'low_confidence', 'no_match']);
+
+function taskStatusMeta(live, status) {
+  if (live) return { tone: 'running', label: '执行中', icon: <LoadingOutlined spin /> };
+  if (SUCCESS_STATUSES.has(status)) return { tone: 'success', label: '已完成', icon: <CheckOutlined /> };
+  if (ERROR_STATUSES.has(status)) return { tone: 'error', label: status === 'aborted' ? '已停止' : '执行异常', icon: <ExclamationCircleOutlined /> };
+  if (WAITING_STATUSES.has(status)) return { tone: 'waiting', label: '等待处理', icon: <ExclamationCircleOutlined /> };
+  return { tone: 'neutral', label: STATUS_LABEL[status] || '已结束', icon: <CheckOutlined /> };
+}
+
+function stageIcon(state) {
+  if (state === 'done') return <CheckOutlined />;
+  if (state === 'err') return <ExclamationCircleOutlined />;
+  return <LoadingOutlined spin />;
+}
+
+function TaskCard({ live, msg, taskId }) {
+  const setInputValue = useStore((s) => s.setInputValue);
+  const activityRef = useRef(null);
+  const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
+  const [nowTick, setNowTick] = useState(Date.now());
+  const done = Boolean(msg && msg.status && msg.status !== 'running');
+  const source = live ? live.events : (msg && msg.stages) || [];
+  const { stages, activity, todos, warn, liveTokens, workers: eventWorkers } = reduceEvents(source);
+  const orch = (msg && msg.orchestration) || (live && live.orchestration) || null;
+  const workers = (eventWorkers && eventWorkers.length) ? eventWorkers : (orch && orch.workers) || [];
+  const visibleStages = live ? stages : stages.map((stage) => (
+    stage.state === 'active' ? { ...stage, state: 'done' } : stage
+  ));
+  const statusMeta = taskStatusMeta(live, msg && msg.status);
+
+  useEffect(() => {
+    if (!live || !live.startedAt) return undefined;
+    const timer = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [live && live.startedAt]);
+
+  useEffect(() => {
+    if (!activityExpanded || !activityRef.current) return;
+    activityRef.current.scrollTop = activityRef.current.scrollHeight;
+  }, [activity.length, activityExpanded]);
+
+  const elapsed = live && live.startedAt
+    ? Math.max(0, nowTick - live.startedAt)
+    : (msg && msg.durationMs) || 0;
+  const tokens = liveTokens || (msg && msg.tokensUsed) || 0;
+  const todoDone = todos ? todos.done : 0;
+  const todoTotal = todos ? todos.items.length : 0;
+  const workerDone = workers.filter((worker) => worker.status === 'done').length;
+  const workerTotal = workers.length;
+  const stageDone = visibleStages.filter((stage) => stage.state === 'done').length;
+  const stageTotal = visibleStages.length;
+  const progressBase = todoTotal
+    ? Math.round((todoDone / todoTotal) * 100)
+    : workerTotal
+      ? Math.round((workerDone / workerTotal) * 100)
+      : stageTotal
+        ? Math.round((stageDone / stageTotal) * 100)
+        : (done ? 100 : 0);
+  const progress = live ? Math.min(progressBase, 96) : (done && !ERROR_STATUSES.has(msg && msg.status) ? 100 : progressBase);
+  const activeStage = [...visibleStages].reverse().find((stage) => stage.state === 'active')
+    || visibleStages[visibleStages.length - 1];
+  const decision = (msg && msg.decision) || (live && live.decision) || {};
+  const taskLabel = decision.projectId || (decision.scaffold ? '新建应用' : '智能任务');
+  const cockpitTitle = done && decision.taskDescription
+    ? decision.taskDescription
+    : activeStage
+      ? activeStage.label
+      : (STATUS_LABEL[msg && msg.status] || '任务处理结果');
+  const cockpitSubtitle = done && activeStage
+    ? activeStage.label
+    : activeStage && activeStage.sub;
+  const hasExecutionPanel = Boolean(todos || orch);
+
+  return (
+    <section className={`task-cockpit task-cockpit--${statusMeta.tone}`}>
+      <header className="task-cockpit__header">
+        <div className="task-cockpit__heading">
+          <span className={`task-cockpit__status task-cockpit__status--${statusMeta.tone}`}>
+            {statusMeta.icon}
+          </span>
+          <div className="task-cockpit__title-wrap">
+            <div className="task-cockpit__eyebrow">
+              <span>{live && live.source === 'inbox' ? '收件箱自动任务' : '任务驾驶舱'}</span>
+              <span className="task-cockpit__status-label">{statusMeta.label}</span>
+            </div>
+            <div className="task-cockpit__title">
+              {cockpitTitle}
+            </div>
+            {cockpitSubtitle ? <div className="task-cockpit__subtitle">{cockpitSubtitle}</div> : null}
+          </div>
+        </div>
+        <div className="task-cockpit__header-actions">
+          <Tag className="task-cockpit__project-tag">{taskLabel}</Tag>
+          {live && taskId ? (
+            <Tooltip title="停止此任务（或按 Esc）">
+              <Button
+                size="small"
+                danger
+                icon={<CloseCircleOutlined />}
+                onClick={() => window.agent.abort(taskId)}
+              >
+                停止
+              </Button>
+            </Tooltip>
+          ) : null}
+        </div>
+      </header>
+
+      <div className="task-cockpit__overview">
+        <div className="task-cockpit__progress-block">
+          <div className="task-cockpit__progress-copy">
+            <span>总体进度</span>
+            <strong>{progress}%</strong>
+          </div>
+          <div className="task-cockpit__progress-track" aria-label={`总体进度 ${progress}%`}>
+            <span style={{ width: `${progress}%` }} />
+          </div>
+        </div>
+        <div className="task-cockpit__metrics">
+          <div className="task-cockpit__metric">
+            <ClockCircleOutlined />
+            <span>耗时</span>
+            <strong>{fmtDuration(elapsed)}</strong>
+          </div>
+          <div className="task-cockpit__metric">
+            <CodeOutlined />
+            <span>Token</span>
+            <strong>{tokens ? fmtTokens(tokens) : '—'}</strong>
+          </div>
+          <div className="task-cockpit__metric">
+            <TeamOutlined />
+            <span>{workerTotal ? 'Worker' : '步骤'}</span>
+            <strong>{workerTotal ? `${workerDone}/${workerTotal}` : `${stageDone}/${stageTotal || 1}`}</strong>
+          </div>
+        </div>
+      </div>
+
+      {visibleStages.length ? (
+        <div className="task-cockpit__stages" aria-label="任务阶段">
+          {visibleStages.map((stage, index) => (
+            <div className={`task-stage task-stage--${stage.state}`} key={`${stage.key}-${index}`}>
+              <div className="task-stage__rail">
+                <span className="task-stage__dot">{stageIcon(stage.state)}</span>
+                {index < visibleStages.length - 1 ? <span className="task-stage__line" /> : null}
+              </div>
+              <div className="task-stage__content">
+                <span className="task-stage__label">{stage.label}</span>
+                {stage.sub ? <span className="task-stage__sub">{stage.sub}</span> : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {warn ? (
+        <div className="task-cockpit__warning">
+          <ExclamationCircleOutlined />
+          <span>{warn}</span>
+        </div>
+      ) : null}
+
+      {(hasExecutionPanel || activity.length) ? (
+        <div className={`task-cockpit__workspace ${hasExecutionPanel && activity.length ? 'task-cockpit__workspace--split' : ''}`}>
+          {hasExecutionPanel ? (
+            <div className="task-cockpit__panel">
+              <div className="task-cockpit__panel-head">
+                <div>
+                  <span className="task-cockpit__panel-kicker">PLAN</span>
+                  <strong>{orch ? '任务编排' : '执行清单'}</strong>
+                </div>
+                {todoTotal ? <span className="task-cockpit__panel-count">{todoDone}/{todoTotal}</span> : null}
+              </div>
+              {todos ? (
+                <div className="task-cockpit__todos">
+                  {todos.items.map((item, index) => (
+                    <div className={`task-todo task-todo--${item.status || 'pending'}`} key={`${item.content || item.text}-${index}`}>
+                      <span className="task-todo__icon">
+                        {item.status === 'completed' ? <CheckOutlined /> : item.status === 'in_progress' ? <LoadingOutlined spin /> : index + 1}
+                      </span>
+                      <span>{item.content || item.text}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {orch ? <OrchestrationPanel msg={msg} orch={orch} liveWorkers={eventWorkers} live={Boolean(live)} /> : null}
+            </div>
+          ) : null}
+
+          {activity.length ? (
+            <div className="task-cockpit__panel task-cockpit__activity-panel">
+              <button
+                type="button"
+                className="task-cockpit__panel-head task-cockpit__panel-toggle"
+                onClick={() => setActivityExpanded((expanded) => !expanded)}
+                aria-expanded={activityExpanded}
+              >
+                <div>
+                  <span className="task-cockpit__panel-kicker">LIVE</span>
+                  <strong>执行明细</strong>
+                </div>
+                <span className="task-cockpit__panel-count">
+                  {activity.length} 条
+                  {activityExpanded ? <DownOutlined /> : <RightOutlined />}
+                </span>
+              </button>
+              {activityExpanded ? (
+                <div className="task-cockpit__activity" ref={activityRef}>
+                  {activity.map((item, index) => item.kind === 'file_change' ? (
+                    <div className="task-file-change" key={item.changeId || `${item.label}-${index}`}>
+                      <span className="task-file-change__icon">✎</span>
+                      <div className="task-file-change__content">
+                        <span className="task-file-change__label">{item.files.length > 1 ? `已编辑 ${item.files.length} 个文件` : '已编辑'}</span>
+                        {item.files.length ? item.files.map((file) => (
+                          <span className="task-file-change__file" key={file.path} title={file.path}>
+                            <span className="task-file-change__name">{file.name}</span>
+                            {file.additions || file.deletions ? (
+                              <span className="task-file-change__stats">
+                                {file.additions ? <span className="task-file-change__add">+{file.additions}</span> : null}
+                                {file.deletions ? <span className="task-file-change__del">-{file.deletions}</span> : null}
+                              </span>
+                            ) : null}
+                          </span>
+                        )) : <span className="task-file-change__file">文件</span>}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="task-activity" key={`${item.label}-${index}`}>
+                      <span className={`task-activity__kind task-activity__kind--${item.kind || 'tool'}`}>
+                        {item.kind === 'thinking' ? '思' : item.kind === 'command' ? '令' : item.kind === 'memory' ? '忆' : '执'}
+                      </span>
+                      <span className="task-activity__label" title={item.memoryItems?.map((memory) => memory.line).join('\n') || undefined}>{item.label}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {done ? (
+        <div className="task-cockpit__result">
+          <div className="task-cockpit__result-title">
+            <span>RESULT</span>
+            <strong>执行结果</strong>
+          </div>
+          <ResultBody msg={msg} setInputValue={setInputValue} />
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export default TaskCard;

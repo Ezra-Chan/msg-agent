@@ -144,6 +144,12 @@ function GeneralSettings({ themeMode, onThemeChange }) {
           <Segmented block value={themeMode} onChange={onThemeChange}
             options={[{ label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'auto' }]} />
         </Field>
+        <Field label="灵动岛" info="在屏幕刘海区域展示任务运行状态、完成结果和待确认提醒">
+          <Flex justify="space-between" align="center">
+            <span style={{ fontSize: 13 }}>显示灵动岛</span>
+            <Switch checked={cfg.showNotch !== false} onChange={(value) => patchCfg({ showNotch: value })} />
+          </Flex>
+        </Field>
       </Section>
 
       <Section title="执行">

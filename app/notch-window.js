@@ -47,7 +47,7 @@ function stageText(stage, detail) {
 }
 
 function createNotchController({ openMainWindow }) {
-  if (process.platform !== 'darwin') return { handleTaskEvent() {} };
+  if (process.platform !== 'darwin') return { handleTaskEvent() {}, setEnabled() {} };
 
   const sessions = new Map();
   const removalTimers = new Map();
@@ -55,6 +55,7 @@ function createNotchController({ openMainWindow }) {
   let notchWindow = null;
   let nativeHelper = null;
   let isQuitting = false;
+  let enabled = true;
 
   function targetDisplay() {
     return screen.getAllDisplays().find((display) => display.internal) || screen.getPrimaryDisplay();
@@ -175,6 +176,10 @@ function createNotchController({ openMainWindow }) {
   }
 
   function render() {
+    if (!enabled) {
+      sendPayload({ visible: false });
+      return;
+    }
     const all = [...sessions.values()];
     const active = all.filter((session) => session.running);
     const selected = (active.length ? active : all)
@@ -255,6 +260,11 @@ function createNotchController({ openMainWindow }) {
   screen.on('display-added', reposition);
   screen.on('display-removed', reposition);
   screen.on('display-metrics-changed', reposition);
+  function setEnabled(nextEnabled) {
+    enabled = !!nextEnabled;
+    render();
+  }
+
   app.once('before-quit', () => {
     isQuitting = true;
     if (nativeHelper) nativeHelper.kill();
@@ -262,7 +272,7 @@ function createNotchController({ openMainWindow }) {
 
   if (!createNativeHelper()) createFallbackWindow();
 
-  return { handleTaskEvent };
+  return { handleTaskEvent, setEnabled };
 }
 
 module.exports = { createNotchController };

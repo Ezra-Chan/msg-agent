@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Flex, Badge, Button, Tooltip } from 'antd';
+import { Flex, Button, Tooltip } from 'antd';
 import { SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 
 // 顶栏内容:logo(双击进入开发 msg-agent) + selfDev 会话状态 + 环境状态 + 模式标签 + 设置入口。
 export default function Header({ onToggleSettings, settingsOpen }) {
-  const [env, setEnv] = useState(null);
   const [cfg, setCfg] = useState(null);
   const openSelfDev = useStore((s) => s.openSelfDev);
   const currentConv = useStore((s) => s.currentConv);
@@ -45,10 +44,6 @@ export default function Header({ onToggleSettings, settingsOpen }) {
           {selfDevState ? <StatusBadge state={selfDevState} showDot={false} /> : null}
         </span>
       </Tooltip>
-      <span className="environment-pill" title={env ? (env.fallback ? 'PATH 兜底' : 'PATH 已就绪') : '正在检查运行环境'}>
-        <Badge status={env ? (env.fallback ? 'warning' : 'success') : 'default'} />
-        {env ? (env.fallback ? '兼容环境' : '系统就绪') : '检查中'}
-      </span>
       <div style={{ flex: 1 }} />
       <Button className="header-settings-button" type={settingsOpen ? 'primary' : 'default'} icon={<SettingOutlined />} onClick={onToggleSettings}>设置</Button>
     </Flex>
