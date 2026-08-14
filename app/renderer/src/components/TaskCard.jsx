@@ -195,6 +195,7 @@ function ResultBody({ msg, setInputValue }) {
   const d = msg.decision || {};
   const status = msg.status;
   const badges = [];
+  if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
   if (d.projectId && !d.scaffold && status !== 'low_confidence') badges.push(<RerouteButton key="rr" message={d.taskDescription || ''} current={d.projectId} />);
   if (d.scaffold) badges.push(<Tag key="s">{d.scaffold}</Tag>);
   if (d.taskType) badges.push(<Tag key="t" color={d.isWrite ? 'orange' : 'blue'}>{d.isWrite ? '写操作' : '只读'}</Tag>);
@@ -228,9 +229,9 @@ function ResultBody({ msg, setInputValue }) {
   const questions = status === 'needs_input' && Array.isArray(msg.questions) ? msg.questions : null;
 
   return (
-    <div style={{ marginTop: 10, borderTop: '1px solid var(--ant-color-border)', paddingTop: 10 }}>
+    <div style={{ marginTop: 10 }}>
       {badges.length ? <div style={{ marginBottom: 6, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>{badges}</div> : null}
-      <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginBottom: 4 }}>{STATUS_LABEL[status] || status}</div>
+      {!SUCCESS_STATUSES.has(status) ? <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginBottom: 4 }}>{STATUS_LABEL[status] || status}</div> : null}
       {d.taskDescription ? <div style={{ fontSize: 13, marginBottom: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.taskDescription) }} /> : null}
       {d.relatedNote ? <div style={{ color: 'var(--ant-color-warning)', fontSize: 12 }}>🔗 <span dangerouslySetInnerHTML={{ __html: mdInline(d.relatedNote) }} /></div> : null}
       {d.reason && (status === 'routed_only' || status === 'no_match' || status === 'low_confidence') ? <div style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 12, marginTop: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.reason) }} /> : null}
@@ -486,7 +487,6 @@ function TaskCard({ live, msg, taskId }) {
   const activeStage = [...visibleStages].reverse().find((stage) => stage.state === 'active')
     || visibleStages[visibleStages.length - 1];
   const decision = (msg && msg.decision) || (live && live.decision) || {};
-  const taskLabel = decision.projectId || (decision.scaffold ? '新建应用' : '');
   const taskDescription = decision.taskDescription || (live && live.message);
   const cockpitTitle = taskDescription
     ? taskDescription
@@ -532,7 +532,6 @@ function TaskCard({ live, msg, taskId }) {
               <strong>{tokens ? fmtTokens(tokens) : '—'}</strong>
             </div>
           </div>
-          {taskLabel ? <Tag className="task-cockpit__project-tag">{taskLabel}</Tag> : null}
           {live && taskId && !orch ? (
             <Tooltip title={autoReview ? '任务完成后执行轻量 reviewer 验收，点击可关闭' : '任务完成后不验收，点击可开启'}>
               <Button size="small" type={autoReview ? 'primary' : 'default'} disabled={reviewLocked} onClick={toggleAutoReview}>

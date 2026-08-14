@@ -220,6 +220,15 @@ export default function ConvList() {
                     加载更多 <span>剩余 {remaining} 条</span>
                   </button>
                 ) : null}
+                {visibleConversations.length > INITIAL_VISIBLE ? (
+                  <button
+                    type="button"
+                    className="conversation-group__more conversation-group__more--collapse"
+                    onClick={() => setVisibleByGroup((current) => ({ ...current, [group.id]: INITIAL_VISIBLE }))}
+                  >
+                    收起会话列表
+                  </button>
+                ) : null}
               </div>
             ) : null}
           </section>

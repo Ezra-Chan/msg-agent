@@ -1429,3 +1429,90 @@ textarea {
   .task-cockpit__metrics { gap: 8px; }
   .task-cockpit__metric { min-width: 0; }
 }
+
+.task-cockpit__header .task-cockpit__metric {
+  display: flex;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.task-cockpit__header .task-cockpit__metric strong {
+  margin-left: 1px;
+}
+
+.task-cockpit__stages {
+  display: flex;
+}
+
+.task-cockpit__stages .task-stage {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.task-cockpit__stages .task-stage:last-child {
+  flex: 0 0 auto;
+}
+
+.task-cockpit__conversation {
+  margin-bottom: 18px;
+}
+
+.task-cockpit__conversation-body {
+  color: var(--ant-color-text);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.task-cockpit__result {
+  border-top: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .task-cockpit__conversation-body {
+    color: rgb(255 255 255 / 88%);
+  }
+}
+
+.conversation-group__name {
+  max-width: 42%;
+  flex: 0 1 auto;
+  color: var(--ant-color-text);
+  font-weight: 600;
+}
+
+.conversation-group__id {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.conversation-group__more--collapse {
+  color: var(--ant-color-text-secondary);
+}
+
+.composer-toolbar__right .composer-engine-model {
+  width: 238px;
+  justify-content: flex-start;
+}
+
+.composer-engine-model__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-card textarea.composer-input {
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  line-height: 1.6;
+  resize: none;
+}
+
+@media (max-width: 560px) {
+  .composer-toolbar__right .composer-engine-model {
+    width: min(210px, 52vw);
+  }
+}

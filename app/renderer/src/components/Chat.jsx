@@ -450,7 +450,7 @@ export default function Chat() {
               }))}
               style={{ flex: 1, minWidth: 160 }}
             />
-            {selectedProjectId ? (
+            {selectedProjectId && projects.find((project) => project.id === selectedProjectId)?.backupPath ? (
               <Segmented
                 size="small"
                 value={selectedWorkspace}
@@ -476,7 +476,7 @@ export default function Chat() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onPaste={handlePaste}
-            autoSize={{ minRows: 1, maxRows: 5 }}
+            autoSize={{ minRows: 2, maxRows: 5 }}
             placeholder={composerPlaceholder}
             style={{ flex: 1, minWidth: 0 }}
             onCompositionStart={() => { composingRef.current = true; }}
@@ -523,6 +523,8 @@ export default function Chat() {
                 options={engineModelOptions}
                 allowClear={false}
                 expandTrigger="hover"
+                placement="topLeft"
+                popupClassName="composer-engine-model-popup"
                 showSearch={false}
                 onChange={async (value) => {
                   if (!Array.isArray(value) || value.length < 2) return;
