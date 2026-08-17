@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Flex, Button, Segmented, Input } from 'antd';
 import { EditOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
@@ -31,14 +31,22 @@ export default function Sidebar() {
   const setStatusFilter = useStore((s) => s.setStatusFilter);
   const searchText = useStore((s) => s.searchText);
   const setSearchText = useStore((s) => s.setSearchText);
+  const focusRequest = useStore((s) => s.focusRequest);
+  const requestFocus = useStore((s) => s.requestFocus);
   const convs = useStore((s) => s.convs);
   const runningByConv = useStore((s) => s.runningByConv);
+  const searchRef = useRef(null);
 
   useEffect(() => { refreshConvs(); }, [refreshConvs]);
   useEffect(() => {
     const timer = setTimeout(() => refreshConvs(searchText), 200);
     return () => clearTimeout(timer);
   }, [searchText, refreshConvs]);
+
+  useEffect(() => {
+    if (focusRequest.target !== 'search') return;
+    searchRef.current?.focus({ cursor: 'all' });
+  }, [focusRequest]);
 
   // 各状态计数(给过滤器加徽标)
   const counts = { active: 0, needs: 0 };
@@ -61,8 +69,15 @@ export default function Sidebar() {
         <span>工作收件箱</span>
         <span className="sidebar-count">{convs.filter((conv) => !conv.selfDev).length}</span>
       </div>
-      <Button className="new-message-button" type="primary" icon={<EditOutlined />} block onClick={backToInbox}>发起新任务</Button>
+      <Button
+        className="new-message-button"
+        type="primary"
+        icon={<EditOutlined />}
+        block
+        onClick={() => { backToInbox(); requestFocus('composer'); }}
+      >发起新任务</Button>
       <Input
+        ref={searchRef}
         className="conversation-search" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
         placeholder="搜索会话全文、项目" value={searchText}
         onChange={(e) => setSearchText(e.target.value)}

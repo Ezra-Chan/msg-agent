@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('agent', {
   envInfo: () => ipcRenderer.invoke('env:info'),
   // 打开归档文件
   openFile: (file) => ipcRenderer.invoke('open:file', file),
+  showItemInFolder: (file) => ipcRenderer.invoke('show:itemInFolder', file),
   readAttachmentImage: (file) => ipcRenderer.invoke('attachment:imageData', file),
   discardTemporaryAttachment: (file) => ipcRenderer.invoke('attachment:discardTemp', file),
   deleteAttachment: (payload) => ipcRenderer.invoke('attachment:delete', payload),
@@ -27,6 +28,7 @@ contextBridge.exposeInMainWorld('agent', {
   listConversations: (query) => ipcRenderer.invoke('conv:list', query),
   getConversation: (id) => ipcRenderer.invoke('conv:get', id),
   createConversation: (projectId, workspaceMode) => ipcRenderer.invoke('conv:create', projectId, workspaceMode),
+  branchConversation: (id) => ipcRenderer.invoke('conv:branch', id),
   openSelfDev: () => ipcRenderer.invoke('conv:selfdev'),
   deleteConversation: (id) => ipcRenderer.invoke('conv:delete', id),
   clearConversation: (id) => ipcRenderer.invoke('conv:clear', id),
@@ -36,6 +38,7 @@ contextBridge.exposeInMainWorld('agent', {
   setConvEngine: (id, engine) => ipcRenderer.invoke('conv:setEngine', id, engine),
   resumeCmd: (id) => ipcRenderer.invoke('conv:resumeCmd', id),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
+  copyImage: (dataUrl) => ipcRenderer.invoke('clipboard:writeImage', dataUrl),
   saveClipboardImage: () => ipcRenderer.invoke('clipboard:saveImage'),
   markDone: (id, done) => ipcRenderer.invoke('conv:markDone', id, done),
   // 记忆管理

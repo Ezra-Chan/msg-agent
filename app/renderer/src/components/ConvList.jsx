@@ -29,6 +29,7 @@ export default function ConvList() {
   const statusFilter = useStore((state) => state.statusFilter);
   const searchText = useStore((state) => state.searchText);
   const openConv = useStore((state) => state.openConv);
+  const branchConv = useStore((state) => state.branchConv);
   const deleteConv = useStore((state) => state.deleteConv);
   const refreshConvs = useStore((state) => state.refreshConvs);
   const [projectMeta, setProjectMeta] = useState({});
@@ -111,6 +112,7 @@ export default function ConvList() {
     if (canMarkDone) menuItems.push({ key: 'markDone', label: '标记为已完成' });
     else if (conversation.manuallyDone) menuItems.push({ key: 'undoDone', label: '撤销「已完成」' });
     menuItems.push(
+      { key: 'branch', label: '分支到新聊天' },
       { key: 'resume', label: '复制续接命令' },
       { key: 'copy', label: '复制条目 id' },
       { key: 'del', label: '删除', danger: true },
@@ -119,6 +121,12 @@ export default function ConvList() {
       items: menuItems,
       onClick: async ({ key, domEvent }) => {
         domEvent.stopPropagation();
+        if (key === 'branch') {
+          const branched = await branchConv(conversation.id);
+          if (branched) message.success('已分支到新聊天');
+          else message.error('分支失败，会话不存在');
+          return;
+        }
         if (key === 'markDone' || key === 'undoDone') {
           const done = key === 'markDone';
           try {

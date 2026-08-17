@@ -10,6 +10,11 @@ const DEFAULTS = {
   inboxWatch: false,       // 是否内置 inbox 文件夹监听
   notify: true,            // 完成后是否发桌面通知
   showNotch: true,         // 是否展示灵动岛状态窗
+  shortcuts: {
+    search: 'CommandOrControl+F',
+    newConversation: 'CommandOrControl+N',
+    toggleNotch: 'CommandOrControl+L',
+  },
   theme: 'light',          // 外观主题：light(浅) | dark(深) | auto(跟随系统)
   defaultModel: '',        // 全局默认模型(空=claude CLI 默认)；会话可单独覆盖
   defaultEngine: 'claude', // 全局默认执行引擎：claude | codex；会话可单独覆盖。路由/压缩始终用 claude

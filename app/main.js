@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -722,6 +722,15 @@ ipcMain.handle('msg:steer', async (e, payload) => {
 });
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
 ipcMain.handle('open:file', async (e, file) => (file ? shell.openPath(file) : '文件路径为空'));
+ipcMain.handle('show:itemInFolder', (e, file) => {
+  if (!file) return { ok: false, error: '文件路径为空' };
+  try {
+    shell.showItemInFolder(file);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
 ipcMain.handle('open:external', (e, url) => { if (url && /^https?:\/\//.test(url)) shell.openExternal(url); });
 ipcMain.handle('attachment:imageData', (e, filePath) => {
   const ext = path.extname(String(filePath || '')).toLowerCase();
@@ -797,6 +806,7 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
   return store.createConversation(null, { initialProjectId: project.id, initialWorkspace });
 });
 // 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
+ipcMain.handle('conv:branch', (e, id) => store.branchConversation(id));
 ipcMain.handle('conv:selfdev', () => {
   const existing = store.listConversations().find((c) => c.selfDev);
   if (existing) return store.getConversation(existing.id);
@@ -904,6 +914,16 @@ ipcMain.handle('conv:markDone', (e, id, done) => {
 ipcMain.handle('clipboard:write', (e, text) => {
   try { clipboard.writeText(String(text == null ? '' : text)); return { ok: true }; }
   catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('clipboard:writeImage', (e, dataUrl) => {
+  try {
+    const image = nativeImage.createFromDataURL(String(dataUrl || ''));
+    if (image.isEmpty()) return { ok: false, error: '图片数据无效' };
+    clipboard.writeImage(image);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
 });
 // 压缩上下文：对该会话的 subAgent/元会话 session 跑 `/compact`，压缩后回填新的上下文用量。
 // id 传当前底部展示所针对的会话(元会话自身 / 子节点自身 / 或父节点下的项目子节点)。

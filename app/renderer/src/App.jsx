@@ -6,6 +6,7 @@ import { useStore } from './store.js';
 import { useResizable } from './utils/useResizable.js';
 import { useTaskEvents } from './utils/useTaskEvents.js';
 import { useScrollbarAutoHide } from './utils/useScrollbarAutoHide.js';
+import { DEFAULT_SHORTCUTS, matchesShortcut } from './utils/shortcuts.js';
 import Header from './components/Header.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Chat from './components/Chat.jsx';
@@ -39,11 +40,31 @@ export default function App() {
 
   // 全局 Esc:停掉当前会话正在跑的任务(像 Claude Code 终端按 esc)
   useEffect(() => {
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return;
+    const onKey = async (e) => {
       const st = useStore.getState();
-      const tid = st.currentConvId && st.runningByConv[st.currentConvId];
-      if (tid && window.agent) window.agent.abort(tid);
+      const shortcuts = { ...DEFAULT_SHORTCUTS, ...(st.cfg?.shortcuts || {}) };
+      if (matchesShortcut(e, shortcuts.search)) {
+        e.preventDefault();
+        st.requestFocus('search');
+        return;
+      }
+      if (matchesShortcut(e, shortcuts.newConversation)) {
+        e.preventDefault();
+        st.backToInbox();
+        st.requestFocus('composer');
+        return;
+      }
+      if (matchesShortcut(e, shortcuts.toggleNotch)) {
+        e.preventDefault();
+        const showNotch = st.cfg?.showNotch === false;
+        const cfg = await window.agent.setConfig({ showNotch });
+        st.setCfg(cfg);
+        return;
+      }
+      if (e.key === 'Escape') {
+        const tid = st.currentConvId && st.runningByConv[st.currentConvId];
+        if (tid && window.agent) window.agent.abort(tid);
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

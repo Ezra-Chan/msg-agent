@@ -54,7 +54,7 @@ function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onC
             closable={!!onDeleteAttachment}
             onClose={(event) => { event.preventDefault(); onDeleteAttachment?.(attachment); }}
           >
-            <button type="button" onClick={() => onOpenAttachment?.(attachment)} title={`打开 ${attachment.name}`}>📎 {attachment.name}</button>
+            <button type="button" onClick={(event) => onOpenAttachment?.(attachment, event)} title={`打开 ${attachment.name}`}>📎 {attachment.name}</button>
           </Tag>
         ))}</div>
       ) : null}
@@ -81,6 +81,7 @@ export default function Chat() {
   const dequeue = useStore((s) => s.dequeue);
   const inputValue = useStore((s) => s.draftByConv[s.currentConvId || ''] || '');
   const setInputValue = useStore((s) => s.setInputValue);
+  const focusRequest = useStore((s) => s.focusRequest);
   const sendTick = useStore((s) => s.sendTick);
   const pendingAttachments = useStore((s) => s.pendingAttachments);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
@@ -91,11 +92,17 @@ export default function Chat() {
   const setPendingModel = useStore((s) => s.setPendingModel);
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
+  const composerRef = useRef(null);
   const fileDragDepthRef = useRef(0);
   const [fileDragging, setFileDragging] = useState(false);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
+
+  useEffect(() => {
+    if (focusRequest.target !== 'composer') return;
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, [focusRequest]);
   const [orchestrate, setOrchestrate] = useState(false);   // "拆分执行"开关：把大任务拆成子任务逐个 fresh worker 执行
 
   const [projects, setProjects] = useState([]);
@@ -126,20 +133,24 @@ export default function Chat() {
   const curModelSel = (currentConvId ? conv?.model : pendingModel) ?? '';
   // 实际生效引擎(用于取模型下拉列表和算模型标签)：选了就用选的，没选则全局默认。
   const effEngineSel = normalizeEngine(curEngineSel || cfg?.defaultEngine || 'claude');
-  const engineModelValue = [curEngineSel || DEFAULT_ENGINE_OPTION, curModelSel || DEFAULT_MODEL_OPTION];
+  const engineModelValue = curEngineSel
+    ? [curEngineSel, curModelSel || DEFAULT_MODEL_OPTION]
+    : [DEFAULT_ENGINE_OPTION];
   const engineModelOptions = [
-    { value: DEFAULT_ENGINE_OPTION, label: '跟随默认', engine: normalizeEngine(cfg?.defaultEngine || 'claude') },
-    { value: 'claude', label: ENGINE_LABEL.claude, engine: 'claude' },
-    { value: 'codex', label: ENGINE_LABEL.codex, engine: 'codex' },
-  ].map(({ engine, ...option }) => ({
-    ...option,
-    children: (ENGINE_MODELS[engine] || []).map((model) => ({
-      value: model.value || DEFAULT_MODEL_OPTION,
-      label: model.value === '' && engine === 'codex' && codexCurrentModel
-        ? `${model.label}（当前: ${codexCurrentModel}）`
-        : model.label,
+    { value: DEFAULT_ENGINE_OPTION, label: '跟随默认' },
+    ...[
+      { value: 'claude', label: ENGINE_LABEL.claude, engine: 'claude' },
+      { value: 'codex', label: ENGINE_LABEL.codex, engine: 'codex' },
+    ].map(({ engine, ...option }) => ({
+      ...option,
+      children: (ENGINE_MODELS[engine] || []).map((model) => ({
+        value: model.value || DEFAULT_MODEL_OPTION,
+        label: model.value === '' && engine === 'codex'
+          ? (codexCurrentModel || 'Codex 默认模型')
+          : model.label,
+      })),
     })),
-  }));
+  ];
   const currentEngineLabel = ENGINE_LABEL[curEngineSel] || '跟随默认';
   const currentModelLabel = effEngineSel === 'codex' && !curModelSel && codexCurrentModel
     ? codexCurrentModel
@@ -210,8 +221,13 @@ export default function Chat() {
     if (additions.length) setPendingAttachments([...current, ...additions]);
   }
 
-  async function openAttachment(attachment) {
+  async function openAttachment(attachment, event) {
     if (!attachment?.path) return;
+    if (event?.metaKey || event?.ctrlKey) {
+      const result = await window.agent.showItemInFolder(attachment.path);
+      if (!result?.ok) message.error(`定位文件失败：${result?.error || '未知错误'}`);
+      return;
+    }
     if (isImageAttachment(attachment)) {
       const result = await window.agent.readAttachmentImage(attachment.path);
       if (result?.ok) {
@@ -222,6 +238,12 @@ export default function Chat() {
     }
     const error = await window.agent.openFile(attachment.path);
     if (error) message.error(`打开文件失败：${error}`);
+  }
+
+  async function copyPreviewImage() {
+    const result = await window.agent.copyImage(attachmentPreview?.dataUrl);
+    if (result?.ok) message.success('图片已复制');
+    else message.error(`复制图片失败：${result?.error || '未知错误'}`);
   }
 
   async function removePendingAttachment(attachment) {
@@ -425,7 +447,7 @@ export default function Chat() {
               closable
               onClose={(event) => { event.preventDefault(); removePendingAttachment(attachment); }}
             >
-              <button type="button" onClick={() => openAttachment(attachment)} title={`打开 ${attachment.name}`}>📎 {attachment.name}</button>
+              <button type="button" onClick={(event) => openAttachment(attachment, event)} title={`打开 ${attachment.name}`}>📎 {attachment.name}</button>
             </Tag>
           ))}
         </div>
@@ -478,8 +500,9 @@ export default function Chat() {
           </div>
         ) : null}
         <div className="composer-card">
-          <Input.TextArea
-            className="composer-input"
+            <Input.TextArea
+              ref={composerRef}
+              className="composer-input"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onPaste={handlePaste}
@@ -535,11 +558,12 @@ export default function Chat() {
                 popupClassName="composer-engine-model-popup"
                 showSearch={false}
                 onChange={async (value) => {
-                  if (!Array.isArray(value) || value.length < 2) return;
-                  const [engineOption, modelOption] = value;
-                  const nextEngine = engineOption === DEFAULT_ENGINE_OPTION ? '' : String(engineOption);
-                  const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
-                  const requestedModel = modelOption === DEFAULT_MODEL_OPTION ? '' : String(modelOption);
+              if (!Array.isArray(value) || value.length < 1) return;
+              const [engineOption, modelOption] = value;
+              if (engineOption !== DEFAULT_ENGINE_OPTION && !modelOption) return;
+              const nextEngine = engineOption === DEFAULT_ENGINE_OPTION ? '' : String(engineOption);
+              const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
+              const requestedModel = !modelOption || modelOption === DEFAULT_MODEL_OPTION ? '' : String(modelOption);
                   const nextModel = modelForEngine(effectiveEngine, requestedModel);
 
                   if (!currentConvId) {
@@ -594,7 +618,17 @@ export default function Chat() {
         destroyOnHidden
         onCancel={() => setAttachmentPreview(null)}
       >
-        {attachmentPreview ? <img src={attachmentPreview.dataUrl} alt={attachmentPreview.name} /> : null}
+        {attachmentPreview ? (
+          <Dropdown
+            trigger={['contextMenu']}
+            menu={{
+              items: [{ key: 'copy-image', icon: <CopyOutlined />, label: '复制图片' }],
+              onClick: ({ key }) => { if (key === 'copy-image') copyPreviewImage(); },
+            }}
+          >
+            <img src={attachmentPreview.dataUrl} alt={attachmentPreview.name} />
+          </Dropdown>
+        ) : null}
       </Modal>
     </Flex>
   );

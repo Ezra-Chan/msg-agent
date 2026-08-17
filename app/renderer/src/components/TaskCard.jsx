@@ -458,7 +458,9 @@ function TaskCard({ live, msg, taskId }) {
   const [reviewRunning, setReviewRunning] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
   const done = Boolean(msg && msg.status && msg.status !== 'running');
-  const source = live ? live.events : (msg && msg.stages) || [];
+  const source = live
+    ? [...(live.source === 'manual-review' ? (msg?.stages || []) : []), ...(live.events || [])]
+    : (msg && msg.stages) || [];
   const { stages, activity, todos, warn, liveTokens, workers: eventWorkers } = reduceEvents(source);
   const orch = (msg && msg.orchestration) || (live && live.orchestration) || null;
   const workers = (eventWorkers && eventWorkers.length) ? eventWorkers : (orch && orch.workers) || [];

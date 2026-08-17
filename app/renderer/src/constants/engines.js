@@ -7,7 +7,7 @@ export const ENGINE_LABEL = { '': '跟随默认', claude: 'Claude', codex: 'Code
 // 每引擎可选模型。value='' 表示用该引擎 CLI 的默认模型(不显式传 -m)。
 // claude: opus/sonnet/haiku 是 claude CLI 别名；
 // codex: 不在此列候选——用户手改 ~/.codex/config.toml 的 model 字段切模型，
-// UI 只展示"跟随 Codex 配置（当前: X）"，X 由 store.codexCurrentModel 实时读 toml 注入。
+// UI 由 store.codexCurrentModel 实时读取 toml，并展示当前 Codex 模型名。
 export const ENGINE_MODELS = {
   claude: [
     { value: '', label: 'CLI默认' },

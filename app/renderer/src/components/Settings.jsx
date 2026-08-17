@@ -6,6 +6,7 @@ import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
 import { ENGINE_MODELS, ENGINE_LABEL, modelForEngine } from '../constants/engines.js';
+import { DEFAULT_SHORTCUTS, shortcutFromEvent, shortcutLabel } from '../utils/shortcuts.js';
 
 const { Text } = Typography;
 
@@ -55,6 +56,26 @@ function SwitchRow({ label, info, risk, checked, onChange }) {
       </div>
       <Switch checked={checked} onChange={onChange} />
     </Flex>
+  );
+}
+
+function ShortcutInput({ value, onChange }) {
+  return (
+    <Input
+      readOnly
+      value={shortcutLabel(value)}
+      placeholder="点击后按下快捷键"
+      onKeyDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if ((event.key === 'Backspace' || event.key === 'Delete') && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          onChange('');
+          return;
+        }
+        const shortcut = shortcutFromEvent(event);
+        if (shortcut) onChange(shortcut);
+      }}
+    />
   );
 }
 
@@ -111,7 +132,16 @@ function GeneralSettings({ themeMode, onThemeChange }) {
   }
   // 语音交互(嵌套对象)
   const voice = cfg.voice || {};
+  const shortcuts = { ...DEFAULT_SHORTCUTS, ...(cfg.shortcuts || {}) };
   async function patchVoice(patch) { await patchCfg({ voice: { ...voice, ...patch } }); }
+  async function patchShortcut(key, shortcut) {
+    const duplicated = shortcut && Object.entries(shortcuts).some(([name, value]) => name !== key && value === shortcut);
+    if (duplicated) {
+      message.error('该快捷键已被其他操作占用');
+      return;
+    }
+    await patchCfg({ shortcuts: { ...shortcuts, [key]: shortcut } });
+  }
   async function tryVoice() {
     if (window.agent) await window.agent.speak({ text: '你好，我是 msg-agent，这是语音播报试听。', rate: voice.rate || 200, voiceName: voice.voiceName || '' });
   }
@@ -149,6 +179,18 @@ function GeneralSettings({ themeMode, onThemeChange }) {
             <span style={{ fontSize: 13 }}>显示灵动岛</span>
             <Switch checked={cfg.showNotch !== false} onChange={(value) => patchCfg({ showNotch: value })} />
           </Flex>
+        </Field>
+      </Section>
+
+      <Section title="快捷键">
+        <Field label="搜索会话全文、项目" info="点击输入框后直接按下新的组合键；Delete 或 Backspace 可清空">
+          <ShortcutInput value={shortcuts.search} onChange={(value) => patchShortcut('search', value)} />
+        </Field>
+        <Field label="发起新任务">
+          <ShortcutInput value={shortcuts.newConversation} onChange={(value) => patchShortcut('newConversation', value)} />
+        </Field>
+        <Field label="开启/关闭灵动岛">
+          <ShortcutInput value={shortcuts.toggleNotch} onChange={(value) => patchShortcut('toggleNotch', value)} />
         </Field>
       </Section>
 

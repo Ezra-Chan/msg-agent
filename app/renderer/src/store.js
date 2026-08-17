@@ -52,6 +52,8 @@ export const useStore = create((set, get) => ({
   setStatusFilter: (f) => set({ statusFilter: f }),
   searchText: '',            // 收件箱搜索：按标题/描述/项目筛选
   setSearchText: (v) => set({ searchText: v }),
+  focusRequest: { target: null, seq: 0 },
+  requestFocus: (target) => set((state) => ({ focusRequest: { target, seq: state.focusRequest.seq + 1 } })),
 
   refreshConvs: async (query) => {
     if (!window.agent) return;
@@ -74,6 +76,16 @@ export const useStore = create((set, get) => ({
     const conv = await window.agent.createConversation();
     await get().refreshConvs();
     set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined });
+  },
+
+  branchConv: async (id) => {
+    if (!window.agent) return null;
+    const conv = await window.agent.branchConversation(id);
+    if (!conv) return null;
+    await get().refreshConvs();
+    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined });
+    get().requestFocus('composer');
+    return conv;
   },
 
   openSelfDev: async () => {
