@@ -464,7 +464,11 @@ function TaskCard({ live, msg, taskId }) {
   const { stages, activity, todos, warn, liveTokens, workers: eventWorkers } = reduceEvents(source);
   const orch = (msg && msg.orchestration) || (live && live.orchestration) || null;
   const workers = (eventWorkers && eventWorkers.length) ? eventWorkers : (orch && orch.workers) || [];
-  const visibleStages = live ? stages : stages.map((stage) => (
+  const visibleStages = live
+    ? (stages.some((stage) => stage.state === 'active')
+      ? stages
+      : [...stages, { key: 'live_running', label: '任务执行中', sub: '', state: 'active' }])
+    : stages.map((stage) => (
     stage.state === 'active' ? { ...stage, state: 'done' } : stage
   ));
   const statusMeta = taskStatusMeta(live, msg && msg.status);
