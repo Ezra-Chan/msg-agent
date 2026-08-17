@@ -141,8 +141,11 @@ export default function WorkspacePanel({ convId }) {
                 if (!open) setBranchSearch('');
               }}
               popupRender={(menu) => (
-                <div style={{ minWidth: 240 }}>
-                  <div style={{ padding: 8 }} onClick={(event) => event.stopPropagation()}>
+                <div className="workspace-branch-dropdown">
+                  <div
+                    className="workspace-branch-dropdown__search"
+                    onClick={(event) => event.stopPropagation()}
+                  >
                     <Input
                       autoFocus
                       allowClear
@@ -154,7 +157,7 @@ export default function WorkspacePanel({ convId }) {
                       onKeyDown={(event) => event.stopPropagation()}
                     />
                   </div>
-                  {menu}
+                  <div className="workspace-branch-dropdown__list">{menu}</div>
                 </div>
               )}
               menu={{

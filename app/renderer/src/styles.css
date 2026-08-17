@@ -1859,6 +1859,30 @@ textarea {
   resize: none;
 }
 
+.workspace-branch-dropdown {
+  min-width: 240px;
+  overflow: hidden;
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-elevated);
+}
+
+.workspace-branch-dropdown__search {
+  padding: 8px 8px 4px;
+  background: inherit;
+}
+
+.workspace-branch-dropdown__search .ant-input-affix-wrapper,
+.workspace-branch-dropdown__list .ant-dropdown-menu {
+  background: transparent;
+}
+
+.workspace-branch-dropdown__list {
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: inherit;
+}
+
 @media (max-width: 560px) {
   .composer-toolbar__right .composer-engine-model {
     max-width: 52vw;
