@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tabs, Tag, App, Input, Tooltip, Grid } from 'antd';
+import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip } from 'antd';
 import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
@@ -11,7 +11,9 @@ import { DEFAULT_SHORTCUTS, shortcutFromEvent, shortcutLabel } from '../utils/sh
 const { Text } = Typography;
 
 // 分组小标题：把设置按类别分区，减少平铺杂乱
-function Section({ title, children }) {
+function Section({ title, children, hidden = false }) {
+  if (hidden) return null;
+
   return (
     <div>
       <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--ant-color-text-tertiary)', letterSpacing: 1, marginBottom: 10, textTransform: 'uppercase' }}>{title}</div>
@@ -79,7 +81,7 @@ function ShortcutInput({ value, onChange }) {
   );
 }
 
-function GeneralSettings({ themeMode, onThemeChange }) {
+function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const cfg = useStore((s) => s.cfg) || {};
   const setCfg = useStore((s) => s.setCfg);
   const codexCurrentModel = useStore((s) => s.codexCurrentModel);
@@ -169,7 +171,7 @@ function GeneralSettings({ themeMode, onThemeChange }) {
 
   return (
     <Flex vertical gap={22} style={{ paddingTop: 4 }}>
-      <Section title="外观">
+      <Section title="外观" hidden={activeSection !== 'appearance'}>
         <Field label="主题">
           <Segmented block value={themeMode} onChange={onThemeChange}
             options={[{ label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'auto' }]} />
@@ -182,7 +184,7 @@ function GeneralSettings({ themeMode, onThemeChange }) {
         </Field>
       </Section>
 
-      <Section title="快捷键">
+      <Section title="快捷键" hidden={activeSection !== 'shortcuts'}>
         <Field label="搜索会话全文、项目" info="点击输入框后直接按下新的组合键；Delete 或 Backspace 可清空">
           <ShortcutInput value={shortcuts.search} onChange={(value) => patchShortcut('search', value)} />
         </Field>
@@ -194,7 +196,7 @@ function GeneralSettings({ themeMode, onThemeChange }) {
         </Field>
       </Section>
 
-      <Section title="执行">
+      <Section title="执行" hidden={activeSection !== 'execution'}>
         <Field label="默认引擎" info="subAgent 派发任务用哪个 CLI；路由/压缩始终用 Claude。切换引擎会自动把模型重置为该引擎的默认模型。单个会话可在发送框旁单独切换覆盖">
           <Segmented block value={cfg.defaultEngine || 'claude'}
             onChange={(v) => patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel) })}
@@ -227,7 +229,7 @@ function GeneralSettings({ themeMode, onThemeChange }) {
         </Field>
       </Section>
 
-      <Section title="权限">
+      <Section title="权限" hidden={activeSection !== 'permissions'}>
         <Field
           label="选择新会话的默认权限模式"
           info="仅影响之后创建的普通会话；已有会话保持原权限。selfDev 始终使用完全访问。"
@@ -253,14 +255,14 @@ function GeneralSettings({ themeMode, onThemeChange }) {
         </Field>
       </Section>
 
-      <Section title="通知与监听">
+      <Section title="通知与监听" hidden={activeSection !== 'notifications'}>
         <SwitchRow label="内置 inbox 监听" info="开启后，往 inbox/ 丢文件也会自动处理"
           checked={!!cfg.inboxWatch} onChange={(v) => patchCfg({ inboxWatch: v })} />
         <SwitchRow label="完成后桌面通知" info="点击通知可打开归档 HTML"
           checked={!!cfg.notify} onChange={(v) => patchCfg({ notify: v })} />
       </Section>
 
-      <Section title="邮件桥接">
+      <Section title="邮件桥接" hidden={activeSection !== 'mail'}>
         <Field label="手机发邮件→电脑处理→回信" info="需先装 jdmail 并登录。安全：仅白名单发件人+含口令的邮件才处理，默认只读。自动模式=锁屏(离开)开、解锁(回来)关,并自动防睡眠保证轮询不断。">
           <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>开关模式</Text>
           <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
@@ -287,7 +289,7 @@ function GeneralSettings({ themeMode, onThemeChange }) {
         </Field>
       </Section>
 
-      <Section title="语音交互">
+      <Section title="语音交互" hidden={activeSection !== 'voice'}>
         <Field label="语音播报 + 语音输入" info="播报用 macOS say(零依赖);语音输入(说话→文字)需 whisper 模型。全自动对话:念完自动开麦连续听,停顿转文字,说'发送'立即发,闲置停止。">
           <Flex justify="space-between" align="center" style={{ marginBottom: 8 }}>
             <span style={{ fontSize: 13 }}>开启语音播报</span>
@@ -338,7 +340,7 @@ function GeneralSettings({ themeMode, onThemeChange }) {
         </Field>
       </Section>
 
-      <Section title="归档与版本">
+      <Section title="归档与版本" hidden={activeSection !== 'archive'}>
       <Field label="归档清理" info="任务归档(outputs)自动清理阈值，启动时执行；两个上限谁先命中删谁">
         <Flex align="center" gap={8} wrap>
           <span style={{ fontSize: 13 }}>保留</span>
@@ -364,8 +366,25 @@ function GeneralSettings({ themeMode, onThemeChange }) {
 
 // 右侧设置面板：通用设置 + 项目管理两个 tab
 export default function Settings({ themeMode, onThemeChange, onClose }) {
-  const screens = Grid.useBreakpoint();
-  const tabPosition = screens.md === false ? 'top' : 'left';
+  const [activeSection, setActiveSection] = useState('general');
+  const [activeGeneralSection, setActiveGeneralSection] = useState('appearance');
+  const sections = [
+    { key: 'general', label: '通用', description: '应用偏好与运行方式', icon: <SettingOutlined /> },
+    { key: 'projects', label: '项目', icon: <FolderOpenOutlined />, content: <ProjectSettings /> },
+    { key: 'memory', label: '记忆', icon: <BulbOutlined />, content: <MemorySettings /> },
+    { key: 'metrics', label: '数据', icon: <BarChartOutlined />, content: <MetricsPanel /> },
+  ];
+  const generalSections = [
+    { key: 'appearance', label: '外观' },
+    { key: 'shortcuts', label: '快捷键' },
+    { key: 'execution', label: '执行' },
+    { key: 'permissions', label: '权限' },
+    { key: 'notifications', label: '通知与监听' },
+    { key: 'mail', label: '邮件桥接' },
+    { key: 'voice', label: '语音交互' },
+    { key: 'archive', label: '归档与版本' },
+  ];
+  const currentSection = sections.find((section) => section.key === activeSection) || sections[0];
 
   return (
     <Flex className="settings-panel" vertical>
@@ -376,16 +395,55 @@ export default function Settings({ themeMode, onThemeChange, onClose }) {
         </div>
         <Button type="text" icon={<CloseOutlined />} onClick={onClose} aria-label="关闭设置" />
       </div>
-      <Tabs
-        className="settings-tabs"
-        tabPosition={tabPosition}
-        items={[
-          { key: 'general', label: <span className="settings-tab-label"><SettingOutlined />通用</span>, children: <div className="settings-tab-content"><GeneralSettings themeMode={themeMode} onThemeChange={onThemeChange} /></div> },
-          { key: 'projects', label: <span className="settings-tab-label"><FolderOpenOutlined />项目</span>, children: <div className="settings-tab-content"><ProjectSettings /></div> },
-          { key: 'memory', label: <span className="settings-tab-label"><BulbOutlined />记忆</span>, children: <div className="settings-tab-content"><MemorySettings /></div> },
-          { key: 'metrics', label: <span className="settings-tab-label"><BarChartOutlined />数据</span>, children: <div className="settings-tab-content"><MetricsPanel /></div> },
-        ]}
-      />
+      <nav className="settings-primary-nav" aria-label="设置分类" role="tablist">
+          {sections.map((section) => (
+            <button
+              key={section.key}
+              type="button"
+              role="tab"
+              id={`settings-tab-${section.key}`}
+              aria-controls={`settings-panel-${section.key}`}
+              aria-selected={section.key === activeSection}
+              className={`settings-primary-button${section.key === activeSection ? ' is-active' : ''}`}
+              onClick={() => setActiveSection(section.key)}
+            >
+              <span className="settings-primary-icon">{section.icon}</span>
+              <span className="settings-primary-label">{section.label}</span>
+            </button>
+          ))}
+      </nav>
+      <div className={`settings-layout${activeSection === 'general' ? '' : ' settings-layout--single'}`}>
+        {activeSection === 'general' ? (
+          <nav className="settings-secondary-nav" aria-label="通用设置分类" role="tablist">
+            {generalSections.map((section) => (
+              <button
+                key={section.key}
+                type="button"
+                role="tab"
+                id={`settings-general-tab-${section.key}`}
+                aria-controls={`settings-general-panel-${section.key}`}
+                aria-selected={section.key === activeGeneralSection}
+                className={`settings-secondary-button${section.key === activeGeneralSection ? ' is-active' : ''}`}
+                onClick={() => setActiveGeneralSection(section.key)}
+              >
+                {section.label}
+              </button>
+            ))}
+          </nav>
+        ) : null}
+        <section
+          className="settings-content"
+          role="tabpanel"
+          id={activeSection === 'general' ? `settings-general-panel-${activeGeneralSection}` : `settings-panel-${currentSection.key}`}
+          aria-labelledby={activeSection === 'general' ? `settings-general-tab-${activeGeneralSection}` : `settings-tab-${currentSection.key}`}
+        >
+          <div className="settings-tab-content">
+            {activeSection === 'general'
+              ? <GeneralSettings themeMode={themeMode} onThemeChange={onThemeChange} activeSection={activeGeneralSection} />
+              : currentSection.content}
+          </div>
+        </section>
+      </div>
     </Flex>
   );
 }

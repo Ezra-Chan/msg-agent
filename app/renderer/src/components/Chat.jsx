@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Modal } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -604,29 +604,26 @@ export default function Chat() {
                         disabled={!!running}
                         aria-label={running ? '任务执行中，暂不能新开会话' : '新开会话，清空当前对话并丢弃上下文'}
                         aria-disabled={!!running}
-                      >
-                        <span className="composer-state-button__label" aria-hidden="true">新会话</span>
-                      </Button>
+                      />
                     </Popconfirm>
                   </span>
                 </Tooltip>
               ) : (
                 <ContextRing />
               )}
-              <Button icon={<PaperClipOutlined />} title="添加附件（支持任意格式）" onClick={pickFiles} />
+              <Tooltip title="添加附件：支持图片、文档及其他任意格式文件">
+                <Button icon={<PaperClipOutlined />} onClick={pickFiles} aria-label="添加附件" />
+              </Tooltip>
               <MicButton />
               {!conv?.selfDev ? (
                 <Tooltip title={orchestrate ? '拆分执行已开启：点击关闭；发送时会先拆成子任务，再逐个用全新会话执行' : '拆分执行已关闭：点击开启；适合需要拆成多个子任务的大任务'}>
                   <Button
                     className={`composer-state-button composer-orchestrate-button ${orchestrate ? 'is-active' : 'is-available'}`}
+                    icon={<ApartmentOutlined />}
                     onClick={() => setOrchestrate((value) => !value)}
-                    type={orchestrate ? 'primary' : 'default'}
                     aria-label={orchestrate ? '关闭拆分执行，当前已开启' : '开启拆分执行，当前已关闭'}
                     aria-pressed={orchestrate}
-                  >
-                    <span aria-hidden="true">🧩</span>
-                    <span className="composer-state-button__label" aria-hidden="true">{orchestrate ? '拆分已开' : '拆分执行'}</span>
-                  </Button>
+                  />
                 </Tooltip>
               ) : null}
             </div>

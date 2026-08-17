@@ -48,19 +48,13 @@ export default function MicButton() {
       <span className="composer-action-tooltip-anchor">
         <Button
           className={`composer-state-button composer-voice-button is-${state}`}
-          type={isRecording ? 'primary' : 'default'}
-          danger={isRecording}
           icon={isTranscribing ? <LoadingOutlined /> : <AudioOutlined />}
           onClick={onClick}
           disabled={isTranscribing}
           aria-label={ariaLabel}
           aria-pressed={isRecording}
           aria-busy={isTranscribing}
-        >
-          <span className="composer-state-button__label" aria-hidden="true">
-            {isRecording ? '录音中' : isTranscribing ? '转写中' : '语音'}
-          </span>
-        </Button>
+        />
       </span>
     </Tooltip>
   );

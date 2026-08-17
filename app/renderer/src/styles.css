@@ -824,7 +824,7 @@ textarea {
   padding-bottom: 0;
 }
 
-.settings-modal .ant-modal-content {
+.settings-modal .ant-modal-container {
   height: min(720px, calc(100vh - 64px));
   padding: 0;
   overflow: hidden;
@@ -837,6 +837,11 @@ textarea {
 .settings-panel {
   height: 100%;
   min-height: 0;
+}
+
+.settings-modal .ant-modal-body {
+  padding: 0;
+  overflow: hidden;
 }
 
 .settings-panel {
@@ -947,7 +952,7 @@ textarea {
     margin: 10px auto;
   }
 
-  .settings-modal .ant-modal-content {
+  .settings-modal .ant-modal-container {
     height: calc(100vh - 20px);
     border-radius: 14px;
   }
@@ -977,6 +982,189 @@ textarea {
 
   .settings-tab-content {
     padding: 16px 16px 20px;
+  }
+}
+
+.settings-primary-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.settings-primary-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 8px 14px;
+  color: var(--ant-color-text-secondary);
+  font: inherit;
+  cursor: pointer;
+  background: var(--ant-color-fill-quaternary);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  transition: color .18s ease, background .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+
+.settings-primary-button:hover {
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-tertiary);
+}
+
+.settings-primary-button.is-active {
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--ant-color-primary) 10%, transparent);
+}
+
+.settings-primary-button:focus-visible,
+.settings-secondary-button:focus-visible {
+  outline: 2px solid var(--ant-color-primary-border);
+  outline-offset: 2px;
+}
+
+.settings-primary-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  place-items: center;
+  font-size: 17px;
+  background: var(--ant-color-bg-container);
+  border-radius: 9px;
+  box-shadow: 0 1px 4px rgb(14 18 30 / 8%);
+}
+
+.settings-primary-label {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.settings-layout--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-secondary-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 16px 12px;
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--ant-color-bg-layout) 66%, var(--ant-color-bg-container));
+  border-inline-end: 1px solid var(--ant-color-border-secondary);
+}
+
+.settings-secondary-button {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 12px;
+  color: var(--ant-color-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  transition: color .18s ease, background .18s ease;
+}
+
+.settings-secondary-button:hover {
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-tertiary);
+}
+
+.settings-secondary-button.is-active {
+  color: var(--ant-color-primary);
+  font-weight: 600;
+  background: var(--ant-color-primary-bg);
+}
+
+.settings-content {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ant-color-bg-container);
+}
+
+.settings-content .settings-tab-content {
+  height: 100%;
+  padding: 20px 36px 36px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 767px) {
+  .settings-primary-nav {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .settings-primary-button {
+    flex-direction: column;
+    gap: 3px;
+    min-height: 58px;
+    padding: 5px 4px;
+  }
+
+  .settings-primary-icon {
+    width: 25px;
+    height: 25px;
+    font-size: 14px;
+    box-shadow: none;
+  }
+
+  .settings-primary-label {
+    font-size: 12px;
+  }
+
+  .settings-layout {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .settings-secondary-nav {
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: 4px;
+    padding: 8px 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--ant-color-border-secondary);
+  }
+
+  .settings-secondary-button {
+    width: auto;
+    min-width: max-content;
+    min-height: 36px;
+    padding: 0 12px;
+    text-align: center;
+  }
+
+  .settings-content {
+    flex: 1;
+  }
+
+  .settings-content .settings-tab-content {
+    padding: 16px 16px 24px;
   }
 }
 
@@ -2154,12 +2342,6 @@ textarea {
   border-style: dashed;
 }
 
-.composer-state-button__label {
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
-}
-
 .composer-voice-button.is-recording .anticon {
   animation: composer-recording-pulse 1.1s ease-in-out infinite;
 }
@@ -2177,13 +2359,65 @@ textarea {
     padding-inline: 0;
   }
 
-  .composer-state-button__label {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .composer-voice-button.is-recording .anticon {
     animation: none;
   }
+}
+
+.composer-card .composer-state-button {
+  width: 32px;
+  min-width: 32px;
+  padding-inline: 0;
+  gap: 0;
+  justify-content: center;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.composer-card .composer-new-conversation.is-available:not(:disabled) {
+  color: var(--ant-color-info);
+  background: var(--ant-color-info-bg);
+}
+
+.composer-card .composer-new-conversation.is-available:not(:disabled):hover {
+  color: var(--ant-color-info-hover);
+  background: var(--ant-color-info-bg-hover);
+}
+
+.composer-card .composer-orchestrate-button.is-available:not(:disabled),
+.composer-card .composer-voice-button.is-idle:not(:disabled) {
+  color: var(--ant-color-text-secondary);
+  background: var(--ant-color-fill-secondary);
+}
+
+.composer-card .composer-orchestrate-button.is-available:not(:disabled):hover,
+.composer-card .composer-voice-button.is-idle:not(:disabled):hover {
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+}
+
+.composer-card .composer-orchestrate-button.is-active:not(:disabled),
+.composer-card .composer-orchestrate-button.is-active:not(:disabled):hover {
+  color: var(--ant-color-white);
+  background: var(--ant-color-primary);
+}
+
+.composer-card .composer-voice-button.is-recording:not(:disabled),
+.composer-card .composer-voice-button.is-recording:not(:disabled):hover {
+  color: var(--ant-color-white);
+  background: var(--ant-color-error);
+}
+
+.composer-card .composer-voice-button.is-transcribing:disabled {
+  color: var(--ant-color-warning);
+  background: var(--ant-color-warning-bg);
+  border-color: var(--ant-color-warning-border);
+  opacity: 1;
+}
+
+.composer-card .composer-new-conversation:disabled {
+  background: var(--ant-color-fill-tertiary);
 }
