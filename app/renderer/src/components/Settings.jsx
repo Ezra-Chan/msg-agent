@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tabs, Tag, App, Input, Tooltip } from 'antd';
-import { CloseOutlined, InfoCircleOutlined, SettingOutlined } from '@ant-design/icons';
+import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tabs, Tag, App, Input, Tooltip, Grid } from 'antd';
+import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
@@ -364,8 +364,11 @@ function GeneralSettings({ themeMode, onThemeChange }) {
 
 // 右侧设置面板：通用设置 + 项目管理两个 tab
 export default function Settings({ themeMode, onThemeChange, onClose }) {
+  const screens = Grid.useBreakpoint();
+  const tabPosition = screens.md === false ? 'top' : 'left';
+
   return (
-    <Flex className="settings-panel" vertical style={{ padding: '10px 18px 18px', height: '100%', boxSizing: 'border-box' }}>
+    <Flex className="settings-panel" vertical>
       <div className="settings-panel-header">
         <div className="settings-panel-title">
           <span className="settings-panel-icon"><SettingOutlined /></span>
@@ -375,12 +378,12 @@ export default function Settings({ themeMode, onThemeChange, onClose }) {
       </div>
       <Tabs
         className="settings-tabs"
-        style={{ flex: 1, minHeight: 0 }}
+        tabPosition={tabPosition}
         items={[
-          { key: 'general', label: '通用', children: <div style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden' }}><GeneralSettings themeMode={themeMode} onThemeChange={onThemeChange} /></div> },
-          { key: 'projects', label: '项目', children: <ProjectSettings /> },
-          { key: 'memory', label: '记忆', children: <MemorySettings /> },
-          { key: 'metrics', label: '数据', children: <MetricsPanel /> },
+          { key: 'general', label: <span className="settings-tab-label"><SettingOutlined />通用</span>, children: <div className="settings-tab-content"><GeneralSettings themeMode={themeMode} onThemeChange={onThemeChange} /></div> },
+          { key: 'projects', label: <span className="settings-tab-label"><FolderOpenOutlined />项目</span>, children: <div className="settings-tab-content"><ProjectSettings /></div> },
+          { key: 'memory', label: <span className="settings-tab-label"><BulbOutlined />记忆</span>, children: <div className="settings-tab-content"><MemorySettings /></div> },
+          { key: 'metrics', label: <span className="settings-tab-label"><BarChartOutlined />数据</span>, children: <div className="settings-tab-content"><MetricsPanel /></div> },
         ]}
       />
     </Flex>

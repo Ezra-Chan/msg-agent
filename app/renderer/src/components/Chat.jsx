@@ -587,28 +587,46 @@ export default function Chat() {
           <div className="composer-toolbar">
             <div className="composer-toolbar__left">
               {conv?.selfDev ? (
-                <Popconfirm
-                  title="新开会话"
-                  description="将清空当前对话并丢弃上下文，重新开始。此操作不可撤销。"
-                  okText="新开"
-                  cancelText="取消"
-                  okButtonProps={{ danger: true }}
-                  onConfirm={async () => { await clearSelfDev(); message.success('已新开会话，上下文已丢弃'); }}
-                >
-                  <Button icon={<PlusOutlined />} disabled={!!running} title="新开会话（丢弃当前上下文）" />
-                </Popconfirm>
+                <Tooltip title={running ? '任务执行中，暂不能新开会话' : '新开会话：清空当前对话并丢弃上下文'}>
+                  <span className="composer-action-tooltip-anchor">
+                    <Popconfirm
+                      title="新开会话"
+                      description="将清空当前对话并丢弃上下文，重新开始。此操作不可撤销。"
+                      okText="新开"
+                      cancelText="取消"
+                      okButtonProps={{ danger: true }}
+                      disabled={!!running}
+                      onConfirm={async () => { await clearSelfDev(); message.success('已新开会话，上下文已丢弃'); }}
+                    >
+                      <Button
+                        className="composer-state-button composer-new-conversation is-available"
+                        icon={<PlusOutlined />}
+                        disabled={!!running}
+                        aria-label={running ? '任务执行中，暂不能新开会话' : '新开会话，清空当前对话并丢弃上下文'}
+                        aria-disabled={!!running}
+                      >
+                        <span className="composer-state-button__label" aria-hidden="true">新会话</span>
+                      </Button>
+                    </Popconfirm>
+                  </span>
+                </Tooltip>
               ) : (
                 <ContextRing />
               )}
               <Button icon={<PaperClipOutlined />} title="添加附件（支持任意格式）" onClick={pickFiles} />
               <MicButton />
               {!conv?.selfDev ? (
-                <Tooltip title={orchestrate ? '拆分执行：已开启。大任务会先拆成子任务、逐个用全新会话执行（避免上下文写满）' : '拆分执行：开启后大任务先拆成子任务、逐个用全新会话执行，规避上下文写满'}>
+                <Tooltip title={orchestrate ? '拆分执行已开启：点击关闭；发送时会先拆成子任务，再逐个用全新会话执行' : '拆分执行已关闭：点击开启；适合需要拆成多个子任务的大任务'}>
                   <Button
+                    className={`composer-state-button composer-orchestrate-button ${orchestrate ? 'is-active' : 'is-available'}`}
                     onClick={() => setOrchestrate((value) => !value)}
                     type={orchestrate ? 'primary' : 'default'}
-                    aria-label="切换拆分执行"
-                  >🧩</Button>
+                    aria-label={orchestrate ? '关闭拆分执行，当前已开启' : '开启拆分执行，当前已关闭'}
+                    aria-pressed={orchestrate}
+                  >
+                    <span aria-hidden="true">🧩</span>
+                    <span className="composer-state-button__label" aria-hidden="true">{orchestrate ? '拆分已开' : '拆分执行'}</span>
+                  </Button>
                 </Tooltip>
               ) : null}
             </div>

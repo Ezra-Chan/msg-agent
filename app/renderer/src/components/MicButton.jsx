@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Button, App } from 'antd';
+import { Button, App, Tooltip } from 'antd';
 import { AudioOutlined, LoadingOutlined } from '@ant-design/icons';
 import { startRecording, finishRecording, getState, subscribe } from '../utils/voiceLoop.js';
 import { useStore } from '../store.js';
@@ -7,7 +7,7 @@ import { useStore } from '../store.js';
 // 麦克风按钮:点一下开始录音,再点结束并转写→填入输入框。
 // 与自动闭环共用 voiceLoop 控制器(同一时刻只有一路在录)。
 export default function MicButton() {
-  const [state, setState] = useState(getState());   // idle | recording | transcribing
+  const [state, setState] = useState(getState()); // idle | recording | transcribing
   const setInputValue = useStore((s) => s.setInputValue);
   const { message } = App.useApp();
 
@@ -30,15 +30,38 @@ export default function MicButton() {
     }
   }
 
+  const isRecording = state === 'recording';
+  const isTranscribing = state === 'transcribing';
+  const tooltip = isRecording
+    ? '正在录音，点击结束并转写'
+    : isTranscribing
+      ? '录音已结束，正在转写，请稍候'
+      : '语音输入：点击开始录音';
+  const ariaLabel = isRecording
+    ? '结束录音并转写，当前正在录音'
+    : isTranscribing
+      ? '语音转写中，请稍候'
+      : '开始语音输入';
+
   return (
-    <Button
-      type={state === 'recording' ? 'primary' : 'default'}
-      danger={state === 'recording'}
-      icon={state === 'transcribing' ? <LoadingOutlined /> : <AudioOutlined />}
-      style={{ width: 32, height: 32, padding: 0, flex: '0 0 auto' }}
-      onClick={onClick}
-      disabled={state === 'transcribing'}
-      title={state === 'recording' ? '点击结束并转写' : state === 'transcribing' ? '转写中…' : '语音输入(点击说话)'}
-    />
+    <Tooltip title={tooltip}>
+      <span className="composer-action-tooltip-anchor">
+        <Button
+          className={`composer-state-button composer-voice-button is-${state}`}
+          type={isRecording ? 'primary' : 'default'}
+          danger={isRecording}
+          icon={isTranscribing ? <LoadingOutlined /> : <AudioOutlined />}
+          onClick={onClick}
+          disabled={isTranscribing}
+          aria-label={ariaLabel}
+          aria-pressed={isRecording}
+          aria-busy={isTranscribing}
+        >
+          <span className="composer-state-button__label" aria-hidden="true">
+            {isRecording ? '录音中' : isTranscribing ? '转写中' : '语音'}
+          </span>
+        </Button>
+      </span>
+    </Tooltip>
   );
 }

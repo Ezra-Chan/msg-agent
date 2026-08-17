@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ConfigProvider, Layout, App as AntApp } from 'antd';
+import { ConfigProvider, Layout, App as AntApp, Modal } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { resolveTheme } from './theme.js';
 import { useStore } from './store.js';
@@ -29,7 +29,7 @@ function ResizeHandle({ side, dragging, ...rest }) {
   );
 }
 
-// 应用外壳：全 antd Layout —— Header(顶栏) + Sider(会话列表) + Content(对话) + Sider(设置抽屉)。
+// 应用外壳：全 antd Layout —— Header(顶栏) + Sider(会话列表) + Content(对话)。
 export default function App() {
   const setCfg = useStore((s) => s.setCfg);
   const [themeMode, setThemeMode] = useState('light');
@@ -41,6 +41,12 @@ export default function App() {
   // 全局 Esc:停掉当前会话正在跑的任务(像 Claude Code 终端按 esc)
   useEffect(() => {
     const onKey = async (e) => {
+      if (e.key === 'Escape' && settingsOpen) {
+        e.preventDefault();
+        setSettingsOpen(false);
+        return;
+      }
+
       const st = useStore.getState();
       const shortcuts = { ...DEFAULT_SHORTCUTS, ...(st.cfg?.shortcuts || {}) };
       if (matchesShortcut(e, shortcuts.search)) {
@@ -68,7 +74,7 @@ export default function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  }, [settingsOpen]);
 
   useEffect(() => {
     (async () => {
@@ -92,7 +98,6 @@ export default function App() {
   const realMode = themeMode.startsWith('auto') ? 'auto' : themeMode;
 
   const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 260, min: 255, max: 480, dir: 1 });
-  const set = useResizable({ storageKey: 'settingsW', defaultWidth: 340, min: 320, max: 460, dir: -1 });
 
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(realMode), cssVar: true, hashed: false }}>
@@ -115,22 +120,21 @@ export default function App() {
             <Content className="app-content" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--ant-color-bg-layout)', minWidth: 360 }}>
               <Chat />
             </Content>
-            {settingsOpen && (
-              <>
-                {/* 遮罩：点击关闭设置(覆盖层不参与三栏宽度竞争，左栏拖多宽都不会挤出设置面板) */}
-                <div className="settings-backdrop" onClick={() => setSettingsOpen(false)} style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.18)', zIndex: 20 }} />
-                <div
-                  ref={(node) => { set.panelRef.current = node || null; }}
-                  className="settings-drawer"
-                  style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: set.width, minWidth: set.width, maxWidth: set.width, background: 'var(--ant-color-bg-container)', borderInlineStart: '1px solid var(--ant-color-border)', overflow: 'auto', zIndex: 21, boxShadow: '-4px 0 16px rgba(0,0,0,0.12)' }}
-                >
-                  <ResizeHandle side="left" dragging={set.dragging} {...set.handleProps} />
-                  <Settings themeMode={realMode} onThemeChange={setThemeMode} onClose={() => setSettingsOpen(false)} />
-                </div>
-              </>
-            )}
           </Layout>
         </Layout>
+        <Modal
+          open={settingsOpen}
+          onCancel={() => setSettingsOpen(false)}
+          footer={null}
+          closable={false}
+          width={960}
+          centered
+          destroyOnHidden
+          rootClassName="settings-modal-root"
+          className="settings-modal"
+        >
+          <Settings themeMode={realMode} onThemeChange={setThemeMode} onClose={() => setSettingsOpen(false)} />
+        </Modal>
       </AntApp>
     </ConfigProvider>
   );
