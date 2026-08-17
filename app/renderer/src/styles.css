@@ -2290,7 +2290,7 @@ textarea {
   flex: 0 0 auto;
   gap: 5px;
   color: var(--ant-color-text-secondary);
-  background: color-mix(in srgb, var(--ant-color-bg-container) 84%, transparent);
+  background: transparent;
   transition: color .18s ease, background-color .18s ease, border-color .18s ease, box-shadow .18s ease, opacity .18s ease;
 }
 
@@ -2379,7 +2379,7 @@ textarea {
 
 .composer-card .composer-new-conversation.is-available:not(:disabled) {
   color: var(--ant-color-info);
-  background: var(--ant-color-info-bg);
+  background: transparent;
 }
 
 .composer-card .composer-new-conversation.is-available:not(:disabled):hover {
@@ -2390,7 +2390,7 @@ textarea {
 .composer-card .composer-orchestrate-button.is-available:not(:disabled),
 .composer-card .composer-voice-button.is-idle:not(:disabled) {
   color: var(--ant-color-text-secondary);
-  background: var(--ant-color-fill-secondary);
+  background: transparent;
 }
 
 .composer-card .composer-orchestrate-button.is-available:not(:disabled):hover,
