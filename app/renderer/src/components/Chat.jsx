@@ -566,7 +566,7 @@ export default function Chat() {
         ) : null}
         <div className="composer-card">
             <Input.TextArea
-              id={`composer-input-${convId}`}
+              id={`composer-input-${currentConvId}`}
               ref={composerRef}
               className="composer-input"
             value={inputValue}
