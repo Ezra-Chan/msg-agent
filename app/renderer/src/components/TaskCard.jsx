@@ -57,6 +57,16 @@ function stripMarkers(text) {
     .trim();
 }
 
+function formatTokenSummary(breakdown) {
+  if (!breakdown) return '包含未缓存输入、缓存读写和输出';
+  return [
+    `未缓存输入 ${fmtTokens(breakdown.input)}`,
+    `输出 ${fmtTokens(breakdown.output)}`,
+    `缓存读取 ${fmtTokens(breakdown.cacheRead)}`,
+    `缓存写入 ${fmtTokens(breakdown.cacheCreate)}`,
+  ].join(' · ');
+}
+
 // 把事件流规约成可渲染的视图模型：有序阶段行 + 活动流 + 任务清单 + 超时预警
 function reduceEvents(events) {
   const stages = [];   // {key,label,sub,state}
@@ -64,7 +74,8 @@ function reduceEvents(events) {
   const activity = [];   // {kind,label}
   let todos = null;    // {items,done}
   let warn = null;
-  let liveTokens = 0;  // 实时 token(取最新一轮 usage 事件的值)
+  let liveTokenBreakdown = null;
+  let liveTokens = 0;  // 实时累计 token
   let workers = null;  // 编排 worker 快照(最新一次 worker 事件的整表)
   const upsert = (key, label, sub, state) => {
     if (stageIndex[key] == null) { stageIndex[key] = stages.length; stages.push({ key, label, sub, state }); }
@@ -73,7 +84,11 @@ function reduceEvents(events) {
   const markPrevDone = (exceptKey) => stages.forEach((r) => { if (r.key !== exceptKey && r.state !== 'err') r.state = 'done'; });
 
   for (const { stage, detail = {} } of events) {
-    if (stage === 'usage') { if (detail.tokensUsed) liveTokens = detail.tokensUsed; continue; }
+    if (stage === 'usage') {
+      if (detail.tokensUsed != null) liveTokens = detail.tokensUsed;
+      if (detail.tokenBreakdown) liveTokenBreakdown = detail.tokenBreakdown;
+      continue;
+    }
     if (stage === 'session') { continue; }
     if (stage === 'worker') { if (Array.isArray(detail.workers)) workers = detail.workers; continue; }
     if (stage === 'orchestration') { continue; }
@@ -111,7 +126,7 @@ function reduceEvents(events) {
     markPrevDone(stage);
     upsert(stage, STAGE_LABEL[stage] || stage, stageSub(stage, detail), 'active');
   }
-  return { stages, activity, todos, warn, liveTokens, workers };
+  return { stages, activity, todos, warn, liveTokens, liveTokenBreakdown, workers };
 }
 
 const WORKER_ICON = { pending: '⬜', running: '🔄', reviewing: '🔍', done: '✅', needs_input: '🙋', error: '⚠️', aborted: '⏹', review_failed: '❌', paused: '⏸' };
@@ -227,11 +242,11 @@ function ResultBody({ msg, setInputValue }) {
     const bd = msg.tokenBreakdown;
     const tip = bd ? (
       <div style={{ fontSize: 12, lineHeight: 1.7 }}>
-        <div>输入 {fmtTokens(bd.input)}</div>
+        <div>未缓存输入 {fmtTokens(bd.input)}</div>
         <div>输出 {fmtTokens(bd.output)}</div>
-        <div>新建缓存 {fmtTokens(bd.cacheCreate)}</div>
-        <div>读取缓存 {fmtTokens(bd.cacheRead)}</div>
-        <div style={{ marginTop: 3, opacity: 0.7 }}>缓存为系统提示+工具定义等框架开销</div>
+        <div>缓存写入 {fmtTokens(bd.cacheCreate)}</div>
+        <div>缓存读取 {fmtTokens(bd.cacheRead)}</div>
+        <div style={{ marginTop: 3, opacity: 0.7 }}>总数包含输入、输出和缓存读写</div>
       </div>
     ) : '本次处理的总 token';
     badges.push(
@@ -476,7 +491,7 @@ function TaskCard({ live, msg, taskId }) {
   const source = live
     ? [...(live.source === 'manual-review' ? (msg?.stages || []) : []), ...(live.events || [])]
     : (msg && msg.stages) || [];
-  const { stages, activity, todos, warn, liveTokens, workers: eventWorkers } = reduceEvents(source);
+  const { stages, activity, todos, warn, liveTokens, liveTokenBreakdown, workers: eventWorkers } = reduceEvents(source);
   const orch = (msg && msg.orchestration) || (live && live.orchestration) || null;
   const workers = (eventWorkers && eventWorkers.length) ? eventWorkers : (orch && orch.workers) || [];
   const visibleStages = live
@@ -508,6 +523,8 @@ function TaskCard({ live, msg, taskId }) {
     ? Math.max(0, nowTick - live.startedAt)
     : (msg && msg.durationMs) || 0;
   const tokens = liveTokens || (msg && msg.tokensUsed) || 0;
+  const tokenBreakdown = liveTokenBreakdown || (msg && msg.tokenBreakdown) || null;
+  const tokenSummary = formatTokenSummary(tokenBreakdown);
   const activeStage = [...visibleStages].reverse().find((stage) => stage.state === 'active')
     || visibleStages[visibleStages.length - 1];
   const decision = (msg && msg.decision) || (live && live.decision) || {};
@@ -566,7 +583,7 @@ function TaskCard({ live, msg, taskId }) {
               <span>耗时</span>
               <strong>{fmtDuration(elapsed)}</strong>
             </div>
-            <div className="task-cockpit__metric">
+            <div className="task-cockpit__metric" title={tokenSummary}>
               <CodeOutlined />
               <span>Token</span>
               <strong>{tokens ? fmtTokens(tokens) : '—'}</strong>
