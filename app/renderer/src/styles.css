@@ -702,10 +702,6 @@ textarea {
   background: transparent;
 }
 
-.composer-engine-model-popup .ant-cascader-menu {
-  width: 220px;
-}
-
 .composer-engine-model__badge {
   font-size: 14px;
   font-weight: 650;

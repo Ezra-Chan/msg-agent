@@ -278,7 +278,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // agent turn 占位(阶段/流式往它身上追加)
   const agentMsg = store.appendMessage(convId, { role: 'agent', text: '', status: 'running', stages: [] });
 
-  send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments, autoReview: true });
+      send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments, autoReview: false });
 
   const ac = new AbortController();
   const control = {
@@ -289,7 +289,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     message,
     attachments,
     startedAt: Date.now(),
-    autoReview: true,
+        autoReview: false,
     steer: null,
     steerChain: Promise.resolve(),
   };
@@ -1106,7 +1106,7 @@ ipcMain.handle('task:listRunning', () => Array.from(running, ([id, control]) => 
     liveText: (msg && (msg.liveText || msg.text)) || '',
     orchestration: (msg && msg.orchestration) || null,
     startedAt: control.startedAt,
-    autoReview: control.autoReview !== false,
+    autoReview: control.autoReview === true,
   };
 }));
 

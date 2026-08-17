@@ -10,6 +10,13 @@ import { ENGINE_MODELS, ENGINE_LABEL, modelLabel, modelForEngine, normalizeEngin
 
 const DEFAULT_ENGINE_OPTION = '__default_engine__';
 const DEFAULT_MODEL_OPTION = '__default_model__';
+const ENGINE_MODEL_POPUP_PLACEMENTS = {
+  topLeft: {
+    points: ['bl', 'tl'],
+    offset: [0, -4],
+    overflow: { adjustX: false, adjustY: true },
+  },
+};
 
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|svg|ico)$/i;
@@ -524,6 +531,7 @@ export default function Chat() {
                 allowClear={false}
                 expandTrigger="hover"
                 placement="topLeft"
+                builtinPlacements={ENGINE_MODEL_POPUP_PLACEMENTS}
                 popupClassName="composer-engine-model-popup"
                 showSearch={false}
                 onChange={async (value) => {

@@ -454,7 +454,7 @@ function TaskCard({ live, msg, taskId }) {
   const conversationRef = useRef(null);
   const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
   const [conversationExpanded, setConversationExpanded] = useState(true);
-  const [autoReview, setAutoReview] = useState(live?.autoReview !== false);
+  const [autoReview, setAutoReview] = useState(Boolean(live?.autoReview ?? msg?.autoReview ?? false));
   const [reviewRunning, setReviewRunning] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
   const done = Boolean(msg && msg.status && msg.status !== 'running');
