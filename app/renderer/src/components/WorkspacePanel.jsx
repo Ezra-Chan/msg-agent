@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { App, Button, Dropdown, Spin, Tag, Tooltip } from 'antd';
-import { DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined } from '@ant-design/icons';
+import { App, Button, Dropdown, Input, Spin, Tag, Tooltip } from 'antd';
+import { DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 
 // 改动状态 → 颜色/字样
@@ -70,6 +70,7 @@ export default function WorkspacePanel({ convId }) {
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [switchingBranch, setSwitchingBranch] = useState(false);
+  const [branchSearch, setBranchSearch] = useState('');
 
   const refresh = useCallback(async () => {
     if (!convId || !window.agent) { setInfo(null); return; }
@@ -116,6 +117,11 @@ export default function WorkspacePanel({ convId }) {
 
   const files = (info && info.files) || [];
   const isRepo = info && info.isRepo;
+  const branches = (info && info.branches) || [];
+  const normalizedBranchSearch = branchSearch.trim().toLocaleLowerCase();
+  const filteredBranches = normalizedBranchSearch
+    ? branches.filter((branch) => branch.toLocaleLowerCase().includes(normalizedBranchSearch))
+    : branches;
 
   return (
     <div style={{ flexShrink: 0, borderBottom: '1px solid var(--ant-color-border)', background: 'var(--ant-color-bg-container)' }}>
@@ -130,9 +136,31 @@ export default function WorkspacePanel({ convId }) {
             <BranchesOutlined style={{ color: 'var(--ant-color-primary)' }} />
             <Dropdown
               trigger={['click']}
-              disabled={!!running || switchingBranch || !(info.branches || []).length}
+              disabled={!!running || switchingBranch || !branches.length}
+              onOpenChange={(open) => {
+                if (!open) setBranchSearch('');
+              }}
+              popupRender={(menu) => (
+                <div style={{ minWidth: 240 }}>
+                  <div style={{ padding: 8 }} onClick={(event) => event.stopPropagation()}>
+                    <Input
+                      autoFocus
+                      allowClear
+                      size="small"
+                      prefix={<SearchOutlined />}
+                      placeholder="搜索分支"
+                      value={branchSearch}
+                      onChange={(event) => setBranchSearch(event.target.value)}
+                      onKeyDown={(event) => event.stopPropagation()}
+                    />
+                  </div>
+                  {menu}
+                </div>
+              )}
               menu={{
-                items: (info.branches || []).map((branch) => ({ key: branch, label: branch })),
+                items: filteredBranches.length
+                  ? filteredBranches.map((branch) => ({ key: branch, label: branch }))
+                  : [{ key: '__empty__', label: '未找到匹配分支', disabled: true }],
                 selectedKeys: info.branch ? [info.branch] : [],
                 onClick: ({ key, domEvent }) => {
                   domEvent.stopPropagation();
