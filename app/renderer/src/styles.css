@@ -694,25 +694,75 @@ textarea {
 }
 
 .composer-card .composer-engine-model {
-  width: 220px;
-  max-width: 36vw;
+  width: auto;
+  max-width: min(360px, 48vw);
   padding: 0 8px;
   border-radius: 9px;
   color: var(--ant-color-text-secondary);
   background: transparent;
-}
-
-.composer-engine-model__badge {
-  font-size: 14px;
-  font-weight: 650;
-  line-height: 1;
+  justify-content: flex-end;
+  text-align: right;
 }
 
 .composer-engine-model__text {
+  min-width: 0;
   overflow: hidden;
   font-size: 12px;
+  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.composer-engine-model__arrow {
+  flex: 0 0 auto;
+  font-size: 10px;
+  transition: transform 0.18s ease;
+}
+
+.composer-engine-model__arrow.is-open {
+  transform: rotate(180deg);
+}
+
+.composer-engine-model-popup .ant-dropdown-menu {
+  min-width: 220px;
+  padding: 5px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+.composer-engine-model-popup .ant-dropdown-menu-item-group-title {
+  padding: 7px 9px 3px;
+  color: var(--ant-color-text-tertiary);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.composer-engine-model-popup .ant-dropdown-menu-item {
+  min-height: 34px;
+  padding: 6px 9px;
+  border-radius: 8px;
+}
+
+.composer-engine-model-popup .ant-dropdown-menu-item-divider {
+  margin: 4px 0;
+}
+
+.composer-engine-model-popup .ant-dropdown-menu-item.composer-engine-model-popup__selected {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.composer-engine-model-popup__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+}
+
+.composer-engine-model-popup__option .anticon {
+  flex: 0 0 auto;
+  font-size: 12px;
 }
 
 .composer-card .composer-send,
@@ -730,12 +780,7 @@ textarea {
   }
 
   .composer-card .composer-engine-model {
-    width: 132px;
-    max-width: 150px;
-  }
-
-  .composer-engine-model__text {
-    max-width: 96px;
+    max-width: 52vw;
   }
 }
 
@@ -1493,11 +1538,6 @@ textarea {
   color: var(--ant-color-text-secondary);
 }
 
-.composer-toolbar__right .composer-engine-model {
-  width: 238px;
-  justify-content: flex-start;
-}
-
 .composer-engine-model__text {
   min-width: 0;
   overflow: hidden;
@@ -1514,6 +1554,6 @@ textarea {
 
 @media (max-width: 560px) {
   .composer-toolbar__right .composer-engine-model {
-    width: min(210px, 52vw);
+    max-width: 52vw;
   }
 }

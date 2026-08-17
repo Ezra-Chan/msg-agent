@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Cascader, Modal } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, RobotOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Modal } from 'antd';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -10,13 +10,6 @@ import { ENGINE_MODELS, ENGINE_LABEL, modelLabel, modelForEngine, normalizeEngin
 
 const DEFAULT_ENGINE_OPTION = '__default_engine__';
 const DEFAULT_MODEL_OPTION = '__default_model__';
-const ENGINE_MODEL_POPUP_PLACEMENTS = {
-  topLeft: {
-    points: ['bl', 'tl'],
-    offset: [0, -4],
-    overflow: { adjustX: false, adjustY: true },
-  },
-};
 
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|svg|ico)$/i;
@@ -96,6 +89,7 @@ export default function Chat() {
   const fileDragDepthRef = useRef(0);
   const [fileDragging, setFileDragging] = useState(false);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
+  const [engineModelOpen, setEngineModelOpen] = useState(false);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
 
@@ -133,32 +127,75 @@ export default function Chat() {
   const curModelSel = (currentConvId ? conv?.model : pendingModel) ?? '';
   // 实际生效引擎(用于取模型下拉列表和算模型标签)：选了就用选的，没选则全局默认。
   const effEngineSel = normalizeEngine(curEngineSel || cfg?.defaultEngine || 'claude');
-  const engineModelValue = curEngineSel
-    ? [curEngineSel, curModelSel || DEFAULT_MODEL_OPTION]
-    : [DEFAULT_ENGINE_OPTION];
-  const engineModelOptions = [
-    { value: DEFAULT_ENGINE_OPTION, label: '跟随默认' },
-    ...[
-      { value: 'claude', label: ENGINE_LABEL.claude, engine: 'claude' },
-      { value: 'codex', label: ENGINE_LABEL.codex, engine: 'codex' },
-    ].map(({ engine, ...option }) => ({
-      ...option,
-      children: (ENGINE_MODELS[engine] || []).map((model) => ({
-        value: model.value || DEFAULT_MODEL_OPTION,
-        label: model.value === '' && engine === 'codex'
+  const selectedEngineModelKey = curEngineSel
+    ? `${curEngineSel}:${curModelSel || DEFAULT_MODEL_OPTION}`
+    : DEFAULT_ENGINE_OPTION;
+  const engineModelChoices = Object.entries(ENGINE_MODELS).flatMap(([engine, models]) => (
+    models.map((model) => ({
+      key: `${engine}:${model.value || DEFAULT_MODEL_OPTION}`,
+      engine,
+      model: model.value || '',
+      label: model.value === '' && engine === 'codex'
+        ? (codexCurrentModel || 'Codex 默认模型')
+        : model.label,
+    }))
+  ));
+  const engineModelMenuItems = [
+    {
+      key: DEFAULT_ENGINE_OPTION,
+      className: selectedEngineModelKey === DEFAULT_ENGINE_OPTION ? 'composer-engine-model-popup__selected' : '',
+      label: (
+        <span className="composer-engine-model-popup__option">
+          <span>跟随默认</span>
+          {selectedEngineModelKey === DEFAULT_ENGINE_OPTION ? <CheckOutlined /> : null}
+        </span>
+      ),
+    },
+    { type: 'divider' },
+    ...Object.entries(ENGINE_MODELS).map(([engine, models]) => ({
+      type: 'group',
+      label: ENGINE_LABEL[engine],
+      children: models.map((model) => {
+        const key = `${engine}:${model.value || DEFAULT_MODEL_OPTION}`;
+        const label = model.value === '' && engine === 'codex'
           ? (codexCurrentModel || 'Codex 默认模型')
-          : model.label,
-      })),
+          : model.label;
+        return {
+          key,
+          className: selectedEngineModelKey === key ? 'composer-engine-model-popup__selected' : '',
+          label: (
+            <span className="composer-engine-model-popup__option">
+              <span>{label}</span>
+              {selectedEngineModelKey === key ? <CheckOutlined /> : null}
+            </span>
+          ),
+        };
+      }),
     })),
   ];
   const currentEngineLabel = ENGINE_LABEL[curEngineSel] || '跟随默认';
   const currentModelLabel = effEngineSel === 'codex' && !curModelSel && codexCurrentModel
     ? codexCurrentModel
     : modelLabel(effEngineSel, curModelSel);
-  // 引擎/模型按钮角标：codex 统一显示 X；claude 选了具体模型显示首字母(Opus→O/Sonnet→S/Haiku→H)；未选具体模型则用机器人图标
-  const engineModelBadge = effEngineSel === 'codex'
-    ? 'X'
-    : (curModelSel ? curModelSel.charAt(0).toUpperCase() : null);
+
+  async function selectEngineModel(key) {
+    const selected = engineModelChoices.find((choice) => choice.key === key);
+    if (key !== DEFAULT_ENGINE_OPTION && !selected) return;
+
+    const nextEngine = selected?.engine || '';
+    const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
+    const nextModel = modelForEngine(effectiveEngine, selected?.model || '');
+
+    if (!currentConvId) {
+      setPendingEngine(nextEngine);
+      setPendingModel(nextModel);
+      return;
+    }
+
+    await window.agent.setConvEngine(currentConvId, nextEngine || null);
+    await window.agent.setConvModel(currentConvId, nextModel || null);
+    await useStore.getState().reloadCurrent();
+  }
 
   const messages = (conv && conv.messages) || [];
   const quickMessages = Array.isArray(cfg?.quickMessages) ? cfg.quickMessages.filter(Boolean) : [];
@@ -548,47 +585,27 @@ export default function Chat() {
               ) : null}
             </div>
             <div className="composer-toolbar__right">
-              <Cascader
-                value={engineModelValue}
-                options={engineModelOptions}
-                allowClear={false}
-                expandTrigger="hover"
-                placement="topLeft"
-                builtinPlacements={ENGINE_MODEL_POPUP_PLACEMENTS}
-                popupClassName="composer-engine-model-popup"
-                showSearch={false}
-                onChange={async (value) => {
-              if (!Array.isArray(value) || value.length < 1) return;
-              const [engineOption, modelOption] = value;
-              if (engineOption !== DEFAULT_ENGINE_OPTION && !modelOption) return;
-              const nextEngine = engineOption === DEFAULT_ENGINE_OPTION ? '' : String(engineOption);
-              const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
-              const requestedModel = !modelOption || modelOption === DEFAULT_MODEL_OPTION ? '' : String(modelOption);
-                  const nextModel = modelForEngine(effectiveEngine, requestedModel);
-
-                  if (!currentConvId) {
-                    setPendingEngine(nextEngine);
-                    setPendingModel(nextModel);
-                    return;
-                  }
-
-                  await window.agent.setConvEngine(currentConvId, nextEngine || null);
-                  await window.agent.setConvModel(currentConvId, nextModel || null);
-                  await useStore.getState().reloadCurrent();
+              <Dropdown
+                trigger={['click']}
+                placement="topRight"
+                open={engineModelOpen}
+                onOpenChange={setEngineModelOpen}
+                overlayClassName="composer-engine-model-popup"
+                menu={{
+                  items: engineModelMenuItems,
+                  onClick: ({ key }) => selectEngineModel(key),
                 }}
               >
                 <Button
                   className="composer-engine-model"
                   type="text"
-                  icon={engineModelBadge
-                    ? <span className="composer-engine-model__badge">{engineModelBadge}</span>
-                    : <RobotOutlined />}
                   title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}（点击切换）`}
                   aria-label={`切换引擎和模型，当前为${currentEngineLabel}，${currentModelLabel}`}
                 >
-                  <span className="composer-engine-model__text">{currentEngineLabel} · {currentModelLabel}</span>
+                  <span className="composer-engine-model__text">{currentModelLabel}</span>
+                  <DownOutlined className={`composer-engine-model__arrow${engineModelOpen ? ' is-open' : ''}`} />
                 </Button>
-              </Cascader>
+              </Dropdown>
               <Dropdown
                 trigger={currentConvId && quickMessages.length ? ['contextMenu'] : []}
                 menu={{
