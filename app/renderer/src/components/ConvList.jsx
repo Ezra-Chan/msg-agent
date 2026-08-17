@@ -29,7 +29,6 @@ export default function ConvList() {
   const statusFilter = useStore((state) => state.statusFilter);
   const searchText = useStore((state) => state.searchText);
   const openConv = useStore((state) => state.openConv);
-  const branchConv = useStore((state) => state.branchConv);
   const deleteConv = useStore((state) => state.deleteConv);
   const refreshConvs = useStore((state) => state.refreshConvs);
   const [projectMeta, setProjectMeta] = useState({});
@@ -112,21 +111,13 @@ export default function ConvList() {
     if (canMarkDone) menuItems.push({ key: 'markDone', label: '标记为已完成' });
     else if (conversation.manuallyDone) menuItems.push({ key: 'undoDone', label: '撤销「已完成」' });
     menuItems.push(
-      { key: 'branch', label: '分支到新聊天' },
       { key: 'resume', label: '复制续接命令' },
-      { key: 'copy', label: '复制条目 id' },
       { key: 'del', label: '删除', danger: true },
     );
     return {
       items: menuItems,
       onClick: async ({ key, domEvent }) => {
         domEvent.stopPropagation();
-        if (key === 'branch') {
-          const branched = await branchConv(conversation.id);
-          if (branched) message.success('已分支到新聊天');
-          else message.error('分支失败，会话不存在');
-          return;
-        }
         if (key === 'markDone' || key === 'undoDone') {
           const done = key === 'markDone';
           try {
@@ -142,8 +133,6 @@ export default function ConvList() {
           const result = await window.agent.resumeCmd(conversation.id);
           if (result && result.ok) await copyToClipboard(result.cmd, '已复制续接命令，终端粘贴即可继续对话');
           else message.warning((result && result.error) || '无法生成续接命令');
-        } else if (key === 'copy') {
-          await copyToClipboard(conversation.id, '已复制');
         } else if (key === 'del') {
           modal.confirm({
             title: '确认删除',

@@ -776,7 +776,11 @@ ipcMain.handle('workspace:info', async (e, id) => {
     const { cwd, label, projectId } = resolveConvWorkdir(id);
     const info = await require('../lib/git-info').gitInfo(cwd);
     return { cwd, label, projectId, ...info };
-  } catch (err) { return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', files: [], ahead: 0, behind: 0, error: err.message }; }
+  } catch (err) { return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], ahead: 0, behind: 0, error: err.message }; }
+});
+ipcMain.handle('workspace:switchBranch', async (e, id, branch) => {
+  const { cwd } = resolveConvWorkdir(id);
+  return require('../lib/git-info').switchBranch(cwd, branch);
 });
 ipcMain.handle('workspace:fileDiff', async (e, id, file) => {
   try {

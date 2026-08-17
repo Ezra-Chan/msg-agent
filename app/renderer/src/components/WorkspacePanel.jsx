@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { App, Button, Spin, Tag, Tooltip } from 'antd';
+import { App, Button, Dropdown, Spin, Tag, Tooltip } from 'antd';
 import { DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 
@@ -69,6 +69,7 @@ export default function WorkspacePanel({ convId }) {
   const [info, setInfo] = useState(null);
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [switchingBranch, setSwitchingBranch] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!convId || !window.agent) { setInfo(null); return; }
@@ -95,6 +96,22 @@ export default function WorkspacePanel({ convId }) {
     else message.error((r && r.error) || '打开失败');
   }
 
+  async function switchBranch(branch) {
+    if (!branch || branch === info.branch || switchingBranch) return;
+    setSwitchingBranch(true);
+    try {
+      const result = await window.agent.switchWorkspaceBranch(convId, branch);
+      if (result && result.ok) {
+        message.success(`已切换到 ${branch}`);
+        await refresh();
+      } else {
+        message.error((result && result.error) || '切换分支失败');
+      }
+    } finally {
+      setSwitchingBranch(false);
+    }
+  }
+
   if (!convId) return null;
 
   const files = (info && info.files) || [];
@@ -111,7 +128,28 @@ export default function WorkspacePanel({ convId }) {
           <>
             <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 10 }}>{files.length ? (expanded ? <DownOutlined /> : <RightOutlined />) : <span style={{ display: 'inline-block', width: 10 }} />}</span>
             <BranchesOutlined style={{ color: 'var(--ant-color-primary)' }} />
-            <span style={{ fontWeight: 600, color: 'var(--ant-color-text)' }}>{info.branch || '(游离)'}</span>
+            <Dropdown
+              trigger={['click']}
+              disabled={!!running || switchingBranch || !(info.branches || []).length}
+              menu={{
+                items: (info.branches || []).map((branch) => ({ key: branch, label: branch })),
+                selectedKeys: info.branch ? [info.branch] : [],
+                onClick: ({ key, domEvent }) => {
+                  domEvent.stopPropagation();
+                  switchBranch(key);
+                },
+              }}
+            >
+              <Button
+                type="text"
+                size="small"
+                loading={switchingBranch}
+                onClick={(e) => e.stopPropagation()}
+                style={{ height: 24, paddingInline: 4, fontWeight: 600 }}
+              >
+                {info.branch || '(游离)'} <DownOutlined />
+              </Button>
+            </Dropdown>
             {info.ahead ? <Tooltip title="领先上游"><Tag color="green" style={{ marginInlineEnd: 0 }}>↑{info.ahead}</Tag></Tooltip> : null}
             {info.behind ? <Tooltip title="落后上游"><Tag color="orange" style={{ marginInlineEnd: 0 }}>↓{info.behind}</Tag></Tooltip> : null}
             <span style={{ color: files.length ? 'var(--ant-color-warning)' : 'var(--ant-color-text-quaternary)' }}>

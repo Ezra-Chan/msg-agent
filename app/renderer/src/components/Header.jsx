@@ -41,7 +41,7 @@ export default function Header({ onToggleSettings, settingsOpen }) {
             <span className="product-name">msg-agent</span>
             <span className="product-tagline">Agent Command Center</span>
           </span>
-          {selfDevState ? <StatusBadge state={selfDevState} showDot={false} /> : null}
+          {selfDevState && selfDevState !== 'done' ? <StatusBadge state={selfDevState} showDot={false} /> : null}
         </span>
       </Tooltip>
       <div style={{ flex: 1 }} />

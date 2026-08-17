@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('agent', {
   getPathForFile: (file) => webUtils.getPathForFile(file),
   // 会话工作区(分支/改动文件/diff/VSCode 打开)
   workspaceInfo: (id) => ipcRenderer.invoke('workspace:info', id),
+  switchWorkspaceBranch: (id, branch) => ipcRenderer.invoke('workspace:switchBranch', id, branch),
   workspaceFileDiff: (id, file) => ipcRenderer.invoke('workspace:fileDiff', id, file),
   openVscode: (id) => ipcRenderer.invoke('workspace:openVscode', id),
   // 语音播报(TTS)
