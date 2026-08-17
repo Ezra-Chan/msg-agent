@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Modal } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -18,8 +18,8 @@ function isImageAttachment(attachment) {
   return String(attachment?.type || '').startsWith('image/') || IMAGE_EXTENSIONS.test(String(attachment?.name || attachment?.path || ''));
 }
 
-// 用户消息气泡（右键菜单：复制/重发）
-function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend, onOpenAttachment, onDeleteAttachment }) {
+// 用户消息气泡（右键菜单：复制/重发/分支）
+function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
   const bubble = (
     <div style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
   );
@@ -32,8 +32,13 @@ function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onC
             items: [
               { key: 'copy', icon: <CopyOutlined />, label: '复制', disabled: !text },
               { key: 'resend', icon: <RedoOutlined />, label: '重发' },
+              { key: 'branch', icon: <BranchesOutlined />, label: '从此消息分支' },
             ],
-            onClick: ({ key }) => { if (key === 'copy') onCopy?.(); else if (key === 'resend') onResend?.(); },
+            onClick: ({ key }) => {
+              if (key === 'copy') onCopy?.();
+              else if (key === 'resend') onResend?.();
+              else if (key === 'branch') onBranch?.();
+            },
           }}
         >
           {bubble}
@@ -68,6 +73,7 @@ export default function Chat() {
   const codexCurrentModel = useStore((s) => s.codexCurrentModel);
   const refreshCodexCurrentModel = useStore((s) => s.refreshCodexCurrentModel);
   const currentConvId = useStore((s) => s.currentConvId);
+  const branchConv = useStore((s) => s.branchConv);
   const liveProgress = useStore((s) => s.liveProgress);
   const runningByConv = useStore((s) => s.runningByConv);
   const queue = useStore((s) => s.queueByConv[currentConvId]) || [];
@@ -383,6 +389,16 @@ export default function Chat() {
     );
   }
 
+  async function branchFromMessage(messageId) {
+    if (!currentConvId || !messageId) return;
+    try {
+      const branched = await branchConv(currentConvId, messageId);
+      if (branched) message.success('已从此消息分支到新聊天');
+    } catch (error) {
+      message.error(error?.message || '分支失败');
+    }
+  }
+
   const isEmpty = !messages.length && !conv?.selfDev && !liveIds.length;
   const composerPlaceholder = conv?.selfDev
     ? '说需求改 msg-agent 自身…'
@@ -451,12 +467,24 @@ export default function Chat() {
             attachments={m.attachments}
             onCopy={() => copyUserMessage(m.text)}
             onResend={() => resendUserMessage(m)}
+            onBranch={() => branchFromMessage(m.id)}
             onOpenAttachment={openAttachment}
             onDeleteAttachment={(attachment) => deleteSentAttachment(m.id, attachment)}
             />
           );
           if (m.id && liveMsgIds.has(m.id)) return null;   // 正在 live 的，用下方进度卡渲染
-          return <TaskCard key={m.id} msg={m} />;
+          return (
+            <Dropdown
+              key={m.id}
+              trigger={['contextMenu']}
+              menu={{
+                items: [{ key: 'branch', icon: <BranchesOutlined />, label: '从此消息分支' }],
+                onClick: () => branchFromMessage(m.id),
+              }}
+            >
+              <div className="branchable-task-card"><TaskCard msg={m} /></div>
+            </Dropdown>
+          );
         })}
 
         {liveIds.map((tid) => <TaskCard key={tid} taskId={tid} live={liveProgress[tid]} />)}

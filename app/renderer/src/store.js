@@ -78,9 +78,9 @@ export const useStore = create((set, get) => ({
     set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined });
   },
 
-  branchConv: async (id) => {
+  branchConv: async (id, throughMessageId) => {
     if (!window.agent) return null;
-    const conv = await window.agent.branchConversation(id);
+    const conv = await window.agent.branchConversation(id, throughMessageId);
     if (!conv) return null;
     await get().refreshConvs();
     set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined });

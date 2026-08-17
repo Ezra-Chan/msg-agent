@@ -814,7 +814,7 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
   return store.createConversation(null, { initialProjectId: project.id, initialWorkspace, permissionMode });
 });
 // 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
-ipcMain.handle('conv:branch', (e, id) => store.branchConversation(id));
+ipcMain.handle('conv:branch', (e, id, throughMessageId) => store.branchConversation(id, throughMessageId));
 ipcMain.handle('conv:selfdev', () => {
   const existing = store.listConversations().find((c) => c.selfDev);
   if (existing) return store.getConversation(existing.id);

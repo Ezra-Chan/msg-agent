@@ -875,6 +875,8 @@ textarea {
   box-shadow: 0 12px 34px rgb(15 23 42 / 7%);
 }
 
+.branchable-task-card { width: 100%; }
+
 .task-cockpit--success { --cockpit-accent: var(--ant-color-success); }
 .task-cockpit--error { --cockpit-accent: var(--ant-color-error); }
 .task-cockpit--waiting { --cockpit-accent: var(--ant-color-warning); }
