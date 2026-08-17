@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data:" />
+  <title>msg-agent 恢复模式</title>
+  <link rel="stylesheet" href="./recovery.css" />
+</head>
+<body>
+  <main class="recovery-shell">
+    <section class="recovery-card">
+      <div class="brand">⚡ msg-agent</div>
+      <p class="eyebrow">恢复模式</p>
+      <h1>系统页面加载失败</h1>
+      <p class="summary">主界面暂时不可用，但 selfDev 和重新部署能力仍然可用。</p>
+
+      <details class="error-details">
+        <summary>查看错误详情</summary>
+        <dl>
+          <div><dt>错误码</dt><dd id="error-code">未知</dd></div>
+          <div><dt>原因</dt><dd id="error-description">系统页面加载失败</dd></div>
+          <div><dt>地址</dt><dd id="error-url">未知</dd></div>
+        </dl>
+      </details>
+
+      <label for="selfdev-prompt">让 selfDev 修复当前问题</label>
+      <textarea id="selfdev-prompt" rows="5">系统页面加载失败，请检查并修复 msg-agent，然后重新部署。</textarea>
+
+      <div class="actions">
+        <button id="selfdev-button" class="primary">提交 selfDev 修复</button>
+        <button id="reload-button">重试加载</button>
+        <button id="deploy-button" class="danger">重新部署</button>
+      </div>
+
+      <div id="status" class="status" role="status" aria-live="polite">恢复能力已就绪</div>
+    </section>
+  </main>
+  <script src="./recovery.js"></script>
+</body>
+</html>

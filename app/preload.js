@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('agent', {
   // 自检更新
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   performUpdate: () => ipcRenderer.invoke('update:perform'),
+  reloadRenderer: () => ipcRenderer.invoke('app:reloadRenderer'),
   // 打断某个正在跑的任务
   abort: (taskId) => ipcRenderer.invoke('msg:abort', taskId),
   setTaskAutoReview: (taskId, enabled) => ipcRenderer.invoke('task:setAutoReview', taskId, enabled),

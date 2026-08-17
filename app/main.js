@@ -153,6 +153,31 @@ function send(channel, payload) {
   if (notchController) notchController.handleTaskEvent(channel, payload);
 }
 
+function loadMainRenderer() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.__showingRecovery = false;
+  if (process.env.MSG_AGENT_DEV) {
+    mainWindow.loadURL('http://localhost:5173/index.html');
+    mainWindow.webContents.openDevTools({ mode: 'right' });
+  } else {
+    mainWindow.loadFile(path.join(__dirname, 'renderer', 'dist', 'index.html'));
+  }
+}
+
+function loadRecoveryPage(error = {}) {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.__showingRecovery) return;
+  mainWindow.__showingRecovery = true;
+  mainWindow.loadFile(path.join(__dirname, 'recovery.html'), {
+    query: {
+      code: String(error.code || ''),
+      description: String(error.description || '系统页面加载失败'),
+      url: String(error.url || ''),
+    },
+  }).catch((loadError) => {
+    console.error('恢复页面加载失败:', loadError);
+  });
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1080,
@@ -168,6 +193,20 @@ function createWindow() {
   // 麦克风权限：语音输入需要 getUserMedia。放行 media 请求(macOS 首次仍会弹系统 TCC 授权框)
   mainWindow.webContents.session.setPermissionRequestHandler((wc, permission, cb) => {
     cb(permission === 'media' || permission === 'audioCapture' ? true : false);
+  });
+
+  mainWindow.webContents.on('did-fail-load', (event, code, description, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 || mainWindow.__showingRecovery) return;
+    console.error(`系统页面加载失败: ${code} ${description} ${url}`);
+    loadRecoveryPage({ code, description, url });
+  });
+  mainWindow.webContents.on('render-process-gone', (event, details) => {
+    console.error('渲染进程异常退出:', details);
+    mainWindow.__showingRecovery = false;
+    loadRecoveryPage({
+      code: details.exitCode,
+      description: `渲染进程异常退出：${details.reason}`,
+    });
   });
   // 渲染进程加载：
   // - 开发(MSG_AGENT_DEV=1)：连 Vite dev server，热更新 + 打开 devtools
@@ -1038,6 +1077,10 @@ ipcMain.handle('dialog:pickDir', async () => {
   return res.filePaths[0];
 });
 ipcMain.handle('update:check', () => updater.checkUpdate(loadConfig()));
+ipcMain.handle('app:reloadRenderer', () => {
+  loadMainRenderer();
+  return { ok: true };
+});
 ipcMain.handle('update:perform', async () => {
   if (running.size > 0) {
     const { response } = await dialog.showMessageBox(mainWindow, {
