@@ -38,6 +38,15 @@ function stageSub(stage, detail = {}) {
   return '';
 }
 
+function errorStageSub(reason) {
+  const text = String(reason || '').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  const summary = text.replace(/\s*(?:最后进行的操作|最后活动)[:：][\s\S]*$/i, '').trim();
+  if (/^aborted$/i.test(summary)) return '执行已中止';
+  if (!summary) return '执行失败';
+  return summary.length > 48 ? `${summary.slice(0, 48)}…` : summary;
+}
+
 // 剥掉结果正文里的内部标记([[NEEDS_INPUT:...]] 有专门的选项框、[[MEMORY:...]] 已入库)，避免重复显示
 function stripMarkers(text) {
   return String(text || '')
@@ -65,6 +74,7 @@ function reduceEvents(events) {
 
   for (const { stage, detail = {} } of events) {
     if (stage === 'usage') { if (detail.tokensUsed) liveTokens = detail.tokensUsed; continue; }
+    if (stage === 'session') { continue; }
     if (stage === 'worker') { if (Array.isArray(detail.workers)) workers = detail.workers; continue; }
     if (stage === 'orchestration') { continue; }
     if (stage === 'memory_hit') {
@@ -91,7 +101,12 @@ function reduceEvents(events) {
       continue;
     }
     if (stage === 'preparing') { markPrevDone('preparing'); upsert('preparing', STAGE_LABEL.preparing, detail.step || '', 'active'); continue; }
-    if (stage === 'error') { upsert('error', '出错', detail.reason || '', 'err'); continue; }
+    if (stage === 'error') {
+      const reason = String(detail.reason || '').trim();
+      upsert('error', '出错', errorStageSub(reason), 'err');
+      stages[stageIndex.error].title = reason;
+      continue;
+    }
     if (stage === 'aborted') { upsert('aborted', STAGE_LABEL.aborted, '', 'err'); continue; }
     markPrevDone(stage);
     upsert(stage, STAGE_LABEL[stage] || stage, stageSub(stage, detail), 'active');
@@ -596,7 +611,7 @@ function TaskCard({ live, msg, taskId }) {
               </div>
               <div className="task-stage__content">
                 <span className="task-stage__label">{stage.label}</span>
-                {stage.sub ? <span className="task-stage__sub" title={stage.sub}>{stage.sub}</span> : null}
+                {stage.sub ? <span className="task-stage__sub" title={stage.title || stage.sub}>{stage.sub}</span> : null}
               </div>
             </div>
           ))}

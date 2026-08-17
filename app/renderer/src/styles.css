@@ -1500,10 +1500,6 @@ textarea {
   flex: 1 1 0;
 }
 
-.task-cockpit__stages .task-stage:last-child {
-  flex: 0 0 auto;
-}
-
 .task-cockpit__conversation {
   margin-bottom: 18px;
 }
