@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('fs');
 const { dataPath } = require('../lib/paths');
+const { DEFAULT_PERMISSION_MODE } = require('../lib/permissions');
 
 const CONFIG_PATH = dataPath('config.json');
 
@@ -18,6 +19,7 @@ const DEFAULTS = {
   theme: 'light',          // 外观主题：light(浅) | dark(深) | auto(跟随系统)
   defaultModel: '',        // 全局默认模型(空=claude CLI 默认)；会话可单独覆盖
   defaultEngine: 'claude', // 全局默认执行引擎：claude | codex；会话可单独覆盖。路由/压缩始终用 claude
+  defaultPermissionMode: DEFAULT_PERMISSION_MODE,
   quickMessages: ['继续'], // 输入框上方的快捷发送内容
   sourceDir: '',           // 源码目录(git 仓库)，空=默认 ~/msg-agent；用于自检更新
   outputsRetainDays: 30,   // 归档保留天数(超过则清理)

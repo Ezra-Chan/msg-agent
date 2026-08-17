@@ -51,7 +51,8 @@ if (app.isPackaged) {
 // 3) 复用现有核心逻辑（此时 paths.js 已能读到 MSG_AGENT_DATA）
 const { processMessage, runOrchestration, runLightReview } = require('../lib/pipeline');
 const { audit } = require('../lib/logger');
-const { FULL_ACCESS_SANDBOX, CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
+const { CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
+const { PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig } = require('./config');
@@ -206,11 +207,17 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   let conv = convId ? store.getConversation(convId) : null;
   if (!conv) {
     const prefix = source === 'inbox' ? '📥 ' : source === 'mail' ? '📧 ' : '';
-    conv = store.createConversation(prefix ? prefix + store.autoTitle(message) : null);
+    conv = store.createConversation(prefix ? prefix + store.autoTitle(message) : null, {
+      permissionMode: normalizePermissionMode(cfg.defaultPermissionMode),
+    });
   }
   convId = conv.id;
 
   const isSelfDev = !!conv.selfDev;
+  const permissionMode = isSelfDev
+    ? PERMISSION_MODE.FULL_ACCESS
+    : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
+  const codexSandbox = codexPermissionOptions(permissionMode).sandbox;
   const previousMessages = Array.isArray(conv.messages) ? conv.messages : [];
   const lastAgent = [...previousMessages].reverse().find((m) => m.role === 'agent');
   const answeringQuestion = !!(lastAgent && lastAgent.status === 'needs_input');
@@ -331,7 +338,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   const followSession = followProjectId ? (store.getProjectSession(convId, followProjectId) || {}) : {};
   // 跨引擎不复用 sessionId：codex thread_id 拿去 claude --resume 会 "No conversation found"；反之丢上下文。
   const canResume = (sess) => !!(sess && sess.sessionId && (sess.engine || 'claude') === effEngine
-    && (effEngine !== 'codex' || (sess.sandbox === FULL_ACCESS_SANDBOX && sess.mcpBridgeVersion === CODEX_MCP_BRIDGE_VERSION)));
+    && (effEngine !== 'codex' || (sess.sandbox === codexSandbox && sess.mcpBridgeVersion === CODEX_MCP_BRIDGE_VERSION)));
 
   // 用户显式指定用主目录/主副本、不走 backup → 强制调度器只认项目主目录(忙则排队等它，不分流 backup)。
   // selfDev(msg-agent 自身)无 backup 概念，不适用。
@@ -358,10 +365,10 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       : '',
     forceConversationContext: answeringQuestion,
     allowMerge,
-    ...(allowMerge && !isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
+    ...(allowMerge && !isSelfDev ? { permissionMode } : {}),
     ...(isSelfDev ? {
       directDispatch,
-      permissionMode: 'bypassPermissions',
+      permissionMode: PERMISSION_MODE.FULL_ACCESS,
       resumeSessionId: canResume({ sessionId: conv.sessionId, engine: conv.sessionEngine, sandbox: conv.sessionSandbox }) ? conv.sessionId : null,
       lockedWorkdir: conv.workdir || null,
     } : followProjectId ? {
@@ -383,7 +390,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       forceMainWorkspace: forceMain,
       forceBackupWorkspace: forceBackup,
     }),
-    ...(!isSelfDev ? { permissionMode: 'bypassPermissions' } : {}),
+    ...(!isSelfDev ? { permissionMode } : {}),
     // model 回落按引擎区分：cfg.defaultModel 是 claude 系模型名(opus/sonnet/…)，不能给 codex 用
     // (codex 会静默忽略非法 -m、用自身 config.toml 默认，语义错且未来可能报错)。
     // 会话显式选过 model 就用它(切引擎时已归一化成本引擎合法值)；没选则只有 claude 回落全局默认，codex 交给其 CLI 默认。
@@ -411,7 +418,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
             if (current) {
               current.sessionId = detail.sessionId;
               current.sessionEngine = effEngine;
-              current.sessionSandbox = effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null;
+              current.sessionSandbox = effEngine === 'codex' ? codexSandbox : null;
               current.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null;
               if (activeWorkdir) current.workdir = activeWorkdir;
               store.saveConversation(current);
@@ -423,7 +430,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
               detail.sessionId,
               activeWorkdir,
               effEngine,
-              effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null,
+              effEngine === 'codex' ? codexSandbox : null,
               effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
             );
           }
@@ -482,11 +489,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // selfDev：更新自身 session 供下条续接(记住产生它的引擎，切引擎后不跨引擎 resume)
   if (isSelfDev && r.sessionId) {
     const c = store.getConversation(convId);
-    if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null; c.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
+    if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = effEngine === 'codex' ? codexSandbox : null; c.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
   }
   // 普通条目：记住该项目的 session(同条目内续接) + 回填标题
   if (!isSelfDev && projectId && r.sessionId) {
-    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, effEngine === 'codex' ? FULL_ACCESS_SANDBOX : null, effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null);
+    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, effEngine === 'codex' ? codexSandbox : null, effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null);
     const label = projectLabel(projectId);
     const cur = store.getConversation(convId);
     if (cur && (!cur.title || cur.title === '新消息' || cur.title === store.autoTitle(message))) {
@@ -795,7 +802,8 @@ ipcMain.handle('workspace:openVscode', (e, id) => {
 ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
 ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
-  if (!projectId) return store.createConversation();
+  const permissionMode = normalizePermissionMode(loadConfig().defaultPermissionMode);
+  if (!projectId) return store.createConversation(null, { permissionMode });
   const { loadProjects, loadRegistry } = require('../lib/router');
   const project = loadProjects().find((item) => item.id === projectId && !item.selfDev);
   if (!project) throw new Error(`项目不存在：${projectId}`);
@@ -803,14 +811,18 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
   const registry = loadRegistry();
   const backupPath = registry.backupWorkspaces && registry.backupWorkspaces[project.id];
   if (initialWorkspace === WORKSPACE_MODE.BACKUP && !backupPath) throw new Error(`项目未配置副本：${projectId}`);
-  return store.createConversation(null, { initialProjectId: project.id, initialWorkspace });
+  return store.createConversation(null, { initialProjectId: project.id, initialWorkspace, permissionMode });
 });
 // 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
 ipcMain.handle('conv:branch', (e, id) => store.branchConversation(id));
 ipcMain.handle('conv:selfdev', () => {
   const existing = store.listConversations().find((c) => c.selfDev);
   if (existing) return store.getConversation(existing.id);
-  const c = store.createConversation('🛠 开发 msg-agent', { selfDev: true, projectId: 'msg-agent' });
+  const c = store.createConversation('🛠 开发 msg-agent', {
+    selfDev: true,
+    projectId: 'msg-agent',
+    permissionMode: PERMISSION_MODE.FULL_ACCESS,
+  });
   return c;
 });
 ipcMain.handle('conv:delete', (e, id) => { store.deleteConversation(id); return store.listConversations(); });

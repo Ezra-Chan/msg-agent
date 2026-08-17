@@ -227,6 +227,32 @@ function GeneralSettings({ themeMode, onThemeChange }) {
         </Field>
       </Section>
 
+      <Section title="权限">
+        <Field
+          label="选择新会话的默认权限模式"
+          info="仅影响之后创建的普通会话；已有会话保持原权限。selfDev 始终使用完全访问。"
+          hintRisk={(cfg.defaultPermissionMode || 'acceptEdits') === 'bypassPermissions'}
+        >
+          <Segmented
+            block
+            value={cfg.defaultPermissionMode || 'acceptEdits'}
+            onChange={(value) => patchCfg({ defaultPermissionMode: value })}
+            options={[
+              { label: '只读', value: 'plan' },
+              { label: '工作区写入', value: 'acceptEdits' },
+              { label: '完全访问', value: 'bypassPermissions' },
+            ]}
+          />
+          <Text style={{ display: 'block', marginTop: 6, fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>
+            {{
+              plan: '只能读取和分析，不能修改文件。',
+              acceptEdits: '可在项目工作区内修改文件，禁止访问工作区外部。',
+              bypassPermissions: '跳过审批与沙箱限制，可访问整台电脑，请谨慎使用。',
+            }[cfg.defaultPermissionMode || 'acceptEdits']}
+          </Text>
+        </Field>
+      </Section>
+
       <Section title="通知与监听">
         <SwitchRow label="内置 inbox 监听" info="开启后，往 inbox/ 丢文件也会自动处理"
           checked={!!cfg.inboxWatch} onChange={(v) => patchCfg({ inboxWatch: v })} />
