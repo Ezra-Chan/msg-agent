@@ -129,8 +129,18 @@ function reduceEvents(events) {
   return { stages, activity, todos, warn, liveTokens, liveTokenBreakdown, workers };
 }
 
-const WORKER_ICON = { pending: '⬜', running: '🔄', reviewing: '🔍', done: '✅', needs_input: '🙋', error: '⚠️', aborted: '⏹', review_failed: '❌', paused: '⏸' };
-const WORKER_LABEL = { pending: '待执行', running: '执行中', reviewing: '验收中', done: '完成', needs_input: '需拍板', error: '出错', aborted: '已中断', review_failed: '验收未过', paused: '已暂停' };
+const WORKER_LABEL = {
+  pending: '待执行',
+  running: '执行中',
+  reviewing: '验收中',
+  done: '已完成',
+  needs_input: '需拍板',
+  error: '出错',
+  dispatch_error: '启动失败',
+  aborted: '已中断',
+  review_failed: '验收未过',
+  paused: '已暂停',
+};
 
 // C1 路由改投：路由错了时，用户点这里改投正确项目，采集为路由纠正样例(供 router 回流)
 function RerouteButton({ message, current }) {
@@ -384,75 +394,151 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
   const currentConvId = useStore((s) => s.currentConvId);
   const [starting, setStarting] = useState(false);
   const plan = orch.plan || [];
-  // worker 实时态优先用 live 快照(执行中)，否则用持久化的 orch.workers
   const workers = (liveWorkers && liveWorkers.length) ? liveWorkers : (orch.workers || []);
-  const wOf = (id) => workers.find((w) => String(w.subtaskId) === String(id)) || null;
+  const workerOf = (id) => workers.find((worker) => String(worker.subtaskId) === String(id)) || null;
   const status = orch.status || 'awaiting_confirm';
   const convId = (msg && msg.convId) || currentConvId;
 
   const start = async (resumeFrom) => {
     if (!convId || !msg) return;
     setStarting(true);
-    try { await window.agent.startOrchestration(convId, msg.id, null, resumeFrom); } catch (e) {}
-    setStarting(false);
+    try {
+      await window.agent.startOrchestration(convId, msg.id, null, resumeFrom);
+    } finally {
+      setStarting(false);
+    }
   };
 
-  const doneN = workers.filter((w) => w.status === 'done').length;
-  const pausedAt = workers.findIndex((w) => w.status === 'needs_input' || w.status === 'paused' || w.status === 'error');
+  const completedCount = workers.filter((worker) => worker.status === 'done').length;
+  const pausedAt = workers.findIndex((worker) => ['needs_input', 'paused', 'error', 'review_failed', 'dispatch_error'].includes(worker.status));
+  const progress = plan.length ? Math.round((completedCount / plan.length) * 100) : 0;
+  const orchestrationLabel = status === 'awaiting_confirm'
+    ? '待确认'
+    : status === 'running'
+      ? '协作中'
+      : status === 'done'
+        ? '已完成'
+        : status === 'aborted'
+          ? '已中断'
+          : status;
 
   return (
-    <div style={{ margin: '8px 0', padding: 10, background: 'var(--ant-color-fill-quaternary)', borderRadius: 8, border: '1px solid var(--ant-color-border-secondary)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <span style={{ fontWeight: 600, fontSize: 13 }}>🧩 编排执行</span>
-        <Tag color={status === 'done' ? 'success' : status === 'running' ? 'processing' : 'default'} style={{ marginInlineEnd: 0 }}>
-          {status === 'awaiting_confirm' ? '待确认' : status === 'running' ? '执行中' : status === 'done' ? '已完成' : status === 'aborted' ? '已中断' : status}
-        </Tag>
-        {workers.length ? <span style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>{doneN}/{plan.length} 完成</span> : null}
+    <section className={`orchestration-panel orchestration-panel--${status}`}>
+      <div className="orchestration-panel__header">
+        <div className="orchestration-panel__identity">
+          <span className="orchestration-panel__mark" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+          <div>
+            <div className="orchestration-panel__eyebrow">SUB-AGENT TEAM</div>
+            <div className="orchestration-panel__title">子 Agent 协作</div>
+          </div>
+        </div>
+        <div className={`orchestration-panel__state orchestration-panel__state--${status}`}>
+          <span className="orchestration-panel__state-dot" />
+          {orchestrationLabel}
+        </div>
       </div>
 
-      {orch.background ? (
-        <div style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', marginBottom: 8, whiteSpace: 'pre-wrap' }}>{orch.background}</div>
-      ) : null}
+      <div className="orchestration-panel__summary">
+        <div className="orchestration-panel__summary-copy">
+          <strong>{completedCount}/{plan.length}</strong>
+          <span>个子任务已完成</span>
+        </div>
+        <span className="orchestration-panel__percent">{progress}%</span>
+        <div className="orchestration-panel__progress" aria-label={`子任务完成进度 ${progress}%`}>
+          <span style={{ width: `${progress}%` }} />
+        </div>
+      </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {plan.map((st, i) => {
-          const w = wOf(st.id);
-          const ws = w ? w.status : 'pending';
+      <div className="orchestration-panel__workers">
+        {plan.map((subtask, index) => {
+          const worker = workerOf(subtask.id);
+          const workerStatus = worker ? worker.status : 'pending';
+          const statusLabel = WORKER_LABEL[workerStatus] || workerStatus;
+          const isActive = ['running', 'reviewing'].includes(workerStatus);
+          const isAttention = ['needs_input', 'paused', 'error', 'review_failed', 'dispatch_error'].includes(workerStatus);
+          const metadata = [
+            worker && worker.durationMs ? fmtDuration(worker.durationMs) : '',
+            worker && worker.tokensUsed ? `${fmtTokens(worker.tokensUsed)} Token` : '',
+            worker && worker.reviewRounds ? `验收 ${worker.reviewRounds} 轮` : '',
+          ].filter(Boolean);
+          const questions = worker && Array.isArray(worker.questions)
+            ? worker.questions.map((question) => question.question).filter(Boolean).join('；')
+            : '';
+          const alertText = workerStatus === 'needs_input'
+            ? (questions || '需要你补充信息后才能继续')
+            : workerStatus === 'review_failed'
+              ? (worker && worker.lastReview) || '验收未通过，等待处理'
+              : isAttention
+                ? (worker && worker.error) || '执行暂停，等待处理'
+                : '';
+
           return (
-            <div key={st.id} style={{ padding: '6px 8px', background: 'var(--ant-color-bg-container)', borderRadius: 6, border: '1px solid var(--ant-color-border-secondary)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                <span>{WORKER_ICON[ws] || '⬜'}</span>
-                <span style={{ fontWeight: 500 }}>{i + 1}. {st.title}</span>
-                {st.isWrite ? <Tag color="orange" style={{ marginInlineEnd: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>写</Tag> : <Tag style={{ marginInlineEnd: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>查</Tag>}
-                <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>{WORKER_LABEL[ws] || ''}{w && w.reviewRounds ? ` · 验收${w.reviewRounds}轮` : ''}</span>
+            <div
+              key={subtask.id}
+              className={`orchestration-worker orchestration-worker--${workerStatus}${isActive ? ' orchestration-worker--active' : ''}`}
+            >
+              <div className="orchestration-worker__rail" aria-hidden="true">
+                <span className="orchestration-worker__index">{workerStatus === 'done' ? '✓' : index + 1}</span>
+                {index < plan.length - 1 ? <span className="orchestration-worker__line" /> : null}
               </div>
-              {st.goal ? <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', marginTop: 2, marginLeft: 20 }}>{st.goal}</div> : null}
-              {w && w.status === 'needs_input' && w.questions && w.questions.length ? (
-                <div style={{ marginLeft: 20, marginTop: 4 }}>
-                  <div style={{ fontSize: 11, color: 'var(--ant-color-warning-text)' }}>🙋 需要你拍板：{w.questions.map((q) => (typeof q === 'string' ? q : q.question)).join('；')}</div>
+              <div className="orchestration-worker__content">
+                <div className="orchestration-worker__topline">
+                  <div className="orchestration-worker__heading">
+                    <strong>{subtask.title}</strong>
+                    <span className={`orchestration-worker__mode orchestration-worker__mode--${subtask.isWrite ? 'write' : 'read'}`}>
+                      {subtask.isWrite ? '写入' : '只读'}
+                    </span>
+                  </div>
+                  <span className={`orchestration-worker__status orchestration-worker__status--${workerStatus}`}>
+                    <span />
+                    {statusLabel}
+                  </span>
                 </div>
-              ) : null}
-              {w && w.lastReview && w.status === 'review_failed' ? (
-                <div style={{ fontSize: 11, color: 'var(--ant-color-error-text)', marginTop: 2, marginLeft: 20 }}>验收未过：{w.lastReview}</div>
-              ) : null}
+                {subtask.goal ? <div className="orchestration-worker__goal">{subtask.goal}</div> : null}
+                {metadata.length ? (
+                  <div className="orchestration-worker__metadata">
+                    {metadata.map((item) => <span key={item}>{item}</span>)}
+                  </div>
+                ) : null}
+                {worker && worker.resultSummary && workerStatus === 'done' ? (
+                  <div className="orchestration-worker__result" title={worker.resultSummary}>{worker.resultSummary}</div>
+                ) : null}
+                {alertText ? (
+                  <div className={`orchestration-worker__alert orchestration-worker__alert--${workerStatus}`}>
+                    <strong>{workerStatus === 'needs_input' ? '需要你拍板' : workerStatus === 'review_failed' ? '验收未过' : '执行受阻'}</strong>
+                    <span>{alertText}</span>
+                  </div>
+                ) : null}
+              </div>
             </div>
           );
         })}
       </div>
 
       {status === 'awaiting_confirm' && !live ? (
-        <div style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Button type="primary" size="small" loading={starting} onClick={() => start(pausedAt >= 0 ? pausedAt : (orch.resumeFrom || 0))}>
-            {pausedAt >= 0 ? '处理后继续执行' : (orch.resumeFrom ? '继续执行' : '开始执行')}
+        <div className="orchestration-panel__actions">
+          <div>
+            <strong>{pausedAt >= 0 ? '处理完问题后可继续' : '准备好后启动协作'}</strong>
+            <span>{pausedAt >= 0 ? '请先在下方回复所需信息' : `将按顺序执行 ${plan.length} 个子任务`}</span>
+          </div>
+          <Button
+            type="primary"
+            size="small"
+            loading={starting}
+            onClick={() => start(pausedAt >= 0 ? pausedAt : (orch.resumeFrom || 0))}
+          >
+            {pausedAt >= 0 ? '继续执行' : (orch.resumeFrom ? '继续执行' : '开始执行')}
           </Button>
-          {pausedAt >= 0 ? <span style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>在下方回复后再点继续</span> : null}
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }
 
-// markdown 里的外链点击 → 系统浏览器打开(事件委托)
 function onMdClick(e) {
   const a = e.target.closest('a.md-link');
   if (a && a.dataset.href) { e.preventDefault(); window.agent.openExternal(a.dataset.href); }
