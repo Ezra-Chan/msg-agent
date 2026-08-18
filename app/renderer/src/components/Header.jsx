@@ -10,13 +10,14 @@ export default function Header({ onToggleSettings, settingsOpen }) {
   const currentConv = useStore((s) => s.currentConv);
   const convs = useStore((s) => s.convs);
   const runningByConv = useStore((s) => s.runningByConv);
+  const taskStageById = useStore((s) => s.taskStageById);
   const selfDevActive = !!(currentConv && currentConv.selfDev);
 
   // selfDev 会话状态:从收件箱摘要里找 selfDev 那条(全局唯一)，叠加内存 running 派生状态。
   // 从没进过开发会话(摘要里没有)则不显示状态点。空会话(无 lastStatus)显示“未执行”。
   const selfDevConv = (convs || []).find((c) => c.selfDev);
   const selfDevState = selfDevConv
-    ? deriveState(!!runningByConv[selfDevConv.id], selfDevConv.lastStatus, true)
+    ? deriveState(!!runningByConv[selfDevConv.id], selfDevConv.lastStatus, true, taskStageById[runningByConv[selfDevConv.id]])
     : null;
 
   return (

@@ -26,6 +26,7 @@ export default function ConvList() {
   const convs = useStore((state) => state.convs);
   const currentConvId = useStore((state) => state.currentConvId);
   const runningByConv = useStore((state) => state.runningByConv);
+  const taskStageById = useStore((state) => state.taskStageById);
   const statusFilter = useStore((state) => state.statusFilter);
   const searchText = useStore((state) => state.searchText);
   const openConv = useStore((state) => state.openConv);
@@ -62,7 +63,7 @@ export default function ConvList() {
     .filter((conversation) => !conversation.selfDev)
     .map((conversation) => ({
       ...conversation,
-      _state: deriveState(!!runningByConv[conversation.id], conversation.lastStatus, conversation.manuallyDone),
+      _state: deriveState(!!runningByConv[conversation.id], conversation.lastStatus, conversation.manuallyDone, taskStageById[runningByConv[conversation.id]]),
     }));
   const keyword = (searchText || '').trim().toLowerCase();
   const filtered = items.filter((conversation) => {

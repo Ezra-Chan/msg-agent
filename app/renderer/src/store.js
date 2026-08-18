@@ -27,6 +27,7 @@ export const useStore = create((set, get) => ({
   currentConv: null,         // 当前打开条目的完整对象
   currentConvId: null,
   runningByConv: {},         // convId -> taskId（串行：每会话同时只有一个在跑）
+  taskStageById: {},         // taskId -> 最新任务阶段，用于列表展示执行中或验收中
   liveProgress: {},          // taskId -> { convId, msgId, source, message, events:[], startedAt }
   queueByConv: {},           // convId -> [{ message, attachments:[{name,path}] }]（排队中的消息）
   pendingByConv: {},         // convId -> true（已 sendMessage 但 task:start 未到，防并发竞态）
@@ -120,6 +121,12 @@ export const useStore = create((set, get) => ({
     const next = { ...s.runningByConv };
     if (taskId) next[convId] = taskId; else delete next[convId];
     return { runningByConv: next };
+  }),
+
+  setTaskStage: (taskId, stage) => set((s) => {
+    const next = { ...s.taskStageById };
+    if (stage) next[taskId] = stage; else delete next[taskId];
+    return { taskStageById: next };
   }),
 
   // ——— 排队串行发送 ———

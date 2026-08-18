@@ -8,6 +8,9 @@ const path = require('path');
 const COMPLETED_VISIBLE_MS = 6000;
 const WINDOW_WIDTH = 512;
 const WINDOW_HEIGHT = 60;
+const TASK_STAGE = Object.freeze({
+  REVIEWING: 'reviewing',
+});
 const STICKY_STATUSES = new Set(['needs_input', 'awaiting_orchestration', 'low_confidence']);
 const STATUS_META = {
   executed: { tone: 'success', label: '已完成' },
@@ -231,7 +234,11 @@ function createNotchController({ openMainWindow }) {
     if (!session) return;
 
     if (channel === 'task:stage') {
-      session.detail = stageText(payload.stage, payload.detail);
+      if (payload.stage === TASK_STAGE.REVIEWING) {
+        session.tone = 'running';
+        session.label = '验收中';
+      }
+      session.detail = payload.stage === TASK_STAGE.REVIEWING ? '正在验收' : stageText(payload.stage, payload.detail);
       session.updatedAt = Date.now();
       render();
       return;

@@ -18,6 +18,7 @@ export function useTaskEvents() {
       finishedTaskIds.delete(d.id);
       s().clearPending(d.convId);   // task:start 已到，解除竞态守卫
       s().setConvRunning(d.convId, d.id);
+      s().setTaskStage(d.id, null);
       s().startLive(d.id, { convId: d.convId, msgId: d.msgId, source: d.source, message: d.message, attachments: d.attachments || [], autoReview: d.autoReview === true });
       if (d.convId && d.convId === s().currentConvId) s().reloadCurrent();
       s().refreshConvs();
@@ -25,11 +26,13 @@ export function useTaskEvents() {
 
     window.agent.onTaskStage(({ id, stage, detail }) => {
       s().pushLiveEvent(id, stage, detail);
+      s().setTaskStage(id, stage);
     });
 
     window.agent.onTaskDone((d) => {
       finishedTaskIds.add(d.id);
       s().setConvRunning(d.convId, null);
+      s().setTaskStage(d.id, null);
       s().endLive(d.id);
       s().pump(d.convId);   // 串行:当前任务结束(含 aborted)→自动发队列里的下一个
       s().refreshConvs();
@@ -43,6 +46,8 @@ export function useTaskEvents() {
         for (const task of tasks || []) {
           if (finishedTaskIds.has(task.id)) continue;
           s().setConvRunning(task.convId, task.id);
+          const events = task.events || [];
+          s().setTaskStage(task.id, events.length ? events[events.length - 1].stage : null);
           s().startLive(task.id, {
             convId: task.convId,
             msgId: task.msgId,
