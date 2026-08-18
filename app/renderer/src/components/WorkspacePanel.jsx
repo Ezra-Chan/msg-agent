@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { App, Button, Dropdown, Input, Spin, Tag, Tooltip } from 'antd';
-import { DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined, SearchOutlined } from '@ant-design/icons';
+import { App, Button, Dropdown, Input, Popconfirm, Spin, Tag, Tooltip } from 'antd';
+import { CloudDownloadOutlined, CloudUploadOutlined, DeleteOutlined, DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 
 // 改动状态 → 颜色/字样
@@ -137,6 +137,16 @@ export default function WorkspacePanel({ convId }) {
     }
   }
 
+  async function runGitAction(action, successText) {
+    const result = await window.agent.workspaceGitAction(convId, action);
+    if (!result?.ok) {
+      message.error(result?.error || 'Git 操作失败');
+      return;
+    }
+    message.success(successText);
+    await refresh();
+  }
+
   if (!convId) return null;
 
   const files = (info && info.files) || [];
@@ -235,6 +245,18 @@ export default function WorkspacePanel({ convId }) {
           </Dropdown.Button>
           </Tooltip>
         </div>
+        <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={!!running} onClick={(e) => { e.stopPropagation(); runGitAction('pull', '拉取完成'); }} aria-label="拉取仓库" /></Tooltip>
+        <Tooltip title="推送"><Button type="text" size="small" icon={<CloudUploadOutlined />} disabled={!!running} onClick={(e) => { e.stopPropagation(); runGitAction('push', '推送完成'); }} aria-label="推送仓库" /></Tooltip>
+        <Popconfirm
+          title="丢弃当前所有改动？"
+          description="将执行 git reset --hard 和 git clean -fd，此操作不可撤销。"
+          okText="确认丢弃"
+          cancelText="取消"
+          okButtonProps={{ danger: true }}
+          onConfirm={() => runGitAction('discardAll', '已丢弃全部改动')}
+        >
+          <Tooltip title="丢弃全部改动"><Button type="text" danger size="small" icon={<DeleteOutlined />} disabled={!!running} onClick={(e) => e.stopPropagation()} aria-label="丢弃全部改动" /></Tooltip>
+        </Popconfirm>
         <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={(e) => { e.stopPropagation(); refresh(); }} title="刷新" />
       </div>
 

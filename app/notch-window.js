@@ -7,7 +7,7 @@ const path = require('path');
 
 const COMPLETED_VISIBLE_MS = 6000;
 const WINDOW_WIDTH = 512;
-const WINDOW_HEIGHT = 82;
+const WINDOW_HEIGHT = 60;
 const STICKY_STATUSES = new Set(['needs_input', 'awaiting_orchestration', 'low_confidence']);
 const STATUS_META = {
   executed: { tone: 'success', label: '已完成' },
@@ -146,6 +146,7 @@ function createNotchController({ openMainWindow }) {
     });
     notchWindow.setAlwaysOnTop(true, 'main-menu', 3);
     notchWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    notchWindow.setIgnoreMouseEvents(true, { forward: true });
     notchWindow.loadFile(path.join(__dirname, 'notch.html'));
     notchWindow.webContents.on('did-finish-load', () => {
       if (currentPayload) notchWindow.webContents.send('notch:status', currentPayload);
@@ -256,6 +257,10 @@ function createNotchController({ openMainWindow }) {
   }
 
   ipcMain.on('notch:open', handleOpen);
+  ipcMain.on('notch:interactive', (event, interactive) => {
+    if (!notchWindow || notchWindow.isDestroyed() || event.sender !== notchWindow.webContents) return;
+    notchWindow.setIgnoreMouseEvents(!interactive, { forward: true });
+  });
   const reposition = () => positionWindow();
   screen.on('display-added', reposition);
   screen.on('display-removed', reposition);

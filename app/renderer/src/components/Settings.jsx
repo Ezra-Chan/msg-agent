@@ -11,12 +11,12 @@ import { DEFAULT_SHORTCUTS, shortcutFromEvent, shortcutLabel } from '../utils/sh
 const { Text } = Typography;
 
 // 分组小标题：把设置按类别分区，减少平铺杂乱
-function Section({ title, children, hidden = false }) {
+function Section({ title, info, children, hidden = false }) {
   if (hidden) return null;
 
   return (
     <div>
-      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--ant-color-text-tertiary)', letterSpacing: 1, marginBottom: 10, textTransform: 'uppercase' }}>{title}</div>
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 600, color: 'var(--ant-color-text-tertiary)', letterSpacing: 1, marginBottom: 10, textTransform: 'uppercase' }}>{title}<InfoTip text={info} /></div>
       <Flex vertical gap={14}>{children}</Flex>
     </div>
   );
@@ -184,9 +184,12 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         </Field>
       </Section>
 
-      <Section title="快捷键" hidden={activeSection !== 'shortcuts'}>
-        <Field label="搜索会话全文、项目" info="点击输入框后直接按下新的组合键；Delete 或 Backspace 可清空">
+      <Section title="快捷键" info="点击输入框后直接按下新的组合键；Delete 或 Backspace 可清空" hidden={activeSection !== 'shortcuts'}>
+        <Field label="搜索会话全文、项目">
           <ShortcutInput value={shortcuts.search} onChange={(value) => patchShortcut('search', value)} />
+        </Field>
+        <Field label="聚焦当前会话输入框">
+          <ShortcutInput value={shortcuts.focusComposer} onChange={(value) => patchShortcut('focusComposer', value)} />
         </Field>
         <Field label="发起新任务">
           <ShortcutInput value={shortcuts.newConversation} onChange={(value) => patchShortcut('newConversation', value)} />
@@ -200,7 +203,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       </Section>
 
       <Section title="执行" hidden={activeSection !== 'execution'}>
-        <Field label="默认引擎" info="subAgent 派发任务用哪个 CLI；路由/压缩始终用 Claude。切换引擎会自动把模型重置为该引擎的默认模型。单个会话可在发送框旁单独切换覆盖">
+        <Field label="默认引擎" info="路由、压缩与 subAgent 派发均使用当前会话选择的引擎。切换引擎会自动把模型重置为该引擎的默认模型；单个会话可在发送框旁单独覆盖">
           <Segmented block value={cfg.defaultEngine || 'claude'}
             onChange={(v) => patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel) })}
             options={[{ label: 'Claude', value: 'claude' }, { label: 'Codex', value: 'codex' }]} />
@@ -220,7 +223,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
             <Button size="small" onClick={() => patchCfg({ concurrent: Math.min(8, (cfg.concurrent || 3) + 1) })}>+</Button>
           </Flex>
         </Field>
-        <Field label="快捷发送" info="每行一条，显示在消息输入框上方；点击后直接发送">
+        <Field label="快捷发送" info="每行一条，显示在“发送”按钮的右键菜单；点击后直接发送">
           <Input.TextArea
             defaultValue={(cfg.quickMessages || []).join('\n')}
             autoSize={{ minRows: 2, maxRows: 5 }}

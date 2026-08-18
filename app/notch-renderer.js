@@ -6,6 +6,8 @@ const message = document.getElementById('message');
 const detail = document.getElementById('detail');
 
 island.addEventListener('click', () => window.notch.openApp());
+island.addEventListener('mouseenter', () => window.notch.setInteractive(true));
+island.addEventListener('mouseleave', () => window.notch.setInteractive(false));
 
 window.notch.onStatus((status) => {
   if (!status || !status.visible) {

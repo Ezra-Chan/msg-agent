@@ -57,6 +57,26 @@ function stripMarkers(text) {
     .trim();
 }
 
+function enhanceConversationMarkdown(text) {
+  let inFence = false;
+  return String(text || '').split('\n').map((line) => {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      return line;
+    }
+    if (inFence || !line.trim()) return line;
+
+    let formatted = line.replace(
+      /(^|[\s（(，,：:])((?:[A-Za-z]:[\\/]|\/)?(?:[\w.@()+-]+[\\/])+[\w.@()+-]+(?:\.[A-Za-z0-9_-]+)?(?::\d+(?::\d+)?)?)(?=$|[\s）)，,。；;：:])/g,
+      (match, prefix, filePath) => `${prefix}\`${filePath}\``,
+    );
+    if (!/^\s*(?:[-*+]|\d+\.|>|#|`)/.test(formatted)) {
+      formatted = formatted.replace(/^([^。！？\n]{4,32}[。！？])/, '**$1**');
+    }
+    return formatted;
+  }).join('\n');
+}
+
 function formatTokenSummary(breakdown) {
   if (!breakdown) return '包含未缓存输入、缓存读写和输出';
   return [
@@ -231,7 +251,7 @@ function RouteConfirmation({ decision }) {
 }
 
 // 汇总结果 body：badges + 状态 + needs_input 选项 + 结果 markdown
-function ResultBody({ msg, setInputValue }) {
+function ResultBody({ msg, setInputValue, onFixReview }) {
   const d = msg.decision || {};
   const status = msg.status;
   const result = msg.result || (status === 'aborted' ? msg.liveText : '');
@@ -247,6 +267,9 @@ function ResultBody({ msg, setInputValue }) {
     <Tooltip key="review" title={msg.review.note || (msg.review.passed ? 'reviewer 验收通过' : 'reviewer 对结果存疑')}>
       <Tag color={msg.review.passed ? 'green' : 'gold'}>{msg.review.passed ? '✓ 验收通过' : '？验收存疑'}</Tag>
     </Tooltip>,
+  );
+  if (msg.review && !msg.review.passed) badges.push(
+    <Button key="fix-review" type="primary" size="small" onClick={onFixReview}>一键修复</Button>,
   );
   if (msg.durationMs) badges.push(<Tag key="dur" bordered={false} style={{ background: 'var(--ant-color-fill-tertiary)' }}>⏱ {fmtDuration(msg.durationMs)}</Tag>);
   if (msg.tokensUsed) {
@@ -570,7 +593,8 @@ function TaskCard({ live, msg, taskId }) {
   const activityRef = useRef(null);
   const conversationRef = useRef(null);
   const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
-  const [conversationExpanded, setConversationExpanded] = useState(true);
+  const [conversationExpanded, setConversationExpanded] = useState(Boolean(live));
+  const [resultExpanded, setResultExpanded] = useState(true);
   const [autoReview, setAutoReview] = useState(Boolean(live?.autoReview ?? msg?.autoReview ?? false));
   const [reviewRunning, setReviewRunning] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
@@ -623,7 +647,9 @@ function TaskCard({ live, msg, taskId }) {
       : (STATUS_LABEL[msg && msg.status] || '任务处理结果');
   const cockpitSubtitle = activeStage && activeStage.sub;
   const hasExecutionPanel = Boolean(todos || orch);
-  const liveConversation = live && live.liveText ? stripMarkers(live.liveText) : '';
+  const liveConversation = enhanceConversationMarkdown(stripMarkers(live?.liveText || msg?.liveText || ''));
+  const conversationParagraphCount = liveConversation.split(/\n\s*\n/).filter((part) => part.trim()).length;
+  const conversationActivityCount = source.filter(({ stage }) => stage === 'activity').length;
   const reviewLocked = visibleStages.some((stage) => stage.key === 'reviewing' || stage.key === 'reviewed');
   const canRunReview = done
     && msg?.status === 'executed'
@@ -647,6 +673,18 @@ function TaskCard({ live, msg, taskId }) {
     } finally {
       setReviewRunning(false);
     }
+  };
+
+  const fixReview = () => {
+    if (!currentConvId || !msg?.review || msg.review.passed) return;
+    const task = msg.decision?.taskDescription || '当前任务';
+    const note = msg.review.note || 'reviewer 对验收结果存疑';
+    useStore.getState().submitMessage(
+      currentConvId,
+      `请根据以下轻量 review 验收结果复核“${task}”，自行判断是否确实需要修改；如需修改请直接完成修复并验证，如无需修改请说明理由。\n\n验收结果：${note}`,
+      [],
+      false,
+    );
   };
 
   return (
@@ -815,7 +853,12 @@ function TaskCard({ live, msg, taskId }) {
             aria-expanded={conversationExpanded}
             onClick={() => setConversationExpanded((expanded) => !expanded)}
           >
-            <span>会话过程</span>
+            <span>
+              会话过程
+              <small className="task-cockpit__conversation-count">
+                {conversationParagraphCount} 段 · {conversationActivityCount} 项操作
+              </small>
+            </span>
             {conversationExpanded ? <DownOutlined /> : <RightOutlined />}
           </button>
           {conversationExpanded ? (
@@ -830,10 +873,16 @@ function TaskCard({ live, msg, taskId }) {
 
       {done ? (
         <div className="task-cockpit__result">
-          <div className="task-cockpit__result-title">
+          <button
+            type="button"
+            className="task-cockpit__result-title"
+            aria-expanded={resultExpanded}
+            onClick={() => setResultExpanded((expanded) => !expanded)}
+          >
             <strong>执行结果</strong>
-          </div>
-          <ResultBody msg={msg} setInputValue={setInputValue} />
+            {resultExpanded ? <DownOutlined /> : <RightOutlined />}
+          </button>
+          {resultExpanded ? <ResultBody msg={msg} setInputValue={setInputValue} onFixReview={fixReview} /> : null}
         </div>
       ) : null}
     </section>

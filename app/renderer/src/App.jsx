@@ -54,6 +54,12 @@ export default function App() {
         st.requestFocus('search');
         return;
       }
+      if (matchesShortcut(e, shortcuts.focusComposer)) {
+        e.preventDefault();
+        st.requestFocus('composer');
+        return;
+      }
+
       if (matchesShortcut(e, shortcuts.newConversation)) {
         e.preventDefault();
         st.backToInbox();

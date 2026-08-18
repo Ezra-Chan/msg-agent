@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Modal } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
@@ -229,6 +229,14 @@ export default function Chat() {
   const messages = (conv && conv.messages) || [];
   const quickMessages = Array.isArray(cfg?.quickMessages) ? cfg.quickMessages.filter(Boolean) : [];
 
+  const scrollToBottom = useCallback(() => {
+    stickRef.current = true;
+    requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  }, []);
+
   // 内容更新(新消息/进度流/排队)：只有用户当前贴在底部才自动跟随滚动；
   // 往上翻看历史时(stickRef=false)不打扰——即便别的会话在跑刷新了 liveProgress 也不强拉到底。
   useEffect(() => {
@@ -255,6 +263,7 @@ export default function Chat() {
 
   async function doSend() {
     const msg = inputValue.trim();
+    scrollToBottom();
     if (!msg && !pendingAttachments.length) return;
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;
@@ -593,9 +602,10 @@ export default function Chat() {
               ref={composerRef}
               className="composer-input"
             value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
+            onChange={(e) => { setInputValue(e.target.value); scrollToBottom(); }}
+            onFocus={scrollToBottom}
             onPaste={handlePaste}
-            autoSize={{ minRows: 2, maxRows: 5 }}
+            autoSize={{ minRows: 2, maxRows: 8 }}
             placeholder={composerPlaceholder}
             style={{ flex: 1, minWidth: 0 }}
             onCompositionStart={() => { composingRef.current = true; }}

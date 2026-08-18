@@ -352,13 +352,21 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       let projectId, project;
       if (directDispatch) { projectId = directDispatch.projectId; project = directDispatch.project; }
       else {
-        const decision = await route(message, { signal: ac.signal });
+        const decision = await route(message, {
+          signal: ac.signal,
+          engine: conv.engine || loadConfig().defaultEngine || 'claude',
+          model: conv.model || null,
+        });
         projectId = decision.projectId; project = decision.project;
       }
       if (!project) throw new Error('未能确定目标项目，无法编排');
       let memory = '';
       try { memory = await require('../lib/memory').readMemoryHybrid(projectId, message) || ''; } catch (e) {}
-      const plan = await planSubtasks(message, { projectId, projectLabel: project.description || projectId, memory }, { signal: ac.signal });
+      const plan = await planSubtasks(message, { projectId, projectLabel: project.description || projectId, memory }, {
+        signal: ac.signal,
+        engine: conv.engine || loadConfig().defaultEngine || 'claude',
+        model: conv.model || null,
+      });
       running.delete(id);
       if (!plan.subtasks.length) throw new Error('拆分结果为空');
       const orchestration = { status: 'awaiting_confirm', projectId, background: plan.background, plan: plan.subtasks, workers: [], resumeFrom: 0, review: true };
@@ -832,6 +840,10 @@ ipcMain.handle('workspace:switchBranch', async (e, id, branch) => {
   const { cwd } = resolveConvWorkdir(id);
   return require('../lib/git-info').switchBranch(cwd, branch);
 });
+ipcMain.handle('workspace:gitAction', async (e, id, action) => {
+  const { cwd } = resolveConvWorkdir(id);
+  return require('../lib/git-info').gitAction(cwd, action);
+});
 ipcMain.handle('workspace:fileDiff', async (e, id, file) => {
   try {
     const { cwd } = resolveConvWorkdir(id);
@@ -1046,30 +1058,34 @@ ipcMain.handle('conv:compact', async (e, id) => {
     if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; sessEngine = ps.engine || 'claude'; }
   }
   if (!sess) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
-  // /compact 是 claude 专属命令；codex 会话不支持压缩(其 usage 恒为 0，本就不统计上下文)。
-  if (sessEngine === 'codex') return { ok: false, error: 'Codex 引擎的会话不支持上下文压缩' };
-  const { callClaude, usageToContextTokens, modelUsageToContextTokens } = require('../lib/claude');
+  const { callEngine } = require('../lib/dispatcher');
+  const { usageToContextTokens, modelUsageToContextTokens } = require('../lib/claude');
   const before = conv.contextTokens || 0;
   try {
-    const res = await callClaude('/compact', {
+    const compactOptions = {
       cwd,
+      model: conv.model || null,
       jsonOutput: true,
       permissionMode: 'default',
       resumeSessionId: sess,
       timeoutMs: 180000,
-    });
+    };
+    const res = sessEngine === 'codex'
+      ? await require('../lib/codex').compactCodex(sess, compactOptions)
+      : await callEngine(sessEngine, '/compact', compactOptions);
     // 压缩会新起一段被压缩后的上下文，session_id 可能变化——续接到最新的
     const compactedSess = res.sessionId || sess;
     if (res.sessionId) {
-      if (conv.selfDev) { conv.sessionId = res.sessionId; conv.sessionEngine = 'claude'; store.saveConversation(conv); }
-      else { const proj = lastRoutedOf(conv); if (proj) store.updateProjectSession(id, proj, res.sessionId, cwd, 'claude'); }
+      if (conv.selfDev) { conv.sessionId = res.sessionId; conv.sessionEngine = sessEngine; store.saveConversation(conv); }
+      else { const proj = lastRoutedOf(conv); if (proj) store.updateProjectSession(id, proj, res.sessionId, cwd, sessEngine); }
     }
     // /compact 返回的 usage 反映的是「读历史+生成摘要」的开销、且顶层字段常为 0(真实值在 modelUsage)，
     // 都不是压缩后剩余量。发一个极小探针请求 resume 压缩后的 session，其 usage 才是压缩后真实上下文占用。
     let tokens = 0, win = res.contextWindow || conv.contextWindow || 200000;
     try {
-      const probe = await callClaude('只回复"ok"两个字，不要做任何其他操作。', {
+      const probe = await callEngine(sessEngine, '只回复"ok"两个字，不要做任何其他操作。', {
         cwd,
+        model: conv.model || null,
         jsonOutput: true,
         permissionMode: 'default',
         resumeSessionId: compactedSess,

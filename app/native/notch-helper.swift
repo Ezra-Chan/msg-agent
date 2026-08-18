@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 private let windowWidth: CGFloat = 512
-private let windowHeight: CGFloat = 82
+private let windowHeight: CGFloat = 60
 private let islandInset: CGFloat = 14
 private let islandTop: CGFloat = 0
 private let islandHeight: CGFloat = 60
@@ -58,6 +58,14 @@ private final class IslandView: NSView {
     override func mouseDown(with event: NSEvent) {
         guard payload.visible == true else { return }
         onOpen?()
+    }
+
+    func isInteractive(at point: NSPoint) -> Bool {
+        payload.visible == true && (connectorPath().contains(point) || islandPath().contains(point))
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        isInteractive(at: point) ? self : nil
     }
 
     private func connectorPath() -> NSBezierPath {
@@ -202,6 +210,8 @@ private final class NotchController {
     private let panel: NotchPanel
     private let islandView: IslandView
     private var payload = StatusPayload(visible: false, tone: nil, label: nil, message: nil, detail: nil)
+    private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
 
     init() {
         panel = NotchPanel(
@@ -236,6 +246,25 @@ private final class NotchController {
             object: nil
         )
         positionPanel()
+        panel.ignoresMouseEvents = true
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+            self?.updateMousePassthrough()
+        }
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
+            self?.updateMousePassthrough()
+            return event
+        }
+    }
+
+    deinit {
+        if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
+        if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
+    }
+
+    private func updateMousePassthrough() {
+        let windowPoint = panel.convertPoint(fromScreen: NSEvent.mouseLocation)
+        let viewPoint = islandView.convert(windowPoint, from: nil)
+        panel.ignoresMouseEvents = !islandView.isInteractive(at: viewPoint)
     }
 
     func apply(_ payload: StatusPayload) {

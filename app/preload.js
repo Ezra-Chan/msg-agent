@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('agent', {
   // 会话工作区(分支/改动文件/diff/本地应用打开)
   workspaceInfo: (id) => ipcRenderer.invoke('workspace:info', id),
   switchWorkspaceBranch: (id, branch) => ipcRenderer.invoke('workspace:switchBranch', id, branch),
+  workspaceGitAction: (id, action) => ipcRenderer.invoke('workspace:gitAction', id, action),
   workspaceFileDiff: (id, file) => ipcRenderer.invoke('workspace:fileDiff', id, file),
   workspaceOpeners: () => ipcRenderer.invoke('workspace:openers'),
   openWorkspace: (id, openerId) => ipcRenderer.invoke('workspace:open', id, openerId),

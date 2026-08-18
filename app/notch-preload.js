@@ -9,4 +9,5 @@ contextBridge.exposeInMainWorld('notch', {
     return () => ipcRenderer.removeListener('notch:status', listener);
   },
   openApp: () => ipcRenderer.send('notch:open'),
+  setInteractive: (interactive) => ipcRenderer.send('notch:interactive', !!interactive),
 });

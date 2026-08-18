@@ -602,7 +602,7 @@ textarea {
   align-self: center;
 }
 
-.composer-input textarea {
+.composer-input {
   padding: 6px 4px !important;
   border: 0 !important;
   background: transparent !important;
@@ -646,8 +646,9 @@ textarea {
   box-shadow: none !important;
 }
 
-.composer-input textarea {
+.composer-input {
   min-height: 46px;
+  max-height: 180px;
   padding: 3px 2px 8px !important;
 }
 
@@ -1491,6 +1492,13 @@ textarea {
   background: var(--ant-color-fill-quaternary);
 }
 
+.task-cockpit__conversation-count {
+  margin-left: 10px;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
 .task-cockpit__conversation-body {
   max-height: 220px;
   padding: 10px 12px;
@@ -1507,6 +1515,20 @@ textarea {
 
 .task-cockpit__conversation-body > :last-child {
   margin-bottom: 0;
+}
+
+.task-cockpit__conversation-body > p {
+  padding-left: 12px;
+  border-left: 2px solid var(--ant-color-border-secondary);
+}
+
+.task-cockpit__conversation-body code {
+  padding: 2px 6px;
+  color: var(--ant-color-text);
+  font-size: 0.92em;
+  background: var(--ant-color-fill-tertiary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 5px;
 }
 
 .task-cockpit__workspace {
@@ -1736,9 +1758,16 @@ textarea {
 
 .task-cockpit__result-title {
   display: flex;
+  width: 100%;
   gap: 9px;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   margin-bottom: 11px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
 }
 
 .task-cockpit__result-title span {
