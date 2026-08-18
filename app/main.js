@@ -1234,6 +1234,12 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       signal: abortController.signal,
       model: conv.model || null,
       engine,
+      onStage: (stage, detail) => {
+        // 验收 subAgent 的说话/工具动作实时转发到前端，让验收过程可见、进度不再是 0 段 0 项。
+        // 只转瞬时进度事件(activity/text/warn/todos)，reviewing/reviewed 阶段由外层落库并单独推送。
+        if (stage === 'text' && detail?.text) store.appendLiveText(convId, msgId, detail.text);
+        send('task:stage', { id: taskId, convId, msgId, stage, detail });
+      },
     });
     const reviewDurationMs = Date.now() - reviewStartedAt;
     const reviewed = { ...review, durationMs: reviewDurationMs };
@@ -1357,7 +1363,7 @@ app.whenReady().then(() => {
       mainWindow.focus();
     },
   });
-  notchController.setEnabled(cfg.showNotch !== false);
+  notchController.setEnabled(loadConfig().showNotch !== false);
   syncInboxWatch();
   scheduleMemoryBranchCleanup();
   app.on('activate', () => { if (!mainWindow || mainWindow.isDestroyed()) createWindow(); });

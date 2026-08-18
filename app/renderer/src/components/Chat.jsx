@@ -609,7 +609,7 @@ export default function Chat() {
             onPaste={handlePaste}
               autoSize={{ minRows: 2, maxRows: 12 }}
             placeholder={composerPlaceholder}
-            style={{ flex: 1, minWidth: 0 }}
+            style={{ minWidth: 0 }}
             onCompositionStart={() => { composingRef.current = true; }}
             onCompositionEnd={() => { composingRef.current = false; }}
             onKeyDown={(e) => {

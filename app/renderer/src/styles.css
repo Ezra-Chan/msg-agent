@@ -585,7 +585,7 @@ textarea {
 }
 
 .composer-card {
-  width: min(880px, 100%);
+  width: 100%;
   margin: 0 auto;
   padding: 8px;
   border: 1px solid color-mix(in srgb, var(--ant-color-border) 92%, transparent);
@@ -622,7 +622,6 @@ textarea {
   box-shadow: none !important;
   font-size: 13px;
   line-height: 1.6;
-  overflow-y: auto !important;
   overscroll-behavior: contain;
 }
 
@@ -1982,7 +1981,6 @@ textarea {
 }
 
 .composer-card textarea.composer-input {
-  overflow-y: auto !important;
   overscroll-behavior: contain;
   line-height: 1.6;
   resize: none;
