@@ -877,7 +877,7 @@ function TaskCard({ live, msg, taskId }) {
         </div>
       ) : null}
 
-        {liveConversation ? (
+          {liveConversation && !done ? (
           <TaskCollapsibleSection
             className="task-cockpit__conversation"
             title="会话过程"
