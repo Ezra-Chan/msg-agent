@@ -685,6 +685,7 @@ function TaskCard({ live, msg, taskId }) {
   const cockpitSubtitle = activeStage && activeStage.sub;
   const hasExecutionPanel = Boolean(todos || orch);
   const liveConversation = enhanceConversationMarkdown(stripMarkers(live?.liveText || msg?.liveText || ''));
+  const showConversation = Boolean(live) && !done;
   const conversationParagraphCount = liveConversation.split(/\n\s*\n/).filter((part) => part.trim()).length;
   const conversationActivityCount = source.filter(({ stage }) => stage === 'activity').length;
   const reviewLocked = visibleStages.some((stage) => stage.key === 'reviewing' || stage.key === 'reviewed');
@@ -877,21 +878,23 @@ function TaskCard({ live, msg, taskId }) {
         </div>
       ) : null}
 
-          {liveConversation && !done ? (
-          <TaskCollapsibleSection
-            className="task-cockpit__conversation"
-            title="会话过程"
+          {showConversation ? (
+            <TaskCollapsibleSection
+              className="task-cockpit__conversation"
+              title="会话过程"
             count={`${conversationParagraphCount} 段 · ${conversationActivityCount} 项操作`}
             expanded={conversationExpanded}
             onToggle={() => setConversationExpanded((expanded) => !expanded)}
-          >
-            <div
-              ref={conversationRef}
-              className="task-cockpit__conversation-body markdown-body"
-              dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
-            />
-          </TaskCollapsibleSection>
-        ) : null}
+            >
+              {liveConversation ? (
+                <div
+                  ref={conversationRef}
+                  className="task-cockpit__conversation-body markdown-body"
+                  dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
+                />
+              ) : <div className="task-cockpit__conversation-body">等待 Agent 返回会话内容…</div>}
+            </TaskCollapsibleSection>
+          ) : null}
 
         {done ? (
           <TaskCollapsibleSection

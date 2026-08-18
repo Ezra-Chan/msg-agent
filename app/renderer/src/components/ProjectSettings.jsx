@@ -18,8 +18,14 @@ function ProjectEditor({ p, onSaved }) {
   const [kw, setKw] = useState((p.keywords || []).join(', '));
   const [run, setRun] = useState(p.runAccess || '');
   const [platform, setPlatform] = useState(p.platform || '');
+  const [projectPath, setProjectPath] = useState(p.path || '');
   const [backupPath, setBackupPath] = useState(p.backupPath || '');
   const [saving, setSaving] = useState(false);
+
+  async function pickProjectPath() {
+    const selected = await window.agent.pickProjectDir();
+    if (selected) setProjectPath(selected);
+  }
 
   async function pickBackupPath() {
     const selected = await window.agent.pickProjectDir();
@@ -28,7 +34,7 @@ function ProjectEditor({ p, onSaved }) {
 
   async function save() {
     setSaving(true);
-    const patch = { name, description: desc, keywords: kw, runAccess: run, platform, backupPath };
+    const patch = { name, description: desc, keywords: kw, runAccess: run, platform, path: projectPath, backupPath };
     const res = await window.agent.updateProject(p.id, patch);
     setSaving(false);
     // updateProject 返回 { projects, runAccessTypes }(与 listProjects 同结构)。projects 里
@@ -44,6 +50,11 @@ function ProjectEditor({ p, onSaved }) {
   return (
     <div>
       <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', wordBreak: 'break-all' }}>{p.path}</div>
+      <L>项目目录</L>
+      <Space.Compact block>
+        <Input value={projectPath} onChange={(e) => setProjectPath(e.target.value)} allowClear placeholder="选择或输入项目目录" />
+        <Button icon={<FolderOpenOutlined />} onClick={pickProjectPath}>选择</Button>
+      </Space.Compact>
       <L>项目副本路径（可选）</L>
       <Space.Compact block>
         <Input value={backupPath} onChange={(e) => setBackupPath(e.target.value)} allowClear placeholder="选择或输入项目副本目录" />

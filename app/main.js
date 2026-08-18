@@ -1130,7 +1130,15 @@ ipcMain.handle('memory:correctRoute', (e, message, toProject, fromProject) => {
     return recordRouteCorrection(message, toProject, fromProject);
   } catch (_) { return false; }
 });
-ipcMain.handle('projects:update', (e, id, patch) => projectsStore.updateProject(id, patch));
+ipcMain.handle('projects:update', (e, id, patch) => {
+  const previousProject = projectsStore.listProjects().projects.find((project) => project.id === id);
+  const result = projectsStore.updateProject(id, patch);
+  const updatedProject = result.ok && result.projects.find((project) => project.id === id);
+  if (previousProject && updatedProject) {
+    store.replaceProjectWorkdir(id, previousProject.path, updatedProject.path);
+  }
+  return result;
+});
 ipcMain.handle('projects:add', (e, project) => {
   try { return projectsStore.addProject(project || {}); }
   catch (err) { return { ok: false, error: err.message }; }
