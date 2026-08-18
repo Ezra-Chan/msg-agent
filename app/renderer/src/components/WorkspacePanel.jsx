@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { App, Button, Dropdown, Input, Spin, Tag, Tooltip } from 'antd';
 import { DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
@@ -66,12 +66,15 @@ export default function WorkspacePanel({ convId }) {
   const { message } = App.useApp();
   const currentConv = useStore((s) => s.currentConv);
   const running = useStore((s) => s.runningByConv[convId]);
-  const routedWorkspaceKey = useStore((s) => {
+  const liveWorkspaceKey = useStore((s) => {
     const liveTask = Object.entries(s.liveProgress).find(([, task]) => task.convId === convId);
-    const routedEvent = [...(liveTask?.[1]?.events || [])].reverse().find((event) => (
+    const events = liveTask?.[1]?.events || [];
+    const routedEvent = [...events].reverse().find((event) => (
       event.stage === 'routed' && event.detail?.projectId && event.detail.projectId !== '__general__'
     ));
-    return routedEvent ? `${liveTask[0]}:${routedEvent.detail.projectId}` : '';
+    if (!routedEvent) return '';
+    const workdirEvent = [...events].reverse().find((event) => event.detail?.workdir);
+    return `${liveTask[0]}:${routedEvent.detail.projectId}:${workdirEvent?.detail.workdir || ''}`;
   });
   const [info, setInfo] = useState(null);
   const [expanded, setExpanded] = useState(false);
@@ -79,17 +82,21 @@ export default function WorkspacePanel({ convId }) {
   const [switchingBranch, setSwitchingBranch] = useState(false);
   const [branchSearch, setBranchSearch] = useState('');
   const [openers, setOpeners] = useState([]);
+  const refreshSeqRef = useRef(0);
 
   const refresh = useCallback(async () => {
-    if (!convId || !window.agent) { setInfo(null); return; }
+    const refreshSeq = ++refreshSeqRef.current;
+    if (!convId || !window.agent) { setInfo(null); setLoading(false); return; }
     setLoading(true);
     const r = await window.agent.workspaceInfo(convId);
-    setInfo(r);
-    setLoading(false);
+    if (refreshSeq === refreshSeqRef.current) {
+      setInfo(r);
+      setLoading(false);
+    }
   }, [convId]);
 
-  // 会话切换 / 会话数据变化(任务结束会刷新 currentConv) / 运行态变化 时重新加载
-  useEffect(() => { refresh(); }, [refresh, currentConv, running, routedWorkspaceKey]);
+  // 会话切换 / 会话数据变化 / 运行态或工作目录变化时重新加载
+  useEffect(() => { refresh(); }, [refresh, currentConv, running, liveWorkspaceKey]);
 
   useEffect(() => {
     let active = true;
