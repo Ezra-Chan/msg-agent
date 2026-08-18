@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Modal } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -13,9 +13,9 @@ const DEFAULT_MODEL_OPTION = '__default_model__';
 
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const PERMISSION_OPTIONS = [
-  { value: 'plan', label: '只读', menuLabel: '只读（仅分析）' },
-  { value: 'acceptEdits', label: '工作区写入', menuLabel: '工作区写入' },
-  { value: 'bypassPermissions', label: '完全访问', menuLabel: '完全访问（高风险）' },
+  { value: 'plan', label: '只读', menuLabel: '只读（仅分析）', icon: EyeOutlined },
+  { value: 'acceptEdits', label: '工作区写入', menuLabel: '工作区写入', icon: EditOutlined },
+  { value: 'bypassPermissions', label: '完全访问', menuLabel: '完全访问（高风险）', icon: SafetyCertificateOutlined },
 ];
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|svg|ico)$/i;
 
@@ -649,6 +649,7 @@ export default function Chat() {
                       menu={{
                         items: PERMISSION_OPTIONS.map((option) => ({
                           key: option.value,
+                          icon: React.createElement(option.icon),
                           label: option.menuLabel,
                         })),
                         selectedKeys: [currentPermissionMode],
@@ -656,7 +657,7 @@ export default function Chat() {
                       }}
                     >
                       <Button
-                        icon={<SafetyCertificateOutlined />}
+                        icon={React.createElement(currentPermission.icon)}
                         disabled={conv?.selfDev || running}
                         aria-label={`切换当前会话权限，当前为${currentPermission.label}`}
                       />
