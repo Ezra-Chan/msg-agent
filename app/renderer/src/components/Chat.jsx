@@ -265,8 +265,8 @@ export default function Chat() {
 
   async function doSend() {
     const msg = inputValue.trim();
-    scrollToBottom();
     if (!msg && !pendingAttachments.length) return;
+    scrollToBottom();
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;
     if (!cid) {
@@ -605,10 +605,9 @@ export default function Chat() {
               ref={composerRef}
               className="composer-input"
             value={inputValue}
-            onChange={(e) => { setInputValue(e.target.value); scrollToBottom(); }}
-            onFocus={scrollToBottom}
+            onChange={(e) => setInputValue(e.target.value)}
             onPaste={handlePaste}
-            autoSize={{ minRows: 2, maxRows: 8 }}
+              autoSize={{ minRows: 2, maxRows: 12 }}
             placeholder={composerPlaceholder}
             style={{ flex: 1, minWidth: 0 }}
             onCompositionStart={() => { composingRef.current = true; }}

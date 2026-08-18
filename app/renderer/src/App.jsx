@@ -116,6 +116,11 @@ export default function App() {
   }, [themeMode]);
 
   const realMode = themeMode.startsWith('auto') ? 'auto' : themeMode;
+  const isDarkTheme = realMode === 'dark' || (realMode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+  useEffect(() => {
+    document.documentElement.style.colorScheme = isDarkTheme ? 'dark' : 'light';
+  }, [isDarkTheme]);
 
   const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 260, min: 255, max: 480, dir: 1 });
 

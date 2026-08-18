@@ -137,8 +137,7 @@ function reduceEvents(events) {
     }
     if (stage === 'reviewing') {
       markPrevDone('reviewing');
-      const elapsed = detail.startedAt ? fmtDuration(Math.max(0, Date.now() - detail.startedAt)) : '';
-      upsert('reviewing', '验收中', elapsed ? `已耗时 ${elapsed}` : '', 'active');
+      upsert('reviewing', '验收中', '', 'active');
       continue;
     }
     if (stage === 'reviewed') {
@@ -601,6 +600,7 @@ function stageIcon(state) {
 function TaskCard({ live, msg, taskId }) {
   const setInputValue = useStore((s) => s.setInputValue);
   const currentConvId = useStore((s) => s.currentConvId);
+  const reloadCurrent = useStore((s) => s.reloadCurrent);
   const { message: messageApi } = App.useApp();
   const activityRef = useRef(null);
   const conversationRef = useRef(null);
@@ -676,7 +676,10 @@ function TaskCard({ live, msg, taskId }) {
     if (!taskId || reviewLocked || !window.agent?.setTaskAutoReview) return;
     const next = !autoReview;
     const result = await window.agent.setTaskAutoReview(taskId, next);
-    if (result?.ok) setAutoReview(result.autoReview);
+    if (result?.ok) {
+      setAutoReview(result.autoReview);
+      await reloadCurrent();
+    }
   };
 
   const runReview = async () => {
@@ -817,9 +820,7 @@ function TaskCard({ live, msg, taskId }) {
                 onClick={() => setActivityExpanded((expanded) => !expanded)}
                 aria-expanded={activityExpanded}
               >
-                <div>
                 <strong>执行明细</strong>
-                </div>
                 <span className="task-cockpit__panel-count task-cockpit__section-count">
                   {activity.length} 条
                   {activityExpanded ? <DownOutlined /> : <RightOutlined />}
@@ -868,8 +869,8 @@ function TaskCard({ live, msg, taskId }) {
             aria-expanded={conversationExpanded}
             onClick={() => setConversationExpanded((expanded) => !expanded)}
           >
-            <span>
-              会话过程
+                <span className="task-cockpit__section-heading">
+                  <strong>会话过程</strong>
               <small className="task-cockpit__conversation-count task-cockpit__section-count">
                 {conversationParagraphCount} 段 · {conversationActivityCount} 项操作
               </small>

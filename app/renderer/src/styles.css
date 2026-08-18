@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
 * {
@@ -295,12 +295,11 @@ textarea {
 }
 
 .conversation-row.conv-row-running:not(.is-selected) {
-  border-left: 3px solid var(--ant-color-warning) !important;
   background: color-mix(in srgb, var(--ant-color-warning) 9%, transparent) !important;
 }
 
 .conversation-row.is-selected {
-  border-left: 3px solid var(--ant-color-primary) !important;
+  border-color: color-mix(in srgb, var(--ant-color-primary) 42%, transparent) !important;
 }
 
 .conversation-row.is-selected.conv-row-running {
@@ -662,7 +661,7 @@ textarea {
 
 .composer-input {
   min-height: 46px;
-  max-height: 180px;
+  max-height: none;
   padding: 3px 2px 8px !important;
 }
 
@@ -2539,4 +2538,67 @@ textarea {
 
 .composer-card .composer-new-conversation:disabled {
   background: var(--ant-color-fill-tertiary);
+}
+
+.task-cockpit__section {
+  margin: 12px 20px 0;
+  overflow: hidden;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 10px;
+  background: var(--ant-color-bg-container);
+}
+
+.task-cockpit__section-title {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  color: var(--ant-color-text);
+  border: 0;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.task-cockpit__section-title:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.task-cockpit__section-title strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.task-cockpit__section-heading,
+.task-cockpit__section-count {
+  display: inline-flex;
+  align-items: center;
+}
+
+.task-cockpit__section-heading {
+  min-width: 0;
+  gap: 8px;
+}
+
+.task-cockpit__section-count {
+  gap: 6px;
+  margin: 0;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-cockpit__activity-panel {
+  padding: 0;
+}
+
+.task-cockpit__conversation,
+.task-cockpit__result {
+  padding: 0;
 }
