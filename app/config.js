@@ -14,6 +14,7 @@ const DEFAULTS = {
   shortcuts: {
     search: 'CommandOrControl+F',
     newConversation: 'CommandOrControl+N',
+    switchRunningConversation: 'CommandOrControl+E',
     toggleNotch: 'CommandOrControl+L',
   },
   theme: 'light',          // 外观主题：light(浅) | dark(深) | auto(跟随系统)

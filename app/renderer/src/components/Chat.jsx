@@ -639,6 +639,31 @@ export default function Chat() {
                 <Button icon={<PaperClipOutlined />} onClick={pickFiles} aria-label="添加附件" />
               </Tooltip>
               <MicButton />
+              {currentConvId ? (
+                <Tooltip title={conv?.selfDev ? 'selfDev 会话固定为完全访问' : (running ? '任务运行中不可切换权限' : `当前会话权限：${currentPermission.label}`)}>
+                  <span className="composer-action-tooltip-anchor">
+                    <Dropdown
+                      trigger={['click']}
+                      placement="topLeft"
+                      disabled={conv?.selfDev || running}
+                      menu={{
+                        items: PERMISSION_OPTIONS.map((option) => ({
+                          key: option.value,
+                          label: option.menuLabel,
+                        })),
+                        selectedKeys: [currentPermissionMode],
+                        onClick: ({ key }) => selectPermissionMode(key),
+                      }}
+                    >
+                      <Button
+                        icon={<SafetyCertificateOutlined />}
+                        disabled={conv?.selfDev || running}
+                        aria-label={`切换当前会话权限，当前为${currentPermission.label}`}
+                      />
+                    </Dropdown>
+                  </span>
+                </Tooltip>
+              ) : null}
               {!conv?.selfDev ? (
                 <Tooltip title={orchestrate ? '拆分执行已开启：点击关闭；发送时会先拆成子任务，再逐个用全新会话执行' : '拆分执行已关闭：点击开启；适合需要拆成多个子任务的大任务'}>
                   <Button
@@ -652,30 +677,6 @@ export default function Chat() {
               ) : null}
             </div>
             <div className="composer-toolbar__right">
-              {currentConvId ? (
-                <Dropdown
-                  trigger={['click']}
-                  placement="topRight"
-                  disabled={conv?.selfDev || running}
-                menu={{
-                  items: PERMISSION_OPTIONS.map((option) => ({
-                    key: option.value,
-                    label: option.menuLabel,
-                  })),
-                  selectedKeys: [currentPermissionMode],
-                  onClick: ({ key }) => selectPermissionMode(key),
-                }}
-              >
-                <Button
-                  type="text"
-                  title={conv?.selfDev ? 'selfDev 会话固定为完全访问' : (running ? '任务运行中不可切换权限' : `当前会话权限：${currentPermission.label}`)}
-                  aria-label={`切换当前会话权限，当前为${currentPermission.label}`}
-                >
-                  <SafetyCertificateOutlined /> {currentPermission.label}
-                  <DownOutlined />
-                </Button>
-                </Dropdown>
-              ) : null}
               <Dropdown
                 trigger={['click']}
                 placement="topRight"

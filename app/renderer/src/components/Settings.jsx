@@ -191,6 +191,9 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         <Field label="发起新任务">
           <ShortcutInput value={shortcuts.newConversation} onChange={(value) => patchShortcut('newConversation', value)} />
         </Field>
+        <Field label="切换执行中的任务会话">
+          <ShortcutInput value={shortcuts.switchRunningConversation} onChange={(value) => patchShortcut('switchRunningConversation', value)} />
+        </Field>
         <Field label="开启/关闭灵动岛">
           <ShortcutInput value={shortcuts.toggleNotch} onChange={(value) => patchShortcut('toggleNotch', value)} />
         </Field>

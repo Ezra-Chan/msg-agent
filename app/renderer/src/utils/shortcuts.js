@@ -1,6 +1,7 @@
 export const DEFAULT_SHORTCUTS = Object.freeze({
   search: 'CommandOrControl+F',
   newConversation: 'CommandOrControl+N',
+  switchRunningConversation: 'CommandOrControl+E',
   toggleNotch: 'CommandOrControl+L',
 });
 

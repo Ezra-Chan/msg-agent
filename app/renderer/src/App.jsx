@@ -60,6 +60,20 @@ export default function App() {
         st.requestFocus('composer');
         return;
       }
+      if (matchesShortcut(e, shortcuts.switchRunningConversation)) {
+        e.preventDefault();
+        const orderedIds = st.convs.map((conv) => conv.id);
+        const runningIds = orderedIds.filter((id) => st.runningByConv[id]);
+        Object.keys(st.runningByConv).forEach((id) => {
+          if (st.runningByConv[id] && !runningIds.includes(id)) runningIds.push(id);
+        });
+        if (runningIds.length) {
+          const currentIndex = runningIds.indexOf(st.currentConvId);
+          const nextId = runningIds[(currentIndex + 1) % runningIds.length];
+          await st.openConv(nextId);
+        }
+        return;
+      }
       if (matchesShortcut(e, shortcuts.toggleNotch)) {
         e.preventDefault();
         const showNotch = st.cfg?.showNotch === false;
