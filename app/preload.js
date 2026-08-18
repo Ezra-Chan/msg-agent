@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('agent', {
   compactConversation: (id) => ipcRenderer.invoke('conv:compact', id),
   setConvModel: (id, model) => ipcRenderer.invoke('conv:setModel', id, model),
   setConvEngine: (id, engine) => ipcRenderer.invoke('conv:setEngine', id, engine),
+  setConvPermission: (id, permissionMode) => ipcRenderer.invoke('conv:setPermission', id, permissionMode),
   resumeCmd: (id) => ipcRenderer.invoke('conv:resumeCmd', id),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   copyImage: (dataUrl) => ipcRenderer.invoke('clipboard:writeImage', dataUrl),
@@ -64,10 +65,12 @@ contextBridge.exposeInMainWorld('agent', {
   // 选本地文件
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   getPathForFile: (file) => webUtils.getPathForFile(file),
-  // 会话工作区(分支/改动文件/diff/VSCode 打开)
+  // 会话工作区(分支/改动文件/diff/本地应用打开)
   workspaceInfo: (id) => ipcRenderer.invoke('workspace:info', id),
   switchWorkspaceBranch: (id, branch) => ipcRenderer.invoke('workspace:switchBranch', id, branch),
   workspaceFileDiff: (id, file) => ipcRenderer.invoke('workspace:fileDiff', id, file),
+  workspaceOpeners: () => ipcRenderer.invoke('workspace:openers'),
+  openWorkspace: (id, openerId) => ipcRenderer.invoke('workspace:open', id, openerId),
   openVscode: (id) => ipcRenderer.invoke('workspace:openVscode', id),
   // 语音播报(TTS)
   speak: (payload) => ipcRenderer.invoke('voice:speak', payload),

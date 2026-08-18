@@ -335,7 +335,9 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     message,
     attachments,
     startedAt: Date.now(),
-        autoReview: false,
+    autoReview: false,
+    activeProjectId: null,
+    activeWorkdir: null,
     steer: null,
     steerChain: Promise.resolve(),
   };
@@ -438,8 +440,14 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     autoReview: () => control.autoReview,
     onSteerReady: (steer) => { control.steer = steer; },
     onStage: (stage, detail) => {
-      if (detail && detail.projectId) activeProjectId = detail.projectId;
-      if (detail && detail.workdir) activeWorkdir = detail.workdir;
+      if (detail && detail.projectId) {
+        activeProjectId = detail.projectId;
+        control.activeProjectId = detail.projectId;
+      }
+      if (detail && detail.workdir) {
+        activeWorkdir = detail.workdir;
+        control.activeWorkdir = detail.workdir;
+      }
       // 段级流式：AI 说的整段实时追加到 agent turn 的 liveText，并下发
       if (stage === 'text' && detail && detail.text) {
         try { store.appendLiveText(convId, agentMsg.id, detail.text); } catch (e) {}
@@ -603,8 +611,11 @@ function resolveConvWorkdir(id) {
   if (conv.selfDev) {
     return { cwd: conv.workdir || CODE_ROOT, projectId: null, label: 'msg-agent', sessionId: conv.sessionId || null };
   }
-  const projectId = lastRoutedOf(conv);
-  let cwd = conv.workdir || CODE_ROOT;
+  const activeTask = [...running.values()].find((task) => (
+    task.convId === id && task.activeProjectId && task.activeProjectId !== '__general__'
+  ));
+  const projectId = activeTask?.activeProjectId || lastRoutedOf(conv);
+  let cwd = activeTask?.activeWorkdir || conv.workdir || CODE_ROOT;
   let sessionId = null;
   if (projectId) {
     const ps = store.getProjectSession(id, projectId);
@@ -809,7 +820,7 @@ function discardClipboardTemp(filePath) {
 ipcMain.handle('attachment:discardTemp', (e, filePath) => ({ ok: true, removed: discardClipboardTemp(filePath) }));
 ipcMain.handle('attachment:delete', (e, { convId, msgId, filePath }) => store.deleteAttachment(convId, msgId, filePath));
 
-// ---- 会话工作区面板：分支 / 改动文件 / 单文件 diff / VSCode 打开 ----
+// ---- 会话工作区面板：分支 / 改动文件 / 单文件 diff / 本地应用打开 ----
 ipcMain.handle('workspace:info', async (e, id) => {
   try {
     const { cwd, label, projectId } = resolveConvWorkdir(id);
@@ -827,19 +838,48 @@ ipcMain.handle('workspace:fileDiff', async (e, id, file) => {
     return await require('../lib/git-info').gitFileDiff(cwd, file);
   } catch (err) { return `(读取 diff 失败: ${err.message})`; }
 });
-ipcMain.handle('workspace:openVscode', (e, id) => {
-  const { cwd } = resolveConvWorkdir(id);
-  if (!cwd) return { ok: false, error: '无工作目录' };
+const WORKSPACE_OPENERS = Object.freeze([
+  { id: 'vscode', label: 'VSCode', appName: 'Visual Studio Code', command: 'code' },
+  { id: 'terminal', label: '终端', appName: 'Terminal' },
+  { id: 'iterm2', label: 'iTerm2', appName: 'iTerm' },
+]);
+
+function execFileOk(command, args) {
   const { execFile } = require('child_process');
   return new Promise((resolve) => {
-    execFile('code', [cwd], { timeout: 8000, env: process.env }, (err) => {
-      if (!err) { resolve({ ok: true, via: 'cli' }); return; }
-      // 兜底：vscode:// 协议(需已装 VSCode 并注册协议)
-      try { shell.openExternal('vscode://file/' + cwd); resolve({ ok: true, via: 'protocol' }); }
-      catch (e2) { resolve({ ok: false, error: '未检测到 VSCode' }); }
-    });
+    execFile(command, args, { timeout: 8000, env: process.env }, (error) => resolve(!error));
   });
-});
+}
+
+async function workspaceOpeners() {
+  return Promise.all(WORKSPACE_OPENERS.map(async (opener) => {
+    let available = false;
+    if (process.platform === 'darwin') {
+      available = await execFileOk('/usr/bin/open', ['-Ra', opener.appName]);
+      if (!available && opener.command) available = await execFileOk(opener.command, ['--version']);
+    } else if (opener.command) {
+      available = await execFileOk(opener.command, ['--version']);
+    }
+    return { id: opener.id, label: opener.label, available };
+  }));
+}
+
+async function openWorkspace(id, openerId) {
+  const { cwd } = resolveConvWorkdir(id);
+  if (!cwd) return { ok: false, error: '无工作目录' };
+  const opener = WORKSPACE_OPENERS.find((item) => item.id === openerId);
+  if (!opener) return { ok: false, error: '不支持的打开方式' };
+  const available = (await workspaceOpeners()).find((item) => item.id === openerId)?.available;
+  if (!available) return { ok: false, error: `未检测到${opener.label}` };
+  const ok = process.platform === 'darwin'
+    ? await execFileOk('/usr/bin/open', ['-a', opener.appName, cwd])
+    : await execFileOk(opener.command, [cwd]);
+  return ok ? { ok: true, opener: opener.id } : { ok: false, error: `无法用${opener.label}打开` };
+}
+
+ipcMain.handle('workspace:openers', () => workspaceOpeners());
+ipcMain.handle('workspace:open', (e, id, openerId = 'vscode') => openWorkspace(id, openerId));
+ipcMain.handle('workspace:openVscode', (e, id) => openWorkspace(id, 'vscode'));
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
@@ -897,6 +937,16 @@ ipcMain.handle('conv:setEngine', (e, id, engine) => {
   store.saveConversation(conv);
   return conv.engine;
 });
+ipcMain.handle('conv:setPermission', (e, id, permissionMode) => {
+  const conv = store.getConversation(id);
+  if (!conv) return { ok: false, error: '会话不存在' };
+  if (conv.selfDev) return { ok: false, error: 'selfDev 会话固定为完全访问' };
+  if (!Object.values(PERMISSION_MODE).includes(permissionMode)) return { ok: false, error: '无效的权限模式' };
+  conv.permissionMode = permissionMode;
+  store.saveConversation(conv);
+  return { ok: true, permissionMode };
+});
+
 // 语音播报(TTS)：渲染进程在 agent 出结果时调 voice:speak 念出来；开麦/新播报前调 voice:stop 打断。
 ipcMain.handle('voice:speak', async (e, payload) => {
   const { text, rate, voiceName } = payload || {};

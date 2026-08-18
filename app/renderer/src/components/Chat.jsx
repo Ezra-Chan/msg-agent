@@ -12,6 +12,11 @@ const DEFAULT_ENGINE_OPTION = '__default_engine__';
 const DEFAULT_MODEL_OPTION = '__default_model__';
 
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
+const PERMISSION_OPTIONS = [
+  { value: 'plan', label: '只读', menuLabel: '只读（仅分析）' },
+  { value: 'acceptEdits', label: '工作区写入', menuLabel: '工作区写入' },
+  { value: 'bypassPermissions', label: '完全访问', menuLabel: '完全访问（高风险）' },
+];
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|svg|ico)$/i;
 
 function isImageAttachment(attachment) {
@@ -184,6 +189,12 @@ export default function Chat() {
     ? codexCurrentModel
     : modelLabel(effEngineSel, curModelSel);
 
+  const currentPermissionMode = conv?.selfDev
+    ? 'bypassPermissions'
+    : (conv?.permissionMode || 'bypassPermissions');
+  const currentPermission = PERMISSION_OPTIONS.find((option) => option.value === currentPermissionMode)
+    || PERMISSION_OPTIONS[1];
+
   async function selectEngineModel(key) {
     const selected = engineModelChoices.find((choice) => choice.key === key);
     if (key !== DEFAULT_ENGINE_OPTION && !selected) return;
@@ -201,6 +212,18 @@ export default function Chat() {
     await window.agent.setConvEngine(currentConvId, nextEngine || null);
     await window.agent.setConvModel(currentConvId, nextModel || null);
     await useStore.getState().reloadCurrent();
+  }
+
+  async function selectPermissionMode(permissionMode) {
+    if (!currentConvId || conv?.selfDev || running) return;
+    const result = await window.agent.setConvPermission(currentConvId, permissionMode);
+    if (!result?.ok) {
+      message.error(result?.error || '权限设置失败');
+      return;
+    }
+    await useStore.getState().reloadCurrent();
+    const permission = PERMISSION_OPTIONS.find((option) => option.value === permissionMode);
+    message.success(`当前会话已设为${permission?.label || '指定权限'}`);
   }
 
   const messages = (conv && conv.messages) || [];
@@ -629,6 +652,30 @@ export default function Chat() {
               ) : null}
             </div>
             <div className="composer-toolbar__right">
+              {currentConvId ? (
+                <Dropdown
+                  trigger={['click']}
+                  placement="topRight"
+                  disabled={conv?.selfDev || running}
+                menu={{
+                  items: PERMISSION_OPTIONS.map((option) => ({
+                    key: option.value,
+                    label: option.menuLabel,
+                  })),
+                  selectedKeys: [currentPermissionMode],
+                  onClick: ({ key }) => selectPermissionMode(key),
+                }}
+              >
+                <Button
+                  type="text"
+                  title={conv?.selfDev ? 'selfDev 会话固定为完全访问' : (running ? '任务运行中不可切换权限' : `当前会话权限：${currentPermission.label}`)}
+                  aria-label={`切换当前会话权限，当前为${currentPermission.label}`}
+                >
+                  <SafetyCertificateOutlined /> {currentPermission.label}
+                  <DownOutlined />
+                </Button>
+                </Dropdown>
+              ) : null}
               <Dropdown
                 trigger={['click']}
                 placement="topRight"

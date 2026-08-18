@@ -61,16 +61,24 @@ function FileRow({ convId, file }) {
   );
 }
 
-// 会话工作区面板：固定在 Chat 顶部，展示当前工作目录的分支/改动文件/单文件 diff + VSCode 打开。
+// 会话工作区面板：固定在 Chat 顶部，展示当前工作目录的分支/改动文件/单文件 diff + 本地应用打开。
 export default function WorkspacePanel({ convId }) {
   const { message } = App.useApp();
   const currentConv = useStore((s) => s.currentConv);
   const running = useStore((s) => s.runningByConv[convId]);
+  const routedWorkspaceKey = useStore((s) => {
+    const liveTask = Object.entries(s.liveProgress).find(([, task]) => task.convId === convId);
+    const routedEvent = [...(liveTask?.[1]?.events || [])].reverse().find((event) => (
+      event.stage === 'routed' && event.detail?.projectId && event.detail.projectId !== '__general__'
+    ));
+    return routedEvent ? `${liveTask[0]}:${routedEvent.detail.projectId}` : '';
+  });
   const [info, setInfo] = useState(null);
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [switchingBranch, setSwitchingBranch] = useState(false);
   const [branchSearch, setBranchSearch] = useState('');
+  const [openers, setOpeners] = useState([]);
 
   const refresh = useCallback(async () => {
     if (!convId || !window.agent) { setInfo(null); return; }
@@ -81,7 +89,15 @@ export default function WorkspacePanel({ convId }) {
   }, [convId]);
 
   // 会话切换 / 会话数据变化(任务结束会刷新 currentConv) / 运行态变化 时重新加载
-  useEffect(() => { refresh(); }, [refresh, currentConv, running]);
+  useEffect(() => { refresh(); }, [refresh, currentConv, running, routedWorkspaceKey]);
+
+  useEffect(() => {
+    let active = true;
+    window.agent?.workspaceOpeners?.().then((items) => {
+      if (active) setOpeners(Array.isArray(items) ? items : []);
+    });
+    return () => { active = false; };
+  }, []);
 
   // 应用重新获得焦点时，刷新当前 Git 工作区状态
   useEffect(() => {
@@ -90,10 +106,11 @@ export default function WorkspacePanel({ convId }) {
     return () => window.removeEventListener('focus', refresh);
   }, [info?.isRepo, refresh]);
 
-  async function openVscode(e) {
-    e.stopPropagation();
-    const r = await window.agent.openVscode(convId);
-    if (r && r.ok) message.success('已用 VSCode 打开');
+  async function openWorkspace(openerId, event) {
+    event?.stopPropagation?.();
+    const opener = openers.find((item) => item.id === openerId);
+    const r = await window.agent.openWorkspace(convId, openerId);
+    if (r && r.ok) message.success(`已用${opener?.label || '应用'}打开`);
     else message.error((r && r.error) || '打开失败');
   }
 
@@ -193,7 +210,22 @@ export default function WorkspacePanel({ convId }) {
         <span style={{ flex: 1, minWidth: 8 }} />
         {info && info.label ? <Tag style={{ marginInlineEnd: 0 }}>{info.label}</Tag> : null}
         <Tooltip title={info && info.cwd ? info.cwd : ''}>
-          <Button type="text" size="small" icon={<CodeOutlined />} onClick={openVscode}>VSCode</Button>
+          <Dropdown.Button
+            type="text"
+            size="small"
+            icon={<DownOutlined />}
+            onClick={(event) => openWorkspace('vscode', event)}
+            menu={{
+              items: openers.map((opener) => ({
+                key: opener.id,
+                label: opener.available ? `用${opener.label}打开` : `${opener.label}（未安装）`,
+                disabled: !opener.available,
+              })),
+              onClick: ({ key, domEvent }) => openWorkspace(key, domEvent),
+            }}
+          >
+            <CodeOutlined /> VSCode
+          </Dropdown.Button>
         </Tooltip>
         <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={(e) => { e.stopPropagation(); refresh(); }} title="刷新" />
       </div>
