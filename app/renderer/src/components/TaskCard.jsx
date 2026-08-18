@@ -234,6 +234,7 @@ function RouteConfirmation({ decision }) {
 function ResultBody({ msg, setInputValue }) {
   const d = msg.decision || {};
   const status = msg.status;
+  const result = msg.result || (status === 'aborted' ? msg.liveText : '');
   const badges = [];
   if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
   if (d.projectId && !d.scaffold && status !== 'low_confidence') badges.push(<RerouteButton key="rr" message={d.taskDescription || ''} current={d.projectId} />);
@@ -276,7 +277,7 @@ function ResultBody({ msg, setInputValue }) {
       {d.relatedNote ? <div style={{ color: 'var(--ant-color-warning)', fontSize: 12 }}>🔗 <span dangerouslySetInnerHTML={{ __html: mdInline(d.relatedNote) }} /></div> : null}
       {d.reason && (status === 'routed_only' || status === 'no_match' || status === 'low_confidence') ? <div style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 12, marginTop: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.reason) }} /> : null}
       {status === 'low_confidence' && d.projectId ? <RouteConfirmation decision={d} /> : null}
-      {msg.result ? (() => { const body = stripMarkers(msg.result); return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} onClick={onMdClick} /> : null; })() : null}
+      {result ? (() => { const body = stripMarkers(result); return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} onClick={onMdClick} /> : null; })() : null}
       {msg.reason && (status === 'route_error' || status === 'dispatch_error' || status === 'aborted') ? <div style={{ color: 'var(--ant-color-warning)', marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdInline(msg.reason) }} /> : null}
       {questions ? <NeedsInput questions={questions} setInputValue={setInputValue} /> : null}
     </div>
