@@ -357,7 +357,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       }
       if (!project) throw new Error('未能确定目标项目，无法编排');
       let memory = '';
-      try { memory = require('../lib/memory').readMemory(projectId, message) || ''; } catch (e) {}
+      try { memory = await require('../lib/memory').readMemoryHybrid(projectId, message) || ''; } catch (e) {}
       const plan = await planSubtasks(message, { projectId, projectLabel: project.description || projectId, memory }, { signal: ac.signal });
       running.delete(id);
       if (!plan.subtasks.length) throw new Error('拆分结果为空');
