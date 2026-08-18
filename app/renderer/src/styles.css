@@ -1903,14 +1903,31 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+.task-cockpit__collapse-icon {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+}
+
+.task-cockpit__workspace:not(.task-cockpit__workspace--split) {
+  display: contents;
+}
+
+.task-cockpit__workspace:not(.task-cockpit__workspace--split) .task-cockpit__activity-panel {
+  margin: 12px 20px 0;
+}
+
 .task-cockpit__activity {
   max-height: 220px;
   padding: 10px 12px;
 }
 
 .task-cockpit__result {
-  margin: 12px 20px 18px;
+  margin: 12px 20px 0;
   padding: 0;
+}
+
+.task-cockpit:has(.task-cockpit__result) {
+  padding-bottom: 18px;
 }
 
 .task-cockpit__result-body {

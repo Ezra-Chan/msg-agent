@@ -820,11 +820,13 @@ function TaskCard({ live, msg, taskId }) {
                 onClick={() => setActivityExpanded((expanded) => !expanded)}
                 aria-expanded={activityExpanded}
               >
-                <strong>执行明细</strong>
-                <span className="task-cockpit__panel-count task-cockpit__section-count">
-                  {activity.length} 条
-                  {activityExpanded ? <DownOutlined /> : <RightOutlined />}
+                <span className="task-cockpit__section-heading">
+                  <strong>执行明细</strong>
+                  <small className="task-cockpit__section-count">{activity.length} 条</small>
                 </span>
+                {activityExpanded
+                  ? <DownOutlined className="task-cockpit__collapse-icon" />
+                  : <RightOutlined className="task-cockpit__collapse-icon" />}
               </button>
               {activityExpanded ? (
                 <div className="task-cockpit__activity" ref={activityRef}>
@@ -875,7 +877,9 @@ function TaskCard({ live, msg, taskId }) {
                 {conversationParagraphCount} 段 · {conversationActivityCount} 项操作
               </small>
             </span>
-            {conversationExpanded ? <DownOutlined /> : <RightOutlined />}
+            {conversationExpanded
+              ? <DownOutlined className="task-cockpit__collapse-icon" />
+              : <RightOutlined className="task-cockpit__collapse-icon" />}
           </button>
           {conversationExpanded ? (
             <div
@@ -896,7 +900,9 @@ function TaskCard({ live, msg, taskId }) {
             onClick={() => setResultExpanded((expanded) => !expanded)}
           >
             <strong>执行结果</strong>
-            {resultExpanded ? <DownOutlined /> : <RightOutlined />}
+            {resultExpanded
+              ? <DownOutlined className="task-cockpit__collapse-icon" />
+              : <RightOutlined className="task-cockpit__collapse-icon" />}
           </button>
             {resultExpanded ? (
               <div className="task-cockpit__result-body">
