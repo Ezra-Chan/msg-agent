@@ -307,7 +307,6 @@ function ResultBody({ msg, setInputValue, onFixReview }) {
     <div style={{ marginTop: 10 }}>
       {badges.length ? <div style={{ marginBottom: 6, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>{badges}</div> : null}
       {!SUCCESS_STATUSES.has(status) ? <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginBottom: 4 }}>{STATUS_LABEL[status] || status}</div> : null}
-      {d.taskDescription ? <div style={{ fontSize: 13, marginBottom: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.taskDescription) }} /> : null}
       {d.relatedNote ? <div style={{ color: 'var(--ant-color-warning)', fontSize: 12 }}>🔗 <span dangerouslySetInnerHTML={{ __html: mdInline(d.relatedNote) }} /></div> : null}
       {d.reason && (status === 'routed_only' || status === 'no_match' || status === 'low_confidence') ? <div style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 12, marginTop: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.reason) }} /> : null}
       {status === 'low_confidence' && d.projectId ? <RouteConfirmation decision={d} /> : null}
@@ -601,6 +600,7 @@ function TaskCard({ live, msg, taskId }) {
   const setInputValue = useStore((s) => s.setInputValue);
   const currentConvId = useStore((s) => s.currentConvId);
   const reloadCurrent = useStore((s) => s.reloadCurrent);
+  const setLiveAutoReview = useStore((s) => s.setLiveAutoReview);
   const { message: messageApi } = App.useApp();
   const activityRef = useRef(null);
   const conversationRef = useRef(null);
@@ -678,6 +678,7 @@ function TaskCard({ live, msg, taskId }) {
     const result = await window.agent.setTaskAutoReview(taskId, next);
     if (result?.ok) {
       setAutoReview(result.autoReview);
+      setLiveAutoReview(taskId, result.autoReview);
       await reloadCurrent();
     }
   };
@@ -778,14 +779,15 @@ function TaskCard({ live, msg, taskId }) {
         </div>
       ) : null}
 
-      {warn ? (
-        <div className="task-cockpit__warning">
-          <ExclamationCircleOutlined />
-          <span>{warn}</span>
-        </div>
-      ) : null}
+      <div className="task-cockpit__content">
+        {warn ? (
+          <div className="task-cockpit__warning">
+            <ExclamationCircleOutlined />
+            <span>{warn}</span>
+          </div>
+        ) : null}
 
-      {(hasExecutionPanel || activity.length) ? (
+        {(hasExecutionPanel || activity.length) ? (
         <div className={`task-cockpit__workspace ${hasExecutionPanel && activity.length ? 'task-cockpit__workspace--split' : ''}`}>
           {hasExecutionPanel ? (
             <div className="task-cockpit__panel">
@@ -863,7 +865,7 @@ function TaskCard({ live, msg, taskId }) {
         </div>
       ) : null}
 
-      {liveConversation ? (
+        {liveConversation ? (
         <div className="task-cockpit__conversation task-cockpit__section">
           <button
             type="button"
@@ -891,7 +893,7 @@ function TaskCard({ live, msg, taskId }) {
         </div>
       ) : null}
 
-      {done ? (
+        {done ? (
           <div className="task-cockpit__result task-cockpit__section">
           <button
             type="button"
@@ -899,7 +901,9 @@ function TaskCard({ live, msg, taskId }) {
             aria-expanded={resultExpanded}
             onClick={() => setResultExpanded((expanded) => !expanded)}
           >
-            <strong>执行结果</strong>
+            <span className="task-cockpit__section-heading">
+              <strong>执行结果</strong>
+            </span>
             {resultExpanded
               ? <DownOutlined className="task-cockpit__collapse-icon" />
               : <RightOutlined className="task-cockpit__collapse-icon" />}
@@ -910,7 +914,8 @@ function TaskCard({ live, msg, taskId }) {
               </div>
             ) : null}
         </div>
-      ) : null}
+        ) : null}
+      </div>
     </section>
   );
 }

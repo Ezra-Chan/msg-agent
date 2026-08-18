@@ -1934,6 +1934,24 @@ textarea {
   padding: 10px 12px;
 }
 
+.task-cockpit__content {
+  padding: 0 20px 18px;
+}
+
+.task-cockpit__content > .task-cockpit__workspace,
+.task-cockpit__content > .task-cockpit__conversation,
+.task-cockpit__content > .task-cockpit__result {
+  margin: 12px 0 0;
+}
+
+.task-cockpit__content .task-cockpit__workspace:not(.task-cockpit__workspace--split) .task-cockpit__activity-panel {
+  margin: 12px 0 0;
+}
+
+.task-cockpit:has(.task-cockpit__result) {
+  padding-bottom: 0;
+}
+
 @media (prefers-color-scheme: dark) {
   .task-cockpit__conversation-body {
     color: rgb(255 255 255 / 88%);

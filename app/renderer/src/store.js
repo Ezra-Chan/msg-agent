@@ -252,6 +252,16 @@ export const useStore = create((set, get) => ({
       },
     },
   })),
+  setLiveAutoReview: (id, autoReview) => set((s) => {
+    const live = s.liveProgress[id];
+    if (!live) return s;
+    return {
+      liveProgress: {
+        ...s.liveProgress,
+        [id]: { ...live, autoReview: Boolean(autoReview) },
+      },
+    };
+  }),
   pushLiveEvent: (id, stage, detail) => set((s) => {
     const lp = s.liveProgress[id];
     if (!lp) return {};
