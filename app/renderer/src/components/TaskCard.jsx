@@ -596,6 +596,28 @@ function stageIcon(state) {
   return <LoadingOutlined spin />;
 }
 
+function TaskCollapsibleSection({ className = '', title, count, expanded, onToggle, children }) {
+  return (
+    <div className={`task-cockpit__section ${className}`.trim()}>
+      <button
+        type="button"
+        className="task-cockpit__section-title"
+        aria-expanded={expanded}
+        onClick={onToggle}
+      >
+        <span className="task-cockpit__section-heading">
+          <strong>{title}</strong>
+          {count ? <small className="task-cockpit__section-count">{count}</small> : null}
+        </span>
+        {expanded
+          ? <DownOutlined className="task-cockpit__collapse-icon" />
+          : <RightOutlined className="task-cockpit__collapse-icon" />}
+      </button>
+      {expanded ? children : null}
+    </div>
+  );
+}
+
 function TaskCard({ live, msg, taskId }) {
   const setInputValue = useStore((s) => s.setInputValue);
   const currentConvId = useStore((s) => s.currentConvId);
@@ -814,23 +836,14 @@ function TaskCard({ live, msg, taskId }) {
             </div>
           ) : null}
 
-          {activity.length ? (
-            <div className="task-cockpit__panel task-cockpit__activity-panel task-cockpit__section">
-              <button
-                type="button"
-                className="task-cockpit__panel-head task-cockpit__panel-toggle task-cockpit__section-title"
-                onClick={() => setActivityExpanded((expanded) => !expanded)}
-                aria-expanded={activityExpanded}
-              >
-                <span className="task-cockpit__section-heading">
-                  <strong>执行明细</strong>
-                  <small className="task-cockpit__section-count">{activity.length} 条</small>
-                </span>
-                {activityExpanded
-                  ? <DownOutlined className="task-cockpit__collapse-icon" />
-                  : <RightOutlined className="task-cockpit__collapse-icon" />}
-              </button>
-              {activityExpanded ? (
+        {activity.length ? (
+          <TaskCollapsibleSection
+            className="task-cockpit__panel task-cockpit__activity-panel"
+            title="执行明细"
+            count={`${activity.length} 条`}
+            expanded={activityExpanded}
+            onToggle={() => setActivityExpanded((expanded) => !expanded)}
+          >
                 <div className="task-cockpit__activity" ref={activityRef}>
                   {activity.map((item, index) => item.kind === 'file_change' ? (
                     <div className="task-file-change" key={item.changeId || `${item.label}-${index}`}>
@@ -857,63 +870,40 @@ function TaskCard({ live, msg, taskId }) {
                       </span>
                       <span className="task-activity__label" title={item.memoryItems?.map((memory) => memory.line).join('\n') || undefined}>{item.label}</span>
                     </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+                ))}
+              </div>
+          </TaskCollapsibleSection>
+        ) : null}
         </div>
       ) : null}
 
         {liveConversation ? (
-        <div className="task-cockpit__conversation task-cockpit__section">
-          <button
-            type="button"
-            className="task-cockpit__conversation-title task-cockpit__section-title"
-            aria-expanded={conversationExpanded}
-            onClick={() => setConversationExpanded((expanded) => !expanded)}
+          <TaskCollapsibleSection
+            className="task-cockpit__conversation"
+            title="会话过程"
+            count={`${conversationParagraphCount} 段 · ${conversationActivityCount} 项操作`}
+            expanded={conversationExpanded}
+            onToggle={() => setConversationExpanded((expanded) => !expanded)}
           >
-                <span className="task-cockpit__section-heading">
-                  <strong>会话过程</strong>
-              <small className="task-cockpit__conversation-count task-cockpit__section-count">
-                {conversationParagraphCount} 段 · {conversationActivityCount} 项操作
-              </small>
-            </span>
-            {conversationExpanded
-              ? <DownOutlined className="task-cockpit__collapse-icon" />
-              : <RightOutlined className="task-cockpit__collapse-icon" />}
-          </button>
-          {conversationExpanded ? (
             <div
               ref={conversationRef}
               className="task-cockpit__conversation-body markdown-body"
               dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
             />
-          ) : null}
-        </div>
-      ) : null}
+          </TaskCollapsibleSection>
+        ) : null}
 
         {done ? (
-          <div className="task-cockpit__result task-cockpit__section">
-          <button
-            type="button"
-              className="task-cockpit__result-title task-cockpit__section-title"
-            aria-expanded={resultExpanded}
-            onClick={() => setResultExpanded((expanded) => !expanded)}
+          <TaskCollapsibleSection
+            className="task-cockpit__result"
+            title="执行结果"
+            expanded={resultExpanded}
+            onToggle={() => setResultExpanded((expanded) => !expanded)}
           >
-            <span className="task-cockpit__section-heading">
-              <strong>执行结果</strong>
-            </span>
-            {resultExpanded
-              ? <DownOutlined className="task-cockpit__collapse-icon" />
-              : <RightOutlined className="task-cockpit__collapse-icon" />}
-          </button>
-            {resultExpanded ? (
-              <div className="task-cockpit__result-body">
-                <ResultBody msg={msg} setInputValue={setInputValue} onFixReview={fixReview} />
-              </div>
-            ) : null}
-        </div>
+            <div className="task-cockpit__result-body">
+              <ResultBody msg={msg} setInputValue={setInputValue} onFixReview={fixReview} />
+            </div>
+          </TaskCollapsibleSection>
         ) : null}
       </div>
     </section>

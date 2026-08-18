@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Flex, Button, Tooltip } from 'antd';
 import { SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { useStore } from '../store.js';
@@ -6,7 +6,6 @@ import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 
 // 顶栏内容:logo(双击进入开发 msg-agent) + selfDev 会话状态 + 环境状态 + 模式标签 + 设置入口。
 export default function Header({ onToggleSettings, settingsOpen }) {
-  const [cfg, setCfg] = useState(null);
   const openSelfDev = useStore((s) => s.openSelfDev);
   const currentConv = useStore((s) => s.currentConv);
   const convs = useStore((s) => s.convs);
@@ -19,14 +18,6 @@ export default function Header({ onToggleSettings, settingsOpen }) {
   const selfDevState = selfDevConv
     ? deriveState(!!runningByConv[selfDevConv.id], selfDevConv.lastStatus, true)
     : null;
-
-  useEffect(() => {
-    (async () => {
-      if (!window.agent) return;
-      setEnv(await window.agent.envInfo());
-      setCfg(await window.agent.getConfig());
-    })();
-  }, []);
 
   return (
     <Flex className="product-header" align="center" gap={12} style={{ width: '100%' }}>
