@@ -1517,11 +1517,6 @@ textarea {
   margin-bottom: 0;
 }
 
-.task-cockpit__conversation-body > p {
-  padding-left: 12px;
-  border-left: 2px solid var(--ant-color-border-secondary);
-}
-
 .task-cockpit__conversation-body code {
   padding: 2px 6px;
   color: var(--ant-color-text);
@@ -1850,6 +1845,63 @@ textarea {
 
 .task-cockpit__result {
   border-top: 0;
+}
+
+.task-cockpit__section {
+  overflow: hidden;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 10px;
+}
+
+.task-cockpit__section-title {
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  gap: 0;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--ant-color-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  border-radius: 0;
+}
+
+.task-cockpit__section-title:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.task-cockpit__section-count {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-left: 10px;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-cockpit__activity {
+  max-height: 220px;
+  padding: 10px 12px;
+}
+
+.task-cockpit__result {
+  margin: 12px 20px 18px;
+  padding: 0;
+}
+
+.task-cockpit__result-body {
+  padding: 10px 12px;
 }
 
 @media (prefers-color-scheme: dark) {

@@ -795,17 +795,17 @@ function TaskCard({ live, msg, taskId }) {
           ) : null}
 
           {activity.length ? (
-            <div className="task-cockpit__panel task-cockpit__activity-panel">
+            <div className="task-cockpit__panel task-cockpit__activity-panel task-cockpit__section">
               <button
                 type="button"
-                className="task-cockpit__panel-head task-cockpit__panel-toggle"
+                className="task-cockpit__panel-head task-cockpit__panel-toggle task-cockpit__section-title"
                 onClick={() => setActivityExpanded((expanded) => !expanded)}
                 aria-expanded={activityExpanded}
               >
                 <div>
                 <strong>执行明细</strong>
                 </div>
-                <span className="task-cockpit__panel-count">
+                <span className="task-cockpit__panel-count task-cockpit__section-count">
                   {activity.length} 条
                   {activityExpanded ? <DownOutlined /> : <RightOutlined />}
                 </span>
@@ -846,16 +846,16 @@ function TaskCard({ live, msg, taskId }) {
       ) : null}
 
       {liveConversation ? (
-        <div className="task-cockpit__conversation">
+        <div className="task-cockpit__conversation task-cockpit__section">
           <button
             type="button"
-            className="task-cockpit__conversation-title"
+            className="task-cockpit__conversation-title task-cockpit__section-title"
             aria-expanded={conversationExpanded}
             onClick={() => setConversationExpanded((expanded) => !expanded)}
           >
             <span>
               会话过程
-              <small className="task-cockpit__conversation-count">
+              <small className="task-cockpit__conversation-count task-cockpit__section-count">
                 {conversationParagraphCount} 段 · {conversationActivityCount} 项操作
               </small>
             </span>
@@ -872,17 +872,21 @@ function TaskCard({ live, msg, taskId }) {
       ) : null}
 
       {done ? (
-        <div className="task-cockpit__result">
+          <div className="task-cockpit__result task-cockpit__section">
           <button
             type="button"
-            className="task-cockpit__result-title"
+              className="task-cockpit__result-title task-cockpit__section-title"
             aria-expanded={resultExpanded}
             onClick={() => setResultExpanded((expanded) => !expanded)}
           >
             <strong>执行结果</strong>
             {resultExpanded ? <DownOutlined /> : <RightOutlined />}
           </button>
-          {resultExpanded ? <ResultBody msg={msg} setInputValue={setInputValue} onFixReview={fixReview} /> : null}
+            {resultExpanded ? (
+              <div className="task-cockpit__result-body">
+                <ResultBody msg={msg} setInputValue={setInputValue} onFixReview={fixReview} />
+              </div>
+            ) : null}
         </div>
       ) : null}
     </section>
