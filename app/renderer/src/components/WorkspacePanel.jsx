@@ -214,9 +214,9 @@ export default function WorkspacePanel({ convId }) {
         ) : (
           <span style={{ color: 'var(--ant-color-text-quaternary)' }}>{loading ? '加载中…' : (info ? '非 git 目录' : '')}</span>
         )}
-        <span style={{ flex: 1, minWidth: 8 }} />
-        {info && info.label ? <Tag style={{ marginInlineEnd: 0 }}>{info.label}</Tag> : null}
-        <Tooltip title={info && info.cwd ? info.cwd : ''}>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          {info && info.label ? <Tag style={{ marginInlineEnd: 0 }}>{info.label}</Tag> : null}
+          <Tooltip title={info && info.cwd ? info.cwd : ''}>
           <Dropdown.Button
             type="text"
             size="small"
@@ -233,7 +233,8 @@ export default function WorkspacePanel({ convId }) {
           >
             <CodeOutlined /> VSCode
           </Dropdown.Button>
-        </Tooltip>
+          </Tooltip>
+        </div>
         <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={(e) => { e.stopPropagation(); refresh(); }} title="刷新" />
       </div>
 
