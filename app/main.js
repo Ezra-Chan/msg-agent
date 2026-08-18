@@ -840,6 +840,7 @@ ipcMain.handle('workspace:fileDiff', async (e, id, file) => {
 });
 const WORKSPACE_OPENERS = Object.freeze([
   { id: 'vscode', label: 'VSCode', appName: 'Visual Studio Code', command: 'code' },
+  { id: 'sourcetree', label: 'SourceTree', appName: 'Sourcetree' },
   { id: 'terminal', label: '终端', appName: 'Terminal' },
   { id: 'iterm2', label: 'iTerm2', appName: 'iTerm' },
 ]);
