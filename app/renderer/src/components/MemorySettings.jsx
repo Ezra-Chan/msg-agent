@@ -10,9 +10,9 @@ function parseLine(line) {
   return match ? { date: match[1], category: match[2], text: match[3] } : { text: line };
 }
 
-function formatHitTime(timestamp) {
+function formatHitTime(timestamp, hitCount) {
   if (!timestamp) return '尚未命中';
-  return `最近命中 ${new Date(timestamp).toLocaleDateString()}`;
+  return `已命中 ${hitCount || 0} 次 · 最近 ${new Date(timestamp).toLocaleDateString()}`;
 }
 
 export default function MemorySettings() {
@@ -86,7 +86,7 @@ export default function MemorySettings() {
                     {detail.invalidatedAt ? <Tag style={{ marginLeft: 6 }}>已失效</Tag> : null}
                     {!detail.invalidatedAt && detail.stale ? <Tag color="gold" style={{ marginLeft: 6 }}>待复核</Tag> : null}
                     <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>
-                      {[parsed.date, formatHitTime(detail.lastHitAt)].filter(Boolean).join(' · ')}
+                      {[parsed.date, formatHitTime(detail.lastHitAt, detail.hitCount)].filter(Boolean).join(' · ')}
                     </Text>
                   </div>
                   {parsed.category === REQUIREMENT_CATEGORY && !detail.invalidatedAt ? (
