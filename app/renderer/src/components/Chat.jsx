@@ -87,7 +87,7 @@ export default function Chat() {
   const setInputValue = useStore((s) => s.setInputValue);
   const focusRequest = useStore((s) => s.focusRequest);
   const sendTick = useStore((s) => s.sendTick);
-  const pendingAttachments = useStore((s) => s.pendingAttachments);
+  const pendingAttachments = useStore((s) => s.pendingAttachmentsByConv[currentConvId || ''] || []);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
   // 空会话(currentConvId=null)时切的引擎/模型暂存在这，发消息建会话后应用
   const pendingEngine = useStore((s) => s.pendingEngine);
@@ -278,7 +278,7 @@ export default function Chat() {
       await useStore.getState().refreshConvs();
     }
     const atts = pendingAttachments.slice();
-    setPendingAttachments([]);
+    setPendingAttachments(currentConvId, []);
     // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
     useStore.getState().submitMessage(cid, msg, atts, orchestrate);
   }
@@ -290,10 +290,10 @@ export default function Chat() {
     if (picked && picked.length) appendAttachments(picked);
   }
   function appendAttachments(files) {
-    const current = useStore.getState().pendingAttachments;
+    const current = useStore.getState().pendingAttachmentsByConv[currentConvId || ''] || [];
     const existingPaths = new Set(current.map((attachment) => attachment.path));
     const additions = files.filter((file) => file?.path && !existingPaths.has(file.path));
-    if (additions.length) setPendingAttachments([...current, ...additions]);
+    if (additions.length) setPendingAttachments(currentConvId, [...current, ...additions]);
   }
 
   async function openAttachment(attachment, event) {
@@ -322,7 +322,8 @@ export default function Chat() {
   }
 
   async function removePendingAttachment(attachment) {
-    setPendingAttachments(useStore.getState().pendingAttachments.filter((item) => item.path !== attachment.path));
+    const current = useStore.getState().pendingAttachmentsByConv[currentConvId || ''] || [];
+    setPendingAttachments(currentConvId, current.filter((item) => item.path !== attachment.path));
     await window.agent.discardTemporaryAttachment(attachment.path);
   }
 

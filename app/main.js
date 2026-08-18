@@ -520,6 +520,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     file: r.file || null,
     isBackup: r.isBackup || false,
     durationMs: r.durationMs || null,
+    reviewDurationMs: r.reviewDurationMs || null,
     tokensUsed: r.tokensUsed || null,
     tokenBreakdown: r.tokenBreakdown || null,
     review: r.review || null,
@@ -1176,6 +1177,7 @@ ipcMain.handle('task:setAutoReview', (e, taskId, enabled) => {
   const control = running.get(taskId);
   if (!control) return { ok: false, error: '任务已结束' };
   control.autoReview = enabled !== false;
+  store.updateMessage(control.convId, control.msgId, { autoReview: control.autoReview });
   return { ok: true, autoReview: control.autoReview };
 });
 
@@ -1207,7 +1209,8 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
     message: target.decision?.taskDescription || originalMessage,
     autoReview: false,
   });
-  const reviewingDetail = { projectId, manual: true };
+  const reviewStartedAt = Date.now();
+  const reviewingDetail = { projectId, manual: true, startedAt: reviewStartedAt };
   store.appendStage(convId, msgId, 'reviewing', reviewingDetail);
   send('task:stage', { id: taskId, convId, msgId, stage: 'reviewing', detail: reviewingDetail });
 
@@ -1224,11 +1227,14 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       model: conv.model || null,
       engine,
     });
-    store.updateMessage(convId, msgId, { review });
-    store.appendStage(convId, msgId, 'reviewed', review);
-    send('task:stage', { id: taskId, convId, msgId, stage: 'reviewed', detail: review });
-    send('task:done', { id: taskId, convId, msgId, status: target.status, review });
-    return { ok: true, review };
+    const reviewDurationMs = Date.now() - reviewStartedAt;
+    const reviewed = { ...review, durationMs: reviewDurationMs };
+    const durationMs = (target.durationMs || 0) + reviewDurationMs;
+    store.updateMessage(convId, msgId, { review: reviewed, reviewDurationMs, durationMs });
+    store.appendStage(convId, msgId, 'reviewed', reviewed);
+    send('task:stage', { id: taskId, convId, msgId, stage: 'reviewed', detail: reviewed });
+    send('task:done', { id: taskId, convId, msgId, status: target.status, review: reviewed, durationMs, reviewDurationMs });
+    return { ok: true, review: reviewed };
   } catch (error) {
     const reason = error?.message || '轻量验收失败';
     send('task:done', { id: taskId, convId, msgId, status: target.status, reason });

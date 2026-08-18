@@ -30,8 +30,13 @@ export const useStore = create((set, get) => ({
   liveProgress: {},          // taskId -> { convId, msgId, source, message, events:[], startedAt }
   queueByConv: {},           // convId -> [{ message, attachments:[{name,path}] }]（排队中的消息）
   pendingByConv: {},         // convId -> true（已 sendMessage 但 task:start 未到，防并发竞态）
-  pendingAttachments: [],
-  setPendingAttachments: (list) => set({ pendingAttachments: list }),
+  pendingAttachmentsByConv: {},
+  setPendingAttachments: (convId, list) => set((state) => ({
+    pendingAttachmentsByConv: {
+      ...state.pendingAttachmentsByConv,
+      [convId || '']: list,
+    },
+  })),
   // 空会话(点"写新消息"还没发消息，currentConvId=null)时选的引擎/模型：先暂存，发消息建会话后应用。
   // null=未选，沿用全局默认；'' 是引擎/模型的合法值(claude 的"CLI默认")故用 undefined 表示"未暂存"。
   pendingEngine: undefined,

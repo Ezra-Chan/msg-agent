@@ -135,6 +135,18 @@ function reduceEvents(events) {
       if (items.length) todos = { items, done: items.filter((i) => i.status === 'completed').length };
       continue;
     }
+    if (stage === 'reviewing') {
+      markPrevDone('reviewing');
+      const elapsed = detail.startedAt ? fmtDuration(Math.max(0, Date.now() - detail.startedAt)) : '';
+      upsert('reviewing', '验收中', elapsed ? `已耗时 ${elapsed}` : '', 'active');
+      continue;
+    }
+    if (stage === 'reviewed') {
+      markPrevDone('reviewed');
+      const duration = detail.durationMs ? fmtDuration(detail.durationMs) : '';
+      upsert('reviewed', '验收完成', duration ? `轻量验收 ${duration}` : '', 'done');
+      continue;
+    }
     if (stage === 'preparing') { markPrevDone('preparing'); upsert('preparing', STAGE_LABEL.preparing, detail.step || '', 'active'); continue; }
     if (stage === 'error') {
       const reason = String(detail.reason || '').trim();
@@ -595,8 +607,11 @@ function TaskCard({ live, msg, taskId }) {
   const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
   const [conversationExpanded, setConversationExpanded] = useState(Boolean(live));
   const [resultExpanded, setResultExpanded] = useState(true);
-  const [autoReview, setAutoReview] = useState(Boolean(live?.autoReview ?? msg?.autoReview ?? false));
+  const [autoReview, setAutoReview] = useState(Boolean(msg?.autoReview ?? live?.autoReview ?? false));
   const [reviewRunning, setReviewRunning] = useState(false);
+  useEffect(() => {
+    setAutoReview(Boolean(msg?.autoReview ?? live?.autoReview ?? false));
+  }, [live?.autoReview, msg?.autoReview, msg?.id]);
   const [nowTick, setNowTick] = useState(Date.now());
   const done = Boolean(msg && msg.status && msg.status !== 'running');
   const source = live
