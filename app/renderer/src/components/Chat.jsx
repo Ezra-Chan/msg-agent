@@ -10,6 +10,8 @@ import { ENGINE_MODELS, ENGINE_LABEL, modelLabel, modelForEngine, normalizeEngin
 
 const DEFAULT_ENGINE_OPTION = '__default_engine__';
 const DEFAULT_MODEL_OPTION = '__default_model__';
+const EMPTY_QUEUE = Object.freeze([]);
+const EMPTY_ATTACHMENTS = Object.freeze([]);
 
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const PERMISSION_OPTIONS = [
@@ -81,13 +83,13 @@ export default function Chat() {
   const branchConv = useStore((s) => s.branchConv);
   const liveProgress = useStore((s) => s.liveProgress);
   const runningByConv = useStore((s) => s.runningByConv);
-  const queue = useStore((s) => s.queueByConv[currentConvId]) || [];
+  const queue = useStore((s) => s.queueByConv[currentConvId] || EMPTY_QUEUE);
   const dequeue = useStore((s) => s.dequeue);
   const inputValue = useStore((s) => s.draftByConv[s.currentConvId || ''] || '');
   const setInputValue = useStore((s) => s.setInputValue);
   const focusRequest = useStore((s) => s.focusRequest);
   const sendTick = useStore((s) => s.sendTick);
-  const pendingAttachments = useStore((s) => s.pendingAttachmentsByConv[currentConvId || ''] || []);
+  const pendingAttachments = useStore((s) => s.pendingAttachmentsByConv[currentConvId || ''] || EMPTY_ATTACHMENTS);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
   // 空会话(currentConvId=null)时切的引擎/模型暂存在这，发消息建会话后应用
   const pendingEngine = useStore((s) => s.pendingEngine);
