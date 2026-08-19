@@ -684,6 +684,11 @@ function TaskCard({ live, msg, taskId }) {
       : (STATUS_LABEL[msg && msg.status] || '任务处理结果');
   const cockpitSubtitle = activeStage && activeStage.sub;
   const hasExecutionPanel = Boolean(todos || orch);
+  const todoItems = todos?.items?.length
+    ? todos.items
+    : (orch?.plan || []);
+  const todoDone = todoItems.filter((item) => item.isCompleted || item.status === 'done' || item.status === 'completed').length;
+  const todoTotal = todoItems.length;
   const liveConversation = enhanceConversationMarkdown(stripMarkers(live?.liveText || msg?.liveText || ''));
   const showConversation = Boolean(live) && !done;
   const conversationParagraphCount = liveConversation.split(/\n\s*\n/).filter((part) => part.trim()).length;

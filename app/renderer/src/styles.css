@@ -2025,7 +2025,7 @@ textarea {
 }
 
 .orchestration-panel {
-  margin: 12px 0;
+  margin: 12px 0 0;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--ant-color-primary) 22%, var(--ant-color-border-secondary));
   border-radius: 14px;
