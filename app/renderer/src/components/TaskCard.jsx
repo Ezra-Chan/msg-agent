@@ -115,7 +115,10 @@ function reduceEvents(events) {
       continue;
     }
     if (stage === 'activity') {
-      markPrevDone('activity');
+      if (!stageIndex.subagent_start) {
+        markPrevDone('subagent_start');
+        upsert('subagent_start', STAGE_LABEL.subagent_start, '', 'active');
+      }
       const label = detail.label || '';
       if (detail.kind !== 'file_change' && activity.length && activity[activity.length - 1].label === label) continue;
       activity.push({
