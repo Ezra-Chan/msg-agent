@@ -788,7 +788,7 @@ function TaskCard({ live, msg, taskId }) {
       {visibleStages.length ? (
         <div className="task-cockpit__stages" aria-label="任务阶段">
           {visibleStages.map((stage, index) => (
-            <div className={`task-stage task-stage--${stage.state}`} key={`${stage.key}-${index}`}>
+            <div className={`task-stage task-stage--${stage.state}${index === visibleStages.length - 1 ? ' task-stage--last' : ''}`} key={`${stage.key}-${index}`}>
               <div className="task-stage__rail">
                 <span className="task-stage__dot">{stageIcon(stage.state)}</span>
                 {index < visibleStages.length - 1 ? <span className="task-stage__line" /> : null}

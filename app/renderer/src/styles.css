@@ -1845,6 +1845,15 @@ textarea {
   flex: 1 1 0;
 }
 
+/* 末阶段(完成)收缩为内容宽度并贴右，前序阶段平分整行、连接线拉满，消除完成节点右侧留白 */
+.task-cockpit__stages .task-stage--last {
+  flex: 0 0 auto;
+}
+
+.task-stage--last .task-stage__content {
+  padding-right: 0;
+}
+
 .task-cockpit__conversation {
   margin-bottom: 18px;
 }
