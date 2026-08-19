@@ -1137,7 +1137,7 @@ ipcMain.handle('projects:update', (e, id, patch) => {
   if (previousProject && updatedProject) {
     store.replaceProjectWorkdir(id, previousProject.path, updatedProject.path);
   }
-  return result;
+  return { ...result, ...(result.ok ? projectsStore.listProjects() : {}) };
 });
 ipcMain.handle('projects:add', (e, project) => {
   try { return projectsStore.addProject(project || {}); }
