@@ -6,6 +6,7 @@ import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
 import { ENGINE_MODELS, ENGINE_LABEL, modelForEngine } from '../constants/engines.js';
+import { THEME_OPTIONS } from '../constants/theme.js';
 import { DEFAULT_SHORTCUTS, shortcutFromEvent, shortcutLabel } from '../utils/shortcuts.js';
 
 const { Text } = Typography;
@@ -174,8 +175,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     <Flex vertical gap={22} style={{ paddingTop: 4 }}>
       <Section title="外观" hidden={activeSection !== 'appearance'}>
         <Field label="主题">
-          <Segmented block value={themeMode} onChange={onThemeChange}
-            options={[{ label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'auto' }]} />
+          <Segmented block value={themeMode} onChange={onThemeChange} options={THEME_OPTIONS} />
         </Field>
         {isMac ? (
           <Field label="灵动岛" info="在屏幕刘海区域展示任务运行状态、完成结果和待确认提醒">

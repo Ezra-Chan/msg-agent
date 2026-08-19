@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ConfigProvider, Layout, App as AntApp, Modal } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { resolveTheme } from './theme.js';
+import { DEFAULT_THEME_MODE, THEME_MODE, normalizeThemeMode } from './constants/theme.js';
 import { useStore } from './store.js';
 import { useResizable } from './utils/useResizable.js';
 import { useTaskEvents } from './utils/useTaskEvents.js';
@@ -32,7 +33,8 @@ function ResizeHandle({ side, dragging, ...rest }) {
 // 应用外壳：全 antd Layout —— Header(顶栏) + Sider(会话列表) + Content(对话)。
 export default function App() {
   const setCfg = useStore((s) => s.setCfg);
-  const [themeMode, setThemeMode] = useState('light');
+  const [themeMode, setThemeMode] = useState(DEFAULT_THEME_MODE);
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useTaskEvents();
@@ -101,22 +103,29 @@ export default function App() {
       if (!window.agent) return;
       const c = await window.agent.getConfig();
       setCfg(c);
-      setThemeMode((c && c.theme) || 'light');
+      setThemeMode(normalizeThemeMode(c && c.theme));
       // 预加载 ~/.codex/config.toml 的 model 当前值，避免首次打开设置/会话下拉空白
       useStore.getState().refreshCodexCurrentModel();
     })();
   }, [setCfg]);
 
   useEffect(() => {
-    if (themeMode !== 'auto') return;
+    if (themeMode !== THEME_MODE.AUTO) return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => setThemeMode('auto-' + Date.now());
+    const onChange = (event) => setSystemDark(event.matches);
+    setSystemDark(mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, [themeMode]);
 
-  const realMode = themeMode.startsWith('auto') ? 'auto' : themeMode;
-  const isDarkTheme = realMode === 'dark' || (realMode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const isDarkTheme = themeMode === THEME_MODE.DARK || (themeMode === THEME_MODE.AUTO && systemDark);
+
+  async function handleThemeChange(mode) {
+    const nextMode = normalizeThemeMode(mode);
+    setThemeMode(nextMode);
+    const nextCfg = await window.agent.setConfig({ theme: nextMode });
+    if (nextCfg) setCfg(nextCfg);
+  }
 
   useEffect(() => {
     document.documentElement.style.colorScheme = isDarkTheme ? 'dark' : 'light';
@@ -125,7 +134,7 @@ export default function App() {
   const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 260, min: 255, max: 480, dir: 1 });
 
   return (
-    <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(realMode), cssVar: true, hashed: false }}>
+    <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT), cssVar: true, hashed: false }}>
       <AntApp>
         <style>{`
           @keyframes msgPulse{0%,100%{opacity:1}50%{opacity:.3}}
@@ -156,7 +165,7 @@ export default function App() {
           rootClassName="settings-modal-root"
           className="settings-modal"
         >
-          <Settings themeMode={realMode} onThemeChange={setThemeMode} onClose={() => setSettingsOpen(false)} />
+          <Settings themeMode={themeMode} onThemeChange={handleThemeChange} onClose={() => setSettingsOpen(false)} />
         </Modal>
       </AntApp>
     </ConfigProvider>

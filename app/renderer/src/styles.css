@@ -1523,7 +1523,7 @@ textarea {
   max-height: 220px;
   padding: 10px 12px;
   overflow-y: auto;
-  color: var(--ant-color-text-secondary);
+  color: var(--ant-color-text);
   font-size: 11px;
   line-height: 1.6;
   scrollbar-width: thin;
