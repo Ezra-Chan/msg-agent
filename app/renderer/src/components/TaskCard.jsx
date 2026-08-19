@@ -115,7 +115,7 @@ function reduceEvents(events) {
       continue;
     }
     if (stage === 'activity') {
-      if (!stageIndex.subagent_start) {
+      if (stageIndex.subagent_start == null && stageIndex.reviewing == null) {
         markPrevDone('subagent_start');
         upsert('subagent_start', STAGE_LABEL.subagent_start, '', 'active');
       }
@@ -141,9 +141,9 @@ function reduceEvents(events) {
       continue;
     }
     if (stage === 'reviewed') {
-      markPrevDone('reviewed');
+      markPrevDone('reviewing');
       const duration = detail.durationMs ? fmtDuration(detail.durationMs) : '';
-      upsert('reviewed', '验收完成', duration ? `轻量验收 ${duration}` : '', 'done');
+      upsert('reviewing', '验收完成', duration ? `轻量验收 ${duration}` : '', 'done');
       continue;
     }
     if (stage === 'preparing') { markPrevDone('preparing'); upsert('preparing', STAGE_LABEL.preparing, detail.step || '', 'active'); continue; }
@@ -265,7 +265,7 @@ function RouteConfirmation({ decision }) {
 function ResultBody({ msg, setInputValue, onFixReview }) {
   const d = msg.decision || {};
   const status = msg.status;
-  const result = msg.result || (status === 'aborted' ? msg.liveText : '');
+  const result = msg.result || '';
   const badges = [];
   if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
   if (d.projectId && !d.scaffold && status !== 'low_confidence') badges.push(<RerouteButton key="rr" message={d.taskDescription || ''} current={d.projectId} />);
@@ -627,7 +627,7 @@ function TaskCard({ live, msg, taskId }) {
   const activityRef = useRef(null);
   const conversationRef = useRef(null);
   const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
-  const [conversationExpanded, setConversationExpanded] = useState(Boolean(live));
+  const [conversationExpanded, setConversationExpanded] = useState(Boolean(live || msg?.status === 'aborted'));
   const [resultExpanded, setResultExpanded] = useState(true);
   const [autoReview, setAutoReview] = useState(Boolean(msg?.autoReview ?? live?.autoReview ?? false));
   const [reviewRunning, setReviewRunning] = useState(false);
@@ -690,7 +690,10 @@ function TaskCard({ live, msg, taskId }) {
   const todoDone = todoItems.filter((item) => item.isCompleted || item.status === 'done' || item.status === 'completed').length;
   const todoTotal = todoItems.length;
   const liveConversation = enhanceConversationMarkdown(stripMarkers(live?.liveText || msg?.liveText || ''));
-  const showConversation = Boolean(live) && !done;
+  const hasConversationProcess = Boolean(liveConversation)
+    || source.some(({ stage }) => stage === 'activity');
+  const showConversation = (Boolean(live) && !done)
+    || (msg?.status === 'aborted' && hasConversationProcess);
   const conversationParagraphCount = liveConversation.split(/\n\s*\n/).filter((part) => part.trim()).length;
   const conversationActivityCount = source.filter(({ stage }) => stage === 'activity').length;
   const reviewLocked = visibleStages.some((stage) => stage.key === 'reviewing' || stage.key === 'reviewed');
