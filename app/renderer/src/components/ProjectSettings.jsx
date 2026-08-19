@@ -49,7 +49,6 @@ function ProjectEditor({ p, onSaved }) {
 
   return (
     <div>
-      <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)', wordBreak: 'break-all' }}>{p.path}</div>
       <L>项目目录</L>
       <Space.Compact block>
         <Input value={projectPath} onChange={(e) => setProjectPath(e.target.value)} allowClear placeholder="选择或输入项目目录" />
