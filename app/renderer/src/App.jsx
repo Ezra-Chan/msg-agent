@@ -129,9 +129,7 @@ export default function App() {
       <AntApp>
         <style>{`
           @keyframes msgPulse{0%,100%{opacity:1}50%{opacity:.3}}
-          @keyframes msgRowGlow{0%,100%{background:transparent}50%{background:var(--ant-color-primary-bg)}}
-          .conv-row-running{animation:msgRowGlow 1.6s ease-in-out infinite}
-          .conv-row-running::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--ant-color-primary);animation:msgPulse 1.6s ease-in-out infinite}
+          .conv-row-running::before{content:'';position:absolute;left:-1px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,var(--ant-color-primary),color-mix(in srgb,var(--ant-color-primary) 58%,white));box-shadow:0 0 10px color-mix(in srgb,var(--ant-color-primary) 36%,transparent);opacity:.82;pointer-events:none;animation:msgPulse 1.8s ease-in-out infinite}
         `}</style>
         <Layout className="app-shell" style={{ height: '100vh' }}>
           <AntHeader className="app-header" style={{ display: 'flex', alignItems: 'center', padding: '0 18px', height: 58, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
