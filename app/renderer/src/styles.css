@@ -576,7 +576,7 @@ textarea {
 }
 
 .composer-context-bar {
-  width: min(880px, 100%);
+  width: 100%;
   margin: 0 auto 8px !important;
   padding: 5px 8px !important;
   border-color: color-mix(in srgb, var(--ant-color-border) 78%, transparent) !important;

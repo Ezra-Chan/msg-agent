@@ -462,7 +462,7 @@ export default function Chat() {
         </div>
       ) : null}
       {!isEmpty ? <WorkspacePanel convId={currentConvId} /> : null}
-      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
+      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 16px' }}>
         {conv?.selfDev ? (
           <Banner
             html="🛠 开发 <b>msg-agent</b> 自身：直接说需求即可改这个 app 的功能（默认可写）。改完到「设置 → 版本与更新」检查更新并一键更新生效。"
