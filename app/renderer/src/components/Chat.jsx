@@ -607,7 +607,7 @@ export default function Chat() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onPaste={handlePaste}
-              autoSize={{ minRows: 2, maxRows: 12 }}
+              autoSize={{ minRows: 2, maxRows: 6 }}
             placeholder={composerPlaceholder}
             style={{ minWidth: 0 }}
             onCompositionStart={() => { composingRef.current = true; }}
