@@ -525,7 +525,6 @@ textarea {
 }
 
 .composer-wrap {
-  padding: 10px clamp(14px, 3vw, 36px) 18px !important;
   border-top: 0 !important;
   background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ant-color-bg-layout) 82%, var(--ant-color-bg-container)) 28%);
 }
