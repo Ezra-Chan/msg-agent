@@ -84,6 +84,7 @@ function ShortcutInput({ value, onChange }) {
 function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const cfg = useStore((s) => s.cfg) || {};
   const setCfg = useStore((s) => s.setCfg);
+  const isMac = navigator.platform.toLowerCase().includes('mac');
   const codexCurrentModel = useStore((s) => s.codexCurrentModel);
   const refreshCodexCurrentModel = useStore((s) => s.refreshCodexCurrentModel);
   const { message } = App.useApp();
@@ -176,12 +177,14 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
           <Segmented block value={themeMode} onChange={onThemeChange}
             options={[{ label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'auto' }]} />
         </Field>
-        <Field label="灵动岛" info="在屏幕刘海区域展示任务运行状态、完成结果和待确认提醒">
-          <Flex justify="space-between" align="center">
-            <span style={{ fontSize: 13 }}>显示灵动岛</span>
-            <Switch checked={cfg.showNotch !== false} onChange={(value) => patchCfg({ showNotch: value })} />
-          </Flex>
-        </Field>
+        {isMac ? (
+          <Field label="灵动岛" info="在屏幕刘海区域展示任务运行状态、完成结果和待确认提醒">
+            <Flex justify="space-between" align="center">
+              <span style={{ fontSize: 13 }}>显示灵动岛</span>
+              <Switch checked={cfg.showNotch !== false} onChange={(value) => patchCfg({ showNotch: value })} />
+            </Flex>
+          </Field>
+        ) : null}
       </Section>
 
       <Section title="快捷键" info="点击输入框后直接按下新的组合键；Delete 或 Backspace 可清空" hidden={activeSection !== 'shortcuts'}>
@@ -197,9 +200,11 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         <Field label="切换执行中的任务会话">
           <ShortcutInput value={shortcuts.switchRunningConversation} onChange={(value) => patchShortcut('switchRunningConversation', value)} />
         </Field>
-        <Field label="开启/关闭灵动岛">
-          <ShortcutInput value={shortcuts.toggleNotch} onChange={(value) => patchShortcut('toggleNotch', value)} />
-        </Field>
+        {isMac ? (
+          <Field label="开启/关闭灵动岛">
+            <ShortcutInput value={shortcuts.toggleNotch} onChange={(value) => patchShortcut('toggleNotch', value)} />
+          </Field>
+        ) : null}
       </Section>
 
       <Section title="执行" hidden={activeSection !== 'execution'}>
