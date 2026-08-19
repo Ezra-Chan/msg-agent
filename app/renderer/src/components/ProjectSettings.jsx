@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Input, Collapse, Select, Button, Tag, Typography, App, Flex, Modal, Space } from 'antd';
-import { StarOutlined, StarFilled, PlusOutlined, FolderOpenOutlined } from '@ant-design/icons';
+import { StarOutlined, StarFilled, PlusOutlined, FolderOpenOutlined, DeleteOutlined } from '@ant-design/icons';
 
 const { Text } = Typography;
 const RUN_OPTS = [
@@ -152,6 +152,7 @@ function NewProjectModal({ open, existingIds, onClose, onCreated }) {
 
 // 项目管理：搜索 + 列表 + 星标常用 + 展开编辑
 export default function ProjectSettings() {
+  const { modal, message } = App.useApp();
   const [projects, setProjects] = useState([]);
   const [kw, setKw] = useState('');
   const [newOpen, setNewOpen] = useState(false);
@@ -169,6 +170,26 @@ export default function ProjectSettings() {
     setProjects((arr) => arr.map((x) => x.id === p.id ? { ...x, frequent: !x.frequent } : x));
   }
 
+  async function deleteProject(p, e) {
+    e.stopPropagation();
+    modal.confirm({
+      title: '删除项目接入',
+      content: `仅从 msg-agent 移除「${p.name || p.id}」，不会删除项目目录和代码。`,
+      okText: '删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        const res = await window.agent.deleteProject(p.id);
+        if (res && res.ok) {
+          setProjects(res.projects || []);
+          message.success('已删除项目接入');
+        } else {
+          message.error((res && res.error) || '删除失败');
+        }
+      },
+    });
+  }
+
   const filtered = projects.filter((p) => {
     const k = kw.trim().toLowerCase();
     if (!k) return true;
@@ -184,6 +205,14 @@ export default function ProjectSettings() {
         </span>
         <span style={{ fontWeight: 500, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
         {p.runAccess ? <Tag style={{ marginInlineEnd: 0 }}>{RUN_OPTS.find((o) => o.value === p.runAccess)?.label || p.runAccess}</Tag> : null}
+        <Button
+          type="text"
+          size="small"
+          danger
+          icon={<DeleteOutlined />}
+          onClick={(e) => deleteProject(p, e)}
+          aria-label={`删除${p.name || p.id}`}
+        />
       </Flex>
     ),
     children: <ProjectEditor p={p} onSaved={(list) => setProjects(list)} />,

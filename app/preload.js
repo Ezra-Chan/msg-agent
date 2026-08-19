@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('agent', {
   listProjects: () => ipcRenderer.invoke('projects:list'),
   updateProject: (id, patch) => ipcRenderer.invoke('projects:update', id, patch),
   addProject: (project) => ipcRenderer.invoke('projects:add', project),
+  deleteProject: (id) => ipcRenderer.invoke('projects:delete', id),
   pickProjectDir: () => ipcRenderer.invoke('dialog:pickDir'),
   // 自检更新
   checkUpdate: () => ipcRenderer.invoke('update:check'),

@@ -29,14 +29,17 @@ if (app.isPackaged) {
       const cur = JSON.parse(fs.readFileSync(dst, 'utf8'));
       const curProjects = Array.isArray(cur) ? cur : (cur.projects || []);
       const srcProjects = Array.isArray(srcRaw) ? srcRaw : (srcRaw.projects || []);
+      const removedProjectIds = new Set(Array.isArray(cur.removedProjectIds) ? cur.removedProjectIds : []);
       const haveIds = new Set(curProjects.map((p) => p.id));
       let added = 0;
       for (const sp of srcProjects) {
+        if (removedProjectIds.has(sp.id)) continue;
         if (!haveIds.has(sp.id)) { curProjects.push(sp); added++; }
       }
       // 顶层元数据以包内为准(用户一般不编辑这些)，项目列表用合并后的
       const merged = (Array.isArray(srcRaw) ? {} : { ...srcRaw });
       merged.projects = curProjects;
+      merged.removedProjectIds = Array.from(removedProjectIds);
       if (added > 0 || !Array.isArray(cur)) {
         fs.writeFileSync(dst, JSON.stringify(merged, null, 2), 'utf8');
       }
@@ -1141,6 +1144,10 @@ ipcMain.handle('projects:update', (e, id, patch) => {
 });
 ipcMain.handle('projects:add', (e, project) => {
   try { return projectsStore.addProject(project || {}); }
+  catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('projects:delete', (e, id) => {
+  try { return projectsStore.deleteProject(id); }
   catch (err) { return { ok: false, error: err.message }; }
 });
 // 目录选择器：新建项目时选项目根目录，返回绝对路径

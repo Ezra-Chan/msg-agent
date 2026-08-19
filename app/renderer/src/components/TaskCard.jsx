@@ -70,9 +70,6 @@ function enhanceConversationMarkdown(text) {
       /(^|[\s（(，,：:])((?:[A-Za-z]:[\\/]|\/)?(?:[\w.@()+-]+[\\/])+[\w.@()+-]+(?:\.[A-Za-z0-9_-]+)?(?::\d+(?::\d+)?)?)(?=$|[\s）)，,。；;：:])/g,
       (match, prefix, filePath) => `${prefix}\`${filePath}\``,
     );
-    if (!/^\s*(?:[-*+]|\d+\.|>|#|`)/.test(formatted)) {
-      formatted = formatted.replace(/^([^。！？\n]{4,32}[。！？])/, '**$1**');
-    }
     return formatted;
   }).join('\n');
 }
