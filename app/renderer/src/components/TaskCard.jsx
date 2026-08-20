@@ -265,7 +265,7 @@ function RouteConfirmation({ decision }) {
 function ResultBody({ msg, setInputValue, onFixReview }) {
   const d = msg.decision || {};
   const status = msg.status;
-  const result = msg.result || '';
+  const result = msg.result || msg.liveText || '';
   const badges = [];
   if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
   if (d.projectId && !d.scaffold && status !== 'low_confidence') badges.push(<RerouteButton key="rr" message={d.taskDescription || ''} current={d.projectId} />);
