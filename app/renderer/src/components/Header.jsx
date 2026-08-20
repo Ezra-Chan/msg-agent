@@ -13,7 +13,9 @@ export default function Header({ onToggleSettings, settingsOpen }) {
   const [selfDevEnabled, setSelfDevEnabled] = useState(false);
 
   useEffect(() => {
-    window.agent.getCapabilities().then((value) => setSelfDevEnabled(!!value?.selfDev)).catch(() => {});
+    window.agent.getCapabilities()
+      .then((value) => setSelfDevEnabled(value?.edition === 'owner' && value?.selfDev === true))
+      .catch(() => {});
   }, []);
 
   const selfDevActive = selfDevEnabled && !!currentConv?.selfDev;
