@@ -1969,12 +1969,6 @@ textarea {
   padding-bottom: 0;
 }
 
-@media (prefers-color-scheme: dark) {
-  .task-cockpit__conversation-body {
-    color: rgb(255 255 255 / 88%);
-  }
-}
-
 .conversation-group__name {
   max-width: 42%;
   flex: 0 1 auto;
