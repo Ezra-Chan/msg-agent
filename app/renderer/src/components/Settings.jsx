@@ -377,6 +377,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
 
 // 右侧设置面板：通用设置 + 项目管理两个 tab
 export default function Settings({ themeMode, onThemeChange, onClose }) {
+  const isMac = navigator.platform.toLowerCase().includes('mac');
   const [activeSection, setActiveSection] = useState('general');
   const [activeGeneralSection, setActiveGeneralSection] = useState('appearance');
   const sections = [
