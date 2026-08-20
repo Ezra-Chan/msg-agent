@@ -117,7 +117,7 @@ export default function WorkspacePanel({ convId }) {
     event?.stopPropagation?.();
     const opener = openers.find((item) => item.id === openerId);
     const r = await window.agent.openWorkspace(convId, openerId);
-    if (r && r.ok) message.success(`已用${opener?.label || '应用'}打开`);
+    if (r && r.ok) message.success(openerId === 'folder' ? '已打开工作目录' : `已用${opener?.label || '应用'}打开`);
     else message.error((r && r.error) || '打开失败');
   }
 
@@ -235,7 +235,7 @@ export default function WorkspacePanel({ convId }) {
             menu={{
               items: openers.map((opener) => ({
                 key: opener.id,
-                label: opener.available ? `用${opener.label}打开` : `${opener.label}（未安装）`,
+                label: opener.available ? (opener.actionLabel || `用${opener.label}打开`) : `${opener.label}（未安装）`,
                 disabled: !opener.available,
               })),
               onClick: ({ key, domEvent }) => openWorkspace(key, domEvent),

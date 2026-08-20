@@ -861,6 +861,12 @@ ipcMain.handle('workspace:fileDiff', async (e, id, file) => {
   } catch (err) { return `(读取 diff 失败: ${err.message})`; }
 });
 const WORKSPACE_OPENERS = Object.freeze([
+  {
+    id: 'folder',
+    label: process.platform === 'darwin' ? 'Finder' : '文件夹',
+    actionLabel: process.platform === 'darwin' ? '在 Finder 中打开' : '打开所在文件夹',
+    system: true,
+  },
   { id: 'vscode', label: 'VSCode', appName: 'Visual Studio Code', command: 'code' },
   { id: 'sourcetree', label: 'SourceTree', appName: 'Sourcetree' },
   { id: 'terminal', label: '终端', appName: 'Terminal' },
@@ -876,14 +882,14 @@ function execFileOk(command, args) {
 
 async function workspaceOpeners() {
   return Promise.all(WORKSPACE_OPENERS.map(async (opener) => {
-    let available = false;
-    if (process.platform === 'darwin') {
+    let available = !!opener.system;
+    if (!opener.system && process.platform === 'darwin') {
       available = await execFileOk('/usr/bin/open', ['-Ra', opener.appName]);
       if (!available && opener.command) available = await execFileOk(opener.command, ['--version']);
-    } else if (opener.command) {
+    } else if (!opener.system && opener.command) {
       available = await execFileOk(opener.command, ['--version']);
     }
-    return { id: opener.id, label: opener.label, available };
+    return { id: opener.id, label: opener.label, actionLabel: opener.actionLabel, available };
   }));
 }
 
@@ -894,7 +900,9 @@ async function openWorkspace(id, openerId) {
   if (!opener) return { ok: false, error: '不支持的打开方式' };
   const available = (await workspaceOpeners()).find((item) => item.id === openerId)?.available;
   if (!available) return { ok: false, error: `未检测到${opener.label}` };
-  const ok = process.platform === 'darwin'
+  const ok = opener.system
+    ? !(await shell.openPath(cwd))
+    : process.platform === 'darwin'
     ? await execFileOk('/usr/bin/open', ['-a', opener.appName, cwd])
     : await execFileOk(opener.command, [cwd]);
   return ok ? { ok: true, opener: opener.id } : { ok: false, error: `无法用${opener.label}打开` };
