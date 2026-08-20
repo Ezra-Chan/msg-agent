@@ -699,7 +699,7 @@ function TaskCard({ live, msg, taskId }) {
   const reviewLocked = visibleStages.some((stage) => stage.key === 'reviewing' || stage.key === 'reviewed');
   const canRunReview = done
     && msg?.status === 'executed'
-    && msg?.autoReview === false
+    && msg?.autoReview !== true
     && msg?.decision?.taskType === 'code'
     && !msg?.review;
 

@@ -95,11 +95,13 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const [checking, setChecking] = useState(false);
   const [updResult, setUpdResult] = useState('');
   const [updating, setUpdating] = useState('');
+  const [capabilities, setCapabilities] = useState(null);
   const [whisper, setWhisper] = useState(null);      // whisper 安装状态
   const [wInstalling, setWInstalling] = useState(''); // 安装进度文案
 
   useEffect(() => {
     (async () => { if (window.agent) { const e = await window.agent.envInfo(); setVer(e?.version || '—'); } })();
+    window.agent?.getCapabilities?.().then(setCapabilities).catch(() => {});
     if (!window.agent) return;
     window.agent.onUpdateProgress(({ step }) => setUpdating(step || ''));
     window.agent.onWhisperProgress(({ step }) => setWInstalling(step || ''));
@@ -362,14 +364,16 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         </Flex>
       </Field>
 
-      <Field label="版本与更新" info={`当前版本 ${ver}`}>
-        <Flex gap={8} wrap>
-          <Button size="small" loading={checking} onClick={checkUpdate}>检查更新</Button>
-          {upd && upd.hasUpdate ? <Button size="small" type="primary" loading={!!updating} onClick={doUpdate}>⬆️ 立即更新</Button> : null}
-        </Flex>
-        {updating ? <Tag color="processing" style={{ marginTop: 6 }}>⏳ {updating}</Tag> : null}
-        {updResult ? <div style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', marginTop: 6 }}>{updResult}</div> : null}
-      </Field>
+      {capabilities?.edition === 'owner' ? (
+        <Field label="版本与更新" info={`当前版本 ${ver}`}>
+          <Flex gap={8} wrap>
+            <Button size="small" loading={checking} onClick={checkUpdate}>检查更新</Button>
+            {upd && upd.hasUpdate ? <Button size="small" type="primary" loading={!!updating} onClick={doUpdate}>⬆️ 立即更新</Button> : null}
+          </Flex>
+          {updating ? <Tag color="processing" style={{ marginTop: 6 }}>⏳ {updating}</Tag> : null}
+          {updResult ? <div style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', marginTop: 6 }}>{updResult}</div> : null}
+        </Field>
+      ) : null}
       </Section>
     </Flex>
   );
