@@ -76,6 +76,10 @@ const whisper = require('../lib/whisper');
 const runtimeSetup = require('../lib/runtime-setup');
 const { createNotchController } = require('./notch-window');
 
+const TASK_STAGE = Object.freeze({
+  ROUTED: 'routed',
+});
+
 // 一次性迁移：把旧 projects.json 里的 project.dev(单需求↔分支手填) 转成项目「需求」类记忆，
 // 之后需求↔分支改由对话自动沉淀。幂等，跑多次无副作用。
 try {
@@ -461,6 +465,9 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       if (detail && detail.projectId) {
         activeProjectId = detail.projectId;
         control.activeProjectId = detail.projectId;
+      }
+      if (stage === TASK_STAGE.ROUTED && detail && detail.projectId) {
+        store.updateMessage(convId, agentMsg.id, { projectId: detail.projectId });
       }
       if (detail && detail.workdir) {
         activeWorkdir = detail.workdir;

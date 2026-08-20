@@ -6,6 +6,9 @@ import { speakTask } from './voice.js';
 // 用模块级 flag 保证整个应用生命周期只订阅一次(StrictMode 双挂载也安全)。
 let subscribed = false;
 const finishedTaskIds = new Set();
+const TASK_STAGE = Object.freeze({
+  ROUTED: 'routed',
+});
 
 // 订阅主进程推来的任务事件，驱动实时进度 + 收件箱刷新 + 上下文占用。
 export function useTaskEvents() {
@@ -27,6 +30,7 @@ export function useTaskEvents() {
     window.agent.onTaskStage(({ id, stage, detail }) => {
       s().pushLiveEvent(id, stage, detail);
       s().setTaskStage(id, stage);
+      if (stage === TASK_STAGE.ROUTED) s().refreshConvs();
     });
 
     window.agent.onTaskDone((d) => {
