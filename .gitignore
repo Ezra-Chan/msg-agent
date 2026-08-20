@@ -4,6 +4,7 @@ outputs/
 .watch.lock
 .mail-offline-opened
 config.json
+projects.json
 dist-app/
 app/renderer/dist/
 memory/

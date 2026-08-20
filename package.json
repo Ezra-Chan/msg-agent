@@ -9,14 +9,19 @@
     "build:native-helpers": "npm run build:notch-helper && npm run build:embedding-helper",
     "prestart": "npm run build:native-helpers",
     "start": "electron .",
+    "start:owner": "MSG_AGENT_SELF_DEV=1 electron .",
     "dev:vite": "vite",
     "prestart:react": "npm run build:native-helpers",
     "start:react": "MSG_AGENT_DEV=1 electron .",
     "build:renderer": "vite build",
     "agent": "node agent.js",
     "watch": "node watch.js",
-    "dist": "npm run build:renderer && npm run build:notch-helper -- --arch=arm64 && npm run build:embedding-helper -- --arch=arm64 && node scripts/gen-build-info.js && electron-builder --mac --arm64",
-    "repack": "npm run dist && rm -rf /Applications/msg-agent.app && cp -R dist-app/mac-arm64/msg-agent.app /Applications/ && xattr -dr com.apple.quarantine /Applications/msg-agent.app && echo '✅ 已重新打包并重装到 /Applications/msg-agent.app'"
+    "dist": "npm run dist:mac",
+    "dist:mac": "node scripts/build-distribution.js --mac",
+    "dist:mac:x64": "node scripts/build-distribution.js --mac --arch=x64",
+    "dist:win": "node scripts/build-distribution.js --win --arch=x64",
+    "dist:owner": "node scripts/build-distribution.js --owner --mac",
+    "repack": "npm run dist:owner && rm -rf /Applications/msg-agent.app && cp -R dist-app/mac-arm64/msg-agent.app /Applications/ && xattr -dr com.apple.quarantine /Applications/msg-agent.app && echo '✅ 已重新打包并重装到 /Applications/msg-agent.app'"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.0.3",
@@ -37,7 +42,9 @@
     "files": [
       "app/**/*",
       "lib/**/*",
-      "projects.json",
+      "resources/projects.template.json",
+      "skills/**/*",
+      "scripts/discover-projects.js",
       "sync-joycode.sh",
       "build-codegraph.sh",
       "package.json"
@@ -46,21 +53,30 @@
       "sync-joycode.sh",
       "build-codegraph.sh"
     ],
-    "extraResources": [
-      {
-        "from": "app/native/bin/notch-helper",
-        "to": "notch-helper"
-      },
-      {
-        "from": "app/native/bin/embedding-helper",
-        "to": "embedding-helper"
-      }
-    ],
     "mac": {
       "target": "dir",
       "category": "public.app-category.developer-tools",
       "identity": null,
-      "electronLanguages": ["zh_CN", "en"]
+      "electronLanguages": ["zh_CN", "en"],
+      "extraResources": [
+        {
+          "from": "app/native/bin/notch-helper",
+          "to": "notch-helper"
+        },
+        {
+          "from": "app/native/bin/embedding-helper",
+          "to": "embedding-helper"
+        }
+      ]
+    },
+    "win": {
+      "target": ["nsis"],
+      "artifactName": "${productName}-${version}-windows-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
     }
   },
   "dependencies": {

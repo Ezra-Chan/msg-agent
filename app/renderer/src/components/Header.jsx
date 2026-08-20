@@ -1,41 +1,45 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Flex, Button, Tooltip } from 'antd';
 import { SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 
-// 顶栏内容:logo(双击进入开发 msg-agent) + selfDev 会话状态 + 环境状态 + 模式标签 + 设置入口。
 export default function Header({ onToggleSettings, settingsOpen }) {
-  const openSelfDev = useStore((s) => s.openSelfDev);
-  const currentConv = useStore((s) => s.currentConv);
-  const convs = useStore((s) => s.convs);
-  const runningByConv = useStore((s) => s.runningByConv);
-  const taskStageById = useStore((s) => s.taskStageById);
-  const selfDevActive = !!(currentConv && currentConv.selfDev);
+  const openSelfDev = useStore((state) => state.openSelfDev);
+  const currentConv = useStore((state) => state.currentConv);
+  const convs = useStore((state) => state.convs);
+  const runningByConv = useStore((state) => state.runningByConv);
+  const taskStageById = useStore((state) => state.taskStageById);
+  const [selfDevEnabled, setSelfDevEnabled] = useState(false);
 
-  // selfDev 会话状态:从收件箱摘要里找 selfDev 那条(全局唯一)，叠加内存 running 派生状态。
-  // 从没进过开发会话(摘要里没有)则不显示状态点。空会话(无 lastStatus)显示“未执行”。
-  const selfDevConv = (convs || []).find((c) => c.selfDev);
+  useEffect(() => {
+    window.agent.getCapabilities().then((value) => setSelfDevEnabled(!!value?.selfDev)).catch(() => {});
+  }, []);
+
+  const selfDevActive = selfDevEnabled && !!currentConv?.selfDev;
+  const selfDevConv = selfDevEnabled ? (convs || []).find((conversation) => conversation.selfDev) : null;
   const selfDevState = selfDevConv
     ? deriveState(!!runningByConv[selfDevConv.id], selfDevConv.lastStatus, true, taskStageById[runningByConv[selfDevConv.id]])
     : null;
 
+  const brand = (
+    <span
+      className={`product-brand${selfDevActive ? ' is-active' : ''}`}
+      onDoubleClick={selfDevEnabled ? openSelfDev : undefined}
+      style={{ cursor: selfDevEnabled ? 'pointer' : 'default', userSelect: 'none' }}
+    >
+      <span className="product-mark"><ThunderboltFilled /></span>
+      <span className="product-name-wrap">
+        <span className="product-name">msg-agent</span>
+        <span className="product-tagline">Agent Command Center</span>
+      </span>
+      {selfDevState && selfDevState !== 'done' ? <StatusBadge state={selfDevState} showDot={false} /> : null}
+    </span>
+  );
+
   return (
     <Flex className="product-header" align="center" gap={12} style={{ width: '100%' }}>
-      <Tooltip title="双击进入「开发 msg-agent」">
-        <span
-          className={`product-brand${selfDevActive ? ' is-active' : ''}`}
-          onDoubleClick={openSelfDev}
-          style={{ cursor: 'pointer', userSelect: 'none' }}
-        >
-          <span className="product-mark"><ThunderboltFilled /></span>
-          <span className="product-name-wrap">
-            <span className="product-name">msg-agent</span>
-            <span className="product-tagline">Agent Command Center</span>
-          </span>
-          {selfDevState && selfDevState !== 'done' ? <StatusBadge state={selfDevState} showDot={false} /> : null}
-        </span>
-      </Tooltip>
+      {selfDevEnabled ? <Tooltip title="双击进入「开发 msg-agent」">{brand}</Tooltip> : brand}
       <div style={{ flex: 1 }} />
       <Button className="header-settings-button" type={settingsOpen ? 'primary' : 'default'} icon={<SettingOutlined />} onClick={onToggleSettings}>设置</Button>
     </Flex>

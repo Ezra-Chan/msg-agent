@@ -5,7 +5,7 @@ import { StarOutlined, StarFilled, PlusOutlined, FolderOpenOutlined, DeleteOutli
 const { Text } = Typography;
 const RUN_OPTS = [
   { value: '', label: '无（本地直接访问）' },
-  { value: 'chenxin-proxy', label: 'chenxin 代理' },
+  { value: 'chenxin-proxy', label: 'JD 同域登录态代理' },
   { value: 'devLogin', label: 'devLogin 登录态' },
   { value: 'mock', label: 'mock 数据' },
 ];
@@ -156,11 +156,52 @@ export default function ProjectSettings() {
   const [projects, setProjects] = useState([]);
   const [kw, setKw] = useState('');
   const [newOpen, setNewOpen] = useState(false);
+  const [discovering, setDiscovering] = useState(false);
 
   async function load() {
     if (!window.agent) return;
     const { projects: list } = await window.agent.listProjects();
     setProjects(list || []);
+  }
+
+  async function discoverFromDirectory() {
+    const rootPath = await window.agent.pickProjectDir();
+    if (!rootPath) return;
+    setDiscovering(true);
+    try {
+      const result = await window.agent.discoverProjects(rootPath);
+      const discovered = result?.projects || [];
+      if (!result?.ok) return message.error(result?.error || '扫描项目失败');
+      if (!discovered.length) return message.info('没有发现可导入的项目');
+
+      modal.confirm({
+        title: `发现 ${discovered.length} 个项目`,
+        width: 640,
+        okText: '全部导入',
+        cancelText: '取消',
+        content: (
+          <div style={{ maxHeight: 320, overflow: 'auto', marginTop: 12 }}>
+            {discovered.map((project) => (
+              <div key={project.path} style={{ marginBottom: 8 }}>
+                <Text strong>{project.name}</Text>
+                <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>{project.path}</Text>
+              </div>
+            ))}
+          </div>
+        ),
+        onOk: async () => {
+          let added = 0;
+          for (const project of discovered) {
+            const response = await window.agent.addProject({ ...project, description: '', keywords: [] });
+            if (response?.ok !== false) added += 1;
+          }
+          await load();
+          message.success(`已导入 ${added} 个项目`);
+        },
+      });
+    } finally {
+      setDiscovering(false);
+    }
   }
   useEffect(() => { load(); }, []);
 
@@ -222,7 +263,10 @@ export default function ProjectSettings() {
     <Flex vertical gap={10} style={{ height: '100%' }}>
       <Flex align="center" justify="space-between" gap={8}>
         <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>共 {projects.length} 个项目</Text>
-        <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => setNewOpen(true)}>新建项目</Button>
+        <Space size={6}>
+          <Button size="small" loading={discovering} icon={<FolderOpenOutlined />} onClick={discoverFromDirectory}>扫描目录</Button>
+          <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => setNewOpen(true)}>新建项目</Button>
+        </Space>
       </Flex>
       <Input placeholder="搜索项目名 / id / 关键词…" value={kw} onChange={(e) => setKw(e.target.value)} allowClear />
       <div style={{ flex: 1, overflow: 'auto', marginInline: -4 }}>

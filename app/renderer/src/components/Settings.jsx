@@ -273,7 +273,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
           checked={!!cfg.notify} onChange={(v) => patchCfg({ notify: v })} />
       </Section>
 
-      <Section title="邮件桥接" hidden={activeSection !== 'mail'}>
+        <Section title="邮件桥接插件" hidden={activeSection !== 'mail'}>
         <Field label="手机发邮件→电脑处理→回信" info="需先装 jdmail 并登录。安全：仅白名单发件人+含口令的邮件才处理，默认只读。自动模式=锁屏(离开)开、解锁(回来)关,并自动防睡眠保证轮询不断。">
           <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>开关模式</Text>
           <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
@@ -300,7 +300,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         </Field>
       </Section>
 
-      <Section title="语音交互" hidden={activeSection !== 'voice'}>
+        <Section title="语音交互插件" hidden={activeSection !== 'voice'}>
         <Field label="语音播报 + 语音输入" info="播报用 macOS say(零依赖);语音输入(说话→文字)需 whisper 模型。全自动对话:念完自动开麦连续听,停顿转文字,说'发送'立即发,闲置停止。">
           <Flex justify="space-between" align="center" style={{ marginBottom: 8 }}>
             <span style={{ fontSize: 13 }}>开启语音播报</span>
@@ -391,8 +391,8 @@ export default function Settings({ themeMode, onThemeChange, onClose }) {
     { key: 'execution', label: '执行' },
     { key: 'permissions', label: '权限' },
     { key: 'notifications', label: '通知与监听' },
-    { key: 'mail', label: '邮件桥接' },
-    { key: 'voice', label: '语音交互' },
+    { key: 'mail', label: '邮件插件' },
+    ...(isMac ? [{ key: 'voice', label: '语音插件' }] : []),
     { key: 'archive', label: '归档与版本' },
   ];
   const currentSection = sections.find((section) => section.key === activeSection) || sections[0];

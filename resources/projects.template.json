@@ -1,0 +1,13 @@
+{
+  "_comment": "msg-agent 用户项目注册表。首次启动后会复制到应用数据目录。",
+  "runAccessTypes": {
+    "chenxin-proxy": "使用 *.jd.com 同域 host 获取浏览器登录态后访问本地开发服务",
+    "devLogin": "使用 devLogin 登录态访问开发服务",
+    "mock": "使用 mock 数据运行和验证"
+  },
+  "projectRoot": "",
+  "platforms": {},
+  "scaffolding": {},
+  "projects": [],
+  "backupWorkspaces": {}
+}

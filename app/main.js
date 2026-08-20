@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { createCapabilities } = require('./capabilities');
 
 // 开发模式(Vite HMR 需 unsafe-eval,必然触发 Electron 的 CSP 安全警告)关掉这个开发者警告。
 // 打包版不用 unsafe-eval,本就无此警告,不受影响。
@@ -11,20 +12,25 @@ if (process.env.MSG_AGENT_DEV) process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 
 const { fixPath } = require('./fix-path');
 const pathInfo = fixPath();
 
-// 2) 打包环境下把可写数据目录指向 userData(asar 内只读)；开发环境用项目目录
-//    必须在 require lib 模块之前设置(paths.js 会读这个 env)
+// 2) 项目注册表始终存到 userData；打包环境的其他可写数据也存到 userData
+//    必须在 require lib 模块之前设置(paths.js 和 projects-store.js 会读 env)
 const CODE_ROOT = path.join(__dirname, '..');
-if (app.isPackaged) {
+const capabilities = createCapabilities({ isPackaged: app.isPackaged });
+{
   const dataDir = app.getPath('userData');
-  process.env.MSG_AGENT_DATA = dataDir;
+  process.env.MSG_AGENT_PROJECTS_FILE = path.join(dataDir, 'projects.json');
+  if (app.isPackaged) process.env.MSG_AGENT_DATA = dataDir;
   // projects.json 同步：首次直接拷贝；已存在则增量合并——
   // 把包内新增的项目补进用户副本(按 id 去重)，并刷新顶层元数据(runAccessTypes/platforms/scaffolding 等)，
   // 但保留用户对已有项目的编辑(frequent/description/keywords/runAccess/dev)。
   try {
-    const dst = path.join(dataDir, 'projects.json');
-    const srcRaw = JSON.parse(fs.readFileSync(path.join(CODE_ROOT, 'projects.json'), 'utf8'));
+    const dst = process.env.MSG_AGENT_PROJECTS_FILE;
+    const templatePath = path.join(CODE_ROOT, 'resources', 'projects.template.json');
+    const legacyPath = path.join(CODE_ROOT, 'projects.json');
+    const srcRaw = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
     if (!fs.existsSync(dst)) {
-      fs.copyFileSync(path.join(CODE_ROOT, 'projects.json'), dst);
+      const initialPath = !app.isPackaged && fs.existsSync(legacyPath) ? legacyPath : templatePath;
+      fs.copyFileSync(initialPath, dst);
     } else {
       const cur = JSON.parse(fs.readFileSync(dst, 'utf8'));
       const curProjects = Array.isArray(cur) ? cur : (cur.projects || []);
@@ -900,6 +906,7 @@ ipcMain.handle('workspace:openVscode', (e, id) => openWorkspace(id, 'vscode'));
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
+ipcMain.handle('app:capabilities', () => capabilities);
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
 ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
   const permissionMode = normalizePermissionMode(loadConfig().defaultPermissionMode);
@@ -916,6 +923,7 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
 // 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
 ipcMain.handle('conv:branch', (e, id, throughMessageId) => store.branchConversation(id, throughMessageId));
 ipcMain.handle('conv:selfdev', () => {
+  if (!capabilities.selfDev) throw new Error('当前为公共版本，不开放 selfDev 能力');
   const existing = store.listConversations().find((c) => c.selfDev);
   if (existing) return store.getConversation(existing.id);
   const c = store.createConversation('🛠 开发 msg-agent', {
@@ -1115,6 +1123,13 @@ ipcMain.handle('conv:compact', async (e, id) => {
   }
 });
 ipcMain.handle('projects:list', () => projectsStore.listProjects());
+ipcMain.handle('projects:discover', (e, rootPath) => {
+  const { projects } = projectsStore.listProjects();
+  return require('../lib/project-discovery').discoverProjects(rootPath, {
+    existingPaths: projects.map((project) => project.path),
+    existingIds: projects.map((project) => project.id),
+  });
+});
 // 记忆管理
 ipcMain.handle('memory:list', () => { try { return require('../lib/memory').listAll(); } catch (e) { return []; } });
 ipcMain.handle('memory:delete', (e, name, line) => { try { return require('../lib/memory').deleteLine(name, line); } catch (_) { return false; } });

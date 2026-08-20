@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('agent', {
   createConversation: (projectId, workspaceMode) => ipcRenderer.invoke('conv:create', projectId, workspaceMode),
   branchConversation: (id, throughMessageId) => ipcRenderer.invoke('conv:branch', id, throughMessageId),
   openSelfDev: () => ipcRenderer.invoke('conv:selfdev'),
+  getCapabilities: () => ipcRenderer.invoke('app:capabilities'),
   deleteConversation: (id) => ipcRenderer.invoke('conv:delete', id),
   clearConversation: (id) => ipcRenderer.invoke('conv:clear', id),
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),
@@ -50,6 +51,7 @@ contextBridge.exposeInMainWorld('agent', {
   correctRoute: (message, toProject, fromProject) => ipcRenderer.invoke('memory:correctRoute', message, toProject, fromProject),
   // 项目注册表
   listProjects: () => ipcRenderer.invoke('projects:list'),
+  discoverProjects: (rootPath) => ipcRenderer.invoke('projects:discover', rootPath),
   updateProject: (id, patch) => ipcRenderer.invoke('projects:update', id, patch),
   addProject: (project) => ipcRenderer.invoke('projects:add', project),
   deleteProject: (id) => ipcRenderer.invoke('projects:delete', id),
