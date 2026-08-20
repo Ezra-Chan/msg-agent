@@ -215,7 +215,10 @@ export default function ProjectSettings() {
         const patch = editorRefs.current[project.id]?.getPatch();
         if (!patch) continue;
         const res = await window.agent.updateProject(project.id, patch);
-        if (!Array.isArray(res?.projects)) throw new Error(res?.error || `项目「${project.name || project.id}」保存失败`);
+        if (!Array.isArray(res?.projects)) {
+          const projectName = project.name || project.id;
+          throw new Error(`项目「${projectName}」保存失败：${res?.error || '未知错误'}`);
+        }
         latestProjects = res.projects;
       }
       setProjects(latestProjects);
