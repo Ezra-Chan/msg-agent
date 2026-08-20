@@ -3,6 +3,18 @@ import { Input, Collapse, Select, Button, Tag, Typography, App, Flex, Modal, Spa
 import { StarOutlined, StarFilled, PlusOutlined, FolderOpenOutlined, DeleteOutlined } from '@ant-design/icons';
 
 const { Text } = Typography;
+function projectIdFromName(name, usedIds) {
+  const baseId = String(name || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'project';
+  let id = baseId;
+  let suffix = 2;
+  while (usedIds.has(id)) id = `${baseId}-${suffix++}`;
+  usedIds.add(id);
+  return id;
+}
+
 const RUN_OPTS = [
   { value: '', label: '无（本地直接访问）' },
   { value: 'chenxin-proxy', label: 'JD 同域登录态代理' },
@@ -181,6 +193,37 @@ export default function ProjectSettings() {
     }
   }
 
+  async function addDroppedProjects(event) {
+    event.preventDefault();
+    const files = Array.from(event.dataTransfer.files || []);
+    if (!files.length) return;
+
+    setDiscovering(true);
+    try {
+      const usedIds = new Set(projects.map((project) => project.id));
+      const addedIds = [];
+      let lastError = '';
+      for (const file of files) {
+        const projectPath = window.agent.getPathForFile(file);
+        if (!projectPath) continue;
+        const id = projectIdFromName(file.name, usedIds);
+        const response = await window.agent.addProject({ id, path: projectPath });
+        if (!response?.ok) {
+          lastError = response?.error || '添加项目失败';
+          continue;
+        }
+        addedIds.push(id);
+        if (Array.isArray(response.projects)) setProjects(response.projects);
+      }
+
+      if (!addedIds.length) return message.error(lastError || '请拖入项目文件夹');
+      message.success(`已添加 ${addedIds.length} 个项目，正在后台完善项目信息`);
+      window.agent.enrichProjects?.(addedIds);
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
   async function toggleStar(p, e) {
     e.stopPropagation();
     await window.agent.updateProject(p.id, { frequent: !p.frequent });
@@ -262,9 +305,18 @@ export default function ProjectSettings() {
   }));
 
   return (
-    <Flex vertical gap={10} style={{ height: '100%' }}>
+    <Flex
+      vertical
+      gap={10}
+      style={{ height: '100%' }}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+      }}
+      onDrop={addDroppedProjects}
+    >
       <Flex align="center" justify="space-between" gap={8}>
-        <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>共 {projects.length} 个项目</Text>
+        <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>共 {projects.length} 个项目，可拖入文件夹添加</Text>
         <Space size={6}>
           <Button size="small" loading={discovering} icon={<FolderOpenOutlined />} onClick={discoverFromDirectory}>扫描目录</Button>
           <Button size="small" icon={<PlusOutlined />} onClick={() => setNewOpen(true)}>新建项目</Button>
