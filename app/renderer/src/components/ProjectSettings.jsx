@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Input, Collapse, Select, Button, Tag, Typography, App, Flex, Modal, Space } from 'antd';
 import { StarOutlined, StarFilled, PlusOutlined, FolderOpenOutlined, DeleteOutlined } from '@ant-design/icons';
 
@@ -11,8 +11,7 @@ const RUN_OPTS = [
 ];
 
 // 单个项目的编辑表单(展开后显示)
-function ProjectEditor({ p, onSaved }) {
-  const { message } = App.useApp();
+const ProjectEditor = React.forwardRef(function ProjectEditor({ p }, ref) {
   const [name, setName] = useState(p.name || '');
   const [desc, setDesc] = useState(p.description || '');
   const [kw, setKw] = useState((p.keywords || []).join(', '));
@@ -20,7 +19,6 @@ function ProjectEditor({ p, onSaved }) {
   const [platform, setPlatform] = useState(p.platform || '');
   const [projectPath, setProjectPath] = useState(p.path || '');
   const [backupPath, setBackupPath] = useState(p.backupPath || '');
-  const [saving, setSaving] = useState(false);
 
   async function pickProjectPath() {
     const selected = await window.agent.pickProjectDir();
@@ -32,18 +30,9 @@ function ProjectEditor({ p, onSaved }) {
     if (selected) setBackupPath(selected);
   }
 
-  async function save() {
-    setSaving(true);
-    const patch = { name, description: desc, keywords: kw, runAccess: run, platform, path: projectPath, backupPath };
-    const res = await window.agent.updateProject(p.id, patch);
-    setSaving(false);
-    // updateProject 返回 { projects, runAccessTypes }(与 listProjects 同结构)。projects 里
-    // keywords 已规范化为数组、runAccess 为字符串。必须用它更新状态,不能拿本地 patch 去合并——
-    // patch.keywords 是逗号分隔字符串,合并会把 keywords 由数组污染成字符串,列表 .join() 直接崩→白屏。
-    const list = res && res.projects;
-    if (Array.isArray(list)) { message.success('已保存'); onSaved && onSaved(list); }
-    else message.error('保存失败');
-  }
+  useImperativeHandle(ref, () => ({
+    getPatch: () => ({ name, description: desc, keywords: kw, runAccess: run, platform, path: projectPath, backupPath }),
+  }), [name, desc, kw, run, platform, projectPath, backupPath]);
 
   const L = ({ children }) => <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', display: 'block', marginTop: 8, marginBottom: 2 }}>{children}</Text>;
 
@@ -71,10 +60,9 @@ function ProjectEditor({ p, onSaved }) {
       <Input value={platform} onChange={(e) => setPlatform(e.target.value)} placeholder="如 speedloop" />
       <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', margin: '10px 0 8px' }}>需求与对应功能分支不用在这里填——直接在对话里说「在 feature/xxx 上做 YY」，会自动记住并在下次相关任务时切到对应分支。</div>
       <div style={{ fontSize: 12, color: 'var(--ant-color-warning)', margin: '8px 0' }}>改描述/关键词会影响路由匹配，谨慎修改</div>
-      <Button type="primary" size="small" loading={saving} onClick={save}>保存</Button>
     </div>
   );
-}
+});
 
 // 新建项目弹窗：选目录→自动填 id(目录名,可改)+描述+关键词
 function NewProjectModal({ open, existingIds, onClose, onCreated }) {
@@ -157,6 +145,8 @@ export default function ProjectSettings() {
   const [kw, setKw] = useState('');
   const [newOpen, setNewOpen] = useState(false);
   const [discovering, setDiscovering] = useState(false);
+  const [savingAll, setSavingAll] = useState(false);
+  const editorRefs = useRef({});
 
   async function load() {
     if (!window.agent) return;
@@ -217,6 +207,26 @@ export default function ProjectSettings() {
     });
   }
 
+  async function saveAll() {
+    setSavingAll(true);
+    let latestProjects = projects;
+    try {
+      for (const project of projects) {
+        const patch = editorRefs.current[project.id]?.getPatch();
+        if (!patch) continue;
+        const res = await window.agent.updateProject(project.id, patch);
+        if (!Array.isArray(res?.projects)) throw new Error(res?.error || `项目「${project.name || project.id}」保存失败`);
+        latestProjects = res.projects;
+      }
+      setProjects(latestProjects);
+      message.success('已保存全部项目配置');
+    } catch (error) {
+      message.error(error.message || '保存失败');
+    } finally {
+      setSavingAll(false);
+    }
+  }
+
   const filtered = projects.filter((p) => {
     const k = kw.trim().toLowerCase();
     if (!k) return true;
@@ -242,7 +252,10 @@ export default function ProjectSettings() {
         />
       </Flex>
     ),
-    children: <ProjectEditor p={p} onSaved={(list) => setProjects(list)} />,
+    children: <ProjectEditor p={p} ref={(editor) => {
+      if (editor) editorRefs.current[p.id] = editor;
+      else delete editorRefs.current[p.id];
+    }} />,
   }));
 
   return (
@@ -251,7 +264,8 @@ export default function ProjectSettings() {
         <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>共 {projects.length} 个项目</Text>
         <Space size={6}>
           <Button size="small" loading={discovering} icon={<FolderOpenOutlined />} onClick={discoverFromDirectory}>扫描目录</Button>
-          <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => setNewOpen(true)}>新建项目</Button>
+          <Button size="small" icon={<PlusOutlined />} onClick={() => setNewOpen(true)}>新建项目</Button>
+          <Button type="primary" size="small" loading={savingAll} disabled={!projects.length} onClick={saveAll}>全部保存</Button>
         </Space>
       </Flex>
       <Input placeholder="搜索项目名 / id / 关键词…" value={kw} onChange={(e) => setKw(e.target.value)} allowClear />
