@@ -204,6 +204,7 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  if (process.platform === 'win32') mainWindow.setMenu(null);
   // 麦克风权限：语音输入需要 getUserMedia。放行 media 请求(macOS 首次仍会弹系统 TCC 授权框)
   mainWindow.webContents.session.setPermissionRequestHandler((wc, permission, cb) => {
     cb(permission === 'media' || permission === 'audioCapture' ? true : false);

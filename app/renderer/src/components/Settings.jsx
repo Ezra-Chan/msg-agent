@@ -380,13 +380,13 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
 }
 
 // 右侧设置面板：通用设置 + 项目管理两个 tab
-export default function Settings({ themeMode, onThemeChange, onClose }) {
+export default function Settings({ themeMode, onThemeChange, onProjectsChange, onClose }) {
   const isMac = navigator.platform.toLowerCase().includes('mac');
   const [activeSection, setActiveSection] = useState('general');
   const [activeGeneralSection, setActiveGeneralSection] = useState('appearance');
   const sections = [
     { key: 'general', label: '通用', description: '应用偏好与运行方式', icon: <SettingOutlined /> },
-    { key: 'projects', label: '项目', icon: <FolderOpenOutlined />, content: <ProjectSettings /> },
+    { key: 'projects', label: '项目', icon: <FolderOpenOutlined />, content: <ProjectSettings onProjectsChange={onProjectsChange} /> },
     { key: 'memory', label: '记忆', icon: <BulbOutlined />, content: <MemorySettings /> },
     { key: 'metrics', label: '数据', icon: <BarChartOutlined />, content: <MetricsPanel /> },
   ];

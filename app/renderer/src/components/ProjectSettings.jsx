@@ -151,7 +151,7 @@ function NewProjectModal({ open, existingIds, onClose, onCreated }) {
 }
 
 // 项目管理：搜索 + 列表 + 星标常用 + 展开编辑
-export default function ProjectSettings() {
+export default function ProjectSettings({ onProjectsChange }) {
   const { modal, message } = App.useApp();
   const [projects, setProjects] = useState([]);
   const [kw, setKw] = useState('');
@@ -186,6 +186,7 @@ export default function ProjectSettings() {
         if (Array.isArray(response?.projects)) setProjects(response.projects);
       }
       if (!addedIds.length) return message.info('没有新增项目');
+      onProjectsChange?.();
       message.success(`已添加 ${addedIds.length} 个项目，正在后台完善项目信息`);
       window.agent.enrichProjects?.(addedIds);
     } finally {
@@ -217,6 +218,7 @@ export default function ProjectSettings() {
       }
 
       if (!addedIds.length) return message.error(lastError || '请拖入项目文件夹');
+      onProjectsChange?.();
       message.success(`已添加 ${addedIds.length} 个项目，正在后台完善项目信息`);
       window.agent.enrichProjects?.(addedIds);
     } finally {
@@ -242,6 +244,7 @@ export default function ProjectSettings() {
         const res = await window.agent.deleteProject(p.id);
         if (res && res.ok) {
           setProjects(res.projects || []);
+          onProjectsChange?.();
           message.success('已删除项目接入');
         } else {
           message.error((res && res.error) || '删除失败');
@@ -265,6 +268,7 @@ export default function ProjectSettings() {
         latestProjects = res.projects;
       }
       setProjects(latestProjects);
+      onProjectsChange?.();
       message.success('已保存全部项目配置');
     } catch (error) {
       message.error(error.message || '保存失败');
@@ -331,7 +335,10 @@ export default function ProjectSettings() {
         open={newOpen}
         existingIds={projects.map((p) => p.id)}
         onClose={() => setNewOpen(false)}
-        onCreated={(list) => setProjects(list)}
+        onCreated={(list) => {
+          setProjects(list);
+          onProjectsChange?.();
+        }}
       />
     </Flex>
   );

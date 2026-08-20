@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ConfigProvider, Layout, App as AntApp, Modal } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { resolveTheme } from './theme.js';
@@ -85,6 +85,11 @@ export default function App() {
   const [themeMode, setThemeMode] = useState(DEFAULT_THEME_MODE);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [projectsRevision, setProjectsRevision] = useState(0);
+
+  const handleProjectsChange = useCallback(() => {
+    setProjectsRevision((revision) => revision + 1);
+  }, []);
 
   useTaskEvents();
   useScrollbarAutoHide();
@@ -200,7 +205,7 @@ export default function App() {
               <ResizeHandle side="right" dragging={sb.dragging} {...sb.handleProps} />
             </Sider>
             <Content className="app-content" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--ant-color-bg-layout)', minWidth: 360 }}>
-              <Chat />
+              <Chat projectsRevision={projectsRevision} />
             </Content>
           </Layout>
         </Layout>
@@ -215,7 +220,12 @@ export default function App() {
           rootClassName="settings-modal-root"
           className="settings-modal"
         >
-          <Settings themeMode={themeMode} onThemeChange={handleThemeChange} onClose={() => setSettingsOpen(false)} />
+          <Settings
+            themeMode={themeMode}
+            onThemeChange={handleThemeChange}
+            onProjectsChange={handleProjectsChange}
+            onClose={() => setSettingsOpen(false)}
+          />
         </Modal>
       </AntApp>
     </ConfigProvider>

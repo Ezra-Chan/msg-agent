@@ -73,7 +73,7 @@ function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onC
   );
 }
 
-export default function Chat() {
+export default function Chat({ projectsRevision = 0 }) {
   const { message, modal } = App.useApp();
   const conv = useStore((s) => s.currentConv);
   const cfg = useStore((s) => s.cfg);
@@ -121,7 +121,7 @@ export default function Chat() {
     window.agent.listProjects()
       .then(({ projects: list }) => setProjects(list || []))
       .catch(() => setProjects([]));
-  }, [currentConvId]);
+  }, [currentConvId, projectsRevision]);
 
   useEffect(() => {
     if (currentConvId) {
