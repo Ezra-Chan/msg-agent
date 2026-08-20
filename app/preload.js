@@ -5,6 +5,9 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('agent', {
   // 配置
   getConfig: () => ipcRenderer.invoke('config:get'),
+  runtimeStatus: () => ipcRenderer.invoke('runtime:status'),
+  installRuntimes: (runtimeIds) => ipcRenderer.invoke('runtime:install', runtimeIds),
+  onRuntimeInstallProgress: (callback) => ipcRenderer.on('runtime:install-progress', (event, progress) => callback(progress)),
   getMetrics: (periodDays) => ipcRenderer.invoke('metrics:get', periodDays),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   // 读 ~/.codex/config.toml 的 model 当前值（codex 引擎展示用）
@@ -52,6 +55,12 @@ contextBridge.exposeInMainWorld('agent', {
   // 项目注册表
   listProjects: () => ipcRenderer.invoke('projects:list'),
   discoverProjects: (rootPath) => ipcRenderer.invoke('projects:discover', rootPath),
+  enrichProjects: (projectIds) => ipcRenderer.invoke('projects:enrich', projectIds),
+  onProjectEnriched: (callback) => {
+    const listener = (event, result) => callback(result);
+    ipcRenderer.on('projects:enriched', listener);
+    return () => ipcRenderer.removeListener('projects:enriched', listener);
+  },
   updateProject: (id, patch) => ipcRenderer.invoke('projects:update', id, patch),
   addProject: (project) => ipcRenderer.invoke('projects:add', project),
   deleteProject: (id) => ipcRenderer.invoke('projects:delete', id),

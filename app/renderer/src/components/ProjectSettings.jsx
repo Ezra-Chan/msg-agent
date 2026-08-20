@@ -164,6 +164,9 @@ export default function ProjectSettings() {
     setProjects(list || []);
   }
 
+  useEffect(() => { load(); }, []);
+  useEffect(() => window.agent?.onProjectEnriched?.(() => load()), []);
+
   async function discoverFromDirectory() {
     const rootPath = await window.agent.pickProjectDir();
     if (!rootPath) return;
@@ -172,38 +175,21 @@ export default function ProjectSettings() {
       const result = await window.agent.discoverProjects(rootPath);
       const discovered = result?.projects || [];
       if (!result?.ok) return message.error(result?.error || '扫描项目失败');
-      if (!discovered.length) return message.info('没有发现可导入的项目');
-
-      modal.confirm({
-        title: `发现 ${discovered.length} 个项目`,
-        width: 640,
-        okText: '全部导入',
-        cancelText: '取消',
-        content: (
-          <div style={{ maxHeight: 320, overflow: 'auto', marginTop: 12 }}>
-            {discovered.map((project) => (
-              <div key={project.path} style={{ marginBottom: 8 }}>
-                <Text strong>{project.name}</Text>
-                <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>{project.path}</Text>
-              </div>
-            ))}
-          </div>
-        ),
-        onOk: async () => {
-          let added = 0;
-          for (const project of discovered) {
-            const response = await window.agent.addProject({ ...project, description: '', keywords: [] });
-            if (response?.ok !== false) added += 1;
-          }
-          await load();
-          message.success(`已导入 ${added} 个项目`);
-        },
-      });
+      if (!discovered.length) return message.info('一级子目录中没有发现可导入的项目');
+      const addedIds = [];
+      for (const project of discovered) {
+        const response = await window.agent.addProject({ ...project, description: '', keywords: [] });
+        if (response?.ok === false) continue;
+        addedIds.push(project.id);
+        if (Array.isArray(response?.projects)) setProjects(response.projects);
+      }
+      if (!addedIds.length) return message.info('没有新增项目');
+      message.success(`已添加 ${addedIds.length} 个项目，正在后台完善项目信息`);
+      window.agent.enrichProjects?.(addedIds);
     } finally {
       setDiscovering(false);
     }
   }
-  useEffect(() => { load(); }, []);
 
   async function toggleStar(p, e) {
     e.stopPropagation();

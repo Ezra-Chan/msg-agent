@@ -31,6 +31,55 @@ function ResizeHandle({ side, dragging, ...rest }) {
 }
 
 // 应用外壳：全 antd Layout —— Header(顶栏) + Sider(会话列表) + Content(对话)。
+function RuntimeSetup() {
+  const { modal, message } = AntApp.useApp();
+
+  useEffect(() => {
+    if (!window.agent?.runtimeStatus) return undefined;
+    let active = true;
+    let prompt;
+    window.agent.runtimeStatus().then((status) => {
+      if (!active || !status?.missing?.length) return;
+      const labels = status.runtimes
+        .filter((runtime) => status.missing.includes(runtime.id))
+        .map((runtime) => runtime.label);
+      prompt = modal.confirm({
+        title: '需要安装 AI 命令行工具',
+        content: `未检测到${labels.join('、')}。确认后将自动下载安装，安装过程可能需要几分钟。`,
+        okText: '立即安装',
+        cancelText: '暂不安装',
+        centered: true,
+        onOk: async () => {
+          const hide = message.loading(`正在安装${labels.join('、')}…`, 0);
+          try {
+            const result = await window.agent.installRuntimes(status.missing);
+            if (!result?.ok) {
+              modal.error({ title: '安装失败', content: result?.error || '安装失败，请稍后重试。', centered: true });
+              return;
+            }
+            const latest = await window.agent.runtimeStatus();
+            if (latest?.missing?.length) {
+              modal.error({ title: '安装未完成', content: '部分命令行工具仍不可用，请检查 npm 配置后重试。', centered: true });
+              return;
+            }
+            message.success('Claude Code 和 Codex CLI 已准备就绪');
+          } catch (error) {
+            modal.error({ title: '安装失败', content: error?.message || '安装失败，请稍后重试。', centered: true });
+          } finally {
+            hide();
+          }
+        },
+      });
+    }).catch(() => {});
+    return () => {
+      active = false;
+      prompt?.destroy();
+    };
+  }, [message, modal]);
+
+  return null;
+}
+
 export default function App() {
   const setCfg = useStore((s) => s.setCfg);
   const [themeMode, setThemeMode] = useState(DEFAULT_THEME_MODE);
@@ -136,6 +185,7 @@ export default function App() {
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT), cssVar: true, hashed: false }}>
       <AntApp>
+        <RuntimeSetup />
         <style>{`
           @keyframes msgPulse{0%,100%{opacity:1}50%{opacity:.3}}
           .conv-row-running::before{content:'';position:absolute;left:-1px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,var(--ant-color-primary),color-mix(in srgb,var(--ant-color-primary) 58%,white));box-shadow:0 0 10px color-mix(in srgb,var(--ant-color-primary) 36%,transparent);opacity:.82;pointer-events:none;animation:msgPulse 1.8s ease-in-out infinite}

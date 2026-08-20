@@ -156,6 +156,7 @@ export default function WorkspacePanel({ convId }) {
   const filteredBranches = normalizedBranchSearch
     ? branches.filter((branch) => branch.toLocaleLowerCase().includes(normalizedBranchSearch))
     : branches;
+  const defaultOpener = openers.find((opener) => opener.id === 'vscode') || openers[0];
 
   return (
     <div style={{ flexShrink: 0, borderBottom: '1px solid var(--ant-color-border)', background: 'var(--ant-color-bg-container)' }}>
@@ -227,22 +228,24 @@ export default function WorkspacePanel({ convId }) {
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           {info && info.label ? <Tag style={{ marginInlineEnd: 0 }}>{info.label}</Tag> : null}
           <Tooltip title={info && info.cwd ? info.cwd : ''}>
-          <Dropdown.Button
-            type="text"
-            size="small"
-            icon={<DownOutlined />}
-            onClick={(event) => openWorkspace('vscode', event)}
-            menu={{
-              items: openers.map((opener) => ({
-                key: opener.id,
-                label: opener.available ? (opener.actionLabel || `用${opener.label}打开`) : `${opener.label}（未安装）`,
-                disabled: !opener.available,
-              })),
-              onClick: ({ key, domEvent }) => openWorkspace(key, domEvent),
-            }}
-          >
-            <CodeOutlined /> VSCode
-          </Dropdown.Button>
+            <span onClick={(event) => event.stopPropagation()}>
+              <Dropdown.Button
+                type="text"
+                size="small"
+                icon={<DownOutlined />}
+                disabled={!defaultOpener}
+                onClick={(event) => defaultOpener && openWorkspace(defaultOpener.id, event)}
+                menu={{
+                  items: openers.map((opener) => ({
+                    key: opener.id,
+                    label: opener.actionLabel || `用${opener.label}打开`,
+                  })),
+                  onClick: ({ key, domEvent }) => openWorkspace(key, domEvent),
+                }}
+              >
+                <CodeOutlined /> {defaultOpener?.label || '打开'}
+              </Dropdown.Button>
+            </span>
           </Tooltip>
         </div>
         <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={!!running} onClick={(e) => { e.stopPropagation(); runGitAction('pull', '拉取完成'); }} aria-label="拉取仓库" /></Tooltip>

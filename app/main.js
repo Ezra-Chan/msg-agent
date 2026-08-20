@@ -73,6 +73,7 @@ const jdmail = require('../lib/adapters/jdmail');
 const updater = require('../lib/updater');
 const voice = require('../lib/voice');
 const whisper = require('../lib/whisper');
+const runtimeSetup = require('../lib/runtime-setup');
 const { createNotchController } = require('./notch-window');
 
 // 一次性迁移：把旧 projects.json 里的 project.dev(单需求↔分支手填) 转成项目「需求」类记忆，
@@ -731,6 +732,10 @@ function readCodexCurrentModel() {
 }
 
 ipcMain.handle('config:get', () => loadConfig());
+ipcMain.handle('runtime:status', () => runtimeSetup.checkRuntimes());
+ipcMain.handle('runtime:install', (event, runtimeIds) => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
+  event.sender.send('runtime:install-progress', progress);
+}));
 ipcMain.handle('metrics:get', (e, periodDays) => require('../lib/metrics').getMetrics(periodDays));
 ipcMain.handle('codex:currentModel', () => readCodexCurrentModel());
 ipcMain.handle('config:set', (e, patch) => {
@@ -860,6 +865,39 @@ ipcMain.handle('workspace:fileDiff', async (e, id, file) => {
     return await require('../lib/git-info').gitFileDiff(cwd, file);
   } catch (err) { return `(读取 diff 失败: ${err.message})`; }
 });
+function childDirectories(parent, matcher) {
+  if (!parent) return [];
+  try {
+    return fs.readdirSync(parent, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && matcher.test(entry.name))
+      .map((entry) => path.join(parent, entry.name));
+  } catch (_) {
+    return [];
+  }
+}
+
+function windowsIdeaCommands() {
+  if (process.platform !== 'win32') return [];
+  const commands = [];
+  const installRoots = [
+    process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'JetBrains'),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'),
+  ];
+  for (const root of installRoots) {
+    for (const directory of childDirectories(root, /^IntelliJ IDEA/i)) {
+      commands.push(path.join(directory, 'bin', 'idea64.exe'));
+    }
+  }
+  const toolboxRoot = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'JetBrains', 'Toolbox', 'apps');
+  for (const product of ['IDEA-U', 'IDEA-C']) {
+    for (const channel of childDirectories(path.join(toolboxRoot || '', product), /^ch-/i)) {
+      for (const version of childDirectories(channel, /.+/)) commands.push(path.join(version, 'bin', 'idea64.exe'));
+    }
+  }
+  commands.push('idea64.exe', 'idea.cmd', 'idea');
+  return commands;
+}
+
 const WORKSPACE_OPENERS = Object.freeze([
   {
     id: 'folder',
@@ -867,9 +905,46 @@ const WORKSPACE_OPENERS = Object.freeze([
     actionLabel: process.platform === 'darwin' ? '在 Finder 中打开' : '打开所在文件夹',
     system: true,
   },
-  { id: 'vscode', label: 'VSCode', appName: 'Visual Studio Code', command: 'code' },
-  { id: 'sourcetree', label: 'SourceTree', appName: 'Sourcetree' },
-  { id: 'terminal', label: '终端', appName: 'Terminal' },
+  {
+    id: 'vscode',
+    label: 'VSCode',
+    appName: 'Visual Studio Code',
+    command: 'code',
+    windowsCommands: [
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'Code.exe'),
+      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Microsoft VS Code', 'Code.exe'),
+      process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'Microsoft VS Code', 'Code.exe'),
+      'code',
+    ],
+  },
+  {
+    id: 'idea',
+    label: 'IDEA',
+    actionLabel: '用IDEA打开',
+    appNames: ['IntelliJ IDEA', 'IntelliJ IDEA CE'],
+    windowsCommands: windowsIdeaCommands(),
+  },
+  {
+    id: 'sourcetree',
+    label: 'SourceTree',
+    appName: 'Sourcetree',
+    windowsCommands: [
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'SourceTree', 'SourceTree.exe'),
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Atlassian', 'SourceTree', 'SourceTree.exe'),
+      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Atlassian', 'SourceTree', 'SourceTree.exe'),
+    ],
+  },
+  {
+    id: 'terminal',
+    label: process.platform === 'win32' ? 'PowerShell' : '终端',
+    actionLabel: process.platform === 'win32' ? '用PowerShell打开' : undefined,
+    appName: 'Terminal',
+    windowsCommands: [
+      process.env.SystemRoot && path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      'powershell.exe',
+    ],
+    windowsArgs: () => ['-NoExit'],
+  },
   { id: 'iterm2', label: 'iTerm2', appName: 'iTerm' },
 ]);
 
@@ -880,16 +955,49 @@ function execFileOk(command, args) {
   });
 }
 
-async function workspaceOpeners() {
-  return Promise.all(WORKSPACE_OPENERS.map(async (opener) => {
-    let available = !!opener.system;
-    if (!opener.system && process.platform === 'darwin') {
-      available = await execFileOk('/usr/bin/open', ['-Ra', opener.appName]);
-      if (!available && opener.command) available = await execFileOk(opener.command, ['--version']);
-    } else if (!opener.system && opener.command) {
-      available = await execFileOk(opener.command, ['--version']);
+function spawnDetached(command, args, cwd) {
+  const { spawn } = require('child_process');
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { cwd, detached: true, stdio: 'ignore', env: process.env, windowsHide: false });
+    child.once('error', () => resolve(false));
+    child.once('spawn', () => {
+      child.unref();
+      resolve(true);
+    });
+  });
+}
+
+async function resolveWorkspaceOpener(opener) {
+  if (opener.system) return { opener, command: null };
+  if (process.platform === 'darwin') {
+    for (const appName of opener.appNames || [opener.appName]) {
+      if (appName && await execFileOk('/usr/bin/open', ['-Ra', appName])) return { opener, command: '/usr/bin/open', appName };
     }
-    return { id: opener.id, label: opener.label, actionLabel: opener.actionLabel, available };
+    if (opener.command && await execFileOk(opener.command, ['--version'])) return { opener, command: opener.command };
+    return null;
+  }
+  const commands = process.platform === 'win32' ? opener.windowsCommands : [opener.command];
+  for (const command of commands || []) {
+    if (!command) continue;
+    if (path.isAbsolute(command)) {
+      try {
+        fs.accessSync(command, fs.constants.F_OK);
+        return { opener, command };
+      } catch (_) {}
+    } else if (await execFileOk(command, ['--version'])) {
+      return { opener, command };
+    }
+  }
+  return null;
+}
+
+async function workspaceOpeners() {
+  const resolved = await Promise.all(WORKSPACE_OPENERS.map(resolveWorkspaceOpener));
+  return resolved.filter(Boolean).map(({ opener }) => ({
+    id: opener.id,
+    label: opener.label,
+    actionLabel: opener.actionLabel,
+    available: true,
   }));
 }
 
@@ -898,13 +1006,17 @@ async function openWorkspace(id, openerId) {
   if (!cwd) return { ok: false, error: '无工作目录' };
   const opener = WORKSPACE_OPENERS.find((item) => item.id === openerId);
   if (!opener) return { ok: false, error: '不支持的打开方式' };
-  const available = (await workspaceOpeners()).find((item) => item.id === openerId)?.available;
-  if (!available) return { ok: false, error: `未检测到${opener.label}` };
-  const ok = opener.system
-    ? !(await shell.openPath(cwd))
-    : process.platform === 'darwin'
-    ? await execFileOk('/usr/bin/open', ['-a', opener.appName, cwd])
-    : await execFileOk(opener.command, [cwd]);
+  const resolved = await resolveWorkspaceOpener(opener);
+  if (!resolved) return { ok: false, error: `未检测到${opener.label}` };
+  let ok;
+  if (opener.system) {
+    ok = !(await shell.openPath(cwd));
+  } else if (process.platform === 'darwin') {
+    ok = await execFileOk('/usr/bin/open', ['-a', resolved.appName || opener.appName, cwd]);
+  } else {
+    const args = process.platform === 'win32' && opener.windowsArgs ? opener.windowsArgs(cwd) : [cwd];
+    ok = await spawnDetached(resolved.command, args, cwd);
+  }
   return ok ? { ok: true, opener: opener.id } : { ok: false, error: `无法用${opener.label}打开` };
 }
 
@@ -1137,6 +1249,27 @@ ipcMain.handle('projects:discover', (e, rootPath) => {
     existingPaths: projects.map((project) => project.path),
     existingIds: projects.map((project) => project.id),
   });
+});
+ipcMain.handle('projects:enrich', (event, projectIds) => {
+  const ids = [...new Set(Array.isArray(projectIds) ? projectIds : [])];
+  setImmediate(async () => {
+    const { inspectProject } = require('../lib/project-discovery');
+    for (const id of ids) {
+      const current = projectsStore.listProjects().projects.find((project) => project.id === id);
+      if (!current) continue;
+      try {
+        const metadata = await inspectProject(current.path);
+        const patch = {};
+        if (!current.description && metadata.description) patch.description = metadata.description;
+        if (!(current.keywords || []).length && metadata.keywords.length) patch.keywords = metadata.keywords;
+        if (Object.keys(patch).length) projectsStore.updateProject(id, patch);
+        if (!event.sender.isDestroyed()) event.sender.send('projects:enriched', { id, ok: true });
+      } catch (error) {
+        if (!event.sender.isDestroyed()) event.sender.send('projects:enriched', { id, ok: false, error: error.message });
+      }
+    }
+  });
+  return { ok: true, projectIds: ids };
 });
 // 记忆管理
 ipcMain.handle('memory:list', () => { try { return require('../lib/memory').listAll(); } catch (e) { return []; } });
