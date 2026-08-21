@@ -11,6 +11,7 @@ import { DEFAULT_SHORTCUTS, matchesShortcut } from './utils/shortcuts.js';
 import Header from './components/Header.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Chat from './components/Chat.jsx';
+import CodeWorkspace from './components/CodeWorkspace.jsx';
 import Settings from './components/Settings.jsx';
 
 const { Header: AntHeader, Sider, Content } = Layout;
@@ -82,9 +83,11 @@ function RuntimeSetup() {
 
 export default function App() {
   const setCfg = useStore((s) => s.setCfg);
+  const currentConvId = useStore((s) => s.currentConvId);
   const [themeMode, setThemeMode] = useState(DEFAULT_THEME_MODE);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [codeMode, setCodeMode] = useState(false);
   const [projectsRevision, setProjectsRevision] = useState(0);
 
   const handleProjectsChange = useCallback(() => {
@@ -93,6 +96,10 @@ export default function App() {
 
   useTaskEvents();
   useScrollbarAutoHide();
+
+  useEffect(() => {
+    if (!currentConvId) setCodeMode(false);
+  }, [currentConvId]);
 
   // 全局 Esc:停掉当前会话正在跑的任务(像 Claude Code 终端按 esc)
   useEffect(() => {
@@ -197,15 +204,25 @@ export default function App() {
         `}</style>
         <Layout className="app-shell" style={{ height: '100vh' }}>
           <AntHeader className="app-header" style={{ display: 'flex', alignItems: 'center', padding: '0 18px', height: 58, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
-            <Header onToggleSettings={() => setSettingsOpen((v) => !v)} settingsOpen={settingsOpen} />
+            <Header
+              onToggleSettings={() => setSettingsOpen((v) => !v)}
+              settingsOpen={settingsOpen}
+              codeMode={codeMode}
+              onToggleCodeMode={() => setCodeMode((value) => !value)}
+            />
           </AntHeader>
           <Layout className="app-body" style={{ position: 'relative' }}>
-            <Sider className="app-sidebar" width={sb.width} ref={(node) => { sb.panelRef.current = node || null; }} style={{ position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineEnd: '1px solid var(--ant-color-border)' }}>
+            <Sider className="app-sidebar" width={sb.width} ref={(node) => { sb.panelRef.current = node || null; }} style={{ display: codeMode ? 'none' : undefined, position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineEnd: '1px solid var(--ant-color-border)' }}>
               <Sidebar />
               <ResizeHandle side="right" dragging={sb.dragging} {...sb.handleProps} />
             </Sider>
-            <Content className="app-content" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--ant-color-bg-layout)', minWidth: 360 }}>
-              <Chat projectsRevision={projectsRevision} />
+            <Content className={`app-content${codeMode ? ' code-mode' : ''}`} style={{ display: 'flex', overflow: 'hidden', background: 'var(--ant-color-bg-layout)', minWidth: 360 }}>
+              <section className="code-conversation-pane">
+                <Chat projectsRevision={projectsRevision} />
+              </section>
+              <section className="code-editor-pane">
+                <CodeWorkspace active={codeMode} convId={currentConvId} />
+              </section>
             </Content>
           </Layout>
         </Layout>

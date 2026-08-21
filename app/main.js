@@ -69,6 +69,7 @@ const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
 const { buildConversationContext } = require('../lib/conversation-context');
 const projectsStore = require('../lib/projects-store');
+const workspaceFiles = require('../lib/workspace-files');
 const jdmail = require('../lib/adapters/jdmail');
 const updater = require('../lib/updater');
 const voice = require('../lib/voice');
@@ -873,6 +874,19 @@ ipcMain.handle('workspace:fileDiff', async (e, id, file) => {
     return await require('../lib/git-info').gitFileDiff(cwd, file);
   } catch (err) { return `(读取 diff 失败: ${err.message})`; }
 });
+ipcMain.handle('workspace:listDirectory', (e, id, relativePath) => {
+  const { cwd } = resolveConvWorkdir(id);
+  return workspaceFiles.listDirectory(cwd, relativePath);
+});
+ipcMain.handle('workspace:readFile', (e, id, relativePath) => {
+  const { cwd } = resolveConvWorkdir(id);
+  return workspaceFiles.readFile(cwd, relativePath);
+});
+ipcMain.handle('workspace:writeFile', (e, id, relativePath, content) => {
+  const { cwd } = resolveConvWorkdir(id);
+  return workspaceFiles.writeFile(cwd, relativePath, content);
+});
+
 function childDirectories(parent, matcher) {
   if (!parent) return [];
   try {
