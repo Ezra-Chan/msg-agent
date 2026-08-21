@@ -193,7 +193,7 @@ export default function Chat({ projectsRevision = 0 }) {
 
   const currentPermissionMode = conv?.selfDev
     ? 'bypassPermissions'
-    : (conv?.permissionMode || 'bypassPermissions');
+    : (conv?.permissionMode || 'acceptEdits');
   const currentPermission = PERMISSION_OPTIONS.find((option) => option.value === currentPermissionMode)
     || PERMISSION_OPTIONS[1];
 

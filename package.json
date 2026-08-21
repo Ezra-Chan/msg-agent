@@ -4,6 +4,7 @@
   "description": "消息驱动的多项目自动化 Agent — 把消息路由到项目并拉起 subAgent 完成任务",
   "main": "app/main.js",
   "scripts": {
+    "test": "node --test",
     "build:notch-helper": "node scripts/build-notch-helper.js",
     "build:embedding-helper": "node scripts/build-embedding-helper.js",
     "build:native-helpers": "npm run build:notch-helper && npm run build:embedding-helper",

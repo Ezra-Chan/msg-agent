@@ -61,7 +61,7 @@ const capabilities = createCapabilities({ isPackaged: app.isPackaged });
 const { processMessage, runOrchestration, runLightReview } = require('../lib/pipeline');
 const { audit } = require('../lib/logger');
 const { CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
-const { PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
+const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig } = require('./config');
@@ -1206,7 +1206,7 @@ ipcMain.handle('conv:compact', async (e, id) => {
       cwd,
       model: conv.model || null,
       jsonOutput: true,
-      permissionMode: 'default',
+      permissionMode: DEFAULT_PERMISSION_MODE,
       resumeSessionId: sess,
       timeoutMs: 180000,
     };
@@ -1227,7 +1227,7 @@ ipcMain.handle('conv:compact', async (e, id) => {
         cwd,
         model: conv.model || null,
         jsonOutput: true,
-        permissionMode: 'default',
+        permissionMode: DEFAULT_PERMISSION_MODE,
         resumeSessionId: compactedSess,
         timeoutMs: 60000,
       });
