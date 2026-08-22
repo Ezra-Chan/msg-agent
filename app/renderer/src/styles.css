@@ -593,6 +593,33 @@ textarea {
   background: color-mix(in srgb, var(--ant-color-bg-container) 82%, transparent) !important;
 }
 
+.composer-editor-context {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 8px;
+  padding: 5px 9px;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+  background: color-mix(in srgb, var(--ant-color-primary) 8%, var(--ant-color-bg-container));
+  border: 1px solid color-mix(in srgb, var(--ant-color-primary) 24%, var(--ant-color-border-secondary));
+  border-radius: 8px;
+}
+
+.composer-editor-context > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-editor-context strong {
+  color: var(--ant-color-text);
+  font-weight: 500;
+}
+
 .composer-card {
   width: 100%;
   margin: 0 auto;
@@ -2700,18 +2727,21 @@ textarea {
 
 .code-explorer-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
-  padding: 12px 8px 8px 12px;
+  min-height: 40px;
+  padding: 8px;
 }
 
 .code-explorer-title {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  align-items: center;
   min-width: 0;
+  height: 24px;
   color: var(--ant-color-text-secondary);
   font-size: 11px;
+  line-height: 24px;
   letter-spacing: .06em;
   text-transform: uppercase;
 }
@@ -2733,24 +2763,24 @@ textarea {
   margin: 0 8px 8px;
 }
 
-.code-tree-wrap {
+.code-tree-scroll {
   flex: 1;
   min-height: 0;
-  padding: 0 4px;
+  padding: 0 8px;
   overflow: auto;
 }
 
-.code-tree-wrap .ant-spin-nested-loading,
-.code-tree-wrap .ant-spin-container {
+.code-tree-scroll .ant-spin-nested-loading,
+.code-tree-scroll .ant-spin-container {
   min-height: 100%;
 }
 
-.code-tree-wrap .ant-tree {
+.code-tree-scroll .ant-tree {
   background: transparent;
   font-size: 12px;
 }
 
-.code-tree-wrap .ant-tree-node-content-wrapper {
+.code-tree-scroll .ant-tree-node-content-wrapper {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2989,6 +3019,7 @@ textarea {
 }
 
 .code-editor-highlight,
+.code-editor-selection,
 .code-editor-input {
   box-sizing: border-box;
   width: 100%;
@@ -3015,10 +3046,30 @@ textarea {
   display: none;
 }
 
-.code-editor-input {
+.code-editor-selection {
   position: absolute;
   inset: 0;
   z-index: 1;
+  overflow: auto;
+  color: transparent;
+  background: transparent;
+  pointer-events: none;
+  scrollbar-width: none;
+}
+
+.code-editor-selection::-webkit-scrollbar {
+  display: none;
+}
+
+.code-editor-selection mark {
+  color: transparent;
+  background: color-mix(in srgb, var(--ant-color-primary) 32%, transparent);
+}
+
+.code-editor-input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
   resize: none;
   overflow: auto;
   color: transparent;
@@ -3033,6 +3084,7 @@ textarea {
 
 .code-editor-input::selection {
   color: transparent;
+  background: transparent;
   -webkit-text-fill-color: transparent;
 }
 
@@ -3072,7 +3124,12 @@ textarea {
 }
 
 .code-tree-scroll .ant-tree-switcher {
+  width: 16px;
+}
+
+.code-tree-scroll .ant-tree-iconEle {
   width: 18px;
+  margin-inline-end: 2px;
 }
 
 .code-tree-scroll .ant-tree-treenode {
@@ -3156,14 +3213,17 @@ textarea {
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  scrollbar-width: thin;
 }
 
 .code-editor-tab {
   display: flex;
-  flex: 0 1 240px;
+  flex: 0 0 auto;
   align-items: center;
+  justify-content: flex-start;
   gap: 7px;
-  min-width: 96px;
+  width: max-content;
+  min-width: 128px;
   max-width: 240px;
   padding: 0 10px;
   overflow: hidden;
@@ -3182,9 +3242,10 @@ textarea {
 }
 
 .code-editor-tab > span:nth-child(2) {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

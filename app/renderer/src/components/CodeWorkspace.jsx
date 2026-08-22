@@ -164,6 +164,15 @@ function highlightedContent(content, filePath) {
   return parts;
 }
 
+function updateEditorContext(convId, context) {
+  window.__msgAgentEditorContexts ||= {};
+  if (context) window.__msgAgentEditorContexts[convId] = context;
+  else delete window.__msgAgentEditorContexts[convId];
+  window.dispatchEvent(new CustomEvent('code-workspace:editor-context', {
+    detail: { convId, context },
+  }));
+}
+
 function ResizeHandle({ dragging, ...props }) {
   return <div className={`code-resize-handle${dragging ? ' is-dragging' : ''}`} {...props} />;
 }
@@ -174,6 +183,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const editorRef = useRef(null);
   const textSearchRef = useRef(null);
   const highlightRef = useRef(null);
+  const selectionHighlightRef = useRef(null);
   const lineNumbersRef = useRef(null);
   const expandedKeysRef = useRef([]);
   const refreshSeqRef = useRef(0);
@@ -203,11 +213,23 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [matchIndex, setMatchIndex] = useState(0);
+  const [editorSelection, setEditorSelection] = useState(null);
 
   const dirty = !!selectedFile && content !== savedContent;
   const matches = useMemo(() => findOffsets(content, searchQuery), [content, searchQuery]);
   const lineCount = useMemo(() => Math.max(1, content.split('\n').length), [content]);
   const highlighted = useMemo(() => highlightedContent(content, selectedFile), [content, selectedFile]);
+  const selectionHighlight = useMemo(() => {
+    if (!editorSelection || editorSelection.start === editorSelection.end) return null;
+    return (
+      <>
+        {content.slice(0, editorSelection.start)}
+        <mark>{content.slice(editorSelection.start, editorSelection.end)}</mark>
+        {content.slice(editorSelection.end)}
+        {content.endsWith('\n') ? ' ' : null}
+      </>
+    );
+  }, [content, editorSelection]);
 
   useEffect(() => {
     expandedKeysRef.current = [];
@@ -347,11 +369,11 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     const startLine = value.slice(0, start).split('\n').length;
     const endLine = value.slice(0, end).split('\n').length;
     const selectedText = start === end ? '' : value.slice(start, end).slice(0, 4000);
-    window.__msgAgentEditorContexts ||= {};
-    window.__msgAgentEditorContexts[convId] = {
+    setEditorSelection(selectedText ? { start, end } : null);
+    updateEditorContext(convId, {
       path: selectedFile,
       ...(selectedText ? { startLine, endLine, selectedText } : {}),
-    };
+    });
   }, [convId, selectedFile]);
 
   const openFile = useCallback(async (filePath, location = null, skipDiscard = false) => {
@@ -389,13 +411,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       const start = lines.slice(0, location.line - 1).reduce((total, line) => total + line.length + 1, 0) + Math.max(0, (location.column || 1) - 1);
       editor.setSelectionRange(start, start + Math.max(0, location.length || 0));
       editor.scrollTop = Math.max(0, (location.line - 3) * 21);
-      window.__msgAgentEditorContexts ||= {};
-      window.__msgAgentEditorContexts[convId] = {
+      const selectedText = result.file.content.slice(start, start + Math.max(0, location.length || 0));
+      setEditorSelection(selectedText ? { start, end: start + selectedText.length } : null);
+      updateEditorContext(convId, {
         path: result.file.path,
         startLine: location.line,
         endLine: location.line,
-        selectedText: result.file.content.slice(start, start + Math.max(0, location.length || 0)),
-      };
+        selectedText,
+      });
     });
   }, [confirmDiscard, content, convId, message, publishEditorSelection, selectedFile]);
 
@@ -474,17 +497,18 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   }, [convId, loadRoot, syncSelectedFile]);
 
   useEffect(() => {
-    window.__msgAgentEditorContexts ||= {};
     if (selectedFile) {
       if (window.__msgAgentEditorContexts[convId]?.path !== selectedFile) {
-        window.__msgAgentEditorContexts[convId] = { path: selectedFile };
+        setEditorSelection(null);
+        updateEditorContext(convId, { path: selectedFile });
       }
     } else {
-      delete window.__msgAgentEditorContexts[convId];
+      setEditorSelection(null);
+      updateEditorContext(convId, null);
     }
     return () => {
       if (window.__msgAgentEditorContexts?.[convId]?.path === selectedFile) {
-        delete window.__msgAgentEditorContexts[convId];
+        updateEditorContext(convId, null);
       }
     };
   }, [convId, selectedFile]);
@@ -541,6 +565,10 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     if (highlightRef.current) {
       highlightRef.current.scrollTop = event.currentTarget.scrollTop;
       highlightRef.current.scrollLeft = event.currentTarget.scrollLeft;
+    }
+    if (selectionHighlightRef.current) {
+      selectionHighlightRef.current.scrollTop = event.currentTarget.scrollTop;
+      selectionHighlightRef.current.scrollLeft = event.currentTarget.scrollLeft;
     }
   }, []);
 
@@ -681,6 +709,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 </pre>
                 <div className="code-editor-code">
                   <pre ref={highlightRef} className="code-editor-highlight" aria-hidden="true">{highlighted}</pre>
+                  {selectionHighlight ? (
+                    <pre ref={selectionHighlightRef} className="code-editor-selection" aria-hidden="true">{selectionHighlight}</pre>
+                  ) : null}
                   <textarea
                     ref={editorRef}
                     className="code-editor-input"

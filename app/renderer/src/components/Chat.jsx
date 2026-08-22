@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Modal } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -103,6 +103,7 @@ export default function Chat({ projectsRevision = 0 }) {
   const [fileDragging, setFileDragging] = useState(false);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [engineModelOpen, setEngineModelOpen] = useState(false);
+  const [editorContext, setEditorContext] = useState(null);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
 
@@ -115,6 +116,15 @@ export default function Chat({ projectsRevision = 0 }) {
   const [projects, setProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState();
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
+
+  useEffect(() => {
+    setEditorContext(window.__msgAgentEditorContexts?.[currentConvId] || null);
+    const handleEditorContext = (event) => {
+      if (event.detail?.convId === currentConvId) setEditorContext(event.detail.context || null);
+    };
+    window.addEventListener('code-workspace:editor-context', handleEditorContext);
+    return () => window.removeEventListener('code-workspace:editor-context', handleEditorContext);
+  }, [currentConvId]);
 
   useEffect(() => {
     if (currentConvId || !window.agent) return;
@@ -554,6 +564,16 @@ export default function Chat({ projectsRevision = 0 }) {
       ) : null}
 
       <div className="composer-wrap" style={{ padding: '12px 16px', borderTop: '1px solid var(--ant-color-border)' }}>
+        {editorContext?.selectedText ? (
+          <div className="composer-editor-context" title={`${editorContext.path} 第${editorContext.startLine}-${editorContext.endLine}行`}>
+            <CodeOutlined />
+            <span>
+              已选择 <strong>{editorContext.path}</strong> 第{editorContext.startLine === editorContext.endLine
+                ? editorContext.startLine
+                : `${editorContext.startLine}-${editorContext.endLine}`}行
+            </span>
+          </div>
+        ) : null}
         {!currentConvId ? (
           <div className="composer-context-bar" style={{
             display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, padding: '5px 8px',

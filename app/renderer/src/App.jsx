@@ -102,8 +102,8 @@ export default function App() {
     if (!currentConvId) setCodeMode(false);
   }, [currentConvId]);
 
-  const openBuiltInEditor = useCallback(() => {
-    if (useStore.getState().currentConvId) setCodeMode(true);
+  const toggleBuiltInEditor = useCallback(() => {
+    if (useStore.getState().currentConvId) setCodeMode((visible) => !visible);
   }, []);
 
   const toggleConversationSide = useCallback(() => {
@@ -115,9 +115,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    window.addEventListener('code-workspace:open', openBuiltInEditor);
-    return () => window.removeEventListener('code-workspace:open', openBuiltInEditor);
-  }, [openBuiltInEditor]);
+    window.addEventListener('code-workspace:open', toggleBuiltInEditor);
+    return () => window.removeEventListener('code-workspace:open', toggleBuiltInEditor);
+  }, [toggleBuiltInEditor]);
 
   // 全局 Esc:停掉当前会话正在跑的任务(像 Claude Code 终端按 esc)
   useEffect(() => {
