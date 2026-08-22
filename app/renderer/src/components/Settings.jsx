@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip } from 'antd';
+import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select } from 'antd';
 import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
-import { ENGINE_MODELS, ENGINE_LABEL, modelForEngine } from '../constants/engines.js';
+import { ENGINE_LABEL, modelForEngine, modelsForEngine } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { DEFAULT_SHORTCUTS, shortcutFromEvent, shortcutLabel } from '../utils/shortcuts.js';
 
@@ -79,6 +79,113 @@ function ShortcutInput({ value, onChange }) {
         if (shortcut) onChange(shortcut);
       }}
     />
+  );
+}
+
+function ModelConfiguration({ cfg, onChange }) {
+  const [newCodexLabel, setNewCodexLabel] = useState('');
+  const [newCodexModel, setNewCodexModel] = useState('');
+  const claudeModels = modelsForEngine('claude', cfg.modelCatalog);
+  const codexModels = modelsForEngine('codex', cfg.modelCatalog);
+
+  async function saveModels(engine, models, defaultModelPatch) {
+    const currentEngine = cfg.modelCatalog?.[engine] || {};
+    const patch = {
+      modelCatalog: {
+        ...(cfg.modelCatalog || {}),
+        [engine]: {
+          ...currentEngine,
+          label: currentEngine.label || ENGINE_LABEL[engine] || engine,
+          models,
+        },
+      },
+      ...(defaultModelPatch || {}),
+    };
+    await onChange(patch);
+  }
+
+  function updateClaudeMapping(value, target) {
+    saveModels('claude', claudeModels.map((model) => (
+      model.value === value ? { ...model, target: target.trim() } : model
+    )));
+  }
+
+  function updateCodexModel(previousValue, patch) {
+    const nextValue = patch.value === undefined ? previousValue : patch.value.trim();
+    if (!nextValue) return;
+    const models = codexModels.map((model) => (
+      model.value === previousValue
+        ? { ...model, ...patch, value: nextValue, target: nextValue, label: (patch.label ?? model.label).trim() || nextValue }
+        : model
+    ));
+    const defaultModelPatch = cfg.defaultEngine === 'codex' && cfg.defaultModel === previousValue
+      ? { defaultModel: nextValue }
+      : null;
+    saveModels('codex', models, defaultModelPatch);
+  }
+
+  function removeCodexModel(value) {
+    const defaultModelPatch = cfg.defaultEngine === 'codex' && cfg.defaultModel === value
+      ? { defaultModel: '' }
+      : null;
+    saveModels('codex', codexModels.filter((model) => model.value !== value), defaultModelPatch);
+  }
+
+  function addCodexModel() {
+    const value = newCodexModel.trim();
+    if (!value || codexModels.some((model) => model.value === value)) return;
+    saveModels('codex', [
+      ...codexModels,
+      { value, target: value, label: newCodexLabel.trim() || value },
+    ]);
+    setNewCodexLabel('');
+    setNewCodexModel('');
+  }
+
+  return (
+    <>
+      <Field label="Claude 模型映射" info="为 Opus、Sonnet、Haiku 别名指定实际模型 ID。留空时继续使用 Claude CLI 自带映射。">
+        <Flex vertical gap={8} style={{ width: '100%' }}>
+          {claudeModels.filter((model) => model.value).map((model) => (
+            <Flex key={`${model.value}:${model.target}`} align="center" gap={8}>
+              <span style={{ width: 58, flexShrink: 0 }}>{model.label}</span>
+              <Input
+                size="small"
+                defaultValue={model.target || ''}
+                placeholder={`留空则使用 ${model.value}`}
+                onBlur={(event) => updateClaudeMapping(model.value, event.target.value)}
+              />
+            </Flex>
+          ))}
+        </Flex>
+      </Field>
+      <Field label="Codex 模型列表" info="模型 ID 会直接传给 Codex CLI。新增、编辑或切换后，从下一次模型调用开始生效。">
+        <Flex vertical gap={8} style={{ width: '100%' }}>
+          {codexModels.filter((model) => model.value).map((model) => (
+            <Flex key={model.value} align="center" gap={8}>
+              <Input
+                size="small"
+                defaultValue={model.label}
+                placeholder="显示名称"
+                onBlur={(event) => updateCodexModel(model.value, { label: event.target.value })}
+              />
+              <Input
+                size="small"
+                defaultValue={model.target || model.value}
+                placeholder="模型 ID"
+                onBlur={(event) => updateCodexModel(model.value, { value: event.target.value })}
+              />
+              <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => removeCodexModel(model.value)} />
+            </Flex>
+          ))}
+          <Flex align="center" gap={8}>
+            <Input size="small" value={newCodexLabel} placeholder="显示名称（可选）" onChange={(event) => setNewCodexLabel(event.target.value)} />
+            <Input size="small" value={newCodexModel} placeholder="模型 ID，如 gpt-5.2-codex" onChange={(event) => setNewCodexModel(event.target.value)} onPressEnter={addCodexModel} />
+            <Button size="small" type="dashed" disabled={!newCodexModel.trim()} onClick={addCodexModel}>添加</Button>
+          </Flex>
+        </Flex>
+      </Field>
+    </>
   );
 }
 
@@ -221,17 +328,18 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       <Section title="执行" hidden={activeSection !== 'execution'}>
         <Field label="默认引擎" info="路由、压缩与 subAgent 派发均使用当前会话选择的引擎。切换引擎会自动把模型重置为该引擎的默认模型；单个会话可在发送框旁单独覆盖">
           <Segmented block value={cfg.defaultEngine || 'claude'}
-            onChange={(v) => patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel) })}
+            onChange={(v) => patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel, cfg.modelCatalog) })}
             options={[{ label: 'Claude', value: 'claude' }, { label: 'Codex', value: 'codex' }]} />
         </Field>
         <Field label="默认模型" info="所有会话默认用它；单个会话可在发送框旁单独切换覆盖">
-          <Segmented block value={cfg.defaultModel || ''} onChange={(v) => patchCfg({ defaultModel: v })}
-            options={(ENGINE_MODELS[cfg.defaultEngine || 'claude'] || []).map((m) => ({
+          <Select style={{ width: '100%' }} value={cfg.defaultModel || ''} onChange={(v) => patchCfg({ defaultModel: v })}
+            options={modelsForEngine(cfg.defaultEngine || 'claude', cfg.modelCatalog).map((m) => ({
               label: (m.value === '' && (cfg.defaultEngine || 'claude') === 'codex' && codexCurrentModel)
                 ? `${m.label}（当前: ${codexCurrentModel}）` : m.label,
               value: m.value,
             }))} />
         </Field>
+        <ModelConfiguration cfg={cfg} onChange={patchCfg} />
         <Field label="并发任务上限" info="同项目忙时自动分流到 backup 副本">
           <Flex align="center" gap={8}>
             <Button size="small" onClick={() => patchCfg({ concurrent: Math.max(1, (cfg.concurrent || 3) - 1) })}>−</Button>

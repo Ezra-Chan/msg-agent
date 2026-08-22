@@ -6,7 +6,7 @@ import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
-import { ENGINE_MODELS, ENGINE_LABEL, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
+import { ENGINE_LABEL, engineModelCatalog, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
 
 const DEFAULT_ENGINE_OPTION = '__default_engine__';
 const DEFAULT_MODEL_OPTION = '__default_model__';
@@ -150,10 +150,11 @@ export default function Chat({ projectsRevision = 0 }) {
   const curModelSel = (currentConvId ? conv?.model : pendingModel) ?? '';
   // 实际生效引擎(用于取模型下拉列表和算模型标签)：选了就用选的，没选则全局默认。
   const effEngineSel = normalizeEngine(curEngineSel || cfg?.defaultEngine || 'claude');
+  const availableEngineModels = engineModelCatalog(cfg?.modelCatalog);
   const selectedEngineModelKey = curEngineSel
     ? `${curEngineSel}:${curModelSel || DEFAULT_MODEL_OPTION}`
     : DEFAULT_ENGINE_OPTION;
-  const engineModelChoices = Object.entries(ENGINE_MODELS).flatMap(([engine, models]) => (
+  const engineModelChoices = Object.entries(availableEngineModels).flatMap(([engine, models]) => (
     models.map((model) => ({
       key: `${engine}:${model.value || DEFAULT_MODEL_OPTION}`,
       engine,
@@ -175,7 +176,7 @@ export default function Chat({ projectsRevision = 0 }) {
       ),
     },
     { type: 'divider' },
-    ...Object.entries(ENGINE_MODELS).map(([engine, models]) => ({
+    ...Object.entries(availableEngineModels).map(([engine, models]) => ({
       type: 'group',
       label: ENGINE_LABEL[engine],
       children: models.map((model) => {
@@ -199,7 +200,7 @@ export default function Chat({ projectsRevision = 0 }) {
   const currentEngineLabel = ENGINE_LABEL[curEngineSel] || '跟随默认';
   const currentModelLabel = effEngineSel === 'codex' && !curModelSel && codexCurrentModel
     ? codexCurrentModel
-    : modelLabel(effEngineSel, curModelSel);
+    : modelLabel(effEngineSel, curModelSel, cfg?.modelCatalog);
 
   const currentPermissionMode = conv?.selfDev
     ? 'bypassPermissions'
@@ -213,7 +214,7 @@ export default function Chat({ projectsRevision = 0 }) {
 
     const nextEngine = selected?.engine || '';
     const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
-    const nextModel = modelForEngine(effectiveEngine, selected?.model || '');
+    const nextModel = modelForEngine(effectiveEngine, selected?.model || '', cfg?.modelCatalog);
 
     if (!currentConvId) {
       setPendingEngine(nextEngine);

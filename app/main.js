@@ -65,6 +65,7 @@ const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normal
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig } = require('./config');
+const { resolveConfiguredModel } = require('../lib/model-config');
 const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
 const { buildConversationContext } = require('../lib/conversation-context');
@@ -1192,6 +1193,7 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
     if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; sessEngine = ps.engine || 'claude'; }
   }
   if (!sess) return { ok: false, error: '该会话还没跑过任务，没有可续接的终端会话' };
+  model = resolveConfiguredModel(loadConfig(), sessEngine, model);
   // 路径可能含空格，加引号更稳妥
   const q = (p) => /[\s'"]/.test(p) ? `'${String(p).replace(/'/g, `'\\''`)}'` : p;
   // 命令按产生该 session 的引擎生成：codex 用 `codex exec resume <id>`，claude 用 `claude --resume <id>`。
@@ -1243,7 +1245,9 @@ ipcMain.handle('conv:compact', async (e, id) => {
   try {
     const compactOptions = {
       cwd,
-      model: conv.model || null,
+      model: sessEngine === 'codex'
+        ? resolveConfiguredModel(loadConfig(), sessEngine, conv.model)
+        : (conv.model || null),
       jsonOutput: true,
       permissionMode: DEFAULT_PERMISSION_MODE,
       resumeSessionId: sess,
