@@ -328,7 +328,12 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       if (!hitOther) {
         const project = loadProjects().find((p) => p.id === lastProject) || null;
         if (project) {
-          directDispatch = { project, projectId: lastProject, taskType: 'chat', isWrite: true };
+          directDispatch = {
+            project,
+            projectId: lastProject,
+            taskType: answeringQuestion ? (lastAgent.decision?.taskType || 'chat') : 'chat',
+            isWrite: true,
+          };
           followProjectId = lastProject;
         }
       }
