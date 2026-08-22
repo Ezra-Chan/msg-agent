@@ -2830,7 +2830,7 @@ textarea {
   box-shadow: var(--ant-box-shadow-secondary);
 }
 
-.code-find-bar span {
+.code-find-bar > .code-find-count {
   flex: 0 0 38px;
   color: var(--ant-color-text-secondary);
   font-size: 11px;
@@ -2924,4 +2924,145 @@ textarea {
   .code-explorer {
     flex-basis: 190px;
   }
+}
+
+.code-conversation-pane,
+.code-explorer {
+  position: relative;
+}
+
+.code-resize-handle {
+  position: absolute;
+  z-index: 8;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  background: transparent;
+  transition: background .15s;
+}
+
+.code-resize-handle:hover,
+.code-resize-handle.is-dragging {
+  background: var(--ant-color-primary-border);
+}
+
+.code-tree-node.is-ignored,
+.code-tree-node.is-ignored + * {
+  color: var(--ant-color-text-quaternary);
+  opacity: .72;
+}
+
+.code-search-hint {
+  padding: 0 10px 5px;
+  color: var(--ant-color-text-quaternary);
+  font-size: 10px;
+}
+
+.code-find-bar {
+  width: min(420px, calc(100% - 36px));
+}
+
+.code-find-bar .ant-input-affix-wrapper {
+  flex: 1 1 220px;
+  width: auto;
+  min-width: 120px;
+}
+
+.code-find-bar .code-find-count {
+  flex: 0 0 42px;
+  min-width: 42px;
+  text-align: center;
+}
+
+.code-find-bar .ant-btn {
+  flex: 0 0 24px;
+}
+
+.code-editor-code {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.code-editor-highlight,
+.code-editor-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  border: 0;
+  font: 13px/1.65 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.code-editor-highlight {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-container);
+  pointer-events: none;
+  scrollbar-width: none;
+}
+
+.code-editor-highlight::-webkit-scrollbar {
+  display: none;
+}
+
+.code-editor-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  resize: none;
+  overflow: auto;
+  color: transparent;
+  background: transparent;
+  caret-color: var(--ant-color-primary);
+  -webkit-text-fill-color: transparent;
+}
+
+.code-editor-input:focus {
+  outline: none;
+}
+
+.code-editor-input::selection {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.syntax-comment {
+  color: light-dark(#008000, #6a9955);
+}
+
+.syntax-keyword,
+.syntax-heading {
+  color: light-dark(#af00db, #c586c0);
+}
+
+.syntax-string,
+.syntax-emphasis {
+  color: light-dark(#a31515, #ce9178);
+}
+
+.syntax-number {
+  color: light-dark(#098658, #b5cea8);
+}
+
+.syntax-tag,
+.syntax-link {
+  color: light-dark(#0000ff, #569cd6);
+}
+
+.syntax-property {
+  color: light-dark(#0451a5, #9cdcfe);
+}
+
+.syntax-identifier {
+  color: light-dark(#267f99, #4ec9b0);
 }

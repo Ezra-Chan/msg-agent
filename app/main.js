@@ -878,6 +878,11 @@ ipcMain.handle('workspace:listDirectory', (e, id, relativePath) => {
   const { cwd } = resolveConvWorkdir(id);
   return workspaceFiles.listDirectory(cwd, relativePath);
 });
+ipcMain.handle('workspace:searchFiles', (e, id, query) => {
+  const { cwd } = resolveConvWorkdir(id);
+  return workspaceFiles.searchFiles(cwd, query);
+});
+
 ipcMain.handle('workspace:readFile', (e, id, relativePath) => {
   const { cwd } = resolveConvWorkdir(id);
   return workspaceFiles.readFile(cwd, relativePath);

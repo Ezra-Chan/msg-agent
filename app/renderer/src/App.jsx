@@ -193,6 +193,7 @@ export default function App() {
   }, [isDarkTheme]);
 
   const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 260, min: 255, max: 480, dir: 1 });
+  const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, max: 900, dir: 1 });
 
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT), cssVar: true, hashed: false }}>
@@ -217,8 +218,18 @@ export default function App() {
               <ResizeHandle side="right" dragging={sb.dragging} {...sb.handleProps} />
             </Sider>
             <Content className={`app-content${codeMode ? ' code-mode' : ''}`} style={{ display: 'flex', overflow: 'hidden', background: 'var(--ant-color-bg-layout)', minWidth: 360 }}>
-              <section className="code-conversation-pane">
+              <section
+                className="code-conversation-pane"
+                ref={(node) => { codeConversation.panelRef.current = node || null; }}
+                style={codeMode ? {
+                  width: codeConversation.width,
+                  minWidth: codeConversation.width,
+                  maxWidth: codeConversation.width,
+                  flex: `0 0 ${codeConversation.width}px`,
+                } : undefined}
+              >
                 <Chat projectsRevision={projectsRevision} />
+                {codeMode && <ResizeHandle side="right" dragging={codeConversation.dragging} {...codeConversation.handleProps} />}
               </section>
               <section className="code-editor-pane">
                 <CodeWorkspace active={codeMode} convId={currentConvId} />

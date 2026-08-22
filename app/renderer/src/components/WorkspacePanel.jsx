@@ -145,6 +145,7 @@ export default function WorkspacePanel({ convId }) {
     }
     message.success(successText);
     await refresh();
+    window.dispatchEvent(new CustomEvent('workspace-files-changed', { detail: { convId } }));
   }
 
   if (!convId) return null;
