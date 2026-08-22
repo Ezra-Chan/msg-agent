@@ -2891,7 +2891,7 @@ textarea {
   padding: 14px 12px 14px 4px;
   overflow: hidden;
   color: var(--ant-color-text-quaternary);
-  font: 12px/1.65 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font: 13px/1.65 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   text-align: right;
   user-select: none;
   background: color-mix(in srgb, var(--ant-color-bg-container) 95%, var(--ant-color-fill-secondary));
