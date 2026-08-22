@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Flex, Button, Tooltip } from 'antd';
-import { CodeOutlined, SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
+import { SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 
-export default function Header({ onToggleSettings, settingsOpen, codeMode, onToggleCodeMode }) {
+export default function Header({ onToggleSettings, settingsOpen }) {
   const openSelfDev = useStore((state) => state.openSelfDev);
   const currentConv = useStore((state) => state.currentConv);
   const convs = useStore((state) => state.convs);
@@ -43,9 +43,6 @@ export default function Header({ onToggleSettings, settingsOpen, codeMode, onTog
     <Flex className="product-header" align="center" gap={12} style={{ width: '100%' }}>
       {selfDevEnabled ? <Tooltip title="双击进入「开发 msg-agent」">{brand}</Tooltip> : brand}
       <div style={{ flex: 1 }} />
-      <Tooltip title={currentConv ? '当前会话与仓库代码并排编辑' : '请先打开一个会话'}>
-        <Button type={codeMode ? 'primary' : 'default'} icon={<CodeOutlined />} disabled={!currentConv} onClick={onToggleCodeMode}>代码</Button>
-      </Tooltip>
       <Button className="header-settings-button" type={settingsOpen ? 'primary' : 'default'} icon={<SettingOutlined />} onClick={onToggleSettings}>设置</Button>
     </Flex>
   );

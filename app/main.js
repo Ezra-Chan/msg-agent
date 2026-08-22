@@ -249,8 +249,23 @@ function projectLabel(projectId) {
 // 收件箱模型：一个 conv = 一个收件箱条目(消息串)，无父子。agent turn 自带 projectId/sessionId，
 // 同条目内可跨轮续接不同项目(projectSessions)。
 let msgSeq = 0;
+
+function appendEditorContext(message, editorContext) {
+  if (!editorContext?.path) return message;
+  const lines = [`当前用户正在内置编辑器中查看文件：${editorContext.path}`];
+  if (editorContext.startLine) {
+    const range = editorContext.endLine && editorContext.endLine !== editorContext.startLine
+      ? `${editorContext.startLine}-${editorContext.endLine}`
+      : String(editorContext.startLine);
+    lines.push(`用户选中了第 ${range} 行`);
+  }
+  if (editorContext.selectedText) lines.push(`选中内容：\n${editorContext.selectedText}`);
+  return `${message}\n\n【内置编辑器上下文】\n${lines.join('\n')}`;
+}
+
 async function handleMessage(message, source, convId, attachmentPaths, execOverride = null, extraOpts = {}) {
   const cfg = loadConfig();
+  const executionMessage = appendEditorContext(message, extraOpts.editorContext);
   // 所有渠道统一执行并允许写入。
   const execute = true;
   const allowWrite = true;
@@ -378,7 +393,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       if (!project) throw new Error('未能确定目标项目，无法编排');
       let memory = '';
       try { memory = await require('../lib/memory').readMemoryHybrid(projectId, message) || ''; } catch (e) {}
-      const plan = await planSubtasks(message, { projectId, projectLabel: project.description || projectId, memory }, {
+      const plan = await planSubtasks(executionMessage, { projectId, projectLabel: project.description || projectId, memory }, {
         signal: ac.signal,
         engine: conv.engine || loadConfig().defaultEngine || 'claude',
         model: conv.model || null,
@@ -419,7 +434,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   let activeWorkdir = null;
   let r;
   try {
-    r = await processMessage(message, {
+    r = await processMessage(executionMessage, {
     execute,
     allowWrite,
     source,
@@ -760,8 +775,8 @@ ipcMain.handle('config:set', (e, patch) => {
 ipcMain.handle('msg:send', (e, payload) => {
   // 兼容旧签名(纯字符串)与新签名({message, convId, attachments, orchestrate})
   if (typeof payload === 'string') return handleMessage(payload, 'chat');
-  const { message, convId, attachments, orchestrate } = payload || {};
-  return handleMessage(message, 'chat', convId || null, attachments || [], null, { orchestrate: !!orchestrate });
+  const { message, convId, attachments, orchestrate, editorContext } = payload || {};
+  return handleMessage(message, 'chat', convId || null, attachments || [], null, { orchestrate: !!orchestrate, editorContext });
 });
 ipcMain.handle('route:confirm', (e, payload) => {
   const { message, convId, fromProjectId, toProjectId, taskType, isWrite } = payload || {};
@@ -783,14 +798,14 @@ ipcMain.handle('route:confirm', (e, payload) => {
   });
 });
 ipcMain.handle('msg:steer', async (e, payload) => {
-  const { taskId, convId, message, attachments = [] } = payload || {};
+  const { taskId, convId, message, attachments = [], editorContext } = payload || {};
   const control = running.get(taskId);
   if (!control || control.convId !== convId || typeof control.steer !== 'function') return { ok: false };
   const attachmentHint = attachments.length ? `\n\n补充附件：\n${attachments.map((file) => `- ${file}`).join('\n')}` : '';
   try {
     const steer = control.steer;
     control.steerChain = control.steerChain.catch(() => {}).then(async () => {
-      await steer(String(message || '') + attachmentHint);
+      await steer(appendEditorContext(String(message || '') + attachmentHint, editorContext));
       try {
         const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
         const copied = store.copyAttachments(convId, userMsg.id, attachments);
@@ -881,6 +896,11 @@ ipcMain.handle('workspace:listDirectory', (e, id, relativePath) => {
 ipcMain.handle('workspace:searchFiles', (e, id, query) => {
   const { cwd } = resolveConvWorkdir(id);
   return workspaceFiles.searchFiles(cwd, query);
+});
+
+ipcMain.handle('workspace:searchText', (e, id, query) => {
+  const { cwd } = resolveConvWorkdir(id);
+  return workspaceFiles.searchText(cwd, query);
 });
 
 ipcMain.handle('workspace:readFile', (e, id, relativePath) => {

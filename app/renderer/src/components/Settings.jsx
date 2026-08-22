@@ -193,6 +193,15 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         <Field label="搜索会话全文、项目">
           <ShortcutInput value={shortcuts.search} onChange={(value) => patchShortcut('search', value)} />
         </Field>
+        <Field label="用内置编辑器打开">
+          <ShortcutInput value={shortcuts.openBuiltInEditor} onChange={(value) => patchShortcut('openBuiltInEditor', value)} />
+        </Field>
+        <Field label="搜索仓库全文">
+          <ShortcutInput value={shortcuts.searchWorkspaceText} onChange={(value) => patchShortcut('searchWorkspaceText', value)} />
+        </Field>
+        <Field label="搜索仓库文件">
+          <ShortcutInput value={shortcuts.searchWorkspaceFile} onChange={(value) => patchShortcut('searchWorkspaceFile', value)} />
+        </Field>
         <Field label="聚焦当前会话输入框">
           <ShortcutInput value={shortcuts.focusComposer} onChange={(value) => patchShortcut('focusComposer', value)} />
         </Field>

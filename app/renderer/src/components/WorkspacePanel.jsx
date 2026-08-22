@@ -115,6 +115,10 @@ export default function WorkspacePanel({ convId }) {
 
   async function openWorkspace(openerId, event) {
     event?.stopPropagation?.();
+    if (openerId === 'builtin') {
+      window.dispatchEvent(new CustomEvent('code-workspace:open'));
+      return;
+    }
     const opener = openers.find((item) => item.id === openerId);
     const r = await window.agent.openWorkspace(convId, openerId);
     if (r && r.ok) message.success(openerId === 'folder' ? '已打开工作目录' : `已用${opener?.label || '应用'}打开`);
@@ -234,13 +238,16 @@ export default function WorkspacePanel({ convId }) {
                 type="text"
                 size="small"
                 icon={<DownOutlined />}
-                disabled={!defaultOpener}
-                onClick={(event) => defaultOpener && openWorkspace(defaultOpener.id, event)}
+                onClick={(event) => openWorkspace(defaultOpener?.id || 'builtin', event)}
                 menu={{
-                  items: openers.map((opener) => ({
-                    key: opener.id,
-                    label: opener.actionLabel || `用${opener.label}打开`,
-                  })),
+                  items: [
+                    { key: 'builtin', label: '用内置编辑器打开' },
+                    { type: 'divider' },
+                    ...openers.map((opener) => ({
+                      key: opener.id,
+                      label: opener.actionLabel || `用${opener.label}打开`,
+                    })),
+                  ],
                   onClick: ({ key, domEvent }) => openWorkspace(key, domEvent),
                 }}
               >

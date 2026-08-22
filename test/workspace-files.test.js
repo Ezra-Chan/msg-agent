@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
-const { listDirectory, searchFiles, readFile, writeFile } = require('../lib/workspace-files');
+const { listDirectory, searchFiles, searchText, readFile, writeFile } = require('../lib/workspace-files');
 
 function createWorkspace() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-workspace-'));
@@ -35,6 +35,18 @@ test('搜索尚未展开目录中的文件', (t) => {
   const result = searchFiles(root, 'deep-file');
   assert.equal(result.ok, true);
   assert.deepEqual(result.entries.map((entry) => entry.path), ['src/nested/deep-file.ts']);
+});
+
+test('全文搜索返回文件路径和匹配位置', (t) => {
+  const root = createWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'src', 'search-target.js'), 'const first = true;\nconst keyword = "needle";\n');
+
+  const result = searchText(root, 'needle');
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.matches.map(({ path: filePath, line, column, preview }) => ({ filePath, line, column, preview })), [
+    { filePath: 'src/search-target.js', line: 2, column: 18, preview: 'const keyword = "needle";' },
+  ]);
 });
 
 test('目录和搜索结果标记 Git 忽略文件', (t) => {

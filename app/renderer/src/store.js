@@ -185,8 +185,9 @@ export const useStore = create((set, get) => ({
         const result = await window.agent.steerMessage({
           taskId,
           convId,
-          message: queued.message,
-          attachments: (queued.attachments || []).map((attachment) => attachment.path),
+        message: queued.message,
+        attachments: (queued.attachments || []).map((attachment) => attachment.path),
+        editorContext: queued.editorContext,
         });
         delivered = !!(result && result.ok);
       } catch (_) {}
@@ -225,7 +226,7 @@ export const useStore = create((set, get) => ({
       pendingByConv: { ...st.pendingByConv, [convId]: true },
     }));
     if (!window.agent) return;
-    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate })
+    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext })
       .catch(() => { useStore.getState().clearPending(convId); useStore.getState().pump(convId); });
   },
   // 运行中优先补充到当前 turn；引擎尚未就绪或不支持时回退排队。
@@ -240,11 +241,17 @@ export const useStore = create((set, get) => ({
         orchestrate: false,
         steer: true,
         sending: false,
+        editorContext: window.__msgAgentEditorContexts?.[convId] || null,
       });
       useStore.getState().pumpSteer(convId);
       return;
     }
-    useStore.getState().enqueue(convId, { message, attachments: attachments || [], orchestrate: !!orchestrate });
+    useStore.getState().enqueue(convId, {
+      message,
+      attachments: attachments || [],
+      orchestrate: !!orchestrate,
+      editorContext: window.__msgAgentEditorContexts?.[convId] || null,
+    });
     useStore.getState().pump(convId);
   },
 

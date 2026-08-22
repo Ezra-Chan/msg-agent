@@ -88,6 +88,7 @@ export default function App() {
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [codeMode, setCodeMode] = useState(false);
+  const [conversationSide, setConversationSide] = useState(() => localStorage.getItem('codeConversationSide') === 'right' ? 'right' : 'left');
   const [projectsRevision, setProjectsRevision] = useState(0);
 
   const handleProjectsChange = useCallback(() => {
@@ -101,6 +102,23 @@ export default function App() {
     if (!currentConvId) setCodeMode(false);
   }, [currentConvId]);
 
+  const openBuiltInEditor = useCallback(() => {
+    if (useStore.getState().currentConvId) setCodeMode(true);
+  }, []);
+
+  const toggleConversationSide = useCallback(() => {
+    setConversationSide((side) => {
+      const next = side === 'left' ? 'right' : 'left';
+      localStorage.setItem('codeConversationSide', next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('code-workspace:open', openBuiltInEditor);
+    return () => window.removeEventListener('code-workspace:open', openBuiltInEditor);
+  }, [openBuiltInEditor]);
+
   // 全局 Esc:停掉当前会话正在跑的任务(像 Claude Code 终端按 esc)
   useEffect(() => {
     const onKey = async (e) => {
@@ -112,6 +130,21 @@ export default function App() {
 
       const st = useStore.getState();
       const shortcuts = { ...DEFAULT_SHORTCUTS, ...(st.cfg?.shortcuts || {}) };
+      if (matchesShortcut(e, shortcuts.openBuiltInEditor)) {
+        e.preventDefault();
+        openBuiltInEditor();
+        return;
+      }
+      if (codeMode && matchesShortcut(e, shortcuts.searchWorkspaceText)) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('code-workspace:focus-text-search'));
+        return;
+      }
+      if (codeMode && matchesShortcut(e, shortcuts.searchWorkspaceFile)) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('code-workspace:open-file-search'));
+        return;
+      }
       if (matchesShortcut(e, shortcuts.search)) {
         e.preventDefault();
         st.requestFocus('search');
@@ -157,7 +190,7 @@ export default function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [settingsOpen]);
+  }, [codeMode, openBuiltInEditor, settingsOpen]);
 
   useEffect(() => {
     (async () => {
@@ -193,7 +226,7 @@ export default function App() {
   }, [isDarkTheme]);
 
   const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 260, min: 255, max: 480, dir: 1 });
-  const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, max: 900, dir: 1 });
+  const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, max: 900, dir: conversationSide === 'left' ? 1 : -1 });
 
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT), cssVar: true, hashed: false }}>
@@ -208,8 +241,6 @@ export default function App() {
             <Header
               onToggleSettings={() => setSettingsOpen((v) => !v)}
               settingsOpen={settingsOpen}
-              codeMode={codeMode}
-              onToggleCodeMode={() => setCodeMode((value) => !value)}
             />
           </AntHeader>
           <Layout className="app-body" style={{ position: 'relative' }}>
@@ -222,6 +253,7 @@ export default function App() {
                 className="code-conversation-pane"
                 ref={(node) => { codeConversation.panelRef.current = node || null; }}
                 style={codeMode ? {
+                  order: conversationSide === 'left' ? 0 : 2,
                   width: codeConversation.width,
                   minWidth: codeConversation.width,
                   maxWidth: codeConversation.width,
@@ -229,10 +261,16 @@ export default function App() {
                 } : undefined}
               >
                 <Chat projectsRevision={projectsRevision} />
-                {codeMode && <ResizeHandle side="right" dragging={codeConversation.dragging} {...codeConversation.handleProps} />}
+                {codeMode && <ResizeHandle side={conversationSide === 'left' ? 'right' : 'left'} dragging={codeConversation.dragging} {...codeConversation.handleProps} />}
               </section>
-              <section className="code-editor-pane">
-                <CodeWorkspace active={codeMode} convId={currentConvId} />
+              <section className="code-editor-pane" style={codeMode ? { order: 1 } : undefined}>
+                <CodeWorkspace
+                  active={codeMode}
+                  convId={currentConvId}
+                  conversationSide={conversationSide}
+                  onToggleConversationSide={toggleConversationSide}
+                  onClose={() => setCodeMode(false)}
+                />
               </section>
             </Content>
           </Layout>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Empty, Input, Spin, Tree, Tooltip } from 'antd';
+import { App, Button, Empty, Input, Modal, Spin, Tree, Tooltip } from 'antd';
 import {
   CloseOutlined,
   DownOutlined,
@@ -8,6 +8,7 @@ import {
   ReloadOutlined,
   SaveOutlined,
   SearchOutlined,
+  SwapOutlined,
   UpOutlined,
 } from '@ant-design/icons';
 import { useResizable } from '../utils/useResizable.js';
@@ -167,24 +168,32 @@ function ResizeHandle({ dragging, ...props }) {
   return <div className={`code-resize-handle${dragging ? ' is-dragging' : ''}`} {...props} />;
 }
 
-export default function CodeWorkspace({ active, convId }) {
+export default function CodeWorkspace({ active, convId, conversationSide, onToggleConversationSide, onClose }) {
   const { message, modal } = App.useApp();
   const explorer = useResizable({ storageKey: 'codeExplorerW', defaultWidth: 250, min: 180, max: 520, dir: 1 });
   const editorRef = useRef(null);
+  const textSearchRef = useRef(null);
   const highlightRef = useRef(null);
   const lineNumbersRef = useRef(null);
   const expandedKeysRef = useRef([]);
   const refreshSeqRef = useRef(0);
   const searchSeqRef = useRef(0);
+  const textSearchSeqRef = useRef(0);
   const [workspace, setWorkspace] = useState(null);
   const [treeData, setTreeData] = useState([]);
   const [expandedKeys, setExpandedKeys] = useState([]);
   const [loadedKeys, setLoadedKeys] = useState([]);
   const [treeQuery, setTreeQuery] = useState('');
+  const [fileSearchOpen, setFileSearchOpen] = useState(false);
+  const [textQuery, setTextQuery] = useState('');
+  const [textMatches, setTextMatches] = useState([]);
+  const [textSearching, setTextSearching] = useState(false);
+  const [textTruncated, setTextTruncated] = useState(false);
   const [searchTreeData, setSearchTreeData] = useState([]);
   const [searchExpandedKeys, setSearchExpandedKeys] = useState([]);
   const [searchTruncated, setSearchTruncated] = useState(false);
   const [selectedFile, setSelectedFile] = useState('');
+  const [openFiles, setOpenFiles] = useState([]);
   const [content, setContent] = useState('');
   const [savedContent, setSavedContent] = useState('');
   const [loadingTree, setLoadingTree] = useState(false);
@@ -208,12 +217,51 @@ export default function CodeWorkspace({ active, convId }) {
     setExpandedKeys([]);
     setLoadedKeys([]);
     setTreeQuery('');
+    setFileSearchOpen(false);
+    setTextQuery('');
+    setTextMatches([]);
     setSelectedFile('');
+    setOpenFiles([]);
     setContent('');
     setSavedContent('');
     setSearchOpen(false);
     setSearchQuery('');
   }, [convId]);
+
+  useEffect(() => {
+    const focusTextSearch = () => textSearchRef.current?.focus();
+    const openFileSearch = () => setFileSearchOpen(true);
+    window.addEventListener('code-workspace:focus-text-search', focusTextSearch);
+    window.addEventListener('code-workspace:open-file-search', openFileSearch);
+    return () => {
+      window.removeEventListener('code-workspace:focus-text-search', focusTextSearch);
+      window.removeEventListener('code-workspace:open-file-search', openFileSearch);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!active || !convId || !textQuery.trim()) {
+      textSearchSeqRef.current += 1;
+      setTextMatches([]);
+      setTextSearching(false);
+      setTextTruncated(false);
+      return undefined;
+    }
+    const searchSeq = ++textSearchSeqRef.current;
+    const timer = window.setTimeout(async () => {
+      setTextSearching(true);
+      const result = await window.agent.workspaceSearchText(convId, textQuery.trim());
+      if (searchSeq !== textSearchSeqRef.current) return;
+      setTextSearching(false);
+      if (!result?.ok) {
+        message.error(result?.error || '全文搜索失败');
+        return;
+      }
+      setTextMatches(result.matches || []);
+      setTextTruncated(!!result.truncated);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [active, convId, message, textQuery]);
 
   const loadRoot = useCallback(async () => {
     if (!convId) return;
@@ -294,9 +342,32 @@ export default function CodeWorkspace({ active, convId }) {
     });
   }, [dirty, modal, selectedFile]);
 
-  const openFile = useCallback(async (filePath) => {
-    if (filePath === selectedFile) return;
-    if (!(await confirmDiscard())) return;
+  const publishEditorSelection = useCallback((value, start, end) => {
+    if (!selectedFile && !value) return;
+    const startLine = value.slice(0, start).split('\n').length;
+    const endLine = value.slice(0, end).split('\n').length;
+    const selectedText = start === end ? '' : value.slice(start, end).slice(0, 4000);
+    window.__msgAgentEditorContexts ||= {};
+    window.__msgAgentEditorContexts[convId] = {
+      path: selectedFile,
+      ...(selectedText ? { startLine, endLine, selectedText } : {}),
+    };
+  }, [convId, selectedFile]);
+
+  const openFile = useCallback(async (filePath, location = null, skipDiscard = false) => {
+    if (filePath === selectedFile) {
+      if (location && editorRef.current) {
+        const lines = content.split('\n');
+        const start = lines.slice(0, location.line - 1).reduce((total, line) => total + line.length + 1, 0) + Math.max(0, (location.column || 1) - 1);
+        const end = start + Math.max(0, location.length || 0);
+        editorRef.current.focus();
+        editorRef.current.setSelectionRange(start, end);
+        editorRef.current.scrollTop = Math.max(0, (location.line - 3) * 21);
+        publishEditorSelection(content, start, end);
+      }
+      return;
+    }
+    if (!skipDiscard && filePath !== selectedFile && !(await confirmDiscard())) return;
     setLoadingFile(true);
     const result = await window.agent.workspaceReadFile(convId, filePath);
     setLoadingFile(false);
@@ -305,20 +376,46 @@ export default function CodeWorkspace({ active, convId }) {
       return;
     }
     setSelectedFile(result.file.path);
+    setOpenFiles((files) => files.includes(result.file.path) ? files : [...files, result.file.path]);
     setContent(result.file.content);
     setSavedContent(result.file.content);
     setSearchQuery('');
-    requestAnimationFrame(() => editorRef.current?.focus());
-  }, [confirmDiscard, convId, message, selectedFile]);
+    requestAnimationFrame(() => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.focus();
+      if (!location?.line) return;
+      const lines = result.file.content.split('\n');
+      const start = lines.slice(0, location.line - 1).reduce((total, line) => total + line.length + 1, 0) + Math.max(0, (location.column || 1) - 1);
+      editor.setSelectionRange(start, start + Math.max(0, location.length || 0));
+      editor.scrollTop = Math.max(0, (location.line - 3) * 21);
+      window.__msgAgentEditorContexts ||= {};
+      window.__msgAgentEditorContexts[convId] = {
+        path: result.file.path,
+        startLine: location.line,
+        endLine: location.line,
+        selectedText: result.file.content.slice(start, start + Math.max(0, location.length || 0)),
+      };
+    });
+  }, [confirmDiscard, content, convId, message, publishEditorSelection, selectedFile]);
 
-  const closeFile = useCallback(async () => {
-    if (!(await confirmDiscard())) return;
+  const closeFile = useCallback(async (filePath = selectedFile, event) => {
+    event?.stopPropagation?.();
+    if (filePath === selectedFile && !(await confirmDiscard())) return;
+    const remaining = openFiles.filter((path) => path !== filePath);
+    setOpenFiles(remaining);
+    if (filePath !== selectedFile) return;
+    const nextFile = remaining[Math.max(0, openFiles.indexOf(filePath) - 1)] || remaining[0];
+    if (nextFile) {
+      await openFile(nextFile, null, true);
+      return;
+    }
     setSelectedFile('');
     setContent('');
     setSavedContent('');
     setSearchOpen(false);
     setSearchQuery('');
-  }, [confirmDiscard]);
+  }, [confirmDiscard, openFile, openFiles, selectedFile]);
 
   const loadDirectory = useCallback(async (node) => {
     if (node.children) return;
@@ -376,6 +473,30 @@ export default function CodeWorkspace({ active, convId }) {
     return () => window.removeEventListener('workspace-files-changed', handleWorkspaceChange);
   }, [convId, loadRoot, syncSelectedFile]);
 
+  useEffect(() => {
+    window.__msgAgentEditorContexts ||= {};
+    if (selectedFile) {
+      if (window.__msgAgentEditorContexts[convId]?.path !== selectedFile) {
+        window.__msgAgentEditorContexts[convId] = { path: selectedFile };
+      }
+    } else {
+      delete window.__msgAgentEditorContexts[convId];
+    }
+    return () => {
+      if (window.__msgAgentEditorContexts?.[convId]?.path === selectedFile) {
+        delete window.__msgAgentEditorContexts[convId];
+      }
+    };
+  }, [convId, selectedFile]);
+
+  const handleEditorSelection = useCallback((event) => {
+    if (!selectedFile) return;
+    const value = event.currentTarget.value;
+    const start = event.currentTarget.selectionStart;
+    const end = event.currentTarget.selectionEnd;
+    publishEditorSelection(value, start, end);
+  }, [publishEditorSelection, selectedFile]);
+
   const selectMatch = useCallback((nextIndex) => {
     if (!matches.length || !editorRef.current) return;
     const normalized = (nextIndex + matches.length) % matches.length;
@@ -423,9 +544,9 @@ export default function CodeWorkspace({ active, convId }) {
     }
   }, []);
 
-  const visibleTreeData = treeQuery.trim() ? searchTreeData : treeData;
-  const visibleExpandedKeys = treeQuery.trim() ? searchExpandedKeys : expandedKeys;
-  const treeBusy = loadingTree || searchingTree;
+  const visibleTreeData = treeData;
+  const visibleExpandedKeys = expandedKeys;
+  const treeBusy = loadingTree;
 
   if (!convId) return <div className="code-workspace-empty"><Empty description="请先打开一个会话" /></div>;
 
@@ -440,44 +561,63 @@ export default function CodeWorkspace({ active, convId }) {
           <div className="code-explorer-title" title={workspace?.cwd || ''}>
             {workspace?.cwd?.split('/').pop() || '资源管理器'}
           </div>
+          <Tooltip title={`将会话区切换到${conversationSide === 'left' ? '右侧' : '左侧'}`}>
+            <Button type="text" size="small" icon={<SwapOutlined />} onClick={onToggleConversationSide} />
+          </Tooltip>
           <Tooltip title="刷新目录">
             <Button type="text" size="small" icon={<ReloadOutlined />} loading={loadingTree} onClick={loadRoot} />
+          </Tooltip>
+          <Tooltip title="关闭内置编辑器">
+            <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
           </Tooltip>
         </div>
         <div className="code-tree-search">
           <Input
+            ref={textSearchRef}
             allowClear
             size="small"
             prefix={<SearchOutlined />}
-            placeholder="筛选仓库文件"
-            value={treeQuery}
-            onChange={(event) => setTreeQuery(event.target.value)}
+            placeholder="全文搜索 (⌘⇧F)"
+            value={textQuery}
+            onChange={(event) => setTextQuery(event.target.value)}
           />
         </div>
-        {searchTruncated && <div className="code-search-hint">仅显示前 500 个结果</div>}
+        {textTruncated && <div className="code-search-hint">仅显示前 500 个结果</div>}
         <div className="code-tree-scroll">
-          <Spin spinning={treeBusy} size="small">
-            {visibleTreeData.length ? (
+          <Spin spinning={textQuery.trim() ? textSearching : treeBusy} size="small">
+            {textQuery.trim() ? (
+              textMatches.length ? (
+                <div className="code-text-results">
+                  {textMatches.map((match, index) => (
+                    <button
+                      type="button"
+                      className={`code-text-result${match.ignored ? ' is-ignored' : ''}`}
+                      key={`${match.path}:${match.line}:${match.column}:${index}`}
+                      onClick={() => openFile(match.path, { line: match.line, column: match.column, length: textQuery.trim().length })}
+                    >
+                      <strong title={match.path}>{match.path}</strong>
+                      <span>{match.line}:{match.column} {match.preview}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : !textSearching && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未找到内容" />
+            ) : visibleTreeData.length ? (
               <Tree
                 blockNode
                 showIcon
-                loadData={treeQuery.trim() ? undefined : loadDirectory}
-                loadedKeys={treeQuery.trim() ? undefined : loadedKeys}
+                loadData={loadDirectory}
+                loadedKeys={loadedKeys}
                 onLoad={(keys) => setLoadedKeys(keys)}
                 treeData={visibleTreeData}
                 expandedKeys={visibleExpandedKeys}
                 selectedKeys={selectedFile ? [selectedFile] : []}
                 onExpand={(keys) => {
-                  if (treeQuery.trim()) {
-                    setSearchExpandedKeys(keys);
-                  } else {
-                    expandedKeysRef.current = keys;
-                    setExpandedKeys(keys);
-                  }
+                  expandedKeysRef.current = keys;
+                  setExpandedKeys(keys);
                 }}
                 onSelect={(_, { node }) => node.isLeaf && openFile(node.key)}
               />
-            ) : !treeBusy && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={treeQuery ? '未找到文件' : '暂无文件'} />}
+            ) : !treeBusy && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无文件" />}
           </Spin>
         </div>
         <ResizeHandle dragging={explorer.dragging} {...explorer.handleProps} />
@@ -487,11 +627,21 @@ export default function CodeWorkspace({ active, convId }) {
         {selectedFile ? (
           <>
             <div className="code-editor-toolbar">
-              <div className="code-editor-file" title={selectedFile}>
-                <FileOutlined />
-                <span>{selectedFile}</span>
-                {dirty && <i title="有未保存修改" />}
-                <Button type="text" size="small" icon={<CloseOutlined />} onClick={closeFile} aria-label="关闭文件" />
+              <div className="code-editor-tabs">
+                {openFiles.map((filePath) => (
+                  <button
+                    type="button"
+                    className={`code-editor-tab${filePath === selectedFile ? ' is-active' : ''}`}
+                    key={filePath}
+                    title={filePath}
+                    onClick={() => openFile(filePath)}
+                  >
+                    <FileOutlined />
+                    <span>{filePath}</span>
+                    {filePath === selectedFile && dirty && <i title="有未保存修改" />}
+                    <CloseOutlined onClick={(event) => closeFile(filePath, event)} aria-label={`关闭 ${filePath}`} />
+                  </button>
+                ))}
               </div>
               <div className="code-editor-actions">
                 <Tooltip title="查找文本 (⌘/Ctrl+F)">
@@ -538,6 +688,7 @@ export default function CodeWorkspace({ active, convId }) {
                     spellCheck={false}
                     value={content}
                     onChange={(event) => setContent(event.target.value)}
+                    onSelect={handleEditorSelection}
                     onKeyDown={handleEditorKeyDown}
                     onScroll={handleEditorScroll}
                   />
@@ -553,6 +704,46 @@ export default function CodeWorkspace({ active, convId }) {
           <div className="code-workspace-empty"><Empty description="从左侧选择文件开始编辑" /></div>
         )}
       </main>
+      <Modal
+        title="搜索文件"
+        open={fileSearchOpen}
+        footer={null}
+        width={640}
+        destroyOnHidden
+        onCancel={() => setFileSearchOpen(false)}
+      >
+        <Input
+          autoFocus
+          allowClear
+          prefix={<SearchOutlined />}
+          placeholder="输入文件名或路径 (⌘P)"
+          value={treeQuery}
+          onChange={(event) => setTreeQuery(event.target.value)}
+        />
+        {searchTruncated && <div className="code-search-hint">仅显示前 500 个结果</div>}
+        <div className="code-file-search-results">
+          <Spin spinning={searchingTree} size="small">
+            {treeQuery.trim() && searchTreeData.length ? (
+              <Tree
+                blockNode
+                showIcon
+                treeData={searchTreeData}
+                expandedKeys={searchExpandedKeys}
+                onExpand={setSearchExpandedKeys}
+                onSelect={(_, { node }) => {
+                  if (!node.isLeaf) return;
+                  setFileSearchOpen(false);
+                  openFile(node.key);
+                }}
+              />
+            ) : treeQuery.trim() && !searchingTree ? (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未找到文件" />
+            ) : (
+              <div className="code-search-hint">支持按文件名或完整路径搜索</div>
+            )}
+          </Spin>
+        </div>
+      </Modal>
     </div>
   );
 }

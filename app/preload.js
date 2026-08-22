@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld('agent', {
   workspaceFileDiff: (id, file) => ipcRenderer.invoke('workspace:fileDiff', id, file),
   workspaceListDirectory: (id, relativePath) => ipcRenderer.invoke('workspace:listDirectory', id, relativePath),
   workspaceSearchFiles: (id, query) => ipcRenderer.invoke('workspace:searchFiles', id, query),
+  workspaceSearchText: (id, query) => ipcRenderer.invoke('workspace:searchText', id, query),
   workspaceReadFile: (id, relativePath) => ipcRenderer.invoke('workspace:readFile', id, relativePath),
   workspaceWriteFile: (id, relativePath, content) => ipcRenderer.invoke('workspace:writeFile', id, relativePath, content),
   workspaceOpeners: () => ipcRenderer.invoke('workspace:openers'),
