@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('agent', {
   onRuntimeInstallProgress: (callback) => ipcRenderer.on('runtime:install-progress', (event, progress) => callback(progress)),
   getMetrics: (periodDays) => ipcRenderer.invoke('metrics:get', periodDays),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
+  getProviderSecretStatus: (providerIds) => ipcRenderer.invoke('providerSecrets:status', providerIds),
+  setProviderSecret: (providerId, apiKey) => ipcRenderer.invoke('providerSecrets:set', providerId, apiKey),
   // 读 ~/.codex/config.toml 的 model 当前值（codex 引擎展示用）
   codexCurrentModel: () => ipcRenderer.invoke('codex:currentModel'),
   // 发消息（新签名：{message, convId, attachments, orchestrate}）

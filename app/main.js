@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createCapabilities } = require('./capabilities');
@@ -65,7 +65,8 @@ const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normal
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig } = require('./config');
-const { resolveConfiguredModel } = require('../lib/model-config');
+const { resolveConfiguredModel, resolveModelRuntime } = require('../lib/model-config');
+const { setProviderApiKey, getProviderApiKey, getProviderSecretStatus } = require('./provider-secrets');
 const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
 const { buildConversationContext } = require('../lib/conversation-context');
@@ -757,6 +758,8 @@ function readCodexCurrentModel() {
 }
 
 ipcMain.handle('config:get', () => loadConfig());
+ipcMain.handle('providerSecrets:status', (e, providerIds) => getProviderSecretStatus(providerIds));
+ipcMain.handle('providerSecrets:set', (e, providerId, apiKey) => setProviderApiKey(providerId, apiKey, safeStorage));
 ipcMain.handle('runtime:status', () => runtimeSetup.checkRuntimes());
 ipcMain.handle('runtime:install', (event, runtimeIds) => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
   event.sender.send('runtime:install-progress', progress);
@@ -1243,11 +1246,15 @@ ipcMain.handle('conv:compact', async (e, id) => {
   const { usageToContextTokens, modelUsageToContextTokens } = require('../lib/claude');
   const before = conv.contextTokens || 0;
   try {
+    const compactRuntime = sessEngine === 'codex'
+      ? resolveModelRuntime(loadConfig(), sessEngine, conv.model)
+      : null;
     const compactOptions = {
       cwd,
-      model: sessEngine === 'codex'
-        ? resolveConfiguredModel(loadConfig(), sessEngine, conv.model)
-        : (conv.model || null),
+      model: compactRuntime ? compactRuntime.model : (conv.model || null),
+      provider: compactRuntime?.provider
+        ? { ...compactRuntime.provider, apiKey: getProviderApiKey(compactRuntime.provider.id, safeStorage) }
+        : null,
       jsonOutput: true,
       permissionMode: DEFAULT_PERMISSION_MODE,
       resumeSessionId: sess,

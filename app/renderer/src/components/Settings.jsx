@@ -82,11 +82,117 @@ function ShortcutInput({ value, onChange }) {
   );
 }
 
+const PROVIDER_PROTOCOL_OPTIONS = [
+  { value: 'openai-responses', label: 'OpenAI Responses' },
+  { value: 'openai-chat', label: 'OpenAI Chat Completions（内置转换）' },
+  { value: 'anthropic', label: 'Anthropic Messages' },
+];
+
+function ProviderConfiguration({ cfg, onChange }) {
+  const { message } = App.useApp();
+  const providers = cfg.modelProviders || [];
+  const [secretStatus, setSecretStatus] = useState({});
+
+  async function refreshSecretStatus() {
+    if (!window.agent?.getProviderSecretStatus) return;
+    setSecretStatus(await window.agent.getProviderSecretStatus(providers.map((provider) => provider.id)));
+  }
+
+  useEffect(() => { refreshSecretStatus(); }, [providers.map((provider) => provider.id).join(',')]);
+
+  function updateProvider(id, patch) {
+    const next = {
+      modelProviders: providers.map((provider) => (
+        provider.id === id ? { ...provider, ...patch } : provider
+      )),
+    };
+    if (patch.protocol) {
+      next.modelCatalog = Object.fromEntries(Object.entries(cfg.modelCatalog || {}).map(([engine, entry]) => [
+        engine,
+        {
+          ...entry,
+          models: (entry.models || []).map((model) => {
+            const incompatible = model.provider === id
+              && ((engine === 'claude') !== (patch.protocol === 'anthropic'));
+            return incompatible ? { ...model, provider: '' } : model;
+          }),
+        },
+      ]));
+    }
+    onChange(next);
+  }
+
+  async function removeProvider(id) {
+    await window.agent.setProviderSecret(id, '');
+    const modelCatalog = Object.fromEntries(Object.entries(cfg.modelCatalog || {}).map(([engine, entry]) => [
+      engine,
+      { ...entry, models: (entry.models || []).map((model) => model.provider === id ? { ...model, provider: '' } : model) },
+    ]));
+    await onChange({ modelProviders: providers.filter((provider) => provider.id !== id), modelCatalog });
+  }
+
+  async function saveSecret(id, input) {
+    const apiKey = input.value.trim();
+    if (!apiKey) return;
+    try {
+      await window.agent.setProviderSecret(id, apiKey);
+      input.value = '';
+      await refreshSecretStatus();
+      message.success('API Key 已保存到系统安全存储');
+    } catch (error) {
+      message.error(error.message || 'API Key 保存失败');
+    }
+  }
+
+  function addProvider() {
+    const id = `provider_${Date.now().toString(36)}`;
+    onChange({
+      modelProviders: [...providers, {
+        id,
+        label: '新 Provider',
+        baseUrl: '',
+        protocol: 'openai-responses',
+      }],
+    });
+  }
+
+  return (
+    <Field label="模型供应商" info="配置服务地址、协议和密钥。密钥使用系统安全存储加密，不写入 config.json。Chat Completions 会由应用内置代理转换为 Responses。">
+      <Flex vertical gap={10} style={{ width: '100%' }}>
+        {providers.map((provider) => (
+          <Flex key={provider.id} vertical gap={6} style={{ padding: 10, border: '1px solid var(--ant-color-border-secondary)', borderRadius: 8 }}>
+            <Flex gap={8} align="center">
+              <Input size="small" defaultValue={provider.label} placeholder="Provider 名称" onBlur={(event) => updateProvider(provider.id, { label: event.target.value.trim() || provider.id })} />
+              <Select size="small" style={{ width: 230 }} value={provider.protocol} options={PROVIDER_PROTOCOL_OPTIONS} onChange={(protocol) => updateProvider(provider.id, { protocol })} />
+              <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => removeProvider(provider.id)} />
+            </Flex>
+            <Input size="small" defaultValue={provider.baseUrl} placeholder="Base URL，如 https://api.example.com/v1" onBlur={(event) => updateProvider(provider.id, { baseUrl: event.target.value.trim() })} />
+            <Flex gap={8} align="center">
+              <Input.Password size="small" placeholder={secretStatus[provider.id] ? 'API Key 已保存，输入新值可替换' : 'API Key'} onPressEnter={(event) => saveSecret(provider.id, event.currentTarget)} onBlur={(event) => saveSecret(provider.id, event.currentTarget)} />
+              {secretStatus[provider.id] ? <Tag color="success">已保存密钥</Tag> : <Tag>未保存密钥</Tag>}
+              {secretStatus[provider.id] ? <Button size="small" onClick={async () => { await window.agent.setProviderSecret(provider.id, ''); await refreshSecretStatus(); }}>清除</Button> : null}
+            </Flex>
+          </Flex>
+        ))}
+        <Button size="small" type="dashed" onClick={addProvider}>添加 Provider</Button>
+      </Flex>
+    </Field>
+  );
+}
+
 function ModelConfiguration({ cfg, onChange }) {
   const [newCodexLabel, setNewCodexLabel] = useState('');
   const [newCodexModel, setNewCodexModel] = useState('');
+  const [newCodexProvider, setNewCodexProvider] = useState('');
   const claudeModels = modelsForEngine('claude', cfg.modelCatalog);
   const codexModels = modelsForEngine('codex', cfg.modelCatalog);
+  const providers = cfg.modelProviders || [];
+  const providerOptions = (engine) => [
+    { value: '', label: '沿用 CLI 配置' },
+    ...providers.filter((provider) => engine === 'claude'
+      ? provider.protocol === 'anthropic'
+      : provider.protocol !== 'anthropic').map((provider) => ({ value: provider.id, label: provider.label })),
+  ];
 
   async function saveModels(engine, models, defaultModelPatch) {
     const currentEngine = cfg.modelCatalog?.[engine] || {};
@@ -104,9 +210,9 @@ function ModelConfiguration({ cfg, onChange }) {
     await onChange(patch);
   }
 
-  function updateClaudeMapping(value, target) {
+  function updateClaudeModel(value, patch) {
     saveModels('claude', claudeModels.map((model) => (
-      model.value === value ? { ...model, target: target.trim() } : model
+      model.value === value ? { ...model, ...patch } : model
     )));
   }
 
@@ -136,14 +242,16 @@ function ModelConfiguration({ cfg, onChange }) {
     if (!value || codexModels.some((model) => model.value === value)) return;
     saveModels('codex', [
       ...codexModels,
-      { value, target: value, label: newCodexLabel.trim() || value },
+      { value, target: value, label: newCodexLabel.trim() || value, provider: newCodexProvider },
     ]);
     setNewCodexLabel('');
     setNewCodexModel('');
+    setNewCodexProvider('');
   }
 
   return (
     <>
+      <ProviderConfiguration cfg={cfg} onChange={onChange} />
       <Field label="Claude 模型映射" info="为 Opus、Sonnet、Haiku 别名指定实际模型 ID。留空时继续使用 Claude CLI 自带映射。">
         <Flex vertical gap={8} style={{ width: '100%' }}>
           {claudeModels.filter((model) => model.value).map((model) => (
@@ -153,8 +261,9 @@ function ModelConfiguration({ cfg, onChange }) {
                 size="small"
                 defaultValue={model.target || ''}
                 placeholder={`留空则使用 ${model.value}`}
-                onBlur={(event) => updateClaudeMapping(model.value, event.target.value)}
+                onBlur={(event) => updateClaudeModel(model.value, { target: event.target.value.trim() })}
               />
+              <Select size="small" style={{ width: 190 }} value={model.provider || ''} options={providerOptions('claude')} onChange={(provider) => updateClaudeModel(model.value, { provider })} />
             </Flex>
           ))}
         </Flex>
@@ -175,12 +284,14 @@ function ModelConfiguration({ cfg, onChange }) {
                 placeholder="模型 ID"
                 onBlur={(event) => updateCodexModel(model.value, { value: event.target.value })}
               />
+              <Select size="small" style={{ width: 190 }} value={model.provider || ''} options={providerOptions('codex')} onChange={(provider) => updateCodexModel(model.value, { provider })} />
               <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => removeCodexModel(model.value)} />
             </Flex>
           ))}
           <Flex align="center" gap={8}>
             <Input size="small" value={newCodexLabel} placeholder="显示名称（可选）" onChange={(event) => setNewCodexLabel(event.target.value)} />
             <Input size="small" value={newCodexModel} placeholder="模型 ID，如 gpt-5.2-codex" onChange={(event) => setNewCodexModel(event.target.value)} onPressEnter={addCodexModel} />
+            <Select size="small" style={{ width: 190 }} value={newCodexProvider} options={providerOptions('codex')} onChange={setNewCodexProvider} />
             <Button size="small" type="dashed" disabled={!newCodexModel.trim()} onClick={addCodexModel}>添加</Button>
           </Flex>
         </Flex>

@@ -49,7 +49,8 @@ node watch.js --execute --concurrent 3 # 最多并行 3 个任务
 
 **日常使用**：双击 `/Applications/msg-agent.app`（或启动台搜 msg-agent）。
 - 聊天框发消息 → 实时看路由/准备/执行各阶段 → 结果带徽章(项目/只读或写/打开归档)
-- 右上角 ⚙️ 设置：默认引擎/模型、并发数、inbox 监听、桌面通知
+- 右上角 ⚙️ 设置：默认引擎/模型、模型供应商（Base URL、协议、加密 API Key）、并发数、inbox 监听、桌面通知
+- Codex 可直连 Responses Provider；仅支持 Chat Completions 的服务会自动经过应用内临时兼容代理。Claude 可直连 Anthropic Messages 兼容服务。
 - subAgent 固定自动执行，并使用最大写权限
 
 ### 桌面应用特性

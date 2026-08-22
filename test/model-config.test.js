@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   normalizeModelCatalog,
   resolveConfiguredModel,
+  resolveModelRuntime,
 } = require('../lib/model-config');
 
 test('Claude 三种内置别名可映射到具体模型', () => {
@@ -34,14 +35,16 @@ test('Codex 自定义模型直接解析为配置的模型 ID', () => {
     modelCatalog: {
       codex: {
         models: [
-          { value: 'gpt-5.2-codex', label: 'Codex 5.2', target: 'gpt-5.2-codex' },
+          { value: 'gpt-5.2-codex', label: 'Codex 5.2', target: 'gpt-5.2-codex', provider: 'custom' },
         ],
       },
     },
+    modelProviders: [{ id: 'custom', label: 'Custom', baseUrl: 'https://example.com/v1', protocol: 'openai-responses' }],
   };
 
   assert.equal(resolveConfiguredModel(config, 'codex', null), 'gpt-5.2-codex');
   assert.equal(resolveConfiguredModel(config, 'codex', 'gpt-5.2-codex'), 'gpt-5.2-codex');
+  assert.equal(resolveModelRuntime(config, 'codex', null).provider.id, 'custom');
 });
 
 test('模型目录保留内置项并允许扩展新引擎', () => {

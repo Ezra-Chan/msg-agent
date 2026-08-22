@@ -2,7 +2,7 @@
 const fs = require('fs');
 const { dataPath } = require('../lib/paths');
 const { DEFAULT_PERMISSION_MODE } = require('../lib/permissions');
-const { DEFAULT_MODEL_CATALOG, normalizeModelCatalog } = require('../lib/model-config');
+const { DEFAULT_MODEL_CATALOG, normalizeModelCatalog, normalizeProviderCatalog } = require('../lib/model-config');
 
 const CONFIG_PATH = dataPath('config.json');
 
@@ -22,6 +22,7 @@ const DEFAULTS = {
   defaultModel: '',        // 全局默认模型(空=claude CLI 默认)；会话可单独覆盖
   defaultEngine: 'claude', // 全局默认执行引擎：claude | codex；会话可单独覆盖。路由/压缩始终用 claude
   modelCatalog: DEFAULT_MODEL_CATALOG,
+  modelProviders: [],
   defaultPermissionMode: DEFAULT_PERMISSION_MODE,
   quickMessages: ['继续'], // 输入框上方的快捷发送内容
   sourceDir: '',           // 源码目录(git 仓库)，空=默认 ~/msg-agent；用于自检更新
@@ -59,6 +60,7 @@ function loadConfig() {
       cfg.mailBridge.mode = cfg.mailBridge.enabled ? 'on' : 'off';
     }
     cfg.modelCatalog = normalizeModelCatalog(cfg.modelCatalog);
+    cfg.modelProviders = normalizeProviderCatalog(cfg.modelProviders);
     return cfg;
   } catch (e) {
     return { ...DEFAULTS };
@@ -66,7 +68,12 @@ function loadConfig() {
 }
 
 function saveConfig(cfg) {
-  const merged = { ...DEFAULTS, ...cfg, modelCatalog: normalizeModelCatalog(cfg && cfg.modelCatalog) };
+  const merged = {
+    ...DEFAULTS,
+    ...cfg,
+    modelCatalog: normalizeModelCatalog(cfg && cfg.modelCatalog),
+    modelProviders: normalizeProviderCatalog(cfg && cfg.modelProviders),
+  };
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 2) + '\n');
   return merged;
 }
