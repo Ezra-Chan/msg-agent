@@ -132,7 +132,7 @@ export default function App() {
       const shortcuts = { ...DEFAULT_SHORTCUTS, ...(st.cfg?.shortcuts || {}) };
       if (matchesShortcut(e, shortcuts.openBuiltInEditor)) {
         e.preventDefault();
-        openBuiltInEditor();
+        toggleBuiltInEditor();
         return;
       }
       if (codeMode && matchesShortcut(e, shortcuts.searchWorkspaceText)) {
@@ -190,7 +190,7 @@ export default function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [codeMode, openBuiltInEditor, settingsOpen]);
+  }, [codeMode, settingsOpen, toggleBuiltInEditor]);
 
   useEffect(() => {
     (async () => {
