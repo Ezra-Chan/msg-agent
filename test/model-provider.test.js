@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { buildCodexProvider, applyClaudeProviderEnv } = require('../lib/provider-runtime');
+const { adaptAnthropicThinking, startAnthropicCompatibilityProxy } = require('../lib/anthropic-compatibility-proxy');
 const {
   responsesToChat,
   sanitizeResponsesRequest,
@@ -33,6 +34,63 @@ test('Claude Provider 注入 Anthropic 兼容地址和密钥', () => {
 
   assert.equal(env.ANTHROPIC_BASE_URL, 'https://example.com/anthropic');
   assert.equal(env.ANTHROPIC_AUTH_TOKEN, 'secret-key');
+});
+
+test('Claude 兼容处理把旧式 thinking 转为 adaptive', () => {
+  const request = {
+    thinking: { type: 'enabled', budget_tokens: 31999 },
+    output_config: { format: { type: 'json_schema' } },
+  };
+
+  assert.equal(adaptAnthropicThinking(request), true);
+  assert.deepEqual(request.thinking, { type: 'adaptive' });
+  assert.deepEqual(request.output_config, { format: { type: 'json_schema' }, effort: 'high' });
+});
+
+test('Claude 兼容代理转换 thinking 并透传上游事件流', async () => {
+  const forwardedBodies = [];
+  let forwardedAuthorization;
+  const upstream = http.createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    forwardedBodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    forwardedAuthorization = request.headers.authorization;
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upstreamPort = upstream.address().port;
+  const proxy = await startAnthropicCompatibilityProxy({
+    baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
+  }, 'upstream-key');
+
+  try {
+    const response = await fetch(`${proxy.baseUrl}/messages?beta=true`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${proxy.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: 'custom-opus',
+        messages: [{ role: 'user', content: '你好' }],
+        thinking: { type: 'enabled', budget_tokens: 31999 },
+        max_tokens: 32000,
+        stream: true,
+      }),
+    });
+    const body = await response.text();
+
+    assert.equal(response.status, 200);
+    assert.equal(forwardedAuthorization, 'Bearer upstream-key');
+    assert.equal(forwardedBodies.length, 1);
+    assert.deepEqual(forwardedBodies[0].thinking, { type: 'adaptive' });
+    assert.deepEqual(forwardedBodies[0].output_config, { effort: 'high' });
+    assert.match(body, /message_stop/);
+  } finally {
+    await proxy.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  }
 });
 
 test('Responses 请求可转换为 Chat Completions 请求', () => {
