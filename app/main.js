@@ -78,6 +78,7 @@ const voice = require('../lib/voice');
 const whisper = require('../lib/whisper');
 const runtimeSetup = require('../lib/runtime-setup');
 const headroom = require('../lib/headroom');
+const { ensureGlobalGitIgnore } = require('../lib/git-global-ignore');
 const { createNotchController } = require('./notch-window');
 
 const TASK_STAGE = Object.freeze({
@@ -1616,6 +1617,7 @@ ipcMain.handle('dialog:pickFiles', async () => {
 });
 
 app.whenReady().then(() => {
+  ensureGlobalGitIgnore().catch((error) => console.warn(`[git-ignore] 初始化失败：${error.message}`));
   createWindow();
   notchController = createNotchController({
     openMainWindow: () => {
