@@ -77,6 +77,7 @@ const updater = require('../lib/updater');
 const voice = require('../lib/voice');
 const whisper = require('../lib/whisper');
 const runtimeSetup = require('../lib/runtime-setup');
+const headroom = require('../lib/headroom');
 const { createNotchController } = require('./notch-window');
 
 const TASK_STAGE = Object.freeze({
@@ -771,9 +772,34 @@ ipcMain.handle('runtime:status', () => runtimeSetup.checkRuntimes());
 ipcMain.handle('runtime:install', (event, runtimeIds) => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
   event.sender.send('runtime:install-progress', progress);
 }));
+ipcMain.handle('headroom:status', () => headroom.getStatus(loadConfig().headroom));
+ipcMain.handle('headroom:install', async (event) => {
+  try {
+    await headroom.install(loadConfig().headroom, (progress) => event.sender.send('headroom:progress', progress));
+    if (loadConfig().headroom.enabled) await headroom.configure(loadConfig().headroom);
+    return { ok: true, status: await headroom.getStatus(loadConfig().headroom) };
+  } catch (error) {
+    return { ok: false, error: error.message, status: await headroom.getStatus(loadConfig().headroom) };
+  }
+});
+ipcMain.handle('headroom:setEnabled', async (event, enabled) => {
+  const current = loadConfig();
+  const cfg = saveConfig({ ...current, headroom: { ...current.headroom, enabled: !!enabled } });
+  try {
+    if (enabled) {
+      await headroom.install(cfg.headroom, (progress) => event.sender.send('headroom:progress', progress));
+      await headroom.configure(cfg.headroom);
+    } else {
+      await headroom.stopAll();
+    }
+    return { ok: true, config: cfg, status: await headroom.getStatus(cfg.headroom) };
+  } catch (error) {
+    return { ok: false, error: error.message, config: cfg, status: await headroom.getStatus(cfg.headroom) };
+  }
+});
 ipcMain.handle('metrics:get', (e, periodDays) => require('../lib/metrics').getMetrics(periodDays));
 ipcMain.handle('codex:currentModel', () => readCodexCurrentModel());
-ipcMain.handle('config:set', (e, patch) => {
+ipcMain.handle('config:set', async (e, patch) => {
   const cfg = saveConfig({ ...loadConfig(), ...patch });
   // 并发数变了要重建调度器（仅在空闲时安全，这里简单重建）
   if (patch.concurrent) scheduler = createScheduler({ maxConcurrent: cfg.concurrent });
@@ -781,6 +807,9 @@ ipcMain.handle('config:set', (e, patch) => {
   syncInboxWatch();
   // 邮件桥接配置变更(手动切 mode)→ 立即按新状态启停(手动优先,覆盖自动)
   if (patch.mailBridge) applyMailState();
+  if (patch.headroom) {
+    try { await headroom.configure(cfg.headroom); } catch (error) { console.warn(`[headroom] 配置应用失败：${error.message}`); }
+  }
   return cfg;
 });
 ipcMain.handle('msg:send', (e, payload) => {
@@ -1597,6 +1626,7 @@ app.whenReady().then(() => {
     },
   });
   notchController.setEnabled(loadConfig().showNotch !== false);
+  headroom.ensureDefault(loadConfig().headroom).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
   syncInboxWatch();
   scheduleMemoryBranchCleanup();
   app.on('activate', () => { if (!mainWindow || mainWindow.isDestroyed()) createWindow(); });
@@ -1659,3 +1689,4 @@ app.whenReady().then(() => {
   } catch (e) { console.log('[mail-bridge] 启动失败:', e.message); }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', () => { headroom.stopAll().catch(() => {}); });

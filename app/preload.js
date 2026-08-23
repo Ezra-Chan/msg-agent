@@ -8,6 +8,14 @@ contextBridge.exposeInMainWorld('agent', {
   runtimeStatus: () => ipcRenderer.invoke('runtime:status'),
   installRuntimes: (runtimeIds) => ipcRenderer.invoke('runtime:install', runtimeIds),
   onRuntimeInstallProgress: (callback) => ipcRenderer.on('runtime:install-progress', (event, progress) => callback(progress)),
+  headroomStatus: () => ipcRenderer.invoke('headroom:status'),
+  installHeadroom: () => ipcRenderer.invoke('headroom:install'),
+  setHeadroomEnabled: (enabled) => ipcRenderer.invoke('headroom:setEnabled', enabled),
+  onHeadroomProgress: (callback) => {
+    const listener = (event, progress) => callback(progress);
+    ipcRenderer.on('headroom:progress', listener);
+    return () => ipcRenderer.removeListener('headroom:progress', listener);
+  },
   getMetrics: (periodDays) => ipcRenderer.invoke('metrics:get', periodDays),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   getProviderSecretStatus: (providerIds) => ipcRenderer.invoke('providerSecrets:status', providerIds),

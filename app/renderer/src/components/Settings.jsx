@@ -50,14 +50,14 @@ function Field({ label, hint, hintRisk, info, children }) {
 }
 
 // 开关行:左侧标题(带 info tooltip),右侧开关。说明收进 info。
-function SwitchRow({ label, info, risk, checked, onChange }) {
+function SwitchRow({ label, info, risk, checked, loading = false, disabled = false, onChange }) {
   return (
     <Flex justify="space-between" align="center">
       <div style={{ display: 'flex', alignItems: 'center' }}>
         <Text style={{ fontSize: 13, color: risk ? 'var(--ant-color-error)' : undefined }}>{label}</Text>
         <InfoTip text={info} risk={risk} />
       </div>
-      <Switch checked={checked} onChange={onChange} />
+      <Switch checked={checked} loading={loading} disabled={disabled} onChange={onChange} />
     </Flex>
   );
 }
@@ -316,6 +316,9 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const [capabilities, setCapabilities] = useState(null);
   const [whisper, setWhisper] = useState(null);      // whisper 安装状态
   const [wInstalling, setWInstalling] = useState(''); // 安装进度文案
+  const [headroomStatus, setHeadroomStatus] = useState(null);
+  const [headroomBusy, setHeadroomBusy] = useState(false);
+  const [headroomProgress, setHeadroomProgress] = useState('');
 
   useEffect(() => {
     (async () => { if (window.agent) { const e = await window.agent.envInfo(); setVer(e?.version || '—'); } })();
@@ -328,6 +331,11 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     refreshCodexCurrentModel();
   }, []);
 
+  useEffect(() => {
+    window.agent?.headroomStatus?.().then(setHeadroomStatus).catch(() => {});
+    return window.agent?.onHeadroomProgress?.(({ step }) => setHeadroomProgress(step || ''));
+  }, []);
+
   async function installWhisper() {
     setWInstalling('准备中…');
     const r = await window.agent.whisperInstall();
@@ -338,6 +346,40 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   async function patchCfg(patch) {
     const next = await window.agent.setConfig(patch);
     if (next) setCfg(next);
+    return next;
+  }
+  const headroomConfig = cfg.headroom || {};
+  async function refreshHeadroomStatus() {
+    if (window.agent?.headroomStatus) setHeadroomStatus(await window.agent.headroomStatus());
+  }
+  async function toggleHeadroom(enabled) {
+    setHeadroomBusy(true);
+    setHeadroomProgress(enabled ? '准备启用…' : '正在关闭…');
+    try {
+      const result = await window.agent.setHeadroomEnabled(enabled);
+      if (result?.config) setCfg(result.config);
+      if (result?.status) setHeadroomStatus(result.status);
+      if (!result?.ok) message.error(`Headroom ${enabled ? '启用' : '关闭'}失败：${result?.error || '未知错误'}`);
+    } finally {
+      setHeadroomBusy(false);
+      setHeadroomProgress('');
+    }
+  }
+  async function installHeadroom() {
+    setHeadroomBusy(true);
+    setHeadroomProgress('准备安装…');
+    try {
+      const result = await window.agent.installHeadroom();
+      if (result?.status) setHeadroomStatus(result.status);
+      if (!result?.ok) message.error(`Headroom 安装失败：${result?.error || '未知错误'}`);
+    } finally {
+      setHeadroomBusy(false);
+      setHeadroomProgress('');
+    }
+  }
+  async function patchHeadroom(patch) {
+    await patchCfg({ headroom: { ...headroomConfig, ...patch } });
+    await refreshHeadroomStatus();
   }
   // 邮件桥接是嵌套对象，合并后整体写回
   const mail = cfg.mailBridge || {};
@@ -451,6 +493,48 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
             }))} />
         </Field>
         <ModelConfiguration cfg={cfg} onChange={patchCfg} />
+        <Field label="上下文压缩" info="可选启用应用私有的 Headroom，本地压缩工具输出和历史上下文后再请求模型；不会经过 dongcc。异常时自动降级为原链路直连。">
+          <Flex vertical gap={10}>
+            <SwitchRow
+              label="使用 Headroom"
+              checked={!!headroomConfig.enabled}
+              loading={headroomBusy}
+              onChange={toggleHeadroom}
+            />
+            {headroomConfig.enabled ? (
+              <>
+                <Flex align="center" gap={8} wrap>
+                  <Tag color={headroomStatus?.running ? 'green' : headroomStatus?.installed ? 'gold' : 'default'}>
+                    {headroomStatus?.running ? `运行中 · ${headroomStatus.version}` : headroomStatus?.installed ? `已安装 · ${headroomStatus.version}` : '未安装'}
+                  </Tag>
+                  {!headroomStatus?.running && !headroomBusy ? <Button size="small" onClick={installHeadroom}>安装并启动</Button> : null}
+                  {headroomProgress ? <Text type="secondary" style={{ fontSize: 12 }}>{headroomProgress}</Text> : null}
+                </Flex>
+                <Segmented
+                  block
+                  disabled={headroomBusy}
+                  value={headroomConfig.mode || 'token'}
+                  onChange={(mode) => patchHeadroom({ mode })}
+                  options={[{ label: '优先压缩', value: 'token' }, { label: '优先缓存', value: 'cache' }]}
+                />
+                <Flex align="center" justify="space-between" gap={12}>
+                  <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>本地代理端口</Text>
+                  <InputNumber
+                    size="small"
+                    min={1024}
+                    max={65535}
+                    value={headroomConfig.port || 8787}
+                    disabled={headroomBusy}
+                    onChange={(port) => port && patchHeadroom({ port })}
+                    style={{ width: 100 }}
+                  />
+                </Flex>
+                {headroomStatus?.error ? <Text type="danger" style={{ fontSize: 12 }}>{headroomStatus.error}</Text> : null}
+                <Text type="secondary" style={{ fontSize: 12 }}>首次启用会安装 Headroom，首次压缩时可能继续下载模型；关闭后立即恢复原有 Claude/Codex 请求链路。</Text>
+              </>
+            ) : null}
+          </Flex>
+        </Field>
         <Field label="并发任务上限" info="同项目忙时自动分流到 backup 副本">
           <Flex align="center" gap={8}>
             <Button size="small" onClick={() => patchCfg({ concurrent: Math.max(1, (cfg.concurrent || 3) - 1) })}>−</Button>

@@ -26,6 +26,18 @@ test('Codex Provider 生成独立配置参数和密钥环境变量', () => {
   assert.equal(Object.values(runtime.env)[0], 'secret-key');
 });
 
+test('Codex Headroom Provider 可复用 ChatGPT 登录态', () => {
+  const runtime = buildCodexProvider({
+    id: 'headroom-codex',
+    label: 'Headroom',
+    baseUrl: 'http://127.0.0.1:8787/v1',
+    requiresOpenAIAuth: true,
+  }, '');
+
+  assert.ok(runtime.args.includes(`model_providers.${runtime.name}.requires_openai_auth=true`));
+  assert.deepEqual(runtime.env, {});
+});
+
 test('Claude Provider 注入 Anthropic 兼容地址和密钥', () => {
   const env = applyClaudeProviderEnv({}, {
     protocol: 'anthropic',
@@ -34,6 +46,16 @@ test('Claude Provider 注入 Anthropic 兼容地址和密钥', () => {
 
   assert.equal(env.ANTHROPIC_BASE_URL, 'https://example.com/anthropic');
   assert.equal(env.ANTHROPIC_AUTH_TOKEN, 'secret-key');
+});
+
+test('Claude Headroom Provider 保持按需工具加载', () => {
+  const env = applyClaudeProviderEnv({}, {
+    protocol: 'anthropic',
+    baseUrl: 'http://127.0.0.1:8787',
+    enableToolSearch: true,
+  }, '');
+
+  assert.equal(env.ENABLE_TOOL_SEARCH, 'true');
 });
 
 test('Claude 兼容处理把旧式 thinking 转为 adaptive', () => {

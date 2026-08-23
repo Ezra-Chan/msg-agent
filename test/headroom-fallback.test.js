@@ -1,0 +1,99 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { mock } = require('node:test');
+
+function loadDispatcher({ callClaude, acquire }) {
+  const configModule = require('../app/config');
+  const claudeModule = require('../lib/claude');
+  const headroomModule = require('../lib/headroom');
+
+  mock.method(configModule, 'loadConfig', () => ({ headroom: { enabled: true } }));
+  mock.method(claudeModule, 'callClaude', callClaude);
+  mock.method(headroomModule, 'acquire', acquire);
+  delete require.cache[require.resolve('../lib/dispatcher')];
+  return require('../lib/dispatcher');
+}
+
+test.afterEach(() => {
+  mock.restoreAll();
+  delete require.cache[require.resolve('../lib/dispatcher')];
+});
+
+test('Headroom 请求失败且尚未执行任务时自动直连重试', async () => {
+  const providers = [];
+  let discarded = 0;
+  const { callEngine } = loadDispatcher({
+    acquire: async () => ({
+      baseUrl: 'http://127.0.0.1:8787',
+      close: async () => {},
+      discard: async () => { discarded += 1; },
+    }),
+    callClaude: async (prompt, options) => {
+      providers.push(options.provider);
+      if (options.provider) throw new Error('API Error: 502 Bad Gateway');
+      return { result: 'direct ok', isError: false, usage: null };
+    },
+  });
+
+  const result = await callEngine('claude', 'hello');
+
+  assert.equal(result.result, 'direct ok');
+  assert.equal(providers.length, 2);
+  assert.equal(providers[0].baseUrl, 'http://127.0.0.1:8787');
+  assert.equal(providers[1], null);
+  assert.equal(discarded, 1);
+});
+
+test('Headroom 已产生工具调用时不直连重试，避免重复执行', async () => {
+  let calls = 0;
+  let discarded = 0;
+  const { callEngine } = loadDispatcher({
+    acquire: async () => ({
+      baseUrl: 'http://127.0.0.1:8787',
+      close: async () => {},
+      discard: async () => { discarded += 1; },
+    }),
+    callClaude: async (prompt, options) => {
+      calls += 1;
+      options.onEvent?.({
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'echo done' } }] },
+      });
+      throw new Error('API Error: 502 Bad Gateway');
+    },
+  });
+
+  await assert.rejects(
+    callEngine('claude', 'hello', { streamJson: true }),
+    /502 Bad Gateway/,
+  );
+  assert.equal(calls, 1);
+  assert.equal(discarded, 0);
+});
+
+test('Headroom 请求结束时原样透传 steer 清理状态', async () => {
+  const steerStates = [];
+  const send = () => {};
+  const { callEngine } = loadDispatcher({
+    acquire: async () => ({
+      baseUrl: 'http://127.0.0.1:8787',
+      close: async () => {},
+      discard: async () => {},
+    }),
+    callClaude: async (prompt, options) => {
+      options.onSteerReady(send);
+      options.onSteerReady(null);
+      return { result: 'ok', isError: false, usage: null };
+    },
+  });
+
+  await callEngine('claude', 'hello', {
+    onSteerReady: (steer) => steerStates.push(steer),
+  });
+
+  assert.equal(typeof steerStates[0], 'function');
+  assert.notEqual(steerStates[0], send);
+  assert.equal(steerStates[1], null);
+});
