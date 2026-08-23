@@ -1196,7 +1196,7 @@ ipcMain.handle('whisper:status', (e, model) => whisper.checkReady(model || (load
 // 一键安装 whisper(brew + 下模型),进度经 whisper:progress 推给渲染进程
 ipcMain.handle('whisper:install', async (e, model) => {
   const m = model || (loadConfig().voice && loadConfig().voice.model) || 'small';
-  return whisper.install(m, (step) => send('whisper:progress', { step }));
+  return whisper.install(m, (progress) => e.sender.send('whisper:progress', progress));
 });
 // 语音转文字:渲染进程录音(16kHz WAV)→ base64 传来 → 写临时文件 → whisper 转 → 术语纠正 → 返文字。
 ipcMain.handle('audio:transcribe', async (e, payload) => {

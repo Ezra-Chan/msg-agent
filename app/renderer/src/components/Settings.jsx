@@ -315,7 +315,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const [updating, setUpdating] = useState('');
   const [capabilities, setCapabilities] = useState(null);
   const [whisper, setWhisper] = useState(null);      // whisper 安装状态
-  const [wInstalling, setWInstalling] = useState(''); // 安装进度文案
+  const [whisperProgress, setWhisperProgress] = useState(null);
   const [headroomStatus, setHeadroomStatus] = useState(null);
   const [headroomBusy, setHeadroomBusy] = useState(false);
   const [headroomProgress, setHeadroomProgress] = useState(null);
@@ -325,10 +325,14 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     window.agent?.getCapabilities?.().then(setCapabilities).catch(() => {});
     if (!window.agent) return;
     window.agent.onUpdateProgress(({ step }) => setUpdating(step || ''));
-    window.agent.onWhisperProgress(({ step }) => setWInstalling(step || ''));
+    const removeWhisperProgress = window.agent.onWhisperProgress(({ step, percent }) => setWhisperProgress({
+      step: step || '正在安装语音模型…',
+      percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0,
+    }));
     (async () => { if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); })();
     // 每次打开设置读盘：拉取 ~/.codex/config.toml 的 model 当前值，供 codex 引擎展示
     refreshCodexCurrentModel();
+    return removeWhisperProgress;
   }, []);
 
   useEffect(() => {
@@ -340,10 +344,11 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   }, []);
 
   async function installWhisper() {
-    setWInstalling('准备中…');
+    setWhisperProgress({ step: '准备中…', percent: 0 });
     const r = await window.agent.whisperInstall();
-    if (r && r.ok) { setWInstalling(''); if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); }
-    else { setWInstalling(''); message.error('安装失败：' + ((r && r.error) || '未知')); }
+    setWhisperProgress(null);
+    if (r && r.ok) { if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); }
+    else { message.error('安装失败：' + ((r && r.error) || '未知')); }
   }
 
   async function patchCfg(patch) {
@@ -664,12 +669,17 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
               : whisper.ready ? <Tag color="green">✓ 已就绪</Tag>
               : <Tag color="orange">未安装</Tag>}
             {whisper && !whisper.ready ? (
-              <Button size="small" type="primary" loading={!!wInstalling} onClick={installWhisper}
+              <Button size="small" type="primary" loading={!!whisperProgress} onClick={installWhisper}
                 disabled={!whisper.hasBrew && !whisper.binInstalled}>⬇️ 一键安装</Button>
             ) : null}
             <InfoTip text={whisper && whisper.binInstalled ? '需下载中文模型(约 500MB)' : (whisper && whisper.hasBrew ? '将用 brew 装 whisper-cpp + 下模型(约 500MB)' : '语音输入需 whisper;播报不依赖它')} />
           </Flex>
-          {wInstalling ? <Tag color="processing" style={{ marginTop: 6 }}>⏳ {wInstalling}</Tag> : null}
+          {whisperProgress ? (
+            <Flex vertical gap={4} style={{ marginTop: 6 }}>
+              <Progress percent={whisperProgress.percent} size="small" status="active" />
+              <Text type="secondary" style={{ fontSize: 12 }}>{whisperProgress.step}</Text>
+            </Flex>
+          ) : null}
         </Field>
       </Section>
 

@@ -111,7 +111,11 @@ contextBridge.exposeInMainWorld('agent', {
   mailStatus: () => ipcRenderer.invoke('mail:status'),
   mailRelogin: () => ipcRenderer.invoke('mail:relogin'),
   onMailOffline: (cb) => ipcRenderer.on('mail:offline', (e, d) => cb(d)),
-  onWhisperProgress: (cb) => ipcRenderer.on('whisper:progress', (e, d) => cb(d)),
+  onWhisperProgress: (callback) => {
+    const listener = (event, progress) => callback(progress);
+    ipcRenderer.on('whisper:progress', listener);
+    return () => ipcRenderer.removeListener('whisper:progress', listener);
+  },
   // 事件订阅
   onTaskStart: (cb) => ipcRenderer.on('task:start', (e, d) => cb(d)),
   onTaskStage: (cb) => ipcRenderer.on('task:stage', (e, d) => cb(d)),
