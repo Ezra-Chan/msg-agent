@@ -25,9 +25,10 @@ export function fmtDuration(ms) {
   return `${m}分${rest}秒`;
 }
 
-// token 数 → "1.2k" / "980"
+// token 数 → "1.2M" / "12.3k" / "980"
 export function fmtTokens(n) {
   if (!n) return '0';
   if (n < 1000) return String(n);
+  if (n >= 1000000) return (n / 1000000).toFixed(n < 100000000 ? 1 : 0) + 'M';
   return (n / 1000).toFixed(n < 100000 ? 1 : 0) + 'k';
 }

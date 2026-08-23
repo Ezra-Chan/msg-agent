@@ -25,7 +25,8 @@ export default function Header({ onToggleSettings, onOpenMetrics, settingsOpen }
     const loadTodayTokens = () => {
       window.agent.getMetrics(1)
         .then((metrics) => {
-          if (active) setTodayTokens(metrics?.todayTokenUsage?.total || 0);
+          const usage = metrics?.todayTokenUsage;
+          if (active) setTodayTokens((usage?.input || 0) + (usage?.output || 0));
         })
         .catch(() => {});
     };
