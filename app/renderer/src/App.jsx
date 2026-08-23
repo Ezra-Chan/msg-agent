@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ConfigProvider, Layout, App as AntApp, Modal } from 'antd';
+import { ConfigProvider, Layout, App as AntApp, Modal, Progress, Typography } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { resolveTheme } from './theme.js';
 import { DEFAULT_THEME_MODE, THEME_MODE, normalizeThemeMode } from './constants/theme.js';
@@ -15,6 +15,18 @@ import CodeWorkspace from './components/CodeWorkspace.jsx';
 import Settings from './components/Settings.jsx';
 
 const { Header: AntHeader, Sider, Content } = Layout;
+const { Text } = Typography;
+
+function RuntimeInstallProgress({ labels, progress }) {
+  const percent = Number.isFinite(progress?.percent) ? progress.percent : 0;
+  return (
+    <div>
+      <div style={{ marginBottom: 14 }}>正在准备：{labels.join('、')}</div>
+      <Progress percent={percent} status={progress?.status === 'failed' ? 'exception' : 'active'} />
+      <Text type="secondary">{progress?.step || '准备安装…'}</Text>
+    </div>
+  );
+}
 
 // 拖拽改宽的手柄：贴在 Sider 边缘的竖条，hover/拖拽时高亮
 function ResizeHandle({ side, dragging, ...rest }) {
@@ -39,9 +51,14 @@ function RuntimeSetup() {
     if (!window.agent?.runtimeStatus) return undefined;
     let active = true;
     let prompt;
+    let labels = [];
+    const removeProgress = window.agent.onRuntimeInstallProgress?.((progress) => {
+      if (!active || !prompt) return;
+      prompt.update({ content: <RuntimeInstallProgress labels={labels} progress={progress} /> });
+    });
     window.agent.runtimeStatus().then((status) => {
       if (!active || !status?.missing?.length) return;
-      const labels = status.runtimes
+      labels = status.runtimes
         .filter((runtime) => status.missing.includes(runtime.id))
         .map((runtime) => runtime.label);
       prompt = modal.confirm({
@@ -51,29 +68,32 @@ function RuntimeSetup() {
         cancelText: '暂不安装',
         centered: true,
         onOk: async () => {
-          const hide = message.loading(`正在安装${labels.join('、')}…`, 0);
+          prompt?.update({
+            content: <RuntimeInstallProgress labels={labels} progress={{ percent: 0, step: '准备安装…' }} />,
+            okButtonProps: { loading: true, disabled: true },
+            cancelButtonProps: { disabled: true },
+          });
           try {
             const result = await window.agent.installRuntimes(status.missing);
             if (!result?.ok) {
               modal.error({ title: '安装失败', content: result?.error || '安装失败，请稍后重试。', centered: true });
               return;
             }
-            const latest = await window.agent.runtimeStatus();
+            const latest = await window.agent.runtimeStatus(status.missing);
             if (latest?.missing?.length) {
-              modal.error({ title: '安装未完成', content: '部分命令行工具仍不可用，请检查 npm 配置后重试。', centered: true });
+              modal.error({ title: '安装未完成', content: '部分 AI 运行时仍不可用，请检查网络与本机运行环境后重试。', centered: true });
               return;
             }
-            message.success('Claude Code 和 Codex CLI 已准备就绪');
+            message.success(`${labels.join('、')}已准备就绪`);
           } catch (error) {
             modal.error({ title: '安装失败', content: error?.message || '安装失败，请稍后重试。', centered: true });
-          } finally {
-            hide();
           }
         },
       });
     }).catch(() => {});
     return () => {
       active = false;
+      removeProgress?.();
       prompt?.destroy();
     };
   }, [message, modal]);

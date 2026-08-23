@@ -5,9 +5,13 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('agent', {
   // 配置
   getConfig: () => ipcRenderer.invoke('config:get'),
-  runtimeStatus: () => ipcRenderer.invoke('runtime:status'),
+  runtimeStatus: (runtimeIds) => ipcRenderer.invoke('runtime:status', runtimeIds),
   installRuntimes: (runtimeIds) => ipcRenderer.invoke('runtime:install', runtimeIds),
-  onRuntimeInstallProgress: (callback) => ipcRenderer.on('runtime:install-progress', (event, progress) => callback(progress)),
+  onRuntimeInstallProgress: (callback) => {
+    const listener = (event, progress) => callback(progress);
+    ipcRenderer.on('runtime:install-progress', listener);
+    return () => ipcRenderer.removeListener('runtime:install-progress', listener);
+  },
   headroomStatus: () => ipcRenderer.invoke('headroom:status'),
   installHeadroom: () => ipcRenderer.invoke('headroom:install'),
   setHeadroomEnabled: (enabled) => ipcRenderer.invoke('headroom:setEnabled', enabled),

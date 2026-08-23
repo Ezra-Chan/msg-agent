@@ -7,6 +7,7 @@ import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { ENGINE_LABEL, engineModelCatalog, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
+import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 
 const DEFAULT_ENGINE_OPTION = '__default_engine__';
 const DEFAULT_MODEL_OPTION = '__default_model__';
@@ -215,6 +216,7 @@ export default function Chat({ projectsRevision = 0 }) {
     const nextEngine = selected?.engine || '';
     const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
     const nextModel = modelForEngine(effectiveEngine, selected?.model || '', cfg?.modelCatalog);
+    if (effectiveEngine === 'deepseek' && !await ensureRuntime('deepseek', { modal, message })) return;
 
     if (!currentConvId) {
       setPendingEngine(nextEngine);
@@ -277,6 +279,7 @@ export default function Chat({ projectsRevision = 0 }) {
   async function doSend() {
     const msg = inputValue.trim();
     if (!msg && !pendingAttachments.length) return;
+    if (effEngineSel === 'deepseek' && !await ensureRuntime('deepseek', { modal, message })) return;
     scrollToBottom();
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;

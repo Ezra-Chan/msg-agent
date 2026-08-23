@@ -769,7 +769,7 @@ function readCodexCurrentModel() {
 ipcMain.handle('config:get', () => loadConfig());
 ipcMain.handle('providerSecrets:status', (e, providerIds) => getProviderSecretStatus(providerIds));
 ipcMain.handle('providerSecrets:set', (e, providerId, apiKey) => setProviderApiKey(providerId, apiKey, safeStorage));
-ipcMain.handle('runtime:status', () => runtimeSetup.checkRuntimes());
+ipcMain.handle('runtime:status', (event, runtimeIds) => runtimeSetup.checkRuntimes(runtimeIds));
 ipcMain.handle('runtime:install', (event, runtimeIds) => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
   event.sender.send('runtime:install-progress', progress);
 }));

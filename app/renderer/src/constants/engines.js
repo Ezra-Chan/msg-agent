@@ -1,6 +1,6 @@
 // 引擎 / 模型预设（renderer 侧单一数据源，供 Chat/Settings 共享）。
 // 后端分流只依赖 lib/engines.js 的 normalizeEngine；模型目录与联动是纯 UI 逻辑，放这里。
-export const ENGINE_LABEL = { '': '跟随默认', claude: 'Claude', codex: 'Codex' };
+export const ENGINE_LABEL = { '': '跟随默认', claude: 'Claude', codex: 'Codex', deepseek: 'DeepSeek' };
 
 export const ENGINE_MODELS = {
   claude: [
@@ -12,13 +12,18 @@ export const ENGINE_MODELS = {
   codex: [
     { value: '', label: '跟随 Codex 配置', target: '' },
   ],
+  deepseek: [
+
+    { value: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash', target: 'deepseek-v4-flash' },
+
+  ],
 };
 
-export const ENGINE_DEFAULT_MODEL = { claude: '', codex: '' };
+export const ENGINE_DEFAULT_MODEL = { claude: '', codex: '', deepseek: 'deepseek-v4-flash' };
 
 export function normalizeEngine(v) {
   const s = String(v || '').toLowerCase().trim();
-  return (s === 'claude' || s === 'codex') ? s : 'claude';
+  return (s === 'claude' || s === 'codex' || s === 'deepseek') ? s : 'claude';
 }
 
 export function modelsForEngine(engine, modelCatalog) {

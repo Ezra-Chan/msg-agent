@@ -8,6 +8,7 @@ import MetricsPanel from './MetricsPanel.jsx';
 import { ENGINE_LABEL, modelForEngine, modelsForEngine } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { DEFAULT_SHORTCUTS, shortcutFromEvent, shortcutLabel } from '../utils/shortcuts.js';
+import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 
 const { Text } = Typography;
 
@@ -88,8 +89,14 @@ const PROVIDER_PROTOCOL_OPTIONS = [
   { value: 'anthropic', label: 'Anthropic Messages' },
 ];
 
+function providerSupportsEngine(engine, protocol) {
+  if (engine === 'claude') return protocol === 'anthropic';
+  if (engine === 'deepseek') return protocol === 'openai-chat';
+  return protocol !== 'anthropic';
+}
+
 function ProviderConfiguration({ cfg, onChange }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const providers = cfg.modelProviders || [];
   const [secretStatus, setSecretStatus] = useState({});
 
@@ -112,8 +119,7 @@ function ProviderConfiguration({ cfg, onChange }) {
         {
           ...entry,
           models: (entry.models || []).map((model) => {
-            const incompatible = model.provider === id
-              && ((engine === 'claude') !== (patch.protocol === 'anthropic'));
+            const incompatible = model.provider === id && !providerSupportsEngine(engine, patch.protocol);
             return incompatible ? { ...model, provider: '' } : model;
           }),
         },
@@ -157,7 +163,7 @@ function ProviderConfiguration({ cfg, onChange }) {
   }
 
   return (
-    <Field label="模型供应商" info="配置服务地址、协议和密钥。密钥使用系统安全存储加密，不写入 config.json。Chat Completions 会由应用内置代理转换为 Responses。">
+    <Field label="模型供应商" info="配置服务地址、协议和密钥。密钥使用系统安全存储加密，不写入 config.json。Codex 使用 Chat Completions 时会由应用内置代理转换为 Responses。">
       <Flex vertical gap={10} style={{ width: '100%' }}>
         {providers.map((provider) => (
           <Flex key={provider.id} vertical gap={6} style={{ padding: 10, border: '1px solid var(--ant-color-border-secondary)', borderRadius: 8 }}>
@@ -181,17 +187,21 @@ function ProviderConfiguration({ cfg, onChange }) {
 }
 
 function ModelConfiguration({ cfg, onChange }) {
+  const defaultDeepSeekModel = 'deepseek-v4-flash';
   const [newCodexLabel, setNewCodexLabel] = useState('');
   const [newCodexModel, setNewCodexModel] = useState('');
   const [newCodexProvider, setNewCodexProvider] = useState('');
+  const [newDeepSeekLabel, setNewDeepSeekLabel] = useState('');
+  const [newDeepSeekModel, setNewDeepSeekModel] = useState('');
+  const [newDeepSeekProvider, setNewDeepSeekProvider] = useState('');
   const claudeModels = modelsForEngine('claude', cfg.modelCatalog);
   const codexModels = modelsForEngine('codex', cfg.modelCatalog);
+  const deepseekModels = modelsForEngine('deepseek', cfg.modelCatalog);
   const providers = cfg.modelProviders || [];
   const providerOptions = (engine) => [
     { value: '', label: '沿用 CLI 配置' },
-    ...providers.filter((provider) => engine === 'claude'
-      ? provider.protocol === 'anthropic'
-      : provider.protocol !== 'anthropic').map((provider) => ({ value: provider.id, label: provider.label })),
+    ...providers.filter((provider) => providerSupportsEngine(engine, provider.protocol))
+      .map((provider) => ({ value: provider.id, label: provider.label })),
   ];
 
   async function saveModels(engine, models, defaultModelPatch) {
@@ -249,6 +259,39 @@ function ModelConfiguration({ cfg, onChange }) {
     setNewCodexProvider('');
   }
 
+  function updateDeepSeekModel(previousValue, patch) {
+    const nextValue = patch.value === undefined ? previousValue : patch.value.trim();
+    if (!nextValue) return;
+    const models = deepseekModels.map((model) => (
+      model.value === previousValue
+        ? { ...model, ...patch, value: nextValue, target: nextValue, label: (patch.label ?? model.label).trim() || nextValue }
+        : model
+    ));
+    const defaultModelPatch = cfg.defaultEngine === 'deepseek' && cfg.defaultModel === previousValue
+      ? { defaultModel: nextValue }
+      : null;
+    saveModels('deepseek', models, defaultModelPatch);
+  }
+
+  function removeDeepSeekModel(value) {
+    const defaultModelPatch = cfg.defaultEngine === 'deepseek' && cfg.defaultModel === value
+      ? { defaultModel: deepseekModels.find((model) => model.value !== value)?.value || '' }
+      : null;
+    saveModels('deepseek', deepseekModels.filter((model) => model.value !== value), defaultModelPatch);
+  }
+
+  function addDeepSeekModel() {
+    const value = newDeepSeekModel.trim();
+    if (!value || deepseekModels.some((model) => model.value === value)) return;
+    saveModels('deepseek', [
+      ...deepseekModels,
+      { value, target: value, label: newDeepSeekLabel.trim() || value, provider: newDeepSeekProvider },
+    ]);
+    setNewDeepSeekLabel('');
+    setNewDeepSeekModel('');
+    setNewDeepSeekProvider('');
+  }
+
   return (
     <>
       <ProviderConfiguration cfg={cfg} onChange={onChange} />
@@ -293,6 +336,38 @@ function ModelConfiguration({ cfg, onChange }) {
             <Input size="small" value={newCodexModel} placeholder="模型 ID，如 gpt-5.2-codex" onChange={(event) => setNewCodexModel(event.target.value)} onPressEnter={addCodexModel} />
             <Select size="small" style={{ width: 190 }} value={newCodexProvider} options={providerOptions('codex')} onChange={setNewCodexProvider} />
             <Button size="small" type="dashed" disabled={!newCodexModel.trim()} onClick={addCodexModel}>添加</Button>
+          </Flex>
+        </Flex>
+      </Field>
+      <Field label="DeepSeek 模型列表" info="模型 ID 会传给独立的 DeepSeek Harness 运行时；当前支持 OpenAI Chat Completions Provider。">
+        <Flex vertical gap={8} style={{ width: '100%' }}>
+          {deepseekModels.map((model) => (
+            <Flex key={model.value} align="center" gap={8}>
+              <Input
+                size="small"
+                defaultValue={model.label}
+                placeholder="显示名称"
+                onBlur={(event) => updateDeepSeekModel(model.value, { label: event.target.value })}
+              />
+              <Input
+                size="small"
+                defaultValue={model.target || model.value}
+                placeholder="模型 ID"
+                onBlur={(event) => updateDeepSeekModel(model.value, model.value === defaultDeepSeekModel
+                  ? { target: event.target.value.trim() }
+                  : { value: event.target.value })}
+              />
+              <Select size="small" style={{ width: 190 }} value={model.provider || ''} options={providerOptions('deepseek')} onChange={(provider) => updateDeepSeekModel(model.value, { provider })} />
+              {model.value !== defaultDeepSeekModel
+                ? <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => removeDeepSeekModel(model.value)} />
+                : null}
+            </Flex>
+          ))}
+          <Flex align="center" gap={8}>
+            <Input size="small" value={newDeepSeekLabel} placeholder="显示名称（可选）" onChange={(event) => setNewDeepSeekLabel(event.target.value)} />
+            <Input size="small" value={newDeepSeekModel} placeholder="模型 ID" onChange={(event) => setNewDeepSeekModel(event.target.value)} onPressEnter={addDeepSeekModel} />
+            <Select size="small" style={{ width: 190 }} value={newDeepSeekProvider} options={providerOptions('deepseek')} onChange={setNewDeepSeekProvider} />
+            <Button size="small" type="dashed" disabled={!newDeepSeekModel.trim()} onClick={addDeepSeekModel}>添加</Button>
           </Flex>
         </Flex>
       </Field>
@@ -489,8 +564,11 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       <Section title="执行" hidden={activeSection !== 'execution'}>
         <Field label="默认引擎" info="路由、压缩与 subAgent 派发均使用当前会话选择的引擎。切换引擎会自动把模型重置为该引擎的默认模型；单个会话可在发送框旁单独覆盖">
           <Segmented block value={cfg.defaultEngine || 'claude'}
-            onChange={(v) => patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel, cfg.modelCatalog) })}
-            options={[{ label: 'Claude', value: 'claude' }, { label: 'Codex', value: 'codex' }]} />
+            onChange={async (v) => {
+              if (v === 'deepseek' && !await ensureRuntime('deepseek', { modal, message })) return;
+              await patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel, cfg.modelCatalog) });
+            }}
+            options={[{ label: 'Claude', value: 'claude' }, { label: 'Codex', value: 'codex' }, { label: 'DeepSeek', value: 'deepseek' }]} />
         </Field>
         <Field label="默认模型" info="所有会话默认用它；单个会话可在发送框旁单独切换覆盖">
           <Select style={{ width: '100%' }} value={cfg.defaultModel || ''} onChange={(v) => patchCfg({ defaultModel: v })}

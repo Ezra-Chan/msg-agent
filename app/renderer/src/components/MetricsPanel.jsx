@@ -41,7 +41,7 @@ export default function MetricsPanel() {
       title: '模型',
       key: 'model',
       width: 220,
-      render: (_, row) => `${row.engine === 'claude' ? 'Claude' : row.engine === 'codex' ? 'Codex' : '未知引擎'} · ${row.model}`,
+      render: (_, row) => `${row.engine === 'claude' ? 'Claude' : row.engine === 'codex' ? 'Codex' : row.engine === 'deepseek' ? 'DeepSeek' : '未知引擎'} · ${row.model}`,
     },
     { title: '未缓存输入', dataIndex: 'input', align: 'right', render: fmtTokens },
     { title: '缓存写入', dataIndex: 'cacheCreate', align: 'right', render: fmtTokens },

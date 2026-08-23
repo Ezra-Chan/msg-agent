@@ -64,3 +64,21 @@ test('未登记的模型仍按原始模型 ID 透传', () => {
   assert.equal(resolveConfiguredModel({}, 'claude', ''), null);
   assert.equal(resolveConfiguredModel({ defaultEngine: 'claude', defaultModel: 'sonnet' }, 'codex', null), null);
 });
+
+test('DeepSeek 内置模型可绑定 OpenAI Chat Provider', () => {
+  const config = {
+    defaultEngine: 'deepseek',
+    defaultModel: 'deepseek-v4-flash',
+    modelProviders: [{ id: 'deepseek-api', label: 'DeepSeek API', baseUrl: 'https://api.deepseek.com', protocol: 'openai-chat' }],
+    modelCatalog: {
+      deepseek: {
+        models: [{ value: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash', target: 'deepseek-v4-flash', provider: 'deepseek-api' }],
+      },
+    },
+  };
+
+  const runtime = resolveModelRuntime(config, 'deepseek', null);
+  assert.equal(runtime.model, 'deepseek-v4-flash');
+  assert.equal(runtime.provider.id, 'deepseek-api');
+  assert.equal(runtime.provider.protocol, 'openai-chat');
+});
