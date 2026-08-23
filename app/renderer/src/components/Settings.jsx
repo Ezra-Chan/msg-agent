@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select } from 'antd';
+import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress } from 'antd';
 import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
@@ -318,7 +318,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const [wInstalling, setWInstalling] = useState(''); // 安装进度文案
   const [headroomStatus, setHeadroomStatus] = useState(null);
   const [headroomBusy, setHeadroomBusy] = useState(false);
-  const [headroomProgress, setHeadroomProgress] = useState('');
+  const [headroomProgress, setHeadroomProgress] = useState(null);
 
   useEffect(() => {
     (async () => { if (window.agent) { const e = await window.agent.envInfo(); setVer(e?.version || '—'); } })();
@@ -333,7 +333,10 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
 
   useEffect(() => {
     window.agent?.headroomStatus?.().then(setHeadroomStatus).catch(() => {});
-    return window.agent?.onHeadroomProgress?.(({ step }) => setHeadroomProgress(step || ''));
+    return window.agent?.onHeadroomProgress?.(({ step, percent }) => setHeadroomProgress({
+      step: step || '正在安装 Headroom…',
+      percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0,
+    }));
   }, []);
 
   async function installWhisper() {
@@ -354,7 +357,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   }
   async function toggleHeadroom(enabled) {
     setHeadroomBusy(true);
-    setHeadroomProgress(enabled ? '准备启用…' : '正在关闭…');
+    setHeadroomProgress({ step: enabled ? '准备启用…' : '正在关闭…', percent: 0 });
     try {
       const result = await window.agent.setHeadroomEnabled(enabled);
       if (result?.config) setCfg(result.config);
@@ -362,19 +365,19 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       if (!result?.ok) message.error(`Headroom ${enabled ? '启用' : '关闭'}失败：${result?.error || '未知错误'}`);
     } finally {
       setHeadroomBusy(false);
-      setHeadroomProgress('');
+      setHeadroomProgress(null);
     }
   }
   async function installHeadroom() {
     setHeadroomBusy(true);
-    setHeadroomProgress('准备安装…');
+    setHeadroomProgress({ step: '准备安装…', percent: 0 });
     try {
       const result = await window.agent.installHeadroom();
       if (result?.status) setHeadroomStatus(result.status);
       if (!result?.ok) message.error(`Headroom 安装失败：${result?.error || '未知错误'}`);
     } finally {
       setHeadroomBusy(false);
-      setHeadroomProgress('');
+      setHeadroomProgress(null);
     }
   }
   async function patchHeadroom(patch) {
@@ -498,9 +501,15 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
             <SwitchRow
               label="使用 Headroom"
               checked={!!headroomConfig.enabled}
-              loading={headroomBusy}
+              disabled={headroomBusy}
               onChange={toggleHeadroom}
             />
+            {headroomProgress ? (
+              <Flex vertical gap={4}>
+                <Progress percent={headroomProgress.percent} size="small" status="active" />
+                <Text type="secondary" style={{ fontSize: 12 }}>{headroomProgress.step}</Text>
+              </Flex>
+            ) : null}
             {headroomConfig.enabled ? (
               <>
                 <Flex align="center" gap={8} wrap>
@@ -508,7 +517,6 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
                     {headroomStatus?.running ? `运行中 · ${headroomStatus.version}` : headroomStatus?.installed ? `已安装 · ${headroomStatus.version}` : '未安装'}
                   </Tag>
                   {!headroomStatus?.running && !headroomBusy ? <Button size="small" onClick={installHeadroom}>安装并启动</Button> : null}
-                  {headroomProgress ? <Text type="secondary" style={{ fontSize: 12 }}>{headroomProgress}</Text> : null}
                 </Flex>
                 <Segmented
                   block
