@@ -4,7 +4,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { buildCodexProvider, applyClaudeProviderEnv } = require('../lib/provider-runtime');
-const { responsesToChat, startResponsesChatProxy } = require('../lib/responses-chat-proxy');
+const {
+  responsesToChat,
+  sanitizeResponsesRequest,
+  startResponsesChatProxy,
+  startResponsesCompatibilityProxy,
+} = require('../lib/responses-chat-proxy');
 
 test('Codex Provider 生成独立配置参数和密钥环境变量', () => {
   const runtime = buildCodexProvider({
@@ -73,6 +78,75 @@ test('内置代理把 Chat Completions 流转换为 Responses 事件', async () 
     assert.match(body, /response\.output_text\.delta/);
     assert.match(body, /response\.completed/);
     assert.match(body, /你好/);
+  } finally {
+    await proxy.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  }
+});
+
+test('Responses 兼容处理移除 Codex 动态工具定义', () => {
+  const request = {
+    tools: [
+      { type: 'function', name: 'exec_command' },
+      { type: 'custom', name: 'apply_patch' },
+      { type: 'namespace', name: 'mcp__codegraph', tools: [{ type: 'function', name: 'context' }] },
+      { type: 'web_search' },
+    ],
+    input: [{
+      type: 'tool_search_output',
+      tools: [{ type: 'function', name: 'context' }],
+      output: 'ok',
+    }],
+  };
+
+  const result = sanitizeResponsesRequest(request);
+
+  assert.deepEqual(request.tools.map((tool) => tool.type), ['function', 'custom']);
+  assert.equal('tools' in request.input[0], false);
+  assert.equal(result.removedTools, 2);
+  assert.equal(result.removedNestedTools, 1);
+});
+
+test('Responses 兼容代理清洗工具并透传上游事件流', async () => {
+  let forwardedBody;
+  let forwardedAuthorization;
+  const upstream = http.createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    forwardedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    forwardedAuthorization = request.headers.authorization;
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end('data: {"type":"response.completed"}\n\n');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upstreamPort = upstream.address().port;
+  const proxy = await startResponsesCompatibilityProxy({
+    baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
+  }, 'upstream-key');
+
+  try {
+    const response = await fetch(`${proxy.baseUrl}/responses`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${proxy.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: 'gpt-custom',
+        input: [],
+        tools: [
+          { type: 'function', name: 'exec_command' },
+          { type: 'namespace', name: 'mcp__codegraph' },
+        ],
+        stream: true,
+      }),
+    });
+    const body = await response.text();
+
+    assert.equal(response.status, 200);
+    assert.equal(forwardedAuthorization, 'Bearer upstream-key');
+    assert.deepEqual(forwardedBody.tools.map((tool) => tool.type), ['function']);
+    assert.match(body, /response\.completed/);
   } finally {
     await proxy.close();
     await new Promise((resolve) => upstream.close(resolve));

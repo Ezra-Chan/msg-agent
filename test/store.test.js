@@ -29,6 +29,17 @@ test('会话和索引以完整 JSON 落盘', () => {
   );
 });
 
+test('新会话保存默认引擎和自定义模型', () => {
+  const conversation = store.createConversation('自定义模型测试', {
+    engine: 'codex',
+    model: 'GPT-5.6-Sol-joybuilder',
+  });
+  const saved = store.getConversation(conversation.id);
+
+  assert.equal(saved.engine, 'codex');
+  assert.equal(saved.model, 'GPT-5.6-Sol-joybuilder');
+});
+
 test('重命名失败时清理临时文件且不留下半文件', () => {
   const renameSync = fs.renameSync;
   fs.renameSync = () => { throw new Error('rename failed'); };

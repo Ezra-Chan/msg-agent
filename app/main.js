@@ -280,6 +280,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   if (!conv) {
     const prefix = source === 'inbox' ? '📥 ' : source === 'mail' ? '📧 ' : '';
     conv = store.createConversation(prefix ? prefix + store.autoTitle(message) : null, {
+      engine: cfg.defaultEngine,
+      model: cfg.defaultModel,
       permissionMode: normalizePermissionMode(cfg.defaultPermissionMode),
     });
   }
@@ -1085,8 +1087,13 @@ ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
 ipcMain.handle('app:capabilities', () => capabilities);
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
 ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
-  const permissionMode = normalizePermissionMode(loadConfig().defaultPermissionMode);
-  if (!projectId) return store.createConversation(null, { permissionMode });
+  const cfg = loadConfig();
+  const defaults = {
+    engine: cfg.defaultEngine,
+    model: cfg.defaultModel,
+    permissionMode: normalizePermissionMode(cfg.defaultPermissionMode),
+  };
+  if (!projectId) return store.createConversation(null, defaults);
   const { loadProjects, loadRegistry } = require('../lib/router');
   const project = loadProjects().find((item) => item.id === projectId && !item.selfDev);
   if (!project) throw new Error(`项目不存在：${projectId}`);
@@ -1094,7 +1101,7 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
   const registry = loadRegistry();
   const backupPath = registry.backupWorkspaces && registry.backupWorkspaces[project.id];
   if (initialWorkspace === WORKSPACE_MODE.BACKUP && !backupPath) throw new Error(`项目未配置副本：${projectId}`);
-  return store.createConversation(null, { initialProjectId: project.id, initialWorkspace, permissionMode });
+  return store.createConversation(null, { ...defaults, initialProjectId: project.id, initialWorkspace });
 });
 // 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
 ipcMain.handle('conv:branch', (e, id, throughMessageId) => store.branchConversation(id, throughMessageId));
