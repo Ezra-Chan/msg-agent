@@ -87,6 +87,7 @@ export default function App() {
   const [themeMode, setThemeMode] = useState(DEFAULT_THEME_MODE);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState('general');
   const [codeMode, setCodeMode] = useState(false);
   const [conversationSide, setConversationSide] = useState(() => localStorage.getItem('codeConversationSide') === 'right' ? 'right' : 'left');
   const [projectsRevision, setProjectsRevision] = useState(0);
@@ -112,6 +113,20 @@ export default function App() {
       localStorage.setItem('codeConversationSide', next);
       return next;
     });
+  }, []);
+
+  const toggleSettings = useCallback(() => {
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      return;
+    }
+    setSettingsSection('general');
+    setSettingsOpen(true);
+  }, [settingsOpen]);
+
+  const openMetrics = useCallback(() => {
+    setSettingsSection('metrics');
+    setSettingsOpen(true);
   }, []);
 
   useEffect(() => {
@@ -239,7 +254,8 @@ export default function App() {
         <Layout className="app-shell" style={{ height: '100vh' }}>
           <AntHeader className="app-header" style={{ display: 'flex', alignItems: 'center', padding: '0 18px', height: 58, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
             <Header
-              onToggleSettings={() => setSettingsOpen((v) => !v)}
+              onToggleSettings={toggleSettings}
+              onOpenMetrics={openMetrics}
               settingsOpen={settingsOpen}
             />
           </AntHeader>
@@ -287,6 +303,7 @@ export default function App() {
           className="settings-modal"
         >
           <Settings
+            initialSection={settingsSection}
             themeMode={themeMode}
             onThemeChange={handleThemeChange}
             onProjectsChange={handleProjectsChange}

@@ -100,9 +100,17 @@ textarea {
   line-height: 1;
 }
 
+.header-token-button,
 .header-settings-button {
   height: 34px;
   border-radius: 10px;
+}
+
+.header-token-button {
+  color: var(--ant-color-primary);
+  border-color: var(--ant-color-primary-border);
+  background: var(--ant-color-primary-bg);
+  font-variant-numeric: tabular-nums;
 }
 
 .app-body,

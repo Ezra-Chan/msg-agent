@@ -41,6 +41,7 @@ export function useTaskEvents() {
       s().pump(d.convId);   // 串行:当前任务结束(含 aborted)→自动发队列里的下一个
       s().refreshConvs();
       if (d.convId === s().currentConvId) s().reloadCurrent();
+      window.dispatchEvent(new CustomEvent('metrics:updated'));
       // 语音播报：按配置念结果/需拍板(失败静默，不阻断)
       const cfg = s().cfg;
       if (cfg && cfg.voice) speakTask(d, cfg.voice);

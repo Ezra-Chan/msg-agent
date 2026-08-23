@@ -608,9 +608,9 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
 }
 
 // 右侧设置面板：通用设置 + 项目管理两个 tab
-export default function Settings({ themeMode, onThemeChange, onProjectsChange, onClose }) {
+export default function Settings({ initialSection = 'general', themeMode, onThemeChange, onProjectsChange, onClose }) {
   const isMac = navigator.platform.toLowerCase().includes('mac');
-  const [activeSection, setActiveSection] = useState('general');
+  const [activeSection, setActiveSection] = useState(initialSection);
   const [activeGeneralSection, setActiveGeneralSection] = useState('appearance');
   const sections = [
     { key: 'general', label: '通用', description: '应用偏好与运行方式', icon: <SettingOutlined /> },
@@ -629,6 +629,10 @@ export default function Settings({ themeMode, onThemeChange, onProjectsChange, o
     { key: 'archive', label: '归档与版本' },
   ];
   const currentSection = sections.find((section) => section.key === activeSection) || sections[0];
+
+  useEffect(() => {
+    setActiveSection(initialSection);
+  }, [initialSection]);
 
   return (
     <Flex className="settings-panel" vertical>

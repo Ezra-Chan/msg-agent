@@ -1,21 +1,40 @@
 import React, { useEffect, useState } from 'react';
 import { Flex, Button, Tooltip } from 'antd';
-import { SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
+import { BarChartOutlined, SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
+import { fmtTokens } from '../utils/format.js';
 
-export default function Header({ onToggleSettings, settingsOpen }) {
+export default function Header({ onToggleSettings, onOpenMetrics, settingsOpen }) {
   const openSelfDev = useStore((state) => state.openSelfDev);
   const currentConv = useStore((state) => state.currentConv);
   const convs = useStore((state) => state.convs);
   const runningByConv = useStore((state) => state.runningByConv);
   const taskStageById = useStore((state) => state.taskStageById);
   const [selfDevEnabled, setSelfDevEnabled] = useState(false);
+  const [todayTokens, setTodayTokens] = useState(0);
 
   useEffect(() => {
     window.agent.getCapabilities()
       .then((value) => setSelfDevEnabled(value?.edition === 'owner' && value?.selfDev === true))
       .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadTodayTokens = () => {
+      window.agent.getMetrics(1)
+        .then((metrics) => {
+          if (active) setTodayTokens(metrics?.todayTokenUsage?.total || 0);
+        })
+        .catch(() => {});
+    };
+    loadTodayTokens();
+    window.addEventListener('metrics:updated', loadTodayTokens);
+    return () => {
+      active = false;
+      window.removeEventListener('metrics:updated', loadTodayTokens);
+    };
   }, []);
 
   const selfDevActive = selfDevEnabled && !!currentConv?.selfDev;
@@ -43,6 +62,11 @@ export default function Header({ onToggleSettings, settingsOpen }) {
     <Flex className="product-header" align="center" gap={12} style={{ width: '100%' }}>
       {selfDevEnabled ? <Tooltip title="双击进入「开发 msg-agent」">{brand}</Tooltip> : brand}
       <div style={{ flex: 1 }} />
+      <Tooltip title="查看今日 Token 明细">
+        <Button className="header-token-button" icon={<BarChartOutlined />} onClick={onOpenMetrics}>
+          今日 {fmtTokens(todayTokens)} Token
+        </Button>
+      </Tooltip>
       <Button className="header-settings-button" type={settingsOpen ? 'primary' : 'default'} icon={<SettingOutlined />} onClick={onToggleSettings}>设置</Button>
     </Flex>
   );
