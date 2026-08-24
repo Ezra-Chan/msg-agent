@@ -1618,6 +1618,7 @@ ipcMain.handle('dialog:pickFiles', async () => {
 
 app.whenReady().then(() => {
   ensureGlobalGitIgnore().catch((error) => console.warn(`[git-ignore] 初始化失败：${error.message}`));
+  headroom.ensureDefault(loadConfig().headroom).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
   createWindow();
   notchController = createNotchController({
     openMainWindow: () => {
@@ -1628,7 +1629,6 @@ app.whenReady().then(() => {
     },
   });
   notchController.setEnabled(loadConfig().showNotch !== false);
-  headroom.ensureDefault(loadConfig().headroom).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
   syncInboxWatch();
   scheduleMemoryBranchCleanup();
   app.on('activate', () => { if (!mainWindow || mainWindow.isDestroyed()) createWindow(); });
