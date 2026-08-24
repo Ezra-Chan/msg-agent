@@ -22,7 +22,7 @@ const capabilities = createCapabilities({ isPackaged: app.isPackaged });
   if (app.isPackaged) process.env.MSG_AGENT_DATA = dataDir;
   // projects.json 同步：首次直接拷贝；已存在则增量合并——
   // 把包内新增的项目补进用户副本(按 id 去重)，并刷新顶层元数据(runAccessTypes/platforms/scaffolding 等)，
-  // 但保留用户对已有项目的编辑(frequent/description/keywords/runAccess/dev)。
+  // 但保留用户对已有项目的编辑及 backupWorkspaces 副本路径。
   try {
     const dst = process.env.MSG_AGENT_PROJECTS_FILE;
     const templatePath = path.join(CODE_ROOT, 'resources', 'projects.template.json');
@@ -33,19 +33,9 @@ const capabilities = createCapabilities({ isPackaged: app.isPackaged });
       fs.copyFileSync(initialPath, dst);
     } else {
       const cur = JSON.parse(fs.readFileSync(dst, 'utf8'));
-      const curProjects = Array.isArray(cur) ? cur : (cur.projects || []);
-      const srcProjects = Array.isArray(srcRaw) ? srcRaw : (srcRaw.projects || []);
-      const removedProjectIds = new Set(Array.isArray(cur.removedProjectIds) ? cur.removedProjectIds : []);
-      const haveIds = new Set(curProjects.map((p) => p.id));
-      let added = 0;
-      for (const sp of srcProjects) {
-        if (removedProjectIds.has(sp.id)) continue;
-        if (!haveIds.has(sp.id)) { curProjects.push(sp); added++; }
-      }
+      const { mergeProjectRegistry } = require('../lib/project-registry-sync');
+      const { registry: merged, added } = mergeProjectRegistry(srcRaw, cur);
       // 顶层元数据以包内为准(用户一般不编辑这些)，项目列表用合并后的
-      const merged = (Array.isArray(srcRaw) ? {} : { ...srcRaw });
-      merged.projects = curProjects;
-      merged.removedProjectIds = Array.from(removedProjectIds);
       if (added > 0 || !Array.isArray(cur)) {
         fs.writeFileSync(dst, JSON.stringify(merged, null, 2), 'utf8');
       }
