@@ -198,7 +198,7 @@ export default function Chat({ projectsRevision = 0 }) {
       }),
     })),
   ];
-  const currentEngineLabel = ENGINE_LABEL[curEngineSel] || '跟随默认';
+  const currentEngineLabel = ENGINE_LABEL[effEngineSel] || effEngineSel;
   const currentModelLabel = effEngineSel === 'codex' && !curModelSel && codexCurrentModel
     ? codexCurrentModel
     : modelLabel(effEngineSel, curModelSel, cfg?.modelCatalog);
@@ -731,7 +731,7 @@ export default function Chat({ projectsRevision = 0 }) {
                   title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}（点击切换）`}
                   aria-label={`切换引擎和模型，当前为${currentEngineLabel}，${currentModelLabel}`}
                 >
-                  <span className="composer-engine-model__text">{currentModelLabel}</span>
+                  <span className="composer-engine-model__text">{currentEngineLabel} · {currentModelLabel}</span>
                   <DownOutlined className={`composer-engine-model__arrow${engineModelOpen ? ' is-open' : ''}`} />
                 </Button>
               </Dropdown>

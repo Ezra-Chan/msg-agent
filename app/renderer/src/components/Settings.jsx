@@ -587,7 +587,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
               await patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel, cfg.modelCatalog) });
               if (v === 'deepseek') await ensureRuntime('deepseek', { modal, message });
             }}
-            options={[{ label: 'Claude', value: 'claude' }, { label: 'Codex', value: 'codex' }, { label: 'DeepSeek', value: 'deepseek' }]} />
+            options={['claude', 'codex', 'deepseek'].map((engine) => ({ label: ENGINE_LABEL[engine], value: engine }))} />
         </Field>
         <Field label="默认模型" info="所有会话默认用它；单个会话可在发送框旁单独切换覆盖">
           <Select style={{ width: '100%' }} value={cfg.defaultModel || ''} onChange={(v) => patchCfg({ defaultModel: v })}
