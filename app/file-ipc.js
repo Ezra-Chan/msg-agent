@@ -16,19 +16,19 @@ const IMAGE_MIME_BY_EXTENSION = Object.freeze({
 
 const MAX_PREVIEW_IMAGE_BYTES = 30 * 1024 * 1024;
 
-function registerFileIpc({ app, clipboard, dialog, getMainWindow, ipcMain, nativeImage, shell, store }) {
-  const discardClipboardTemp = (filePath) => {
-    const tempRoot = path.resolve(path.join(app.getPath('temp'), 'msg-agent-clipboard'));
-    const resolvedPath = path.resolve(String(filePath || ''));
-    if (!resolvedPath.startsWith(`${tempRoot}${path.sep}`)) return false;
-    try {
-      fs.rmSync(resolvedPath, { force: true });
-      return true;
-    } catch (_) {
-      return false;
-    }
-  };
+function discardClipboardTemp(app, filePath) {
+  const tempRoot = path.resolve(path.join(app.getPath('temp'), 'msg-agent-clipboard'));
+  const resolvedPath = path.resolve(String(filePath || ''));
+  if (!resolvedPath.startsWith(`${tempRoot}${path.sep}`)) return false;
+  try {
+    fs.rmSync(resolvedPath, { force: true });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
+function registerFileIpc({ app, clipboard, dialog, getMainWindow, ipcMain, nativeImage, shell, store }) {
   ipcMain.handle('open:file', async (event, file) => (file ? shell.openPath(file) : '文件路径为空'));
   ipcMain.handle('show:itemInFolder', (event, file) => {
     if (!file) return { ok: false, error: '文件路径为空' };
@@ -54,7 +54,7 @@ function registerFileIpc({ app, clipboard, dialog, getMainWindow, ipcMain, nativ
       return { ok: false, error: error.message };
     }
   });
-  ipcMain.handle('attachment:discardTemp', (event, filePath) => ({ ok: true, removed: discardClipboardTemp(filePath) }));
+  ipcMain.handle('attachment:discardTemp', (event, filePath) => ({ ok: true, removed: discardClipboardTemp(app, filePath) }));
   ipcMain.handle('attachment:delete', (event, { convId, msgId, filePath }) => store.deleteAttachment(convId, msgId, filePath));
   ipcMain.handle('clipboard:write', (event, text) => {
     try {
@@ -98,4 +98,4 @@ function registerFileIpc({ app, clipboard, dialog, getMainWindow, ipcMain, nativ
   });
 }
 
-module.exports = { registerFileIpc };
+module.exports = { discardClipboardTemp, registerFileIpc };

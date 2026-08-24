@@ -71,7 +71,7 @@ const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
 const { buildConversationContext } = require('../lib/conversation-context');
 const projectsStore = require('../lib/projects-store');
-const { registerFileIpc } = require('./file-ipc');
+const { discardClipboardTemp, registerFileIpc } = require('./file-ipc');
 const { recordRouteCorrection, registerProjectIpc } = require('./project-ipc');
 const { registerWorkspaceIpc } = require('./workspace-ipc');
 const jdmail = require('../lib/adapters/jdmail');
@@ -362,7 +362,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
     attachments = store.copyAttachments(convId, userMsg.id, attachmentPaths || []);
     if (attachments.length) store.updateMessage(convId, userMsg.id, { attachments });
-    for (const filePath of attachmentPaths || []) discardClipboardTemp(filePath);
+  for (const filePath of attachmentPaths || []) discardClipboardTemp(app, filePath);
   }
 
   // agent turn 占位(阶段/流式往它身上追加)
