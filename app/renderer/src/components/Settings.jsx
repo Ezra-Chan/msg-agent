@@ -461,8 +461,19 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     }
   }
   async function patchHeadroom(patch) {
-    await patchCfg({ headroom: { ...headroomConfig, ...patch } });
-    await refreshHeadroomStatus();
+    const previousConfig = cfg;
+    const nextHeadroomConfig = { ...headroomConfig, ...patch };
+    setCfg({ ...cfg, headroom: nextHeadroomConfig });
+    setHeadroomBusy(true);
+    try {
+      await patchCfg({ headroom: nextHeadroomConfig });
+      await refreshHeadroomStatus();
+    } catch (error) {
+      setCfg(previousConfig);
+      message.error(`Headroom 配置保存失败：${error?.message || '未知错误'}`);
+    } finally {
+      setHeadroomBusy(false);
+    }
   }
   // 邮件桥接是嵌套对象，合并后整体写回
   const mail = cfg.mailBridge || {};
