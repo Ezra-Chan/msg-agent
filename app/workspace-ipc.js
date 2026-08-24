@@ -1,0 +1,213 @@
+'use strict';
+
+const { execFile, spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const gitInfo = require('../lib/git-info');
+const workspaceFiles = require('../lib/workspace-files');
+
+function childDirectories(parent, matcher) {
+  if (!parent) return [];
+  try {
+    return fs.readdirSync(parent, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && matcher.test(entry.name))
+      .map((entry) => path.join(parent, entry.name));
+  } catch (_) {
+    return [];
+  }
+}
+
+function windowsIdeaCommands() {
+  if (process.platform !== 'win32') return [];
+  const commands = [];
+  const installRoots = [
+    process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'JetBrains'),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'),
+  ];
+  for (const root of installRoots) {
+    for (const directory of childDirectories(root, /^IntelliJ IDEA/i)) {
+      commands.push(path.join(directory, 'bin', 'idea64.exe'));
+    }
+  }
+  const toolboxRoot = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'JetBrains', 'Toolbox', 'apps');
+  for (const product of ['IDEA-U', 'IDEA-C']) {
+    for (const channel of childDirectories(path.join(toolboxRoot || '', product), /^ch-/i)) {
+      for (const version of childDirectories(channel, /.+/)) commands.push(path.join(version, 'bin', 'idea64.exe'));
+    }
+  }
+  commands.push('idea64.exe', 'idea.cmd', 'idea');
+  return commands;
+}
+
+const WORKSPACE_OPENERS = Object.freeze([
+  {
+    id: 'folder',
+    label: process.platform === 'darwin' ? 'Finder' : '文件夹',
+    actionLabel: process.platform === 'darwin' ? '在 Finder 中打开' : '打开所在文件夹',
+    system: true,
+  },
+  {
+    id: 'vscode',
+    label: 'VSCode',
+    appName: 'Visual Studio Code',
+    command: 'code',
+    windowsCommands: [
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'Code.exe'),
+      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Microsoft VS Code', 'Code.exe'),
+      process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'Microsoft VS Code', 'Code.exe'),
+      'code',
+    ],
+  },
+  {
+    id: 'idea',
+    label: 'IDEA',
+    actionLabel: '用IDEA打开',
+    appNames: ['IntelliJ IDEA', 'IntelliJ IDEA CE'],
+    windowsCommands: windowsIdeaCommands(),
+  },
+  {
+    id: 'sourcetree',
+    label: 'SourceTree',
+    appName: 'Sourcetree',
+    windowsCommands: [
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'SourceTree', 'SourceTree.exe'),
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Atlassian', 'SourceTree', 'SourceTree.exe'),
+      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Atlassian', 'SourceTree', 'SourceTree.exe'),
+    ],
+  },
+  {
+    id: 'terminal',
+    label: process.platform === 'win32' ? 'PowerShell' : '终端',
+    actionLabel: process.platform === 'win32' ? '用PowerShell打开' : undefined,
+    appName: 'Terminal',
+    windowsCommands: [
+      process.env.SystemRoot && path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      'powershell.exe',
+    ],
+    windowsArgs: () => ['-NoExit'],
+  },
+  { id: 'iterm2', label: 'iTerm2', appName: 'iTerm' },
+]);
+
+function execFileOk(command, args) {
+  return new Promise((resolve) => {
+    execFile(command, args, { timeout: 8000, env: process.env }, (error) => resolve(!error));
+  });
+}
+
+function spawnDetached(command, args, cwd) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { cwd, detached: true, stdio: 'ignore', env: process.env, windowsHide: false });
+    child.once('error', () => resolve(false));
+    child.once('spawn', () => {
+      child.unref();
+      resolve(true);
+    });
+  });
+}
+
+async function resolveWorkspaceOpener(opener) {
+  if (opener.system) return { opener, command: null };
+  if (process.platform === 'darwin') {
+    for (const appName of opener.appNames || [opener.appName]) {
+      if (appName && await execFileOk('/usr/bin/open', ['-Ra', appName])) return { opener, command: '/usr/bin/open', appName };
+    }
+    if (opener.command && await execFileOk(opener.command, ['--version'])) return { opener, command: opener.command };
+    return null;
+  }
+  const commands = process.platform === 'win32' ? opener.windowsCommands : [opener.command];
+  for (const command of commands || []) {
+    if (!command) continue;
+    if (path.isAbsolute(command)) {
+      try {
+        fs.accessSync(command, fs.constants.F_OK);
+        return { opener, command };
+      } catch (_) {}
+    } else if (await execFileOk(command, ['--version'])) {
+      return { opener, command };
+    }
+  }
+  return null;
+}
+
+async function workspaceOpeners() {
+  const resolved = await Promise.all(WORKSPACE_OPENERS.map(resolveWorkspaceOpener));
+  return resolved.filter(Boolean).map(({ opener }) => ({
+    id: opener.id,
+    label: opener.label,
+    actionLabel: opener.actionLabel,
+    available: true,
+  }));
+}
+
+function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir }) {
+  async function openWorkspace(id, openerId) {
+    const { cwd } = resolveConvWorkdir(id);
+    if (!cwd) return { ok: false, error: '无工作目录' };
+    const opener = WORKSPACE_OPENERS.find((item) => item.id === openerId);
+    if (!opener) return { ok: false, error: '不支持的打开方式' };
+    const resolved = await resolveWorkspaceOpener(opener);
+    if (!resolved) return { ok: false, error: `未检测到${opener.label}` };
+    let ok;
+    if (opener.system) {
+      ok = !(await shell.openPath(cwd));
+    } else if (process.platform === 'darwin') {
+      ok = await execFileOk('/usr/bin/open', ['-a', resolved.appName || opener.appName, cwd]);
+    } else {
+      const args = process.platform === 'win32' && opener.windowsArgs ? opener.windowsArgs(cwd) : [cwd];
+      ok = await spawnDetached(resolved.command, args, cwd);
+    }
+    return ok ? { ok: true, opener: opener.id } : { ok: false, error: `无法用${opener.label}打开` };
+  }
+
+  ipcMain.handle('workspace:info', async (event, id) => {
+    try {
+      const { cwd, label, projectId } = resolveConvWorkdir(id);
+      const info = await gitInfo.gitInfo(cwd);
+      return { cwd, label, projectId, ...info };
+    } catch (error) {
+      return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], ahead: 0, behind: 0, error: error.message };
+    }
+  });
+  ipcMain.handle('workspace:switchBranch', async (event, id, branch) => {
+    const { cwd } = resolveConvWorkdir(id);
+    return gitInfo.switchBranch(cwd, branch);
+  });
+  ipcMain.handle('workspace:gitAction', async (event, id, action) => {
+    const { cwd } = resolveConvWorkdir(id);
+    return gitInfo.gitAction(cwd, action);
+  });
+  ipcMain.handle('workspace:fileDiff', async (event, id, file, oldPath) => {
+    try {
+      const { cwd } = resolveConvWorkdir(id);
+      return await gitInfo.gitFileDiff(cwd, file, oldPath);
+    } catch (error) {
+      return `(读取 diff 失败: ${error.message})`;
+    }
+  });
+  ipcMain.handle('workspace:listDirectory', (event, id, relativePath) => {
+    const { cwd } = resolveConvWorkdir(id);
+    return workspaceFiles.listDirectory(cwd, relativePath);
+  });
+  ipcMain.handle('workspace:searchFiles', (event, id, query) => {
+    const { cwd } = resolveConvWorkdir(id);
+    return workspaceFiles.searchFiles(cwd, query);
+  });
+  ipcMain.handle('workspace:searchText', (event, id, query) => {
+    const { cwd } = resolveConvWorkdir(id);
+    return workspaceFiles.searchText(cwd, query);
+  });
+  ipcMain.handle('workspace:readFile', (event, id, relativePath) => {
+    const { cwd } = resolveConvWorkdir(id);
+    return workspaceFiles.readFile(cwd, relativePath);
+  });
+  ipcMain.handle('workspace:writeFile', (event, id, relativePath, content) => {
+    const { cwd } = resolveConvWorkdir(id);
+    return workspaceFiles.writeFile(cwd, relativePath, content);
+  });
+  ipcMain.handle('workspace:openers', () => workspaceOpeners());
+  ipcMain.handle('workspace:open', (event, id, openerId = 'vscode') => openWorkspace(id, openerId));
+  ipcMain.handle('workspace:openVscode', (event, id) => openWorkspace(id, 'vscode'));
+}
+
+module.exports = { registerWorkspaceIpc };

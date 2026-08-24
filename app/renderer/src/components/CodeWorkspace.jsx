@@ -2,16 +2,36 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { App, Button, Empty, Input, Modal, Spin, Tree, Tooltip } from 'antd';
 import {
   CloseOutlined,
+  DiffOutlined,
   DownOutlined,
+  EditOutlined,
   FileOutlined,
   FolderOutlined,
   ReloadOutlined,
   SaveOutlined,
   SearchOutlined,
   SwapOutlined,
+  UndoOutlined,
   UpOutlined,
 } from '@ant-design/icons';
 import { useResizable } from '../utils/useResizable.js';
+
+const FILE_STATUS = Object.freeze({
+  ADDED: 'A',
+  MODIFIED: 'M',
+  DELETED: 'D',
+  RENAMED: 'R',
+});
+
+const FILE_STATUS_META = Object.freeze({
+  [FILE_STATUS.ADDED]: { label: '新增', className: 'is-added' },
+  [FILE_STATUS.MODIFIED]: { label: '修改', className: 'is-modified' },
+  [FILE_STATUS.DELETED]: { label: '删除', className: 'is-deleted' },
+  [FILE_STATUS.RENAMED]: { label: '重命名', className: 'is-renamed' },
+});
+
+const MAX_UNDO_STEPS = 100;
+const UNDO_GROUP_INTERVAL_MS = 750;
 
 const CODE_KEYWORDS = new Set([
   'as', 'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'def', 'default',
@@ -96,6 +116,89 @@ function collectDirectoryKeys(nodes, result = []) {
     }
   }
   return result;
+}
+
+function parseUnifiedDiff(text) {
+  const rows = [];
+  let oldLine = 0;
+  let newLine = 0;
+  let removed = [];
+  let added = [];
+
+  const flushChanges = () => {
+    const count = Math.max(removed.length, added.length);
+    for (let index = 0; index < count; index += 1) {
+      rows.push({ type: 'change', before: removed[index] || null, after: added[index] || null });
+    }
+    removed = [];
+    added = [];
+  };
+
+  for (const line of String(text || '').split('\n')) {
+    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      flushChanges();
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      rows.push({ type: 'hunk', text: line });
+      continue;
+    }
+    if (!oldLine && !newLine) continue;
+    if (line.startsWith('-')) {
+      removed.push({ line: oldLine, text: line.slice(1) });
+      oldLine += 1;
+      continue;
+    }
+    if (line.startsWith('+')) {
+      added.push({ line: newLine, text: line.slice(1) });
+      newLine += 1;
+      continue;
+    }
+    if (line.startsWith(' ')) {
+      flushChanges();
+      rows.push({
+        type: 'context',
+        before: { line: oldLine, text: line.slice(1) },
+        after: { line: newLine, text: line.slice(1) },
+      });
+      oldLine += 1;
+      newLine += 1;
+    }
+  }
+  flushChanges();
+  return rows;
+}
+
+function DiffCell({ side, value }) {
+  return (
+    <div className={`code-diff-cell${value ? ` is-${side}` : ' is-empty'}`}>
+      <span className="code-diff-line-number">{value?.line || ''}</span>
+      <code>{value?.text || ' '}</code>
+    </div>
+  );
+}
+
+function SideBySideDiff({ text }) {
+  const rows = useMemo(() => parseUnifiedDiff(text), [text]);
+  if (!rows.length) return <div className="code-workspace-empty"><Empty description="没有可展示的文本改动" /></div>;
+
+  return (
+    <div className="code-diff-view">
+      <div className="code-diff-head"><span>修改前</span><span>修改后</span></div>
+      <div className="code-diff-scroll">
+        <div className="code-diff-grid">
+          {rows.map((row, index) => row.type === 'hunk' ? (
+            <div className="code-diff-hunk" key={`${row.text}-${index}`}>{row.text}</div>
+          ) : (
+            <div className={`code-diff-row is-${row.type}`} key={`${row.before?.line || '-'}-${row.after?.line || '-'}-${index}`}>
+              <DiffCell side={row.type === 'change' ? 'removed' : 'context'} value={row.before} />
+              <DiffCell side={row.type === 'change' ? 'added' : 'context'} value={row.after} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function findOffsets(content, query) {
@@ -189,6 +292,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const refreshSeqRef = useRef(0);
   const searchSeqRef = useRef(0);
   const textSearchSeqRef = useRef(0);
+  const diffSeqRef = useRef(0);
+  const undoStackRef = useRef([]);
+  const lastEditAtRef = useRef(0);
   const [workspace, setWorkspace] = useState(null);
   const [treeData, setTreeData] = useState([]);
   const [expandedKeys, setExpandedKeys] = useState([]);
@@ -210,6 +316,10 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const [searchingTree, setSearchingTree] = useState(false);
   const [loadingFile, setLoadingFile] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [diffFile, setDiffFile] = useState('');
+  const [diffText, setDiffText] = useState('');
+  const [loadingDiff, setLoadingDiff] = useState(false);
+  const [undoDepth, setUndoDepth] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [matchIndex, setMatchIndex] = useState(0);
@@ -246,6 +356,12 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setOpenFiles([]);
     setContent('');
     setSavedContent('');
+    setDiffFile('');
+    setDiffText('');
+    setLoadingDiff(false);
+    undoStackRef.current = [];
+    lastEditAtRef.current = 0;
+    setUndoDepth(0);
     setSearchOpen(false);
     setSearchQuery('');
   }, [convId]);
@@ -322,6 +438,22 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   }, [active, convId, loadRoot]);
 
   useEffect(() => {
+    if (!active || !convId) return undefined;
+    let disposed = false;
+    const refreshChanges = async () => {
+      const result = await window.agent.workspaceInfo(convId);
+      if (!disposed) setWorkspace(result);
+    };
+    const timer = window.setInterval(refreshChanges, 1600);
+    window.addEventListener('focus', refreshChanges);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshChanges);
+    };
+  }, [active, convId]);
+
+  useEffect(() => {
     if (!active || !convId || !treeQuery.trim()) {
       searchSeqRef.current += 1;
       setSearchTreeData([]);
@@ -364,6 +496,22 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     });
   }, [dirty, modal, selectedFile]);
 
+  const openDiff = useCallback(async (file) => {
+    const filePath = typeof file === 'string' ? file : file?.path;
+    if (!filePath || !window.agent) return;
+    const oldPath = typeof file === 'string'
+      ? workspace?.files?.find((item) => item.path === filePath)?.oldPath
+      : file.oldPath;
+    const requestSeq = ++diffSeqRef.current;
+    setDiffFile(filePath);
+    setDiffText('');
+    setLoadingDiff(true);
+    const result = await window.agent.workspaceFileDiff(convId, filePath, oldPath);
+    if (requestSeq !== diffSeqRef.current) return;
+    setDiffText(result || '');
+    setLoadingDiff(false);
+  }, [convId, workspace?.files]);
+
   const publishEditorSelection = useCallback((value, start, end) => {
     if (!selectedFile && !value) return;
     const startLine = value.slice(0, start).split('\n').length;
@@ -378,6 +526,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
 
   const openFile = useCallback(async (filePath, location = null, skipDiscard = false) => {
     if (filePath === selectedFile) {
+      setDiffFile('');
       if (location && editorRef.current) {
         const lines = content.split('\n');
         const start = lines.slice(0, location.line - 1).reduce((total, line) => total + line.length + 1, 0) + Math.max(0, (location.column || 1) - 1);
@@ -398,9 +547,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       return;
     }
     setSelectedFile(result.file.path);
+    setDiffFile('');
+    setDiffText('');
     setOpenFiles((files) => files.includes(result.file.path) ? files : [...files, result.file.path]);
     setContent(result.file.content);
     setSavedContent(result.file.content);
+    undoStackRef.current = [];
+    lastEditAtRef.current = 0;
+    setUndoDepth(0);
     setSearchQuery('');
     requestAnimationFrame(() => {
       const editor = editorRef.current;
@@ -460,6 +614,8 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       return;
     }
     setSavedContent(content);
+    const nextWorkspace = await window.agent.workspaceInfo(convId);
+    setWorkspace(nextWorkspace);
     message.success('文件已保存');
   }, [content, convId, dirty, message, saving, selectedFile]);
 
@@ -477,6 +633,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     if (result.file.content !== savedContent) {
       setContent(result.file.content);
       setSavedContent(result.file.content);
+      undoStackRef.current = [];
+      lastEditAtRef.current = 0;
+      setUndoDepth(0);
     }
   }, [active, convId, dirty, savedContent, selectedFile]);
 
@@ -491,27 +650,29 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       if (event.detail?.convId !== convId) return;
       loadRoot();
       syncSelectedFile({ force: true });
+      if (diffFile) openDiff(diffFile);
     };
     window.addEventListener('workspace-files-changed', handleWorkspaceChange);
     return () => window.removeEventListener('workspace-files-changed', handleWorkspaceChange);
-  }, [convId, loadRoot, syncSelectedFile]);
+  }, [convId, diffFile, loadRoot, openDiff, syncSelectedFile]);
 
   useEffect(() => {
-    if (selectedFile) {
-      if (window.__msgAgentEditorContexts[convId]?.path !== selectedFile) {
+    const activeFile = diffFile || selectedFile;
+    if (activeFile) {
+      if (window.__msgAgentEditorContexts[convId]?.path !== activeFile) {
         setEditorSelection(null);
-        updateEditorContext(convId, { path: selectedFile });
+        updateEditorContext(convId, { path: activeFile });
       }
     } else {
       setEditorSelection(null);
       updateEditorContext(convId, null);
     }
     return () => {
-      if (window.__msgAgentEditorContexts?.[convId]?.path === selectedFile) {
+      if (window.__msgAgentEditorContexts?.[convId]?.path === activeFile) {
         updateEditorContext(convId, null);
       }
     };
-  }, [convId, selectedFile]);
+  }, [convId, diffFile, selectedFile]);
 
   const handleEditorSelection = useCallback((event) => {
     if (!selectedFile) return;
@@ -525,19 +686,60 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     if (!matches.length || !editorRef.current) return;
     const normalized = (nextIndex + matches.length) % matches.length;
     const start = matches[normalized];
+    const end = start + searchQuery.length;
     setMatchIndex(normalized);
     requestAnimationFrame(() => {
-      editorRef.current.focus();
-      editorRef.current.setSelectionRange(start, start + searchQuery.length);
+      editorRef.current?.setSelectionRange(start, end);
+      publishEditorSelection(content, start, end);
     });
-  }, [matches, searchQuery.length]);
+  }, [content, matches, publishEditorSelection, searchQuery.length]);
 
   useEffect(() => {
     setMatchIndex(0);
     if (searchQuery && matches.length) selectMatch(0);
   }, [searchQuery, matches.length, selectMatch]);
 
+  const updateContent = useCallback((nextContent, selectionStart, selectionEnd = selectionStart, startUndoStep = false) => {
+    if (nextContent === content) return;
+    const editor = editorRef.current;
+    const now = Date.now();
+    if (startUndoStep || !undoStackRef.current.length || now - lastEditAtRef.current > UNDO_GROUP_INTERVAL_MS) {
+      undoStackRef.current.push({
+        content,
+        selectionStart: editor?.selectionStart || 0,
+        selectionEnd: editor?.selectionEnd || 0,
+      });
+    }
+    lastEditAtRef.current = startUndoStep ? 0 : now;
+    if (undoStackRef.current.length > MAX_UNDO_STEPS) undoStackRef.current.shift();
+    setUndoDepth(undoStackRef.current.length);
+    setContent(nextContent);
+    if (Number.isInteger(selectionStart)) {
+      requestAnimationFrame(() => {
+        editorRef.current?.focus();
+        editorRef.current?.setSelectionRange(selectionStart, selectionEnd);
+      });
+    }
+  }, [content]);
+
+  const undoEditorChange = useCallback(() => {
+    const previous = undoStackRef.current.pop();
+    if (!previous) return;
+    lastEditAtRef.current = 0;
+    setUndoDepth(undoStackRef.current.length);
+    setContent(previous.content);
+    requestAnimationFrame(() => {
+      editorRef.current?.focus();
+      editorRef.current?.setSelectionRange(previous.selectionStart, previous.selectionEnd);
+    });
+  }, []);
+
   const handleEditorKeyDown = useCallback((event) => {
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLocaleLowerCase() === 'z') {
+      event.preventDefault();
+      undoEditorChange();
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === 's') {
       event.preventDefault();
       saveFile();
@@ -553,12 +755,8 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     const start = event.currentTarget.selectionStart;
     const end = event.currentTarget.selectionEnd;
     const nextContent = `${content.slice(0, start)}  ${content.slice(end)}`;
-    setContent(nextContent);
-    requestAnimationFrame(() => {
-      editorRef.current.selectionStart = start + 2;
-      editorRef.current.selectionEnd = start + 2;
-    });
-  }, [content, saveFile]);
+    updateContent(nextContent, start + 2, start + 2, true);
+  }, [content, saveFile, undoEditorChange, updateContent]);
 
   const handleEditorScroll = useCallback((event) => {
     if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = event.currentTarget.scrollTop;
@@ -599,6 +797,36 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
           </Tooltip>
         </div>
+        {workspace?.isRepo ? (
+          <section className="code-changes">
+            <div className="code-explorer-section-title">
+              <span><DiffOutlined /> 更改</span>
+              <span>{workspace.files?.length || 0}</span>
+            </div>
+            {workspace.files?.length ? (
+              <div className="code-changes-list">
+                {workspace.files.map((file) => {
+                  const status = FILE_STATUS_META[file.status] || FILE_STATUS_META[FILE_STATUS.MODIFIED];
+                  return (
+                    <button
+                      type="button"
+                      className={`code-change-file ${status.className}${diffFile === file.path ? ' is-active' : ''}`}
+                      key={file.path}
+                      title={`${status.label}：${file.path}`}
+                      onClick={() => openDiff(file)}
+                    >
+                      <span className="code-change-status">{file.status}</span>
+                      <span className="code-change-path">{file.path}</span>
+                      {file.added ? <span className="code-change-added">+{file.added}</span> : null}
+                      {file.deleted ? <span className="code-change-deleted">-{file.deleted}</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : <div className="code-changes-empty">暂无改动</div>}
+          </section>
+        ) : null}
+        <div className="code-explorer-section-title code-files-title"><span>文件</span></div>
         <div className="code-tree-search">
           <Input
             ref={textSearchRef}
@@ -638,7 +866,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 onLoad={(keys) => setLoadedKeys(keys)}
                 treeData={visibleTreeData}
                 expandedKeys={visibleExpandedKeys}
-                selectedKeys={selectedFile ? [selectedFile] : []}
+                selectedKeys={(diffFile || selectedFile) ? [diffFile || selectedFile] : []}
                 onExpand={(keys) => {
                   expandedKeysRef.current = keys;
                   setExpandedKeys(keys);
@@ -652,7 +880,35 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       </aside>
 
       <main className="code-editor-panel">
-        {selectedFile ? (
+        {diffFile ? (
+          <>
+            <div className="code-editor-toolbar">
+              <div className="code-editor-tabs">
+                <button type="button" className="code-editor-tab is-active" title={diffFile}>
+                  <DiffOutlined />
+                  <span>{diffFile}</span>
+                </button>
+              </div>
+              <div className="code-editor-actions">
+                {workspace?.files?.some((file) => file.path === diffFile && file.status !== FILE_STATUS.DELETED) ? (
+                  <Tooltip title="编辑当前文件">
+                    <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openFile(diffFile)} />
+                  </Tooltip>
+                ) : null}
+                <Tooltip title="关闭对比">
+                  <Button type="text" size="small" icon={<CloseOutlined />} onClick={() => setDiffFile('')} />
+                </Tooltip>
+              </div>
+            </div>
+            <Spin spinning={loadingDiff} wrapperClassName="code-editor-spinner">
+              <SideBySideDiff text={diffText} />
+            </Spin>
+            <div className="code-editor-status">
+              <span>改动对比</span>
+              <span>修改前 / 修改后</span>
+            </div>
+          </>
+        ) : selectedFile ? (
           <>
             <div className="code-editor-toolbar">
               <div className="code-editor-tabs">
@@ -672,6 +928,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 ))}
               </div>
               <div className="code-editor-actions">
+                <Tooltip title="撤销上一步修改 (⌘/Ctrl+Z)">
+                  <Button type="text" size="small" icon={<UndoOutlined />} disabled={!undoDepth} onClick={undoEditorChange} />
+                </Tooltip>
                 <Tooltip title="查找文本 (⌘/Ctrl+F)">
                   <Button type="text" size="small" icon={<SearchOutlined />} onClick={() => setSearchOpen((value) => !value)} />
                 </Tooltip>
@@ -692,7 +951,10 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                   onChange={(event) => setSearchQuery(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === 'Escape') setSearchOpen(false);
-                    if (event.key === 'Enter') selectMatch(matchIndex + (event.shiftKey ? -1 : 1));
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      selectMatch(matchIndex + (event.shiftKey ? -1 : 1));
+                    }
                   }}
                 />
                 <span className="code-find-count">{searchQuery ? `${matches.length ? matchIndex + 1 : 0}/${matches.length}` : '0/0'}</span>
@@ -718,7 +980,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                     aria-label={`编辑 ${selectedFile}`}
                     spellCheck={false}
                     value={content}
-                    onChange={(event) => setContent(event.target.value)}
+                    onChange={(event) => updateContent(event.target.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
                     onSelect={handleEditorSelection}
                     onKeyDown={handleEditorKeyDown}
                     onScroll={handleEditorScroll}

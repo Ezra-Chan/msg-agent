@@ -71,7 +71,9 @@ const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
 const { buildConversationContext } = require('../lib/conversation-context');
 const projectsStore = require('../lib/projects-store');
-const workspaceFiles = require('../lib/workspace-files');
+const { registerFileIpc } = require('./file-ipc');
+const { recordRouteCorrection, registerProjectIpc } = require('./project-ipc');
+const { registerWorkspaceIpc } = require('./workspace-ipc');
 const jdmail = require('../lib/adapters/jdmail');
 const updater = require('../lib/updater');
 const voice = require('../lib/voice');
@@ -866,251 +868,10 @@ ipcMain.handle('msg:steer', async (e, payload) => {
   }
 });
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
-ipcMain.handle('open:file', async (e, file) => (file ? shell.openPath(file) : '文件路径为空'));
-ipcMain.handle('show:itemInFolder', (e, file) => {
-  if (!file) return { ok: false, error: '文件路径为空' };
-  try {
-    shell.showItemInFolder(file);
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error: error.message };
-  }
-});
-ipcMain.handle('open:external', (e, url) => { if (url && /^https?:\/\//.test(url)) shell.openExternal(url); });
-ipcMain.handle('attachment:imageData', (e, filePath) => {
-  const ext = path.extname(String(filePath || '')).toLowerCase();
-  const mimeByExt = {
-    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
-    '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
-  };
-  const mime = mimeByExt[ext];
-  if (!mime) return { ok: false, error: '不是支持预览的图片格式' };
-  try {
-    const stat = fs.statSync(filePath);
-    if (!stat.isFile()) return { ok: false, error: '图片文件不存在' };
-    if (stat.size > 30 * 1024 * 1024) return { ok: false, error: '图片超过 30MB，请使用系统应用打开' };
-    return { ok: true, dataUrl: `data:${mime};base64,${fs.readFileSync(filePath).toString('base64')}` };
-  } catch (error) {
-    return { ok: false, error: error.message };
-  }
-});
-function discardClipboardTemp(filePath) {
-  const tempRoot = path.resolve(path.join(app.getPath('temp'), 'msg-agent-clipboard'));
-  const resolvedPath = path.resolve(String(filePath || ''));
-  if (!resolvedPath.startsWith(`${tempRoot}${path.sep}`)) return false;
-  try {
-    fs.rmSync(resolvedPath, { force: true });
-    return true;
-  } catch (_) {
-    return false;
-  }
-}
-ipcMain.handle('attachment:discardTemp', (e, filePath) => ({ ok: true, removed: discardClipboardTemp(filePath) }));
-ipcMain.handle('attachment:delete', (e, { convId, msgId, filePath }) => store.deleteAttachment(convId, msgId, filePath));
+registerFileIpc({ app, clipboard, dialog, getMainWindow: () => mainWindow, ipcMain, nativeImage, shell, store });
 
-// ---- 会话工作区面板：分支 / 改动文件 / 单文件 diff / 本地应用打开 ----
-ipcMain.handle('workspace:info', async (e, id) => {
-  try {
-    const { cwd, label, projectId } = resolveConvWorkdir(id);
-    const info = await require('../lib/git-info').gitInfo(cwd);
-    return { cwd, label, projectId, ...info };
-  } catch (err) { return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], ahead: 0, behind: 0, error: err.message }; }
-});
-ipcMain.handle('workspace:switchBranch', async (e, id, branch) => {
-  const { cwd } = resolveConvWorkdir(id);
-  return require('../lib/git-info').switchBranch(cwd, branch);
-});
-ipcMain.handle('workspace:gitAction', async (e, id, action) => {
-  const { cwd } = resolveConvWorkdir(id);
-  return require('../lib/git-info').gitAction(cwd, action);
-});
-ipcMain.handle('workspace:fileDiff', async (e, id, file) => {
-  try {
-    const { cwd } = resolveConvWorkdir(id);
-    return await require('../lib/git-info').gitFileDiff(cwd, file);
-  } catch (err) { return `(读取 diff 失败: ${err.message})`; }
-});
-ipcMain.handle('workspace:listDirectory', (e, id, relativePath) => {
-  const { cwd } = resolveConvWorkdir(id);
-  return workspaceFiles.listDirectory(cwd, relativePath);
-});
-ipcMain.handle('workspace:searchFiles', (e, id, query) => {
-  const { cwd } = resolveConvWorkdir(id);
-  return workspaceFiles.searchFiles(cwd, query);
-});
-
-ipcMain.handle('workspace:searchText', (e, id, query) => {
-  const { cwd } = resolveConvWorkdir(id);
-  return workspaceFiles.searchText(cwd, query);
-});
-
-ipcMain.handle('workspace:readFile', (e, id, relativePath) => {
-  const { cwd } = resolveConvWorkdir(id);
-  return workspaceFiles.readFile(cwd, relativePath);
-});
-ipcMain.handle('workspace:writeFile', (e, id, relativePath, content) => {
-  const { cwd } = resolveConvWorkdir(id);
-  return workspaceFiles.writeFile(cwd, relativePath, content);
-});
-
-function childDirectories(parent, matcher) {
-  if (!parent) return [];
-  try {
-    return fs.readdirSync(parent, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && matcher.test(entry.name))
-      .map((entry) => path.join(parent, entry.name));
-  } catch (_) {
-    return [];
-  }
-}
-
-function windowsIdeaCommands() {
-  if (process.platform !== 'win32') return [];
-  const commands = [];
-  const installRoots = [
-    process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'JetBrains'),
-    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'),
-  ];
-  for (const root of installRoots) {
-    for (const directory of childDirectories(root, /^IntelliJ IDEA/i)) {
-      commands.push(path.join(directory, 'bin', 'idea64.exe'));
-    }
-  }
-  const toolboxRoot = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'JetBrains', 'Toolbox', 'apps');
-  for (const product of ['IDEA-U', 'IDEA-C']) {
-    for (const channel of childDirectories(path.join(toolboxRoot || '', product), /^ch-/i)) {
-      for (const version of childDirectories(channel, /.+/)) commands.push(path.join(version, 'bin', 'idea64.exe'));
-    }
-  }
-  commands.push('idea64.exe', 'idea.cmd', 'idea');
-  return commands;
-}
-
-const WORKSPACE_OPENERS = Object.freeze([
-  {
-    id: 'folder',
-    label: process.platform === 'darwin' ? 'Finder' : '文件夹',
-    actionLabel: process.platform === 'darwin' ? '在 Finder 中打开' : '打开所在文件夹',
-    system: true,
-  },
-  {
-    id: 'vscode',
-    label: 'VSCode',
-    appName: 'Visual Studio Code',
-    command: 'code',
-    windowsCommands: [
-      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'Code.exe'),
-      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Microsoft VS Code', 'Code.exe'),
-      process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'Microsoft VS Code', 'Code.exe'),
-      'code',
-    ],
-  },
-  {
-    id: 'idea',
-    label: 'IDEA',
-    actionLabel: '用IDEA打开',
-    appNames: ['IntelliJ IDEA', 'IntelliJ IDEA CE'],
-    windowsCommands: windowsIdeaCommands(),
-  },
-  {
-    id: 'sourcetree',
-    label: 'SourceTree',
-    appName: 'Sourcetree',
-    windowsCommands: [
-      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'SourceTree', 'SourceTree.exe'),
-      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Atlassian', 'SourceTree', 'SourceTree.exe'),
-      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Atlassian', 'SourceTree', 'SourceTree.exe'),
-    ],
-  },
-  {
-    id: 'terminal',
-    label: process.platform === 'win32' ? 'PowerShell' : '终端',
-    actionLabel: process.platform === 'win32' ? '用PowerShell打开' : undefined,
-    appName: 'Terminal',
-    windowsCommands: [
-      process.env.SystemRoot && path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      'powershell.exe',
-    ],
-    windowsArgs: () => ['-NoExit'],
-  },
-  { id: 'iterm2', label: 'iTerm2', appName: 'iTerm' },
-]);
-
-function execFileOk(command, args) {
-  const { execFile } = require('child_process');
-  return new Promise((resolve) => {
-    execFile(command, args, { timeout: 8000, env: process.env }, (error) => resolve(!error));
-  });
-}
-
-function spawnDetached(command, args, cwd) {
-  const { spawn } = require('child_process');
-  return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, detached: true, stdio: 'ignore', env: process.env, windowsHide: false });
-    child.once('error', () => resolve(false));
-    child.once('spawn', () => {
-      child.unref();
-      resolve(true);
-    });
-  });
-}
-
-async function resolveWorkspaceOpener(opener) {
-  if (opener.system) return { opener, command: null };
-  if (process.platform === 'darwin') {
-    for (const appName of opener.appNames || [opener.appName]) {
-      if (appName && await execFileOk('/usr/bin/open', ['-Ra', appName])) return { opener, command: '/usr/bin/open', appName };
-    }
-    if (opener.command && await execFileOk(opener.command, ['--version'])) return { opener, command: opener.command };
-    return null;
-  }
-  const commands = process.platform === 'win32' ? opener.windowsCommands : [opener.command];
-  for (const command of commands || []) {
-    if (!command) continue;
-    if (path.isAbsolute(command)) {
-      try {
-        fs.accessSync(command, fs.constants.F_OK);
-        return { opener, command };
-      } catch (_) {}
-    } else if (await execFileOk(command, ['--version'])) {
-      return { opener, command };
-    }
-  }
-  return null;
-}
-
-async function workspaceOpeners() {
-  const resolved = await Promise.all(WORKSPACE_OPENERS.map(resolveWorkspaceOpener));
-  return resolved.filter(Boolean).map(({ opener }) => ({
-    id: opener.id,
-    label: opener.label,
-    actionLabel: opener.actionLabel,
-    available: true,
-  }));
-}
-
-async function openWorkspace(id, openerId) {
-  const { cwd } = resolveConvWorkdir(id);
-  if (!cwd) return { ok: false, error: '无工作目录' };
-  const opener = WORKSPACE_OPENERS.find((item) => item.id === openerId);
-  if (!opener) return { ok: false, error: '不支持的打开方式' };
-  const resolved = await resolveWorkspaceOpener(opener);
-  if (!resolved) return { ok: false, error: `未检测到${opener.label}` };
-  let ok;
-  if (opener.system) {
-    ok = !(await shell.openPath(cwd));
-  } else if (process.platform === 'darwin') {
-    ok = await execFileOk('/usr/bin/open', ['-a', resolved.appName || opener.appName, cwd]);
-  } else {
-    const args = process.platform === 'win32' && opener.windowsArgs ? opener.windowsArgs(cwd) : [cwd];
-    ok = await spawnDetached(resolved.command, args, cwd);
-  }
-  return ok ? { ok: true, opener: opener.id } : { ok: false, error: `无法用${opener.label}打开` };
-}
-
-ipcMain.handle('workspace:openers', () => workspaceOpeners());
-ipcMain.handle('workspace:open', (e, id, openerId = 'vscode') => openWorkspace(id, openerId));
-ipcMain.handle('workspace:openVscode', (e, id) => openWorkspace(id, 'vscode'));
+// ---- 会话工作区：Git、文件编辑与外部应用打开 ----
+registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir });
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
@@ -1253,22 +1014,6 @@ ipcMain.handle('conv:markDone', (e, id, done) => {
   const ok = store.setManualDone(id, done !== false);
   return { ok };
 });
-// 复制到系统剪贴板：走 Electron 原生 clipboard，比渲染进程的 navigator.clipboard 稳
-// (打包版 file:// 协议下、或右键菜单点击导致文档失焦时，navigator.clipboard 常写入失败且静默)。
-ipcMain.handle('clipboard:write', (e, text) => {
-  try { clipboard.writeText(String(text == null ? '' : text)); return { ok: true }; }
-  catch (err) { return { ok: false, error: err.message }; }
-});
-ipcMain.handle('clipboard:writeImage', (e, dataUrl) => {
-  try {
-    const image = nativeImage.createFromDataURL(String(dataUrl || ''));
-    if (image.isEmpty()) return { ok: false, error: '图片数据无效' };
-    clipboard.writeImage(image);
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error: error.message };
-  }
-});
 // 压缩上下文：对该会话的 subAgent/元会话 session 跑 `/compact`，压缩后回填新的上下文用量。
 // id 传当前底部展示所针对的会话(元会话自身 / 子节点自身 / 或父节点下的项目子节点)。
 ipcMain.handle('conv:compact', async (e, id) => {
@@ -1342,79 +1087,7 @@ ipcMain.handle('conv:compact', async (e, id) => {
     return { ok: false, error: err.message };
   }
 });
-ipcMain.handle('projects:list', () => projectsStore.listProjects());
-ipcMain.handle('projects:discover', (e, rootPath) => {
-  const { projects } = projectsStore.listProjects();
-  return require('../lib/project-discovery').discoverProjects(rootPath, {
-    existingPaths: projects.map((project) => project.path),
-    existingIds: projects.map((project) => project.id),
-  });
-});
-ipcMain.handle('projects:enrich', (event, projectIds) => {
-  const ids = [...new Set(Array.isArray(projectIds) ? projectIds : [])];
-  setImmediate(async () => {
-    const { inspectProject } = require('../lib/project-discovery');
-    for (const id of ids) {
-      const current = projectsStore.listProjects().projects.find((project) => project.id === id);
-      if (!current) continue;
-      try {
-        const metadata = await inspectProject(current.path);
-        const patch = {};
-        if (!current.description && metadata.description) patch.description = metadata.description;
-        if (!(current.keywords || []).length && metadata.keywords.length) patch.keywords = metadata.keywords;
-        if (Object.keys(patch).length) projectsStore.updateProject(id, patch);
-        if (!event.sender.isDestroyed()) event.sender.send('projects:enriched', { id, ok: true });
-      } catch (error) {
-        if (!event.sender.isDestroyed()) event.sender.send('projects:enriched', { id, ok: false, error: error.message });
-      }
-    }
-  });
-  return { ok: true, projectIds: ids };
-});
-// 记忆管理
-ipcMain.handle('memory:list', () => { try { return require('../lib/memory').listAll(); } catch (e) { return []; } });
-ipcMain.handle('memory:delete', (e, name, line) => { try { return require('../lib/memory').deleteLine(name, line); } catch (_) { return false; } });
-ipcMain.handle('memory:invalidate', (e, name, line) => { try { return require('../lib/memory').invalidateLine(name, line); } catch (_) { return false; } });
-ipcMain.handle('memory:clear', (e, name) => { try { return require('../lib/memory').clearFile(name); } catch (_) { return false; } });
-function recordRouteCorrection(message, toProject, fromProject) {
-  const note = `消息「${String(message || '').replace(/\s+/g, ' ').slice(0, 40)}」应路由到 ${toProject}`;
-  require('../lib/memory').appendRoutingHint(note);
-  audit('route_corrected', { message, fromProjectId: fromProject || null, toProjectId: toProject });
-  return true;
-}
-
-// 路由纠正采集(C1)：用户把某条消息改投到别的项目 → 沉淀为路由样例
-ipcMain.handle('memory:correctRoute', (e, message, toProject, fromProject) => {
-  try {
-    return recordRouteCorrection(message, toProject, fromProject);
-  } catch (_) { return false; }
-});
-ipcMain.handle('projects:update', (e, id, patch) => {
-  const previousProject = projectsStore.listProjects().projects.find((project) => project.id === id);
-  const result = projectsStore.updateProject(id, patch);
-  const updatedProject = result.ok && result.projects.find((project) => project.id === id);
-  if (previousProject && updatedProject) {
-    store.replaceProjectWorkdir(id, previousProject.path, updatedProject.path);
-  }
-  return { ...result, ...(result.ok ? projectsStore.listProjects() : {}) };
-});
-ipcMain.handle('projects:add', (e, project) => {
-  try { return projectsStore.addProject(project || {}); }
-  catch (err) { return { ok: false, error: err.message }; }
-});
-ipcMain.handle('projects:delete', (e, id) => {
-  try { return projectsStore.deleteProject(id); }
-  catch (err) { return { ok: false, error: err.message }; }
-});
-// 目录选择器：新建项目时选项目根目录，返回绝对路径
-ipcMain.handle('dialog:pickDir', async () => {
-  const res = await dialog.showOpenDialog(mainWindow, {
-    title: '选择项目目录',
-    properties: ['openDirectory'],
-  });
-  if (res.canceled || !res.filePaths.length) return '';
-  return res.filePaths[0];
-});
+registerProjectIpc({ dialog, getMainWindow: () => mainWindow, ipcMain, projectsStore, store });
 ipcMain.handle('update:check', () => updater.checkUpdate(loadConfig()));
 ipcMain.handle('app:reloadRenderer', () => {
   loadMainRenderer();
@@ -1595,25 +1268,6 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
     send('task:done', { id: taskId, convId, msgId, status: 'awaiting_orchestration' });
     return { ok: false, error: err.message };
   }
-});
-ipcMain.handle('clipboard:saveImage', () => {
-  const image = clipboard.readImage();
-  if (image.isEmpty()) return null;
-  const dir = path.join(app.getPath('temp'), 'msg-agent-clipboard');
-  fs.mkdirSync(dir, { recursive: true });
-  const filePath = path.join(dir, `pasted-image-${Date.now()}.png`);
-  const buffer = image.toPNG();
-  fs.writeFileSync(filePath, buffer);
-  return { name: path.basename(filePath), path: filePath, size: buffer.length, type: 'image/png' };
-});
-
-ipcMain.handle('dialog:pickFiles', async () => {
-  const res = await dialog.showOpenDialog(mainWindow, {
-    title: '选择要发给 subAgent 的附件',
-    properties: ['openFile', 'multiSelections'],
-  });
-  if (res.canceled) return [];
-  return res.filePaths.map((p) => ({ name: path.basename(p), path: p, size: (() => { try { return fs.statSync(p).size; } catch (_) { return 0; } })() }));
 });
 
 app.whenReady().then(() => {

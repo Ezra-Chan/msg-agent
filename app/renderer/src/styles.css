@@ -2777,6 +2777,107 @@ textarea {
   margin: 0 8px 8px;
 }
 
+.code-explorer-section-title {
+  display: flex;
+  flex: 0 0 26px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  color: var(--ant-color-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.code-explorer-section-title > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.code-files-title {
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.code-changes {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  max-height: 38%;
+  min-height: 52px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.code-changes-list {
+  overflow: auto;
+  padding: 0 5px 7px;
+}
+
+.code-change-file {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 27px;
+  padding: 3px 5px;
+  color: var(--ant-color-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.code-change-file:hover,
+.code-change-file.is-active {
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-secondary);
+}
+
+.code-change-status {
+  font-weight: 700;
+  text-align: center;
+}
+
+.code-change-file.is-added .code-change-status,
+.code-change-added {
+  color: #10b981;
+}
+
+.code-change-file.is-modified .code-change-status {
+  color: #f59e0b;
+}
+
+.code-change-file.is-deleted .code-change-status,
+.code-change-deleted {
+  color: #ef4444;
+}
+
+.code-change-file.is-renamed .code-change-status {
+  color: #3b82f6;
+}
+
+.code-change-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-change-added,
+.code-change-deleted {
+  font-variant-numeric: tabular-nums;
+}
+
+.code-changes-empty {
+  padding: 4px 10px 10px;
+  color: var(--ant-color-text-quaternary);
+  font-size: 11px;
+}
+
 .code-tree-scroll {
   flex: 1;
   min-height: 0;
@@ -2895,6 +2996,98 @@ textarea {
   min-height: 0;
   overflow: hidden;
   background: transparent;
+}
+
+.code-diff-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.code-diff-head {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: 0 0 30px;
+  color: var(--ant-color-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--ant-color-fill-quaternary);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.code-diff-head span {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+}
+
+.code-diff-head span + span {
+  border-inline-start: 1px solid var(--ant-color-border-secondary);
+}
+
+.code-diff-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.code-diff-grid {
+  min-width: 760px;
+  font: 12px/1.65 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.code-diff-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.code-diff-cell {
+  display: grid;
+  grid-template-columns: 46px minmax(max-content, 1fr);
+  min-height: 20px;
+  white-space: pre;
+}
+
+.code-diff-cell + .code-diff-cell {
+  border-inline-start: 1px solid var(--ant-color-border-secondary);
+}
+
+.code-diff-cell.is-removed {
+  background: color-mix(in srgb, #ef4444 13%, transparent);
+}
+
+.code-diff-cell.is-added {
+  background: color-mix(in srgb, #10b981 13%, transparent);
+}
+
+.code-diff-cell.is-empty {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.code-diff-line-number {
+  padding: 0 9px 0 4px;
+  color: var(--ant-color-text-quaternary);
+  text-align: right;
+  user-select: none;
+  background: color-mix(in srgb, var(--ant-color-fill-secondary) 72%, transparent);
+}
+
+.code-diff-cell code {
+  padding: 0 10px;
+  color: var(--ant-color-text);
+  font: inherit;
+}
+
+.code-diff-hunk {
+  grid-column: 1 / -1;
+  min-height: 24px;
+  padding: 2px 10px;
+  color: #0891b2;
+  background: color-mix(in srgb, #06b6d4 10%, var(--ant-color-bg-container));
+  border-block: 1px solid color-mix(in srgb, #06b6d4 20%, transparent);
 }
 
 .code-line-numbers {

@@ -95,7 +95,7 @@ contextBridge.exposeInMainWorld('agent', {
   workspaceInfo: (id) => ipcRenderer.invoke('workspace:info', id),
   switchWorkspaceBranch: (id, branch) => ipcRenderer.invoke('workspace:switchBranch', id, branch),
   workspaceGitAction: (id, action) => ipcRenderer.invoke('workspace:gitAction', id, action),
-  workspaceFileDiff: (id, file) => ipcRenderer.invoke('workspace:fileDiff', id, file),
+  workspaceFileDiff: (id, file, oldPath) => ipcRenderer.invoke('workspace:fileDiff', id, file, oldPath),
   workspaceListDirectory: (id, relativePath) => ipcRenderer.invoke('workspace:listDirectory', id, relativePath),
   workspaceSearchFiles: (id, query) => ipcRenderer.invoke('workspace:searchFiles', id, query),
   workspaceSearchText: (id, query) => ipcRenderer.invoke('workspace:searchText', id, query),
