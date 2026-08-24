@@ -6,8 +6,10 @@ const http = require('node:http');
 const { buildCodexProvider, applyClaudeProviderEnv } = require('../lib/provider-runtime');
 const { adaptAnthropicThinking, startAnthropicCompatibilityProxy } = require('../lib/anthropic-compatibility-proxy');
 const {
+  chatToResponses,
   responsesToChat,
   sanitizeResponsesRequest,
+  startChatResponsesProxy,
   startResponsesChatProxy,
   startResponsesCompatibilityProxy,
 } = require('../lib/responses-chat-proxy');
@@ -158,6 +160,75 @@ test('内置代理把 Chat Completions 流转换为 Responses 事件', async () 
     assert.match(body, /response\.output_text\.delta/);
     assert.match(body, /response\.completed/);
     assert.match(body, /你好/);
+  } finally {
+    await proxy.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  }
+});
+
+test('Chat Completions 请求可转换为 Responses 请求', () => {
+  const request = chatToResponses({
+    model: 'gpt-custom',
+    messages: [
+      { role: 'system', content: 'system prompt' },
+      { role: 'user', content: 'hello' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a"}' } }] },
+      { role: 'tool', tool_call_id: 'call_1', content: 'content' },
+    ],
+    tools: [{ type: 'function', function: { name: 'read_file', description: 'read', parameters: { type: 'object' } } }],
+    max_completion_tokens: 4096,
+  });
+
+  assert.equal(request.model, 'gpt-custom');
+  assert.equal(request.instructions, 'system prompt');
+  assert.deepEqual(request.input.map((item) => item.type || item.role), ['user', 'function_call', 'function_call_output']);
+  assert.equal(request.tools[0].name, 'read_file');
+  assert.equal(request.max_output_tokens, 4096);
+});
+
+test('内置代理把 Responses 流转换为 Chat Completions 事件', async () => {
+  let forwardedBody = null;
+  let forwardedAuthorization = null;
+  const upstream = http.createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    forwardedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    forwardedAuthorization = request.headers.authorization;
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end([
+      'data: {"type":"response.created","response":{"id":"resp_1","model":"gpt-custom","created_at":123}}',
+      '',
+      'data: {"type":"response.output_text.delta","item_id":"msg_1","delta":"你好"}',
+      '',
+      'data: {"type":"response.output_item.added","output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"read_file","arguments":""}}',
+      '',
+      'data: {"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":1,"delta":"{\\"path\\":\\"a\\"}"}',
+      '',
+      'data: {"type":"response.completed","response":{"id":"resp_1","model":"gpt-custom","usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n'));
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upstreamPort = upstream.address().port;
+  const proxy = await startChatResponsesProxy({ baseUrl: `http://127.0.0.1:${upstreamPort}/v1` }, 'upstream-key');
+
+  try {
+    const response = await fetch(`${proxy.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${proxy.apiKey}` },
+      body: JSON.stringify({ model: 'gpt-custom', messages: [{ role: 'user', content: '你好' }], stream: true }),
+    });
+    const body = await response.text();
+    assert.equal(response.status, 200);
+    assert.equal(forwardedAuthorization, 'Bearer upstream-key');
+    assert.equal(forwardedBody.input[0].content, '你好');
+    assert.match(body, /chat\.completion\.chunk/);
+    assert.match(body, /tool_calls/);
+    assert.match(body, /你好/);
+    assert.match(body, /"finish_reason":"tool_calls"/);
+    assert.match(body, /\[DONE\]/);
   } finally {
     await proxy.close();
     await new Promise((resolve) => upstream.close(resolve));

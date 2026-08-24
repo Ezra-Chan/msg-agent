@@ -91,7 +91,6 @@ const PROVIDER_PROTOCOL_OPTIONS = [
 
 function providerSupportsEngine(engine, protocol) {
   if (engine === 'claude') return protocol === 'anthropic';
-  if (engine === 'deepseek') return protocol === 'openai-chat';
   return protocol !== 'anthropic';
 }
 
@@ -163,7 +162,7 @@ function ProviderConfiguration({ cfg, onChange }) {
   }
 
   return (
-    <Field label="模型供应商" info="配置服务地址、协议和密钥。密钥使用系统安全存储加密，不写入 config.json。Codex 使用 Chat Completions 时会由应用内置代理转换为 Responses。">
+    <Field label="模型供应商" info="配置服务地址、协议和密钥。密钥使用系统安全存储加密，不写入 config.json。Codex 使用 Chat Completions、DeepSeek 使用 Responses 时会由应用内置代理自动转换。">
       <Flex vertical gap={10} style={{ width: '100%' }}>
         {providers.map((provider) => (
           <Flex key={provider.id} vertical gap={6} style={{ padding: 10, border: '1px solid var(--ant-color-border-secondary)', borderRadius: 8 }}>
