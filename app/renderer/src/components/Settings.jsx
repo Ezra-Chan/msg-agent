@@ -262,11 +262,13 @@ function ModelConfiguration({ cfg, onChange }) {
   function updateDeepSeekModel(previousValue, patch) {
     const nextValue = patch.value === undefined ? previousValue : patch.value.trim();
     if (!nextValue) return;
-    const models = deepseekModels.map((model) => (
-      model.value === previousValue
-        ? { ...model, ...patch, value: nextValue, target: nextValue, label: (patch.label ?? model.label).trim() || nextValue }
-        : model
-    ));
+    const models = deepseekModels.map((model) => {
+      if (model.value !== previousValue) return model;
+      const nextTarget = patch.target === undefined
+        ? (patch.value === undefined ? model.target : nextValue)
+        : patch.target.trim();
+      return { ...model, ...patch, value: nextValue, target: nextTarget, label: (patch.label ?? model.label).trim() || nextValue };
+    });
     const defaultModelPatch = cfg.defaultEngine === 'deepseek' && cfg.defaultModel === previousValue
       ? { defaultModel: nextValue }
       : null;

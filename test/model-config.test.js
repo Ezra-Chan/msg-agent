@@ -82,3 +82,25 @@ test('DeepSeek 内置模型可绑定 OpenAI Chat Provider', () => {
   assert.equal(runtime.provider.id, 'deepseek-api');
   assert.equal(runtime.provider.protocol, 'openai-chat');
 });
+
+test('DeepSeek 内置模型可映射为 Provider 的实际模型 ID', () => {
+  const config = {
+    defaultEngine: 'deepseek',
+    defaultModel: 'deepseek-v4-flash',
+    modelCatalog: {
+      deepseek: {
+        models: [{
+          value: 'deepseek-v4-flash',
+          label: 'GPT 5.6 Sol',
+          target: 'GPT-5.6-Sol-joybuilder',
+          provider: 'deepseek-api',
+        }],
+      },
+    },
+    modelProviders: [{ id: 'deepseek-api', label: 'DeepSeek API', baseUrl: 'https://example.com/v1', protocol: 'openai-responses' }],
+  };
+
+  const runtime = resolveModelRuntime(config, 'deepseek', null);
+  assert.equal(runtime.model, 'GPT-5.6-Sol-joybuilder');
+  assert.equal(runtime.provider.id, 'deepseek-api');
+});
