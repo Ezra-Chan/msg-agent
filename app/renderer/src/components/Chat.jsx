@@ -216,17 +216,17 @@ export default function Chat({ projectsRevision = 0 }) {
     const nextEngine = selected?.engine || '';
     const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
     const nextModel = modelForEngine(effectiveEngine, selected?.model || '', cfg?.modelCatalog);
-    if (effectiveEngine === 'deepseek' && !await ensureRuntime('deepseek', { modal, message })) return;
 
     if (!currentConvId) {
       setPendingEngine(nextEngine);
       setPendingModel(nextModel);
-      return;
+    } else {
+      await window.agent.setConvEngine(currentConvId, nextEngine || null);
+      await window.agent.setConvModel(currentConvId, nextModel || null);
+      await useStore.getState().reloadCurrent();
     }
 
-    await window.agent.setConvEngine(currentConvId, nextEngine || null);
-    await window.agent.setConvModel(currentConvId, nextModel || null);
-    await useStore.getState().reloadCurrent();
+    if (effectiveEngine === 'deepseek') await ensureRuntime('deepseek', { modal, message });
   }
 
   async function selectPermissionMode(permissionMode) {

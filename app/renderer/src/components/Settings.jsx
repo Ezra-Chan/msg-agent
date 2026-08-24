@@ -565,8 +565,8 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         <Field label="默认引擎" info="路由、压缩与 subAgent 派发均使用当前会话选择的引擎。切换引擎会自动把模型重置为该引擎的默认模型；单个会话可在发送框旁单独覆盖">
           <Segmented block value={cfg.defaultEngine || 'claude'}
             onChange={async (v) => {
-              if (v === 'deepseek' && !await ensureRuntime('deepseek', { modal, message })) return;
               await patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel, cfg.modelCatalog) });
+              if (v === 'deepseek') await ensureRuntime('deepseek', { modal, message });
             }}
             options={[{ label: 'Claude', value: 'claude' }, { label: 'Codex', value: 'codex' }, { label: 'DeepSeek', value: 'deepseek' }]} />
         </Field>
