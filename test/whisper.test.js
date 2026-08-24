@@ -2,12 +2,15 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { progressFromCurlOutput } = require('../lib/whisper');
+const { contentLengthFromHeaders } = require('../lib/download-progress');
 
-test('curl 下载输出转换为单调递增的语音模型进度', () => {
-  assert.equal(progressFromCurlOutput('######## 12.4%'), 12);
-  assert.equal(progressFromCurlOutput('##### 18.8%\r###### 19.6%', 12), 20);
-  assert.equal(progressFromCurlOutput('重试连接中', 20), 20);
-  assert.equal(progressFromCurlOutput('### 8.0%', 20), 20);
-  assert.equal(progressFromCurlOutput('######################################################################## 100.0%', 99), 100);
+test('从重定向响应头读取最终下载总字节数', () => {
+  assert.equal(contentLengthFromHeaders([
+    'HTTP/1.1 302 Found',
+    'content-length: 123',
+    '',
+    'HTTP/1.1 200 OK',
+    'Content-Length: 536870912',
+    '',
+  ].join('\r\n')), 536870912);
 });

@@ -41,14 +41,14 @@ test('Headroom 代理参数固定本机监听并支持上游串联', () => {
   assert.ok(args.includes('--openai-api-url'));
 });
 
-test('Headroom 安装输出转换为单调递增的百分比进度', () => {
+test('Headroom 下载阶段不再使用模拟百分比', () => {
   const collecting = progressFromPipOutput('Collecting headroom-ai', 35);
   const downloading = progressFromPipOutput('Downloading headroom_ai.whl', collecting.percent);
   const installing = progressFromPipOutput('Installing collected packages: headroom-ai', downloading.percent);
   const completed = progressFromPipOutput('Successfully installed headroom-ai', installing.percent);
 
   assert.deepEqual(collecting, { step: 'Collecting headroom-ai', percent: 40 });
-  assert.deepEqual(downloading, { step: 'Downloading headroom_ai.whl', percent: 48 });
+  assert.deepEqual(downloading, { step: 'Downloading headroom_ai.whl', percent: 40 });
   assert.equal(installing.percent, 88);
   assert.equal(completed.percent, 96);
 });

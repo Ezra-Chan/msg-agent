@@ -74,10 +74,10 @@ test('DeepSeek usage 使用现有 token 字段', () => {
   });
 });
 
-test('DeepSeek pip 安装输出转换为递增进度', () => {
+test('DeepSeek 下载阶段不再使用模拟百分比', () => {
   assert.equal(pipProgress('Collecting deepseek-harness-sdk', 35), 40);
-  assert.equal(pipProgress('Downloading runtime wheel', 40), 55);
-  assert.equal(pipProgress('Installing collected packages', 55), 85);
+  assert.equal(pipProgress('Downloading runtime wheel', 40), 40);
+  assert.equal(pipProgress('Installing collected packages', 40), 85);
   assert.equal(pipProgress('Successfully installed', 85), 95);
 });
 

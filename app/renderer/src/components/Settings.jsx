@@ -9,6 +9,7 @@ import { ENGINE_LABEL, modelForEngine, modelsForEngine } from '../constants/engi
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { DEFAULT_SHORTCUTS, shortcutFromEvent, shortcutLabel } from '../utils/shortcuts.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
+import { downloadDetail, installPercent } from '../utils/installProgress.js';
 
 const { Text } = Typography;
 const HEADROOM_STATUS_POLL_INTERVAL_MS = 1000;
@@ -402,9 +403,10 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     window.agent?.getCapabilities?.().then(setCapabilities).catch(() => {});
     if (!window.agent) return;
     window.agent.onUpdateProgress(({ step }) => setUpdating(step || ''));
-    const removeWhisperProgress = window.agent.onWhisperProgress(({ step, percent }) => setWhisperProgress({
-      step: step || '正在安装语音模型…',
-      percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0,
+    const removeWhisperProgress = window.agent.onWhisperProgress((progress) => setWhisperProgress({
+      ...progress,
+      step: progress?.step || '正在安装语音模型…',
+      percent: Number.isFinite(progress?.percent) ? Math.max(0, Math.min(100, progress.percent)) : 0,
     }));
     (async () => { if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); })();
     // 每次打开设置读盘：拉取 ~/.codex/config.toml 的 model 当前值，供 codex 引擎展示
@@ -414,9 +416,10 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
 
   useEffect(() => {
     window.agent?.headroomStatus?.().then(setHeadroomStatus).catch(() => {});
-    return window.agent?.onHeadroomProgress?.(({ step, percent }) => setHeadroomProgress({
-      step: step || '正在安装 Headroom…',
-      percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0,
+    return window.agent?.onHeadroomProgress?.((progress) => setHeadroomProgress({
+      ...progress,
+      step: progress?.step || '正在安装 Headroom…',
+      percent: Number.isFinite(progress?.percent) ? Math.max(0, Math.min(100, progress.percent)) : 0,
     }));
   }, []);
 
@@ -608,8 +611,9 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
             />
             {headroomProgress ? (
               <Flex vertical gap={4}>
-                <Progress percent={headroomProgress.percent} size="small" status="active" />
+                <Progress percent={installPercent(headroomProgress)} size="small" status="active" />
                 <Text type="secondary" style={{ fontSize: 12 }}>{headroomProgress.step}</Text>
+                {downloadDetail(headroomProgress) ? <Text type="secondary" style={{ fontSize: 12 }}>{downloadDetail(headroomProgress)}</Text> : null}
               </Flex>
             ) : null}
             {headroomConfig.enabled ? (
@@ -781,8 +785,9 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
           </Flex>
           {whisperProgress ? (
             <Flex vertical gap={4} style={{ marginTop: 6 }}>
-              <Progress percent={whisperProgress.percent} size="small" status="active" />
+              <Progress percent={installPercent(whisperProgress)} size="small" status="active" />
               <Text type="secondary" style={{ fontSize: 12 }}>{whisperProgress.step}</Text>
+              {downloadDetail(whisperProgress) ? <Text type="secondary" style={{ fontSize: 12 }}>{downloadDetail(whisperProgress)}</Text> : null}
             </Flex>
           ) : null}
         </Field>

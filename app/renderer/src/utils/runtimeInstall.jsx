@@ -1,16 +1,19 @@
 import React from 'react';
 import { Progress, Typography } from 'antd';
+import { downloadDetail, installPercent } from './installProgress.js';
 
 const { Text } = Typography;
 const readyRuntimeIds = new Set();
 
 function RuntimeInstallProgress({ label, progress }) {
-  const percent = Number.isFinite(progress?.percent) ? progress.percent : 0;
+  const percent = installPercent(progress);
+  const detail = downloadDetail(progress);
   return (
     <div>
       <div style={{ marginBottom: 14 }}>正在准备：{label}</div>
       <Progress percent={percent} status={progress?.status === 'failed' ? 'exception' : 'active'} />
       <Text type="secondary">{progress?.step || '准备安装…'}</Text>
+      {detail ? <div><Text type="secondary">{detail}</Text></div> : null}
     </div>
   );
 }

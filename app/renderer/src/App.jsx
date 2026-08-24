@@ -7,6 +7,7 @@ import { useStore } from './store.js';
 import { useResizable } from './utils/useResizable.js';
 import { useTaskEvents } from './utils/useTaskEvents.js';
 import { useScrollbarAutoHide } from './utils/useScrollbarAutoHide.js';
+import { downloadDetail, installPercent } from './utils/installProgress.js';
 import { DEFAULT_SHORTCUTS, matchesShortcut } from './utils/shortcuts.js';
 import Header from './components/Header.jsx';
 import Sidebar from './components/Sidebar.jsx';
@@ -18,12 +19,14 @@ const { Header: AntHeader, Sider, Content } = Layout;
 const { Text } = Typography;
 
 function RuntimeInstallProgress({ labels, progress }) {
-  const percent = Number.isFinite(progress?.percent) ? progress.percent : 0;
+  const percent = installPercent(progress);
+  const detail = downloadDetail(progress);
   return (
     <div>
       <div style={{ marginBottom: 14 }}>正在准备：{labels.join('、')}</div>
       <Progress percent={percent} status={progress?.status === 'failed' ? 'exception' : 'active'} />
       <Text type="secondary">{progress?.step || '准备安装…'}</Text>
+      {detail ? <div><Text type="secondary">{detail}</Text></div> : null}
     </div>
   );
 }
