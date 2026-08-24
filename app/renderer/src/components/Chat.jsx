@@ -9,7 +9,6 @@ import WorkspacePanel from './WorkspacePanel.jsx';
 import { ENGINE_LABEL, engineModelCatalog, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 
-const DEFAULT_ENGINE_OPTION = '__default_engine__';
 const DEFAULT_MODEL_OPTION = '__default_model__';
 const EMPTY_QUEUE = Object.freeze([]);
 const EMPTY_ATTACHMENTS = Object.freeze([]);
@@ -152,9 +151,10 @@ export default function Chat({ projectsRevision = 0 }) {
   // 实际生效引擎(用于取模型下拉列表和算模型标签)：选了就用选的，没选则全局默认。
   const effEngineSel = normalizeEngine(curEngineSel || cfg?.defaultEngine || 'claude');
   const availableEngineModels = engineModelCatalog(cfg?.modelCatalog);
-  const selectedEngineModelKey = curEngineSel
-    ? `${curEngineSel}:${curModelSel || DEFAULT_MODEL_OPTION}`
-    : DEFAULT_ENGINE_OPTION;
+  const effectiveModelSel = curEngineSel
+    ? curModelSel
+    : modelForEngine(effEngineSel, cfg?.defaultModel || '', cfg?.modelCatalog);
+  const selectedEngineModelKey = `${effEngineSel}:${effectiveModelSel || DEFAULT_MODEL_OPTION}`;
   const engineModelChoices = Object.entries(availableEngineModels).flatMap(([engine, models]) => (
     models.map((model) => ({
       key: `${engine}:${model.value || DEFAULT_MODEL_OPTION}`,
@@ -165,43 +165,30 @@ export default function Chat({ projectsRevision = 0 }) {
         : model.label,
     }))
   ));
-  const engineModelMenuItems = [
-    {
-      key: DEFAULT_ENGINE_OPTION,
-      className: selectedEngineModelKey === DEFAULT_ENGINE_OPTION ? 'composer-engine-model-popup__selected' : '',
-      label: (
-        <span className="composer-engine-model-popup__option">
-          <span>跟随默认</span>
-          {selectedEngineModelKey === DEFAULT_ENGINE_OPTION ? <CheckOutlined /> : null}
-        </span>
-      ),
-    },
-    { type: 'divider' },
-    ...Object.entries(availableEngineModels).map(([engine, models]) => ({
-      type: 'group',
-      label: ENGINE_LABEL[engine],
-      children: models.map((model) => {
-        const key = `${engine}:${model.value || DEFAULT_MODEL_OPTION}`;
-        const label = model.value === '' && engine === 'codex'
-          ? (codexCurrentModel || 'Codex 默认模型')
-          : model.label;
-        return {
-          key,
-          className: selectedEngineModelKey === key ? 'composer-engine-model-popup__selected' : '',
-          label: (
-            <span className="composer-engine-model-popup__option">
-              <span>{label}</span>
-              {selectedEngineModelKey === key ? <CheckOutlined /> : null}
-            </span>
-          ),
-        };
-      }),
-    })),
-  ];
+  const engineModelMenuItems = Object.entries(availableEngineModels).map(([engine, models]) => ({
+    type: 'group',
+    label: ENGINE_LABEL[engine],
+    children: models.map((model) => {
+      const key = `${engine}:${model.value || DEFAULT_MODEL_OPTION}`;
+      const label = model.value === '' && engine === 'codex'
+        ? (codexCurrentModel || 'Codex 默认模型')
+        : model.label;
+      return {
+        key,
+        className: selectedEngineModelKey === key ? 'composer-engine-model-popup__selected' : '',
+        label: (
+          <span className="composer-engine-model-popup__option">
+            <span>{label}</span>
+            {selectedEngineModelKey === key ? <CheckOutlined /> : null}
+          </span>
+        ),
+      };
+    }),
+  }));
   const currentEngineLabel = ENGINE_LABEL[effEngineSel] || effEngineSel;
-  const currentModelLabel = effEngineSel === 'codex' && !curModelSel && codexCurrentModel
+  const currentModelLabel = effEngineSel === 'codex' && !effectiveModelSel && codexCurrentModel
     ? codexCurrentModel
-    : modelLabel(effEngineSel, curModelSel, cfg?.modelCatalog);
+    : modelLabel(effEngineSel, effectiveModelSel, cfg?.modelCatalog);
 
   const currentPermissionMode = conv?.selfDev
     ? 'bypassPermissions'
@@ -211,7 +198,7 @@ export default function Chat({ projectsRevision = 0 }) {
 
   async function selectEngineModel(key) {
     const selected = engineModelChoices.find((choice) => choice.key === key);
-    if (key !== DEFAULT_ENGINE_OPTION && !selected) return;
+    if (!selected) return;
 
     const nextEngine = selected?.engine || '';
     const effectiveEngine = normalizeEngine(nextEngine || cfg?.defaultEngine || 'claude');
