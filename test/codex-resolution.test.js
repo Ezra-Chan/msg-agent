@@ -7,11 +7,12 @@ const os = require('os');
 const path = require('path');
 const { resolveCodex } = require('../lib/codex');
 
-test('Windows 打包版优先使用内置 Codex 运行时', (t) => {
-  const resourcesPath = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-codex-'));
-  t.after(() => fs.rmSync(resourcesPath, { recursive: true, force: true }));
+test('Windows 优先使用用户安装的 Codex', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-codex-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
-  const codexPath = path.join(resourcesPath, 'codex', 'win32-x64', 'bin', 'codex.exe');
+  const localAppData = path.join(home, 'AppData', 'Local');
+  const codexPath = path.join(localAppData, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe');
   fs.mkdirSync(path.dirname(codexPath), { recursive: true });
   fs.writeFileSync(codexPath, 'codex');
   fs.chmodSync(codexPath, 0o755);
@@ -19,8 +20,7 @@ test('Windows 打包版优先使用内置 Codex 运行时', (t) => {
   assert.equal(resolveCodex({
     platform: 'win32',
     arch: 'x64',
-    env: {},
-    home: resourcesPath,
-    resourcesPath,
+    env: { LOCALAPPDATA: localAppData },
+    home,
   }), codexPath);
 });

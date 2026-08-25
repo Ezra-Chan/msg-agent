@@ -3,8 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  npmInstallArgs,
-  npmInstallEnv,
+  codexInstallCommand,
   STARTUP_RUNTIME_IDS,
 } = require('../lib/runtime-setup');
 
@@ -12,29 +11,18 @@ test('启动时只检查基础运行时，不检查 DeepSeek', () => {
   assert.deepEqual(STARTUP_RUNTIME_IDS, ['claude', 'codex']);
 });
 
-test('macOS 使用用户目录安装 Codex，无需 sudo', () => {
-  assert.deepEqual(
-    npmInstallArgs('@openai/codex', 'darwin', '/Users/tester'),
-    ['install', '--global', '--prefix', '/Users/tester/.local', '@openai/codex'],
-  );
+test('macOS 使用 Codex 官方安装脚本', () => {
+  assert.deepEqual(codexInstallCommand('darwin'), {
+    command: '/bin/bash',
+    args: ['-c', 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'],
+    env: { CODEX_NON_INTERACTIVE: '1' },
+  });
 });
 
-test('Windows 保持 npm 默认全局安装目录', () => {
-  assert.deepEqual(
-    npmInstallArgs('@openai/codex', 'win32', 'C:\\Users\\tester'),
-    ['install', '--global', '@openai/codex'],
-  );
-});
-
-test('安装 Codex 时清理 npm 平台覆盖配置', () => {
-  assert.deepEqual(npmInstallEnv({
-    PATH: '/usr/local/bin',
-    npm_config_platform: 'win32',
-    NPM_CONFIG_ARCH: 'arm64',
-    npm_config_target_platform: 'win32',
-    npm_config_registry: 'https://registry.npmjs.org',
-  }), {
-    PATH: '/usr/local/bin',
-    npm_config_registry: 'https://registry.npmjs.org',
+test('Windows 使用 Codex 官方安装脚本', () => {
+  assert.deepEqual(codexInstallCommand('win32'), {
+    command: 'powershell.exe',
+    args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://chatgpt.com/codex/install.ps1 | iex'],
+    env: { CODEX_NON_INTERACTIVE: '1' },
   });
 });
