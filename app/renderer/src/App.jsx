@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfigProvider, Layout, App as AntApp, Modal, Progress, Typography } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { resolveTheme } from './theme.js';
@@ -111,6 +111,7 @@ export default function App() {
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState('general');
+  const settingsRef = useRef(null);
   const [codeMode, setCodeMode] = useState(false);
   const [conversationSide, setConversationSide] = useState(() => localStorage.getItem('codeConversationSide') === 'right' ? 'right' : 'left');
   const [projectsRevision, setProjectsRevision] = useState(0);
@@ -138,14 +139,22 @@ export default function App() {
     });
   }, []);
 
+  const closeSettings = useCallback(() => {
+    if (settingsRef.current?.requestClose) {
+      settingsRef.current.requestClose();
+      return;
+    }
+    setSettingsOpen(false);
+  }, []);
+
   const toggleSettings = useCallback(() => {
     if (settingsOpen) {
-      setSettingsOpen(false);
+      closeSettings();
       return;
     }
     setSettingsSection('general');
     setSettingsOpen(true);
-  }, [settingsOpen]);
+  }, [closeSettings, settingsOpen]);
 
   const openMetrics = useCallback(() => {
     setSettingsSection('metrics');
@@ -162,7 +171,7 @@ export default function App() {
     const onKey = async (e) => {
       if (e.key === 'Escape' && settingsOpen) {
         e.preventDefault();
-        setSettingsOpen(false);
+        closeSettings();
         return;
       }
 
@@ -228,7 +237,7 @@ export default function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [codeMode, settingsOpen, toggleBuiltInEditor]);
+  }, [closeSettings, codeMode, settingsOpen, toggleBuiltInEditor]);
 
   useEffect(() => {
     (async () => {
@@ -316,7 +325,7 @@ export default function App() {
         </Layout>
         <Modal
           open={settingsOpen}
-          onCancel={() => setSettingsOpen(false)}
+          onCancel={closeSettings}
           footer={null}
           closable={false}
           width={960}
@@ -326,6 +335,7 @@ export default function App() {
           className="settings-modal"
         >
           <Settings
+            ref={settingsRef}
             initialSection={settingsSection}
             themeMode={themeMode}
             onThemeChange={handleThemeChange}

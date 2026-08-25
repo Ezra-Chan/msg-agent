@@ -23,14 +23,31 @@ const RUN_OPTS = [
 ];
 
 // 单个项目的编辑表单(展开后显示)
-const ProjectEditor = React.forwardRef(function ProjectEditor({ p }, ref) {
-  const [name, setName] = useState(p.name || '');
-  const [desc, setDesc] = useState(p.description || '');
-  const [kw, setKw] = useState((p.keywords || []).join(', '));
-  const [run, setRun] = useState(p.runAccess || '');
-  const [platform, setPlatform] = useState(p.platform || '');
-  const [projectPath, setProjectPath] = useState(p.path || '');
-  const [backupPath, setBackupPath] = useState(p.backupPath || '');
+function editorPatchFromProject(project) {
+  return {
+    name: project.name || '',
+    description: project.description || '',
+    keywords: (project.keywords || []).join(', '),
+    runAccess: project.runAccess || '',
+    platform: project.platform || '',
+    path: project.path || '',
+    backupPath: project.backupPath || '',
+  };
+}
+
+function ProjectEditor({ p, initialPatch, onPatchChange }) {
+  const [name, setName] = useState(initialPatch.name);
+  const [desc, setDesc] = useState(initialPatch.description);
+  const [kw, setKw] = useState(initialPatch.keywords);
+  const [run, setRun] = useState(initialPatch.runAccess);
+  const [platform, setPlatform] = useState(initialPatch.platform);
+  const [projectPath, setProjectPath] = useState(initialPatch.path);
+  const [backupPath, setBackupPath] = useState(initialPatch.backupPath);
+  const patch = { name, description: desc, keywords: kw, runAccess: run, platform, path: projectPath, backupPath };
+
+  useEffect(() => {
+    onPatchChange(patch);
+  }, [name, desc, kw, run, platform, projectPath, backupPath]);
 
   async function pickProjectPath() {
     const selected = await window.agent.pickProjectDir();
@@ -41,10 +58,6 @@ const ProjectEditor = React.forwardRef(function ProjectEditor({ p }, ref) {
     const selected = await window.agent.pickProjectDir();
     if (selected) setBackupPath(selected);
   }
-
-  useImperativeHandle(ref, () => ({
-    getPatch: () => ({ name, description: desc, keywords: kw, runAccess: run, platform, path: projectPath, backupPath }),
-  }), [name, desc, kw, run, platform, projectPath, backupPath]);
 
   const L = ({ children }) => <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', display: 'block', marginTop: 8, marginBottom: 2 }}>{children}</Text>;
 
@@ -74,7 +87,7 @@ const ProjectEditor = React.forwardRef(function ProjectEditor({ p }, ref) {
       <div style={{ fontSize: 12, color: 'var(--ant-color-warning)', margin: '8px 0' }}>改描述/关键词会影响路由匹配，谨慎修改</div>
     </div>
   );
-});
+}
 
 // 新建项目弹窗：选目录→自动填 id(目录名,可改)+描述+关键词
 function NewProjectModal({ open, existingIds, onClose, onCreated }) {
@@ -151,14 +164,14 @@ function NewProjectModal({ open, existingIds, onClose, onCreated }) {
 }
 
 // 项目管理：搜索 + 列表 + 星标常用 + 展开编辑
-export default function ProjectSettings({ onProjectsChange }) {
+const ProjectSettings = React.forwardRef(function ProjectSettings({ onProjectsChange }, ref) {
   const { modal, message } = App.useApp();
   const [projects, setProjects] = useState([]);
   const [kw, setKw] = useState('');
   const [newOpen, setNewOpen] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [savingAll, setSavingAll] = useState(false);
-  const editorRefs = useRef({});
+  const editorDraftsRef = useRef({});
 
   async function load() {
     if (!window.agent) return;
@@ -243,6 +256,7 @@ export default function ProjectSettings({ onProjectsChange }) {
       onOk: async () => {
         const res = await window.agent.deleteProject(p.id);
         if (res && res.ok) {
+          delete editorDraftsRef.current[p.id];
           setProjects(res.projects || []);
           onProjectsChange?.();
           message.success('已删除项目接入');
@@ -258,7 +272,7 @@ export default function ProjectSettings({ onProjectsChange }) {
     let latestProjects = projects;
     try {
       for (const project of projects) {
-        const patch = editorRefs.current[project.id]?.getPatch();
+        const patch = editorDraftsRef.current[project.id];
         if (!patch) continue;
         const res = await window.agent.updateProject(project.id, patch);
         if (!Array.isArray(res?.projects)) {
@@ -268,14 +282,25 @@ export default function ProjectSettings({ onProjectsChange }) {
         latestProjects = res.projects;
       }
       setProjects(latestProjects);
+      editorDraftsRef.current = {};
       onProjectsChange?.();
       message.success('已保存全部项目配置');
+      return true;
     } catch (error) {
       message.error(error.message || '保存失败');
+      return false;
     } finally {
       setSavingAll(false);
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    hasUnsavedChanges: () => projects.some((project) => {
+      const draft = editorDraftsRef.current[project.id];
+      return draft && JSON.stringify(draft) !== JSON.stringify(editorPatchFromProject(project));
+    }),
+    saveAll,
+  }));
 
   const filtered = projects.filter((p) => {
     const k = kw.trim().toLowerCase();
@@ -302,10 +327,13 @@ export default function ProjectSettings({ onProjectsChange }) {
         />
       </Flex>
     ),
-    children: <ProjectEditor p={p} ref={(editor) => {
-      if (editor) editorRefs.current[p.id] = editor;
-      else delete editorRefs.current[p.id];
-    }} />,
+    children: (
+      <ProjectEditor
+        p={p}
+        initialPatch={editorDraftsRef.current[p.id] || editorPatchFromProject(p)}
+        onPatchChange={(patch) => { editorDraftsRef.current[p.id] = patch; }}
+      />
+    ),
   }));
 
   return (
@@ -342,4 +370,6 @@ export default function ProjectSettings({ onProjectsChange }) {
       />
     </Flex>
   );
-}
+});
+
+export default ProjectSettings;

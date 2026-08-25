@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress } from 'antd';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress, Modal } from 'antd';
 import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
@@ -820,13 +820,16 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
 }
 
 // 右侧设置面板：通用设置 + 项目管理两个 tab
-export default function Settings({ initialSection = 'general', themeMode, onThemeChange, onProjectsChange, onClose }) {
+const Settings = React.forwardRef(function Settings({ initialSection = 'general', themeMode, onThemeChange, onProjectsChange, onClose }, ref) {
   const isMac = navigator.platform.toLowerCase().includes('mac');
   const [activeSection, setActiveSection] = useState(initialSection);
   const [activeGeneralSection, setActiveGeneralSection] = useState('appearance');
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [savingBeforeClose, setSavingBeforeClose] = useState(false);
+  const projectSettingsRef = useRef(null);
   const sections = [
     { key: 'general', label: '通用', description: '应用偏好与运行方式', icon: <SettingOutlined /> },
-    { key: 'projects', label: '项目', icon: <FolderOpenOutlined />, content: <ProjectSettings onProjectsChange={onProjectsChange} /> },
+    { key: 'projects', label: '项目', icon: <FolderOpenOutlined /> },
     { key: 'memory', label: '记忆', icon: <BulbOutlined />, content: <MemorySettings /> },
     { key: 'metrics', label: '数据', icon: <BarChartOutlined />, content: <MetricsPanel /> },
   ];
@@ -846,6 +849,26 @@ export default function Settings({ initialSection = 'general', themeMode, onThem
     setActiveSection(initialSection);
   }, [initialSection]);
 
+  function requestClose() {
+    if (closeConfirmOpen) return;
+    if (!projectSettingsRef.current?.hasUnsavedChanges()) {
+      onClose();
+      return;
+    }
+    setCloseConfirmOpen(true);
+  }
+
+  async function saveAndClose() {
+    setSavingBeforeClose(true);
+    const saved = await projectSettingsRef.current?.saveAll();
+    setSavingBeforeClose(false);
+    if (!saved) return;
+    setCloseConfirmOpen(false);
+    onClose();
+  }
+
+  useImperativeHandle(ref, () => ({ requestClose }));
+
   return (
     <Flex className="settings-panel" vertical>
       <div className="settings-panel-header">
@@ -853,7 +876,7 @@ export default function Settings({ initialSection = 'general', themeMode, onThem
           <span className="settings-panel-icon"><SettingOutlined /></span>
           <span><strong>偏好设置</strong><small>配置 Agent 与工作空间</small></span>
         </div>
-        <Button type="text" icon={<CloseOutlined />} onClick={onClose} aria-label="关闭设置" />
+        <Button type="text" icon={<CloseOutlined />} onClick={requestClose} aria-label="关闭设置" />
       </div>
       <nav className="settings-primary-nav" aria-label="设置分类" role="tablist">
           {sections.map((section) => (
@@ -900,10 +923,28 @@ export default function Settings({ initialSection = 'general', themeMode, onThem
           <div className="settings-tab-content">
             {activeSection === 'general'
               ? <GeneralSettings themeMode={themeMode} onThemeChange={onThemeChange} activeSection={activeGeneralSection} />
-              : currentSection.content}
+              : activeSection === 'projects' ? null : currentSection.content}
+            <div hidden={activeSection !== 'projects'} style={{ height: '100%' }}>
+              <ProjectSettings ref={projectSettingsRef} onProjectsChange={onProjectsChange} />
+            </div>
           </div>
         </section>
       </div>
+      <Modal
+        open={closeConfirmOpen}
+        title="项目配置尚未保存"
+        onCancel={() => setCloseConfirmOpen(false)}
+        footer={[
+          <Button key="cancel" onClick={() => setCloseConfirmOpen(false)}>取消</Button>,
+          <Button key="discard" onClick={() => { setCloseConfirmOpen(false); onClose(); }}>不保存</Button>,
+          <Button key="save" type="primary" loading={savingBeforeClose} onClick={saveAndClose}>保存并关闭</Button>,
+        ]}
+        centered
+      >
+        是否保存对项目配置的修改？
+      </Modal>
     </Flex>
   );
-}
+});
+
+export default Settings;
