@@ -90,7 +90,7 @@ function ProjectEditor({ p, initialPatch, onPatchChange }) {
 }
 
 // 新建项目弹窗：选目录→自动填 id(目录名,可改)+描述+关键词
-function NewProjectModal({ open, existingIds, onClose, onCreated }) {
+export function NewProjectModal({ open, existingIds, onClose, onCreated }) {
   const { message } = App.useApp();
   const [dir, setDir] = useState('');
   const [id, setId] = useState('');
@@ -124,7 +124,7 @@ function NewProjectModal({ open, existingIds, onClose, onCreated }) {
     setSaving(true);
     const res = await window.agent.addProject({ id: id.trim(), path: dir.trim(), description: desc, keywords: kw, runAccess: run, platform });
     setSaving(false);
-    if (res && res.ok) { message.success('已新建项目'); onCreated && onCreated(res.projects || []); reset(); onClose(); }
+    if (res && res.ok) { message.success('已新建项目'); onCreated && onCreated(res.projects || [], id.trim()); reset(); onClose(); }
     else message.error((res && res.error) || '新建失败');
   }
 

@@ -308,7 +308,7 @@ export default function App() {
                   flex: `0 0 ${codeConversation.width}px`,
                 } : undefined}
               >
-                <Chat projectsRevision={projectsRevision} />
+                <Chat projectsRevision={projectsRevision} onProjectsChange={handleProjectsChange} />
                 {codeMode && <ResizeHandle side={conversationSide === 'left' ? 'right' : 'left'} dragging={codeConversation.dragging} {...codeConversation.handleProps} />}
               </section>
               <section className="code-editor-pane" style={codeMode ? { order: 1 } : undefined}>

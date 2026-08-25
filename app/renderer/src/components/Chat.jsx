@@ -6,6 +6,7 @@ import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
+import { NewProjectModal } from './ProjectSettings.jsx';
 import { ENGINE_LABEL, engineModelCatalog, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 
@@ -73,7 +74,7 @@ function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onC
   );
 }
 
-export default function Chat({ projectsRevision = 0 }) {
+export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const { message, modal } = App.useApp();
   const conv = useStore((s) => s.currentConv);
   const cfg = useStore((s) => s.cfg);
@@ -114,6 +115,7 @@ export default function Chat({ projectsRevision = 0 }) {
   const [orchestrate, setOrchestrate] = useState(false);   // "拆分执行"开关：把大任务拆成子任务逐个 fresh worker 执行
 
   const [projects, setProjects] = useState([]);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState();
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
 
@@ -588,6 +590,21 @@ export default function Chat({ projectsRevision = 0 }) {
                 label: project.name || project.id,
                 title: project.path,
               }))}
+              popupRender={(menu) => (
+                <div>
+                  {menu}
+                  <Button
+                    type="text"
+                    block
+                    icon={<PlusOutlined />}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => setNewProjectOpen(true)}
+                    style={{ justifyContent: 'flex-start', borderTop: '1px solid var(--ant-color-border-secondary)', borderRadius: 0 }}
+                  >
+                    新建项目
+                  </Button>
+                </div>
+              )}
               style={{ flex: 1, minWidth: 160 }}
             />
             {selectedProjectId && projects.find((project) => project.id === selectedProjectId)?.backupPath ? (
@@ -763,6 +780,17 @@ export default function Chat({ projectsRevision = 0 }) {
           </Dropdown>
         ) : null}
       </Modal>
+      <NewProjectModal
+        open={newProjectOpen}
+        existingIds={projects.map((project) => project.id)}
+        onClose={() => setNewProjectOpen(false)}
+        onCreated={(list, projectId) => {
+          setProjects(list);
+          setSelectedProjectId(projectId);
+          setSelectedWorkspace(WORKSPACE_MODE.AUTO);
+          onProjectsChange?.();
+        }}
+      />
     </Flex>
   );
 }

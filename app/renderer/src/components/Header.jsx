@@ -22,6 +22,7 @@ export default function Header({ onToggleSettings, onOpenMetrics, settingsOpen }
 
   useEffect(() => {
     let active = true;
+    let midnightTimer;
     const loadTodayTokens = () => {
       window.agent.getMetrics(1)
         .then((metrics) => {
@@ -30,11 +31,30 @@ export default function Header({ onToggleSettings, onOpenMetrics, settingsOpen }
         })
         .catch(() => {});
     };
+    const scheduleMidnightRefresh = () => {
+      window.clearTimeout(midnightTimer);
+      const now = new Date();
+      const nextMidnight = new Date(now);
+      nextMidnight.setHours(24, 0, 0, 0);
+      midnightTimer = window.setTimeout(() => {
+        loadTodayTokens();
+        scheduleMidnightRefresh();
+      }, nextMidnight.getTime() - now.getTime());
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      loadTodayTokens();
+      scheduleMidnightRefresh();
+    };
     loadTodayTokens();
+    scheduleMidnightRefresh();
     window.addEventListener('metrics:updated', loadTodayTokens);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
       active = false;
+      window.clearTimeout(midnightTimer);
       window.removeEventListener('metrics:updated', loadTodayTokens);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
   }, []);
 

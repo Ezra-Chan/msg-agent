@@ -178,24 +178,41 @@ function DiffCell({ side, value }) {
   );
 }
 
+function DiffColumn({ rows, side, scrollRef, onScroll }) {
+  const before = side === 'before';
+  return (
+    <div className={`code-diff-pane is-${side}`} ref={scrollRef} onScroll={onScroll}>
+      <div className="code-diff-pane-content">
+        {rows.map((row, index) => row.type === 'hunk' ? (
+          <div className="code-diff-hunk" key={`${row.text}-${index}`}>{row.text}</div>
+        ) : (
+          <DiffCell
+            key={`${row.before?.line || '-'}-${row.after?.line || '-'}-${index}`}
+            side={row.type === 'change' ? (before ? 'removed' : 'added') : 'context'}
+            value={before ? row.before : row.after}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function SideBySideDiff({ text }) {
   const rows = useMemo(() => parseUnifiedDiff(text), [text]);
+  const beforeScrollRef = useRef(null);
+  const afterScrollRef = useRef(null);
   if (!rows.length) return <div className="code-workspace-empty"><Empty description="没有可展示的文本改动" /></div>;
+
+  const syncScroll = (sourceRef, targetRef) => {
+    if (sourceRef.current && targetRef.current) targetRef.current.scrollTop = sourceRef.current.scrollTop;
+  };
 
   return (
     <div className="code-diff-view">
       <div className="code-diff-head"><span>修改前</span><span>修改后</span></div>
-      <div className="code-diff-scroll">
-        <div className="code-diff-grid">
-          {rows.map((row, index) => row.type === 'hunk' ? (
-            <div className="code-diff-hunk" key={`${row.text}-${index}`}>{row.text}</div>
-          ) : (
-            <div className={`code-diff-row is-${row.type}`} key={`${row.before?.line || '-'}-${row.after?.line || '-'}-${index}`}>
-              <DiffCell side={row.type === 'change' ? 'removed' : 'context'} value={row.before} />
-              <DiffCell side={row.type === 'change' ? 'added' : 'context'} value={row.after} />
-            </div>
-          ))}
-        </div>
+      <div className="code-diff-panes">
+        <DiffColumn rows={rows} side="before" scrollRef={beforeScrollRef} onScroll={() => syncScroll(beforeScrollRef, afterScrollRef)} />
+        <DiffColumn rows={rows} side="after" scrollRef={afterScrollRef} onScroll={() => syncScroll(afterScrollRef, beforeScrollRef)} />
       </div>
     </div>
   );
@@ -604,6 +621,19 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setTreeData((current) => replaceChildren(current, node.key, toTreeNodes(result.entries)));
   }, [convId, message]);
 
+  const toggleDirectory = useCallback(async (node) => {
+    const isExpanded = expandedKeysRef.current.includes(node.key);
+    const nextExpandedKeys = isExpanded
+      ? expandedKeysRef.current.filter((key) => key !== node.key)
+      : [...expandedKeysRef.current, node.key];
+    expandedKeysRef.current = nextExpandedKeys;
+    setExpandedKeys(nextExpandedKeys);
+    if (!isExpanded && !loadedKeys.includes(node.key)) {
+      await loadDirectory(node);
+      setLoadedKeys((keys) => keys.includes(node.key) ? keys : [...keys, node.key]);
+    }
+  }, [loadDirectory, loadedKeys]);
+
   const saveFile = useCallback(async () => {
     if (!selectedFile || !dirty || saving) return;
     setSaving(true);
@@ -871,7 +901,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                   expandedKeysRef.current = keys;
                   setExpandedKeys(keys);
                 }}
-                onSelect={(_, { node }) => node.isLeaf && openFile(node.key)}
+              onSelect={(_, { node }) => node.isLeaf ? openFile(node.key) : toggleDirectory(node)}
               />
             ) : !treeBusy && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无文件" />}
           </Spin>
@@ -1023,11 +1053,16 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 treeData={searchTreeData}
                 expandedKeys={searchExpandedKeys}
                 onExpand={setSearchExpandedKeys}
-                onSelect={(_, { node }) => {
-                  if (!node.isLeaf) return;
-                  setFileSearchOpen(false);
-                  openFile(node.key);
-                }}
+              onSelect={(_, { node }) => {
+                if (!node.isLeaf) {
+                  setSearchExpandedKeys((keys) => keys.includes(node.key)
+                    ? keys.filter((key) => key !== node.key)
+                    : [...keys, node.key]);
+                  return;
+                }
+                setFileSearchOpen(false);
+                openFile(node.key);
+              }}
               />
             ) : treeQuery.trim() && !searchingTree ? (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未找到文件" />
