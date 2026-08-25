@@ -37,6 +37,7 @@
   "build": {
     "appId": "com.chenxin559.msgagent",
     "productName": "msg-agent",
+    "beforePack": "scripts/prepare-codex-runtime.js",
     "directories": {
       "output": "dist-app"
     },
@@ -74,7 +75,13 @@
     "win": {
       "target": ["nsis"],
       "icon": "build/icon.png",
-      "artifactName": "${productName}-${version}-windows-${arch}.${ext}"
+      "artifactName": "${productName}-${version}-windows-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": ".build-resources/codex/win32-${arch}",
+          "to": "codex/win32-${arch}"
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,

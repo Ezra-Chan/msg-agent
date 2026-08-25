@@ -6,6 +6,8 @@ outputs/
 config.json
 projects.json
 dist-app/
+.build-cache/
+.build-resources/
 app/renderer/dist/
 memory/
 conversations/
