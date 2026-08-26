@@ -72,6 +72,7 @@ const runtimeSetup = require('../lib/runtime-setup');
 const headroom = require('../lib/headroom');
 const { ensureGlobalGitIgnore } = require('../lib/git-global-ignore');
 const { createNotchController } = require('./notch-window');
+const { createBrowserController } = require('./browser/browser-controller');
 
 const TASK_STAGE = Object.freeze({
   ROUTED: 'routed',
@@ -89,6 +90,7 @@ try {
 
 let mainWindow = null;
 let notchController = null;
+const browserController = createBrowserController({ ipcMain });
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
 let inboxWatcher = null;      // fs.watch 句柄
 let mailBridge = null;        // 邮件桥接控制器 { start, stop, isRunning }
@@ -201,6 +203,7 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  browserController.setMainWindow(mainWindow);
   if (process.platform === 'win32') mainWindow.setMenu(null);
   // 麦克风权限：语音输入需要 getUserMedia。放行 media 请求(macOS 首次仍会弹系统 TCC 授权框)
   mainWindow.webContents.session.setPermissionRequestHandler((wc, permission, cb) => {
@@ -1264,9 +1267,10 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
   }
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   ensureGlobalGitIgnore().catch((error) => console.warn(`[git-ignore] 初始化失败：${error.message}`));
   headroom.ensureDefault(loadConfig().headroom).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
+  await browserController.start().catch((error) => console.warn(`[browser] Agent 桥接启动失败：${error.message}`));
   createWindow();
   notchController = createNotchController({
     openMainWindow: () => {
@@ -1339,4 +1343,7 @@ app.whenReady().then(() => {
   } catch (e) { console.log('[mail-bridge] 启动失败:', e.message); }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => { headroom.stopAll().catch(() => {}); });
+app.on('before-quit', () => {
+  browserController.destroy();
+  headroom.stopAll().catch(() => {});
+});

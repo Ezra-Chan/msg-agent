@@ -3,6 +3,39 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // 安全桥接：只暴露需要的 API 给渲染进程
 contextBridge.exposeInMainWorld('agent', {
+  browser: {
+    open: (url) => ipcRenderer.invoke('browser:open', url),
+    close: () => ipcRenderer.invoke('browser:close'),
+    createTab: (url) => ipcRenderer.invoke('browser:createTab', url),
+    closeTab: (tabId) => ipcRenderer.invoke('browser:closeTab', tabId),
+    selectTab: (tabId) => ipcRenderer.invoke('browser:selectTab', tabId),
+    navigate: (url) => ipcRenderer.invoke('browser:navigate', url),
+    setBounds: (bounds) => ipcRenderer.invoke('browser:setBounds', bounds),
+    back: () => ipcRenderer.invoke('browser:back'),
+    forward: () => ipcRenderer.invoke('browser:forward'),
+    reload: () => ipcRenderer.invoke('browser:reload'),
+    stop: () => ipcRenderer.invoke('browser:stop'),
+    getState: () => ipcRenderer.invoke('browser:getState'),
+    openDevTools: () => ipcRenderer.invoke('browser:openDevTools'),
+    setZoomFactor: (factor) => ipcRenderer.invoke('browser:setZoomFactor', factor),
+    setAgentAllowed: (allowed) => ipcRenderer.invoke('browser:setAgentAllowed', allowed),
+    clearDebugData: () => ipcRenderer.invoke('browser:clearDebugData'),
+    getConsoleLogs: (options) => ipcRenderer.invoke('browser:getConsoleLogs', options),
+    getRequests: (options) => ipcRenderer.invoke('browser:getRequests', options),
+    getResponseBody: (requestId) => ipcRenderer.invoke('browser:getResponseBody', requestId),
+    takeScreenshot: (options) => ipcRenderer.invoke('browser:takeScreenshot', options),
+    getPageSnapshot: () => ipcRenderer.invoke('browser:getPageSnapshot'),
+    onStateChange: (callback) => {
+      const listener = (event, state) => callback(state);
+      ipcRenderer.on('browser:state', listener);
+      return () => ipcRenderer.removeListener('browser:state', listener);
+    },
+    onDebugChange: (callback) => {
+      const listener = (event, data) => callback(data);
+      ipcRenderer.on('browser:debug', listener);
+      return () => ipcRenderer.removeListener('browser:debug', listener);
+    },
+  },
   // 配置
   getConfig: () => ipcRenderer.invoke('config:get'),
   runtimeStatus: (runtimeIds) => ipcRenderer.invoke('runtime:status', runtimeIds),

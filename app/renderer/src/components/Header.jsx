@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Flex, Button, Tooltip } from 'antd';
-import { BarChartOutlined, SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
+import { BarChartOutlined, GlobalOutlined, SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 import { fmtTokens } from '../utils/format.js';
 
-export default function Header({ onToggleSettings, onOpenMetrics, settingsOpen }) {
+export default function Header({ browserEnabled, browserOpen, onToggleBrowser, onToggleSettings, onOpenMetrics, settingsOpen }) {
   const openSelfDev = useStore((state) => state.openSelfDev);
   const currentConv = useStore((state) => state.currentConv);
   const convs = useStore((state) => state.convs);
@@ -83,6 +83,7 @@ export default function Header({ onToggleSettings, onOpenMetrics, settingsOpen }
     <Flex className="product-header" align="center" gap={12} style={{ width: '100%' }}>
       {selfDevEnabled ? <Tooltip title="双击进入「开发 msg-agent」">{brand}</Tooltip> : brand}
       <div style={{ flex: 1 }} />
+      {browserEnabled && <Button className="header-browser-button" type={browserOpen ? 'primary' : 'default'} icon={<GlobalOutlined />} onClick={onToggleBrowser}>浏览器</Button>}
       <Tooltip title="查看今日 Token 明细">
         <Button className="header-token-button" icon={<BarChartOutlined />} onClick={onOpenMetrics}>
           今日 {fmtTokens(todayTokens)} Token

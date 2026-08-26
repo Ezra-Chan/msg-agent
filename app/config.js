@@ -13,6 +13,7 @@ const DEFAULTS = {
   inboxWatch: false,       // 是否内置 inbox 文件夹监听
   notify: true,            // 完成后是否发桌面通知
   showNotch: true,         // 是否展示灵动岛状态窗
+  builtInBrowserEnabled: true,
   shortcuts: {
     search: 'CommandOrControl+F',
     newConversation: 'CommandOrControl+N',

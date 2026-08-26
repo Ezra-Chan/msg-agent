@@ -13,6 +13,7 @@ import Header from './components/Header.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Chat from './components/Chat.jsx';
 import CodeWorkspace from './components/CodeWorkspace.jsx';
+import BrowserWorkspace from './components/BrowserWorkspace.jsx';
 import Settings from './components/Settings.jsx';
 
 const { Header: AntHeader, Sider, Content } = Layout;
@@ -106,6 +107,7 @@ function RuntimeSetup() {
 
 export default function App() {
   const setCfg = useStore((s) => s.setCfg);
+  const browserEnabled = useStore((s) => s.cfg?.builtInBrowserEnabled !== false);
   const currentConvId = useStore((s) => s.currentConvId);
   const [themeMode, setThemeMode] = useState(DEFAULT_THEME_MODE);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -113,6 +115,7 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState('general');
   const settingsRef = useRef(null);
   const [codeMode, setCodeMode] = useState(false);
+  const [browserMode, setBrowserMode] = useState(false);
   const [conversationSide, setConversationSide] = useState(() => localStorage.getItem('codeConversationSide') === 'right' ? 'right' : 'left');
   const [projectsRevision, setProjectsRevision] = useState(0);
 
@@ -127,8 +130,19 @@ export default function App() {
     if (!currentConvId) setCodeMode(false);
   }, [currentConvId]);
 
+  useEffect(() => {
+    if (!browserEnabled) setBrowserMode(false);
+  }, [browserEnabled]);
+
   const toggleBuiltInEditor = useCallback(() => {
-    if (useStore.getState().currentConvId) setCodeMode((visible) => !visible);
+    if (!useStore.getState().currentConvId) return;
+    setBrowserMode(false);
+    setCodeMode((visible) => !visible);
+  }, []);
+
+  const toggleBuiltInBrowser = useCallback(() => {
+    setCodeMode(false);
+    setBrowserMode((visible) => !visible);
   }, []);
 
   const toggleConversationSide = useCallback(() => {
@@ -152,11 +166,13 @@ export default function App() {
       closeSettings();
       return;
     }
+    setBrowserMode(false);
     setSettingsSection('general');
     setSettingsOpen(true);
   }, [closeSettings, settingsOpen]);
 
   const openMetrics = useCallback(() => {
+    setBrowserMode(false);
     setSettingsSection('metrics');
     setSettingsOpen(true);
   }, []);
@@ -274,6 +290,7 @@ export default function App() {
 
   const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 260, min: 255, max: 480, dir: 1 });
   const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, max: 900, dir: conversationSide === 'left' ? 1 : -1 });
+  const splitMode = codeMode || browserMode;
 
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT), cssVar: true, hashed: false }}>
@@ -286,21 +303,24 @@ export default function App() {
         <Layout className="app-shell" style={{ height: '100vh' }}>
           <AntHeader className="app-header" style={{ display: 'flex', alignItems: 'center', padding: '0 18px', height: 58, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
             <Header
+              browserEnabled={browserEnabled}
+              browserOpen={browserMode}
+              onToggleBrowser={toggleBuiltInBrowser}
               onToggleSettings={toggleSettings}
               onOpenMetrics={openMetrics}
               settingsOpen={settingsOpen}
             />
           </AntHeader>
           <Layout className="app-body" style={{ position: 'relative' }}>
-            <Sider className="app-sidebar" width={sb.width} ref={(node) => { sb.panelRef.current = node || null; }} style={{ display: codeMode ? 'none' : undefined, position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineEnd: '1px solid var(--ant-color-border)' }}>
+            <Sider className="app-sidebar" width={sb.width} ref={(node) => { sb.panelRef.current = node || null; }} style={{ display: splitMode ? 'none' : undefined, position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineEnd: '1px solid var(--ant-color-border)' }}>
               <Sidebar />
               <ResizeHandle side="right" dragging={sb.dragging} {...sb.handleProps} />
             </Sider>
-            <Content className={`app-content${codeMode ? ' code-mode' : ''}`} style={{ display: 'flex', overflow: 'hidden', background: 'var(--ant-color-bg-layout)', minWidth: 360 }}>
+            <Content className={`app-content${splitMode ? ' code-mode' : ''}`} style={{ display: 'flex', overflow: 'hidden', background: 'var(--ant-color-bg-layout)', minWidth: 360 }}>
               <section
                 className="code-conversation-pane"
                 ref={(node) => { codeConversation.panelRef.current = node || null; }}
-                style={codeMode ? {
+                style={splitMode ? {
                   order: conversationSide === 'left' ? 0 : 2,
                   width: codeConversation.width,
                   minWidth: codeConversation.width,
@@ -309,15 +329,23 @@ export default function App() {
                 } : undefined}
               >
                 <Chat projectsRevision={projectsRevision} onProjectsChange={handleProjectsChange} />
-                {codeMode && <ResizeHandle side={conversationSide === 'left' ? 'right' : 'left'} dragging={codeConversation.dragging} {...codeConversation.handleProps} />}
+                {splitMode && <ResizeHandle side={conversationSide === 'left' ? 'right' : 'left'} dragging={codeConversation.dragging} {...codeConversation.handleProps} />}
               </section>
-              <section className="code-editor-pane" style={codeMode ? { order: 1 } : undefined}>
+              <section className="code-editor-pane" style={codeMode ? { order: 1 } : browserMode ? { display: 'none' } : undefined}>
                 <CodeWorkspace
                   active={codeMode}
                   convId={currentConvId}
                   conversationSide={conversationSide}
                   onToggleConversationSide={toggleConversationSide}
                   onClose={() => setCodeMode(false)}
+                />
+              </section>
+              <section className={`browser-pane${browserMode ? ' is-active' : ''}`} style={browserMode ? { order: 1 } : undefined}>
+                <BrowserWorkspace
+                  active={browserMode}
+                  conversationSide={conversationSide}
+                  onToggleConversationSide={toggleConversationSide}
+                  onClose={() => setBrowserMode(false)}
                 />
               </section>
             </Content>

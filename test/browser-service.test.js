@@ -1,0 +1,158 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { BrowserService, sanitizeAgentResponseBody } = require('../app/browser/browser-service');
+const { isAllowedExternalUrl, normalizeBrowserUrl } = require('../app/browser/browser-url');
+const { normalizeConsoleLevel, parseKeyInput, sanitizeHeaders, sanitizeUrl } = require('../app/browser/electron-browser-adapter');
+
+class FakeBrowserAdapter {
+  constructor() {
+    this.state = {
+      visible: false,
+      activeTabId: 'tab-1',
+      tabs: [{ id: 'tab-1', title: '', url: '' }],
+      url: '',
+      title: '',
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+      agentAllowed: false,
+      error: '',
+    };
+    this.listener = () => {};
+    this.bounds = null;
+  }
+
+  setStateListener(listener) { this.listener = listener; }
+  setDebugListener() {}
+  setMainWindow() {}
+  getState() { return { ...this.state }; }
+  show() { this.state.visible = true; this.listener(this.getState()); }
+  hide() { this.state.visible = false; this.listener(this.getState()); }
+  setBounds(bounds) { this.bounds = bounds; }
+  async navigate(url) { this.state.url = url; this.listener(this.getState()); }
+  async createTab(url) {
+    const id = `tab-${this.state.tabs.length + 1}`;
+    this.state.tabs.push({ id, title: '', url: url || '' });
+    this.state.activeTabId = id;
+    this.state.url = url || '';
+  }
+  closeTab(tabId) { this.state.tabs = this.state.tabs.filter((tab) => tab.id !== tabId); }
+  selectTab(tabId) { this.state.activeTabId = tabId; }
+  setAgentAllowed(allowed) { this.state.agentAllowed = allowed; }
+  getConsoleLogs() { return [{ level: 'error', message: 'demo' }]; }
+  getRequests() { return [{ id: 'request-1', url: 'https://example.com' }]; }
+  goBack() {}
+  goForward() {}
+  reload() {}
+  stop() {}
+  destroy() {}
+}
+
+test('浏览器地址自动补全 https 协议', () => {
+  assert.equal(normalizeBrowserUrl('example.com/path'), 'https://example.com/path');
+});
+
+test('本地开发地址默认使用 http 协议', () => {
+  assert.equal(normalizeBrowserUrl('localhost:3000/demo'), 'http://localhost:3000/demo');
+  assert.equal(normalizeBrowserUrl('127.0.0.1:5173'), 'http://127.0.0.1:5173/');
+});
+
+test('浏览器拒绝非网页协议', () => {
+  assert.throws(() => normalizeBrowserUrl('file:///tmp/demo'), /仅支持 http 和 https/);
+});
+
+test('外部打开仅允许明确的协议白名单', () => {
+  assert.equal(isAllowedExternalUrl('mailto:user@example.com'), true);
+  assert.equal(isAllowedExternalUrl('tel:+8613800138000'), true);
+  assert.equal(isAllowedExternalUrl('file:///tmp/demo'), false);
+  assert.equal(isAllowedExternalUrl('javascript:alert(1)'), false);
+  assert.equal(isAllowedExternalUrl('custom-protocol://open'), false);
+  assert.equal(isAllowedExternalUrl('https://example.com'), false);
+});
+
+test('浏览器服务通过适配层打开和导航', async () => {
+  const adapter = new FakeBrowserAdapter();
+  const service = new BrowserService(adapter);
+
+  const state = await service.open('example.com');
+  assert.equal(state.visible, true);
+  assert.equal(state.url, 'https://example.com/');
+
+  service.setBounds({ x: 10, y: 20, width: 800, height: 600 });
+  assert.deepEqual(adapter.bounds, { x: 10, y: 20, width: 800, height: 600 });
+
+  assert.equal(service.close().visible, false);
+});
+
+test('Agent 操作必须由用户显式授权', async () => {
+  const adapter = new FakeBrowserAdapter();
+  const service = new BrowserService(adapter);
+
+  await assert.rejects(() => service.invokeAgent('navigate', ['example.com']), /允许 Agent 操作/);
+  service.setAgentAllowed(true);
+  await service.invokeAgent('navigate', ['example.com']);
+  assert.equal(service.getState().url, 'https://example.com/');
+  assert.deepEqual(await service.invokeAgent('getConsoleLogs'), [{ level: 'error', message: 'demo' }]);
+  await assert.rejects(() => service.invokeAgent('destroy'), /不支持的浏览器工具/);
+});
+
+test('调试请求头会脱敏敏感凭证', () => {
+  assert.deepEqual(sanitizeHeaders({
+    Authorization: 'Bearer secret',
+    Cookie: 'session=secret',
+    'X-Auth-Token': 'secret',
+    Accept: 'application/json',
+  }), {
+    Authorization: '[已脱敏]',
+    Cookie: '[已脱敏]',
+    'X-Auth-Token': '[已脱敏]',
+    Accept: 'application/json',
+  });
+});
+
+test('网络请求 URL 会脱敏敏感查询参数', () => {
+  assert.equal(
+    sanitizeUrl('https://example.com/callback?token=secret&code=visible'),
+    'https://example.com/callback?token=%5B%E5%B7%B2%E8%84%B1%E6%95%8F%5D&code=visible',
+  );
+});
+
+test('发送给 Agent 的 JSON 响应会递归脱敏', () => {
+  const result = sanitizeAgentResponseBody({
+    body: JSON.stringify({ user: { accessToken: 'secret', name: 'demo' }, password: '123456' }),
+    base64Encoded: false,
+    size: 1,
+  });
+  assert.deepEqual(JSON.parse(result.body), {
+    user: { accessToken: '[已脱敏]', name: 'demo' },
+    password: '[已脱敏]',
+  });
+  assert.equal(
+    sanitizeAgentResponseBody({ body: 'access_token=secret&name=demo', base64Encoded: false }).body,
+    'access_token=[已脱敏]&name=demo',
+  );
+});
+
+test('Electron 数字控制台级别转换为可筛选名称', () => {
+  assert.equal(normalizeConsoleLevel(0), 'verbose');
+  assert.equal(normalizeConsoleLevel(2), 'warning');
+  assert.equal(normalizeConsoleLevel(3), 'error');
+  assert.equal(normalizeConsoleLevel('warn'), 'warning');
+});
+
+test('Agent 按键支持组合键修饰符', () => {
+  assert.deepEqual(parseKeyInput('Control+Shift+R'), { keyCode: 'R', modifiers: ['control', 'shift'] });
+  assert.deepEqual(parseKeyInput('Enter'), { keyCode: 'Enter', modifiers: [] });
+});
+
+test('Agent 状态仅暴露当前标签页', () => {
+  const adapter = new FakeBrowserAdapter();
+  adapter.state.tabs.push({ id: 'tab-2', title: '其他页面', url: 'https://private.example.com' });
+  const service = new BrowserService(adapter);
+  service.setAgentAllowed(true);
+
+  const state = service.getAgentState();
+  assert.deepEqual(state.tabs.map((tab) => tab.id), ['tab-1']);
+});

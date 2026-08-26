@@ -1,0 +1,613 @@
+'use strict';
+
+const fs = require('fs');
+const { WebContentsView } = require('electron');
+const { isAllowedExternalUrl, isWebUrl } = require('./browser-url');
+
+const BROWSER_PARTITION = 'persist:msg-agent-browser';
+const EMPTY_PAGE_URL = 'about:blank';
+const MAX_CONSOLE_LOGS = 500;
+const MAX_REQUESTS = 1000;
+const MAX_RESPONSE_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_SCREENSHOT_BYTES = 10 * 1024 * 1024;
+const MAX_TABS = 20;
+const REDACTED = '[已脱敏]';
+const SENSITIVE_HEADER = /(?:authorization|cookie|token|secret|password|passwd|api[-_]?key|access[-_]?key)/i;
+const SENSITIVE_QUERY = /(?:token|password|passwd|secret|authorization|api[_-]?key|access[_-]?key)/i;
+const CONSOLE_LEVELS = ['verbose', 'info', 'warning', 'error'];
+
+function boundedPush(items, item, limit) {
+  items.push(item);
+  if (items.length > limit) items.splice(0, items.length - limit);
+}
+
+function sanitizeHeaders(headers = {}) {
+  return Object.fromEntries(Object.entries(headers).map(([key, value]) => [
+    key,
+    SENSITIVE_HEADER.test(key) ? REDACTED : value,
+  ]));
+}
+
+function sanitizeUrl(input) {
+  try {
+    const url = new URL(input);
+    for (const key of url.searchParams.keys()) {
+      if (SENSITIVE_QUERY.test(key)) url.searchParams.set(key, REDACTED);
+    }
+    return url.toString();
+  } catch (_) {
+    return String(input || '');
+  }
+}
+
+function normalizeConsoleLevel(level) {
+  if (Number.isInteger(level)) return CONSOLE_LEVELS[level] || 'info';
+  const value = String(level || 'info').toLowerCase();
+  return value === 'warn' ? 'warning' : value;
+}
+
+function parseKeyInput(input) {
+  const parts = String(input || '').split('+').map((part) => part.trim()).filter(Boolean);
+  const keyCode = parts.pop() || '';
+  const modifierMap = {
+    alt: 'alt',
+    control: 'control',
+    ctrl: 'control',
+    command: 'meta',
+    cmd: 'meta',
+    meta: 'meta',
+    shift: 'shift',
+  };
+  const modifiers = parts.map((part) => modifierMap[part.toLowerCase()]).filter(Boolean);
+  return { keyCode, modifiers: [...new Set(modifiers)] };
+}
+
+class ElectronBrowserAdapter {
+  constructor({ shell, dialog }) {
+    this.shell = shell;
+    this.dialog = dialog;
+    this.mainWindow = null;
+    this.tabs = new Map();
+    this.activeTabId = null;
+    this.attached = false;
+    this.bounds = null;
+    this.tabSequence = 0;
+    this.configuredSessions = new WeakSet();
+    this.onStateChange = () => {};
+    this.onDebugChange = () => {};
+  }
+
+  setStateListener(listener) {
+    this.onStateChange = typeof listener === 'function' ? listener : () => {};
+  }
+
+  setDebugListener(listener) {
+    this.onDebugChange = typeof listener === 'function' ? listener : () => {};
+  }
+
+  setMainWindow(mainWindow) {
+    if (this.mainWindow === mainWindow) return;
+    this.destroyTabs();
+    this.mainWindow = mainWindow;
+    mainWindow?.once('closed', () => {
+      if (this.mainWindow !== mainWindow) return;
+      this.destroyTabs();
+      this.mainWindow = null;
+    });
+  }
+
+  ensureWindow() {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) throw new Error('应用窗口尚未就绪');
+  }
+
+  createTabRecord() {
+    this.ensureWindow();
+    if (this.tabs.size >= MAX_TABS) throw new Error(`最多只能打开 ${MAX_TABS} 个标签页`);
+    const id = `tab-${Date.now()}-${++this.tabSequence}`;
+    const view = new WebContentsView({
+      webPreferences: {
+        partition: BROWSER_PARTITION,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    const tab = {
+      id,
+      view,
+      consoleLogs: [],
+      requests: new Map(),
+      requestOrder: [],
+      snapshotRefs: new Map(),
+      agentAllowed: false,
+      lastError: '',
+      debuggerListenersBound: false,
+    };
+    this.tabs.set(id, tab);
+    this.bindView(tab);
+    return tab;
+  }
+
+  ensureActiveTab() {
+    let tab = this.tabs.get(this.activeTabId);
+    if (!tab || tab.view.webContents.isDestroyed()) {
+      tab = this.createTabRecord();
+      this.activeTabId = tab.id;
+    }
+    return tab;
+  }
+
+  bindView(tab) {
+    const { view } = tab;
+    const webContents = view.webContents;
+    view.setBackgroundColor('#ffffff');
+    this.configureSession(webContents.session);
+    webContents.setWindowOpenHandler(({ url }) => {
+      if (isWebUrl(url)) this.createTab(url).catch(() => {});
+      else if (isAllowedExternalUrl(url)) this.shell.openExternal(url).catch(() => {});
+      return { action: 'deny' };
+    });
+    const guardNavigation = (event, url) => {
+      if (url === EMPTY_PAGE_URL || isWebUrl(url)) return;
+      event.preventDefault();
+      if (isAllowedExternalUrl(url)) this.shell.openExternal(url).catch(() => {});
+    };
+    webContents.on('will-navigate', guardNavigation);
+    webContents.on('will-redirect', guardNavigation);
+    webContents.on('did-start-loading', () => {
+      tab.lastError = '';
+      tab.snapshotRefs.clear();
+      this.emitState();
+    });
+    webContents.on('did-stop-loading', () => this.emitState());
+    webContents.on('did-navigate', () => this.emitState());
+    webContents.on('did-navigate-in-page', () => this.emitState());
+    webContents.on('page-title-updated', () => this.emitState());
+    webContents.on('render-process-gone', (_event, details) => {
+      tab.lastError = `页面进程异常退出：${details.reason}`;
+      this.emitState();
+    });
+    webContents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+      if (!isMainFrame || code === -3) return;
+      tab.lastError = `页面加载失败：${description}`;
+      this.emitState();
+    });
+    webContents.on('console-message', (_event, level, message, line, sourceId) => {
+      const details = typeof level === 'object' ? level : { level, message, lineNumber: line, sourceId };
+      boundedPush(tab.consoleLogs, {
+        id: `${Date.now()}-${tab.consoleLogs.length}`,
+        level: normalizeConsoleLevel(details.level),
+        message: String(details.message || ''),
+        source: String(details.sourceId || ''),
+        line: Number(details.lineNumber || 0),
+        timestamp: Date.now(),
+      }, MAX_CONSOLE_LOGS);
+      this.emitDebug(tab);
+    });
+    webContents.on('devtools-closed', () => this.attachDebugger(tab));
+    webContents.on('destroyed', () => {
+      if (this.activeTabId === tab.id) this.activeTabId = null;
+      this.tabs.delete(tab.id);
+      this.emitState();
+    });
+    this.attachDebugger(tab);
+  }
+
+  configureSession(browserSession) {
+    if (this.configuredSessions.has(browserSession)) return;
+    this.configuredSessions.add(browserSession);
+    browserSession.setPermissionCheckHandler(() => false);
+    browserSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+    browserSession.on('will-download', (_event, item) => {
+      item.pause();
+      this.dialog.showSaveDialog(this.mainWindow, {
+        title: '确认网页下载',
+        defaultPath: item.getFilename(),
+      }).then((result) => {
+        if (result.canceled || !result.filePath) {
+          item.cancel();
+          return;
+        }
+        item.setSavePath(result.filePath);
+        item.resume();
+      }).catch(() => item.cancel());
+    });
+  }
+
+  attachDebugger(tab) {
+    const webContents = tab.view.webContents;
+    if (webContents.isDestroyed() || webContents.debugger.isAttached()) return;
+    try {
+      webContents.debugger.attach('1.3');
+      webContents.debugger.sendCommand('Network.enable').catch(() => {});
+      webContents.debugger.sendCommand('Page.enable').catch(() => {});
+      if (!tab.debuggerListenersBound) {
+        tab.debuggerListenersBound = true;
+        webContents.debugger.on('message', (_event, method, params) => this.handleDebuggerMessage(tab, method, params));
+        webContents.debugger.on('detach', () => this.emitState());
+      }
+    } catch (_) {}
+  }
+
+  handleDebuggerMessage(tab, method, params = {}) {
+    if (method === 'Network.requestWillBeSent') {
+      const request = params.request || {};
+      const item = {
+        id: params.requestId,
+        method: request.method || 'GET',
+        url: sanitizeUrl(request.url || ''),
+        type: params.type || '',
+        status: null,
+        requestHeaders: sanitizeHeaders(request.headers),
+        responseHeaders: {},
+        startedAt: Date.now(),
+        duration: null,
+        size: null,
+        error: '',
+      };
+      if (!tab.requests.has(params.requestId)) tab.requestOrder.push(params.requestId);
+      tab.requests.set(params.requestId, item);
+      while (tab.requestOrder.length > MAX_REQUESTS) tab.requests.delete(tab.requestOrder.shift());
+      this.emitDebug(tab);
+      return;
+    }
+    const item = tab.requests.get(params.requestId);
+    if (!item) return;
+    if (method === 'Network.responseReceived') {
+      const response = params.response || {};
+      Object.assign(item, {
+        status: response.status,
+        statusText: response.statusText || '',
+        mimeType: response.mimeType || '',
+        responseHeaders: sanitizeHeaders(response.headers),
+        remoteIPAddress: response.remoteIPAddress || '',
+      });
+    } else if (method === 'Network.loadingFinished') {
+      item.duration = Date.now() - item.startedAt;
+      item.size = Number(params.encodedDataLength || 0);
+    } else if (method === 'Network.loadingFailed') {
+      item.duration = Date.now() - item.startedAt;
+      item.error = params.errorText || '请求失败';
+    } else {
+      return;
+    }
+    this.emitDebug(tab);
+  }
+
+  attachActiveView() {
+    const tab = this.ensureActiveTab();
+    if (!this.attached) return tab;
+    for (const current of this.tabs.values()) {
+      try { this.mainWindow.contentView.removeChildView(current.view); } catch (_) {}
+    }
+    this.mainWindow.contentView.addChildView(tab.view);
+    if (this.bounds) tab.view.setBounds(this.bounds);
+    return tab;
+  }
+
+  show() {
+    this.ensureWindow();
+    this.attached = true;
+    this.attachActiveView();
+    this.emitState();
+  }
+
+  hide() {
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      for (const tab of this.tabs.values()) {
+        tab.agentAllowed = false;
+        try { this.mainWindow.contentView.removeChildView(tab.view); } catch (_) {}
+      }
+    }
+    this.attached = false;
+    this.emitState();
+  }
+
+  setBounds(bounds) {
+    const nextBounds = {
+      x: Math.max(0, Math.round(Number(bounds?.x) || 0)),
+      y: Math.max(0, Math.round(Number(bounds?.y) || 0)),
+      width: Math.max(0, Math.round(Number(bounds?.width) || 0)),
+      height: Math.max(0, Math.round(Number(bounds?.height) || 0)),
+    };
+    this.bounds = nextBounds;
+    const tab = this.tabs.get(this.activeTabId);
+    if (this.attached && tab && nextBounds.width > 0 && nextBounds.height > 0) tab.view.setBounds(nextBounds);
+  }
+
+  async createTab(url) {
+    const tab = this.createTabRecord();
+    this.activeTabId = tab.id;
+    if (this.attached) this.attachActiveView();
+    if (url) await tab.view.webContents.loadURL(url);
+    this.emitState();
+    return this.getState();
+  }
+
+  selectTab(tabId) {
+    if (!this.tabs.has(tabId)) throw new Error('浏览器标签页不存在');
+    this.activeTabId = tabId;
+    if (this.attached) this.attachActiveView();
+    this.emitState();
+  }
+
+  closeTab(tabId = this.activeTabId) {
+    const tab = this.tabs.get(tabId);
+    if (!tab) return;
+    const wasActive = this.activeTabId === tabId;
+    try { this.mainWindow?.contentView.removeChildView(tab.view); } catch (_) {}
+    this.tabs.delete(tabId);
+    if (wasActive) this.activeTabId = this.tabs.keys().next().value || null;
+    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+    if (this.attached) this.attachActiveView();
+    this.emitState();
+  }
+
+  async navigate(url) {
+    const tab = this.ensureActiveTab();
+    tab.lastError = '';
+    await tab.view.webContents.loadURL(url);
+    this.emitState();
+  }
+
+  goBack() {
+    const history = this.ensureActiveTab().view.webContents.navigationHistory;
+    if (history.canGoBack()) history.goBack();
+  }
+
+  goForward() {
+    const history = this.ensureActiveTab().view.webContents.navigationHistory;
+    if (history.canGoForward()) history.goForward();
+  }
+
+  reload() { this.ensureActiveTab().view.webContents.reload(); }
+  stop() { this.ensureActiveTab().view.webContents.stop(); }
+
+  openDevTools() {
+    this.ensureActiveTab().view.webContents.openDevTools({ mode: 'detach' });
+  }
+
+  setZoomFactor(factor) {
+    const value = Math.min(3, Math.max(0.5, Number(factor) || 1));
+    this.ensureActiveTab().view.webContents.setZoomFactor(value);
+    this.emitState();
+  }
+
+  setAgentAllowed(allowed) {
+    this.ensureActiveTab().agentAllowed = allowed === true;
+    this.emitState();
+  }
+
+  clearDebugData() {
+    const tab = this.ensureActiveTab();
+    tab.consoleLogs = [];
+    tab.requests.clear();
+    tab.requestOrder = [];
+    this.emitDebug(tab);
+  }
+
+  getConsoleLogs(options = {}) {
+    const query = String(options.query || '').toLowerCase();
+    const levels = new Set(Array.isArray(options.levels) ? options.levels.map(String) : []);
+    return this.ensureActiveTab().consoleLogs.filter((item) => (
+      (!query || `${item.message} ${item.source}`.toLowerCase().includes(query))
+      && (!levels.size || levels.has(item.level))
+    ));
+  }
+
+  getRequests(options = {}) {
+    const tab = this.ensureActiveTab();
+    const query = String(options.query || '').toLowerCase();
+    return tab.requestOrder.map((id) => tab.requests.get(id)).filter((item) => (
+      item && (!query || `${item.method} ${item.url} ${item.status || ''}`.toLowerCase().includes(query))
+    ));
+  }
+
+  async getResponseBody(requestId) {
+    const tab = this.ensureActiveTab();
+    const request = tab.requests.get(requestId);
+    if (!request) throw new Error('请求记录不存在或已过期');
+    if (request.size > MAX_RESPONSE_BODY_BYTES) throw new Error('响应正文超过 2 MB，已拒绝读取');
+    this.attachDebugger(tab);
+    if (!tab.view.webContents.debugger.isAttached()) throw new Error('调试连接不可用，请关闭原生 DevTools 后重试');
+    const result = await tab.view.webContents.debugger.sendCommand('Network.getResponseBody', { requestId });
+    const bytes = Buffer.byteLength(result.body || '', result.base64Encoded ? 'base64' : 'utf8');
+    if (bytes > MAX_RESPONSE_BODY_BYTES) throw new Error('响应正文超过 2 MB，已拒绝读取');
+    return { body: result.body || '', base64Encoded: result.base64Encoded === true, size: bytes };
+  }
+
+  async takeScreenshot(options = {}) {
+    const tab = this.ensureActiveTab();
+    let buffer;
+    if (options.fullPage) {
+      this.attachDebugger(tab);
+      if (!tab.view.webContents.debugger.isAttached()) throw new Error('调试连接不可用，请关闭原生 DevTools 后重试');
+      const result = await tab.view.webContents.debugger.sendCommand('Page.captureScreenshot', {
+        format: 'png', captureBeyondViewport: true, fromSurface: true,
+      });
+      buffer = Buffer.from(result.data, 'base64');
+    } else {
+      buffer = (await tab.view.webContents.capturePage()).toPNG();
+    }
+    if (!options.save && buffer.length > MAX_SCREENSHOT_BYTES) throw new Error('截图超过 10 MB，请缩小页面范围后重试');
+    if (options.save) {
+      const result = await this.dialog.showSaveDialog(this.mainWindow, {
+        title: '保存网页截图',
+        defaultPath: `网页截图-${Date.now()}.png`,
+        filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+      });
+      if (!result.canceled && result.filePath) await fs.promises.writeFile(result.filePath, buffer);
+      return { canceled: result.canceled, filePath: result.filePath || '' };
+    }
+    return { data: buffer.toString('base64'), mimeType: 'image/png' };
+  }
+
+  async getPageSnapshot() {
+    const tab = this.ensureActiveTab();
+    const nodes = await tab.view.webContents.executeJavaScript(`(() => {
+      const visible = (element) => {
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 0 && rect.height > 0;
+      };
+      const selector = (element) => {
+        if (element.id) return '#' + CSS.escape(element.id);
+        const parts = [];
+        let current = element;
+        while (current && current.nodeType === Node.ELEMENT_NODE && current !== document.body) {
+          let part = current.tagName.toLowerCase();
+          const siblings = current.parentElement ? [...current.parentElement.children].filter((item) => item.tagName === current.tagName) : [];
+          if (siblings.length > 1) part += ':nth-of-type(' + (siblings.indexOf(current) + 1) + ')';
+          parts.unshift(part);
+          current = current.parentElement;
+        }
+        return 'body > ' + parts.join(' > ');
+      };
+      const candidates = [...document.querySelectorAll('a,button,input,textarea,select,[role],[contenteditable="true"],summary')];
+      return candidates.filter(visible).slice(0, 500).map((element, index) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          ref: 'node-' + (index + 1), selector: selector(element), tag: element.tagName.toLowerCase(),
+          role: element.getAttribute('role') || '',
+          name: String(element.getAttribute('aria-label') || element.innerText || element.getAttribute('placeholder') || '').slice(0, 500),
+          value: 'value' in element && element.type !== 'password' ? String(element.value || '').slice(0, 500) : '',
+          disabled: Boolean(element.disabled || element.getAttribute('aria-disabled') === 'true'),
+          bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        };
+      });
+    })()`, true);
+    tab.snapshotRefs = new Map(nodes.map((node) => [node.ref, node.selector]));
+    return { url: tab.view.webContents.getURL(), title: tab.view.webContents.getTitle(), nodes };
+  }
+
+  resolveSelector(target) {
+    const tab = this.ensureActiveTab();
+    const value = String(target || '');
+    return tab.snapshotRefs.get(value) || value;
+  }
+
+  async click(target) {
+    const selector = this.resolveSelector(target);
+    return this.ensureActiveTab().view.webContents.executeJavaScript(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      if (!element) throw new Error('未找到页面元素');
+      element.scrollIntoView({ block: 'center', inline: 'center' });
+      element.click();
+      return true;
+    })()`, true);
+  }
+
+  async fill(target, value) {
+    const selector = this.resolveSelector(target);
+    return this.ensureActiveTab().view.webContents.executeJavaScript(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      if (!element) throw new Error('未找到页面元素');
+      element.focus();
+      const nextValue = ${JSON.stringify(String(value ?? ''))};
+      if (element.isContentEditable) {
+        element.textContent = nextValue;
+      } else {
+        const prototype = element instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
+        if (setter) setter.call(element, nextValue);
+        else element.value = nextValue;
+      }
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`, true);
+  }
+
+  pressKey(key) {
+    const webContents = this.ensureActiveTab().view.webContents;
+    const input = parseKeyInput(key);
+    if (!input.keyCode) throw new Error('请输入按键');
+    webContents.sendInputEvent({ type: 'keyDown', ...input });
+    webContents.sendInputEvent({ type: 'keyUp', ...input });
+  }
+
+  async waitFor(options = {}) {
+    const selector = options.selector ? String(options.selector) : '';
+    const text = options.text ? String(options.text) : '';
+    if (!selector && !text) throw new Error('selector 和 text 至少提供一项');
+    const tab = this.ensureActiveTab();
+    const timeout = Math.min(30000, Math.max(100, Number(options.timeout) || 5000));
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < timeout) {
+      if (this.activeTabId !== tab.id || !tab.agentAllowed) throw new Error('当前标签页已切换或 Agent 授权已撤销');
+      if (tab.view.webContents.isDestroyed()) throw new Error('等待期间标签页已关闭');
+      const found = await tab.view.webContents.executeJavaScript(`(() => {
+        if (${JSON.stringify(selector)}) return Boolean(document.querySelector(${JSON.stringify(selector)}));
+        return document.body?.innerText.includes(${JSON.stringify(text)}) || false;
+      })()`, true);
+      if (found) return true;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    throw new Error(`等待页面内容超时（${timeout}ms）`);
+  }
+
+  getState(extra = {}) {
+    const active = this.tabs.get(this.activeTabId);
+    const webContents = active?.view.webContents;
+    const available = webContents && !webContents.isDestroyed();
+    const history = available ? webContents.navigationHistory : null;
+    const url = available ? webContents.getURL() : '';
+    return {
+      visible: this.attached,
+      activeTabId: this.activeTabId,
+      tabs: [...this.tabs.values()].map((tab) => ({
+        id: tab.id,
+        title: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getTitle(),
+        url: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL(),
+        loading: !tab.view.webContents.isDestroyed() && tab.view.webContents.isLoading(),
+      })),
+      url: url === EMPTY_PAGE_URL ? '' : url,
+      title: available ? webContents.getTitle() : '',
+      loading: available ? webContents.isLoading() : false,
+      canGoBack: history ? history.canGoBack() : false,
+      canGoForward: history ? history.canGoForward() : false,
+      zoomFactor: available ? webContents.getZoomFactor() : 1,
+      agentAllowed: active?.agentAllowed === true,
+      consoleCount: active?.consoleLogs.length || 0,
+      requestCount: active?.requestOrder.length || 0,
+      error: active?.lastError || '',
+      ...extra,
+    };
+  }
+
+  emitState(extra) { this.onStateChange(this.getState(extra)); }
+
+  emitDebug(tab) {
+    if (tab.id !== this.activeTabId) return;
+    this.onDebugChange({ tabId: tab.id, consoleCount: tab.consoleLogs.length, requestCount: tab.requestOrder.length });
+  }
+
+  destroyTabs() {
+    this.hide();
+    const tabs = [...this.tabs.values()];
+    this.tabs.clear();
+    this.activeTabId = null;
+    for (const tab of tabs) {
+      if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+    }
+  }
+
+  destroy() {
+    this.destroyTabs();
+    this.mainWindow = null;
+  }
+}
+
+module.exports = {
+  ElectronBrowserAdapter,
+  normalizeConsoleLevel,
+  parseKeyInput,
+  sanitizeHeaders,
+  MAX_CONSOLE_LOGS,
+  MAX_REQUESTS,
+  MAX_RESPONSE_BODY_BYTES,
+  MAX_TABS,
+  sanitizeUrl,
+};

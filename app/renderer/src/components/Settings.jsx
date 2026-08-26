@@ -558,6 +558,18 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         ) : null}
       </Section>
 
+      <Section title="内置浏览器" info="使用 Electron 隔离会话打开和调试网页" hidden={activeSection !== 'browser'}>
+        <Field label="浏览器入口" info="关闭后隐藏顶部浏览器按钮；已有网页会话仍保留在本机">
+          <Flex justify="space-between" align="center">
+            <span style={{ fontSize: 13 }}>启用内置浏览器</span>
+            <Switch checked={cfg.builtInBrowserEnabled !== false} onChange={(value) => patchCfg({ builtInBrowserEnabled: value })} />
+          </Flex>
+        </Field>
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          Agent 默认不能读取或操作网页。需要在浏览器工具栏中为当前标签页单独授权。
+        </Text>
+      </Section>
+
       <Section title="快捷键" info="点击输入框后直接按下新的组合键；Delete 或 Backspace 可清空" hidden={activeSection !== 'shortcuts'}>
         <Field label="搜索会话全文、项目">
           <ShortcutInput value={shortcuts.search} onChange={(value) => patchShortcut('search', value)} />
@@ -858,6 +870,7 @@ const Settings = React.forwardRef(function Settings({ initialSection = 'general'
   ];
   const generalSections = [
     { key: 'appearance', label: '外观' },
+    { key: 'browser', label: '内置浏览器' },
     { key: 'shortcuts', label: '快捷键' },
     { key: 'execution', label: '执行' },
     { key: 'permissions', label: '权限' },
