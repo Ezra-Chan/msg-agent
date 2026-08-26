@@ -195,7 +195,9 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
             <CloseOutlined onClick={(event) => { event.stopPropagation(); invoke('closeTab', tab.id); }} />
           </button>
         ))}
-        <Button type="text" size="small" icon={<PlusOutlined />} title="新建标签页" onClick={() => invoke('createTab')} />
+        <button type="button" className="browser-new-tab" title="新建标签页" aria-label="新建标签页" onClick={() => invoke('createTab')}>
+          <PlusOutlined />
+        </button>
       </div>
       <div className="browser-toolbar">
         <Tooltip title="后退"><Button type="text" icon={<LeftOutlined />} disabled={!browserState.canGoBack} onClick={() => invoke('back')} /></Tooltip>
