@@ -6,10 +6,10 @@ import { useCallback, useRef, useState } from 'react';
 // 返回 { width, dragging, handleProps, panelRef }：
 //   width 作为受控初值/松手后值绑到面板；panelRef 绑到面板 DOM(拖拽时直接改它)。
 // dir=1 往右拖变宽(左侧栏)；dir=-1 往左拖变宽(右侧栏)。
-export function useResizable({ storageKey, defaultWidth, min, max, dir = 1 }) {
+export function useResizable({ storageKey, defaultWidth, min, max, maxRatio, lockWidth = true, dir = 1 }) {
   const [width, setWidth] = useState(() => {
     const saved = parseInt(localStorage.getItem(storageKey), 10);
-    return saved && saved >= min && saved <= max ? saved : defaultWidth;
+    return saved && saved >= min && (max == null || saved <= max) ? saved : defaultWidth;
   });
   const [dragging, setDragging] = useState(false);
   const panelRef = useRef(null);
@@ -18,6 +18,8 @@ export function useResizable({ storageKey, defaultWidth, min, max, dir = 1 }) {
   const onMouseDown = useCallback((e) => {
     e.preventDefault();
     const startW = panelRef.current ? panelRef.current.offsetWidth : width;
+    const parentWidth = panelRef.current?.parentElement?.clientWidth || 0;
+    const resolvedMax = maxRatio && parentWidth > 0 ? parentWidth * maxRatio : max;
     stateRef.current = { startX: e.clientX, startW, lastW: startW };
     setDragging(true);
     document.body.style.cursor = 'col-resize';
@@ -28,13 +30,15 @@ export function useResizable({ storageKey, defaultWidth, min, max, dir = 1 }) {
     const onMove = (ev) => {
       const { startX, startW: sw } = stateRef.current;
       let w = sw + (ev.clientX - startX) * dir;
-      w = Math.max(min, Math.min(max, w));
+      w = Math.max(min, Math.min(resolvedMax ?? Number.POSITIVE_INFINITY, w));
       stateRef.current.lastW = w;
       // 直接改 DOM，跟手且零重渲染
       if (panelRef.current) {
         panelRef.current.style.width = w + 'px';
-        panelRef.current.style.minWidth = w + 'px';
-        panelRef.current.style.maxWidth = w + 'px';
+        if (lockWidth) {
+          panelRef.current.style.minWidth = w + 'px';
+          panelRef.current.style.maxWidth = w + 'px';
+        }
         panelRef.current.style.flex = `0 0 ${w}px`;
       }
     };
@@ -51,7 +55,7 @@ export function useResizable({ storageKey, defaultWidth, min, max, dir = 1 }) {
     };
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
-  }, [width, min, max, dir, storageKey]);
+  }, [dir, lockWidth, max, maxRatio, min, storageKey, width]);
 
   return { width, dragging, handleProps: { onMouseDown }, panelRef };
 }

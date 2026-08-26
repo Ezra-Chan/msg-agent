@@ -308,7 +308,7 @@ export default function App() {
   }, [isDarkTheme]);
 
   const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 260, min: 255, max: 480, dir: 1 });
-  const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, max: 900, dir: conversationSide === 'left' ? 1 : -1 });
+  const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, maxRatio: 0.9, lockWidth: false, dir: conversationSide === 'left' ? 1 : -1 });
   const browserMode = browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED;
   const browserOpen = browserDisplayMode !== BROWSER_DISPLAY_MODE.HIDDEN;
   const splitMode = codeMode || browserMode;
@@ -344,8 +344,8 @@ export default function App() {
                 style={splitMode ? {
                   order: conversationSide === 'left' ? 0 : 2,
                   width: codeConversation.width,
-                  minWidth: codeConversation.width,
-                  maxWidth: codeConversation.width,
+                  minWidth: 360,
+                  maxWidth: '90%',
                   flex: `0 0 ${codeConversation.width}px`,
                 } : undefined}
               >

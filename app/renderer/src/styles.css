@@ -2716,7 +2716,7 @@ textarea {
 .app-content.code-mode .code-editor-pane {
   display: flex;
   flex: 1 1 58%;
-  min-width: 480px;
+  min-width: 10%;
   min-height: 0;
   overflow: hidden;
 }
@@ -3160,7 +3160,7 @@ textarea {
 .browser-pane.is-active {
   display: flex;
   flex: 1 1 58%;
-  min-width: 300px;
+  min-width: 10%;
   min-height: 0;
 }
 
@@ -3304,7 +3304,7 @@ textarea {
   }
 
   .app-content.code-mode .code-editor-pane {
-    min-width: 420px;
+    min-width: 10%;
   }
 
   .code-explorer {
