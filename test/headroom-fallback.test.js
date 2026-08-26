@@ -4,13 +4,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mock } = require('node:test');
 
-function loadDispatcher({ callClaude, acquire }) {
+function loadDispatcher({ callClaude, callCodex, acquire }) {
   const configModule = require('../app/config');
   const claudeModule = require('../lib/claude');
+  const codexModule = require('../lib/codex');
   const headroomModule = require('../lib/headroom');
 
   mock.method(configModule, 'loadConfig', () => ({ headroom: { enabled: true } }));
   mock.method(claudeModule, 'callClaude', callClaude);
+  if (callCodex) {
+    mock.method(codexModule, 'callCodex', callCodex);
+    mock.method(codexModule, 'callCodexSteerable', callCodex);
+  }
   mock.method(headroomModule, 'acquire', acquire);
   delete require.cache[require.resolve('../lib/dispatcher')];
   return require('../lib/dispatcher');
@@ -96,4 +101,39 @@ test('Headroom 请求结束时原样透传 steer 清理状态', async () => {
   assert.equal(typeof steerStates[0], 'function');
   assert.notEqual(steerStates[0], send);
   assert.equal(steerStates[1], null);
+});
+
+test('Headroom 中 Codex 执行工具后遇到 429 会续接原会话重试', async () => {
+  let calls = 0;
+  let discarded = 0;
+  const resumeSessionIds = [];
+  const callCodex = async (prompt, options) => {
+    calls += 1;
+    resumeSessionIds.push(options.resumeSessionId || null);
+    if (calls === 1) {
+      options.onEvent?.({ type: 'system', kind: 'tool', label: '执行命令' });
+      return {
+        result: 'exceeded retry limit, last status: 429 Too Many Requests',
+        isError: true,
+        sessionId: 'thread-429',
+      };
+    }
+    return { result: 'retry ok', isError: false, sessionId: 'thread-429', usage: null };
+  };
+  const { callEngine } = loadDispatcher({
+    acquire: async () => ({
+      baseUrl: 'http://127.0.0.1:8787',
+      close: async () => {},
+      discard: async () => { discarded += 1; },
+    }),
+    callClaude: async () => ({ result: '', isError: false, usage: null }),
+    callCodex,
+  });
+
+  const result = await callEngine('codex', 'hello');
+
+  assert.equal(result.result, 'retry ok');
+  assert.equal(calls, 2);
+  assert.deepEqual(resumeSessionIds, [null, 'thread-429']);
+  assert.equal(discarded, 0);
 });
