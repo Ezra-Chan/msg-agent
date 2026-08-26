@@ -60,6 +60,7 @@ const { setProviderApiKey, getProviderApiKey, getProviderSecretStatus } = requir
 const { dataPath } = require('../lib/paths');
 const store = require('../lib/store');
 const { buildConversationContext } = require('../lib/conversation-context');
+const { resolveFollowUpTaskType } = require('../lib/task-types');
 const projectsStore = require('../lib/projects-store');
 const { discardClipboardTemp, registerFileIpc } = require('./file-ipc');
 const { recordRouteCorrection, registerProjectIpc } = require('./project-ipc');
@@ -330,7 +331,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
           directDispatch = {
             project,
             projectId: lastProject,
-            taskType: answeringQuestion ? (lastAgent.decision?.taskType || 'chat') : 'chat',
+            taskType: resolveFollowUpTaskType(lastAgent),
             isWrite: true,
           };
           followProjectId = lastProject;
