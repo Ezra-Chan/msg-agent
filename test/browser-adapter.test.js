@@ -121,6 +121,29 @@ test('Electron 浏览器适配层维护多标签与授权生命周期', async ()
   adapter.destroy();
 });
 
+test('Electron 浏览器适配层切换宿主窗口时保留标签页状态', async () => {
+  const adapter = new ElectronBrowserAdapter({
+    shell: { async openExternal() {} },
+    dialog: { async showSaveDialog() { return { canceled: true }; } },
+  });
+  const embeddedWindow = createMainWindow();
+  const standaloneWindow = createMainWindow();
+  adapter.setMainWindow(embeddedWindow);
+  adapter.show();
+  await adapter.navigate('https://example.com/retained');
+  adapter.setAgentAllowed(true);
+
+  const activeTab = adapter.ensureActiveTab();
+  adapter.setMainWindow(standaloneWindow);
+
+  assert.equal(embeddedWindow.contentView.children.size, 0);
+  assert.equal(standaloneWindow.contentView.children.has(activeTab.view), true);
+  assert.equal(activeTab.view.webContents.isDestroyed(), false);
+  assert.equal(adapter.getState().url, 'https://example.com/retained');
+  assert.equal(adapter.getState().agentAllowed, true);
+  adapter.destroy();
+});
+
 test('Electron 浏览器适配层采集并脱敏调试数据', async () => {
   const adapter = new ElectronBrowserAdapter({
     shell: { async openExternal() {} },

@@ -1,9 +1,19 @@
 'use strict';
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+const BROWSER_DISPLAY_MODE = Object.freeze({
+  HIDDEN: 'hidden',
+  EMBEDDED: 'embedded',
+  WINDOW: 'window',
+});
+
 // 安全桥接：只暴露需要的 API 给渲染进程
 contextBridge.exposeInMainWorld('agent', {
   browser: {
+    displayModes: BROWSER_DISPLAY_MODE,
+    openWindow: (url) => ipcRenderer.invoke('browser:openWindow', url),
+    embed: () => ipcRenderer.invoke('browser:embed'),
+    closeWindow: () => ipcRenderer.invoke('browser:closeWindow'),
     open: (url) => ipcRenderer.invoke('browser:open', url),
     close: () => ipcRenderer.invoke('browser:close'),
     createTab: (url) => ipcRenderer.invoke('browser:createTab', url),

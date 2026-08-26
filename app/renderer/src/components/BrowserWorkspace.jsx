@@ -6,6 +6,8 @@ import {
   CloseOutlined,
   CodeOutlined,
   DeleteOutlined,
+  ExportOutlined,
+  ImportOutlined,
   LeftOutlined,
   MinusOutlined,
   PlusOutlined,
@@ -43,7 +45,7 @@ function formatBytes(bytes) {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-export default function BrowserWorkspace({ active, conversationSide, onToggleConversationSide, onClose }) {
+export default function BrowserWorkspace({ active, conversationSide, onToggleConversationSide, onChangeDisplayMode, onClose, standalone = false }) {
   const { message } = App.useApp();
   const currentConvId = useStore((state) => state.currentConvId);
   const viewportRef = useRef(null);
@@ -95,7 +97,6 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
       disposed = true;
       unsubscribeState?.();
       window.clearTimeout(debugTimerRef.current);
-      window.agent.browser.close();
     };
   }, [active, applyResult]);
 
@@ -223,8 +224,11 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
             <Button type={debugOpen ? 'primary' : 'text'} icon={<BugOutlined />} onClick={() => setDebugOpen((value) => !value)} />
           </Badge>
         </Tooltip>
-        <Tooltip title="让当前会话中的 Agent 验证页面"><Button type="text" icon={<RobotOutlined />} onClick={askAgentToVerify} /></Tooltip>
-        <Tooltip title="切换会话位置"><Button type="text" icon={<SwapOutlined />} onClick={onToggleConversationSide} /></Tooltip>
+        {!standalone && <Tooltip title="让当前会话中的 Agent 验证页面"><Button type="text" icon={<RobotOutlined />} onClick={askAgentToVerify} /></Tooltip>}
+        {!standalone && <Tooltip title="切换会话位置"><Button type="text" icon={<SwapOutlined />} onClick={onToggleConversationSide} /></Tooltip>}
+        <Tooltip title={standalone ? '移入主窗口' : '弹出独立窗口'}>
+          <Button type="text" icon={standalone ? <ImportOutlined /> : <ExportOutlined />} onClick={onChangeDisplayMode} />
+        </Tooltip>
         <Tooltip title="关闭浏览器"><Button type="text" icon={<CloseOutlined />} onClick={onClose} /></Tooltip>
       </div>
       <div className="browser-security-bar">

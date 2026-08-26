@@ -18,6 +18,7 @@ import Settings from './components/Settings.jsx';
 
 const { Header: AntHeader, Sider, Content } = Layout;
 const { Text } = Typography;
+const BROWSER_DISPLAY_MODE = window.agent.browser.displayModes;
 
 function RuntimeInstallProgress({ labels, progress }) {
   const percent = installPercent(progress);
@@ -115,7 +116,7 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState('general');
   const settingsRef = useRef(null);
   const [codeMode, setCodeMode] = useState(false);
-  const [browserMode, setBrowserMode] = useState(false);
+  const [browserDisplayMode, setBrowserDisplayMode] = useState(BROWSER_DISPLAY_MODE.HIDDEN);
   const [conversationSide, setConversationSide] = useState(() => localStorage.getItem('codeConversationSide') === 'right' ? 'right' : 'left');
   const [projectsRevision, setProjectsRevision] = useState(0);
 
@@ -131,19 +132,37 @@ export default function App() {
   }, [currentConvId]);
 
   useEffect(() => {
-    if (!browserEnabled) setBrowserMode(false);
+    if (!browserEnabled) {
+      setBrowserDisplayMode(BROWSER_DISPLAY_MODE.HIDDEN);
+      window.agent?.browser?.closeWindow();
+    }
   }, [browserEnabled]);
+
+  useEffect(() => {
+    if (!window.agent?.browser) return undefined;
+    const updateDisplayMode = (state) => setBrowserDisplayMode(state.displayMode || BROWSER_DISPLAY_MODE.HIDDEN);
+    const unsubscribe = window.agent.browser.onStateChange(updateDisplayMode);
+    window.agent.browser.getState().then((result) => updateDisplayMode(result?.state || {}));
+    return () => unsubscribe?.();
+  }, []);
+
+  useEffect(() => {
+    if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) setCodeMode(false);
+  }, [browserDisplayMode]);
 
   const toggleBuiltInEditor = useCallback(() => {
     if (!useStore.getState().currentConvId) return;
-    setBrowserMode(false);
+    if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
     setCodeMode((visible) => !visible);
-  }, []);
+  }, [browserDisplayMode]);
 
-  const toggleBuiltInBrowser = useCallback(() => {
-    setCodeMode(false);
-    setBrowserMode((visible) => !visible);
-  }, []);
+  const openBuiltInBrowser = useCallback(() => {
+    if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) {
+      window.agent.browser.close();
+      return;
+    }
+    window.agent?.browser?.openWindow();
+  }, [browserDisplayMode]);
 
   const toggleConversationSide = useCallback(() => {
     setConversationSide((side) => {
@@ -166,16 +185,16 @@ export default function App() {
       closeSettings();
       return;
     }
-    setBrowserMode(false);
+    if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
     setSettingsSection('general');
     setSettingsOpen(true);
-  }, [closeSettings, settingsOpen]);
+  }, [browserDisplayMode, closeSettings, settingsOpen]);
 
   const openMetrics = useCallback(() => {
-    setBrowserMode(false);
+    if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
     setSettingsSection('metrics');
     setSettingsOpen(true);
-  }, []);
+  }, [browserDisplayMode]);
 
   useEffect(() => {
     window.addEventListener('code-workspace:open', toggleBuiltInEditor);
@@ -290,6 +309,8 @@ export default function App() {
 
   const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 260, min: 255, max: 480, dir: 1 });
   const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, max: 900, dir: conversationSide === 'left' ? 1 : -1 });
+  const browserMode = browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED;
+  const browserOpen = browserDisplayMode !== BROWSER_DISPLAY_MODE.HIDDEN;
   const splitMode = codeMode || browserMode;
 
   return (
@@ -304,8 +325,8 @@ export default function App() {
           <AntHeader className="app-header" style={{ display: 'flex', alignItems: 'center', padding: '0 18px', height: 58, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
             <Header
               browserEnabled={browserEnabled}
-              browserOpen={browserMode}
-              onToggleBrowser={toggleBuiltInBrowser}
+              browserOpen={browserOpen}
+              onToggleBrowser={openBuiltInBrowser}
               onToggleSettings={toggleSettings}
               onOpenMetrics={openMetrics}
               settingsOpen={settingsOpen}
@@ -345,7 +366,8 @@ export default function App() {
                   active={browserMode}
                   conversationSide={conversationSide}
                   onToggleConversationSide={toggleConversationSide}
-                  onClose={() => setBrowserMode(false)}
+                  onChangeDisplayMode={() => window.agent.browser.openWindow()}
+                  onClose={() => window.agent.browser.close()}
                 />
               </section>
             </Content>

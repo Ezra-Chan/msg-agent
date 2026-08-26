@@ -87,13 +87,16 @@ class ElectronBrowserAdapter {
 
   setMainWindow(mainWindow) {
     if (this.mainWindow === mainWindow) return;
-    this.destroyTabs();
+    this.detachViews();
     this.mainWindow = mainWindow;
     mainWindow?.once('closed', () => {
       if (this.mainWindow !== mainWindow) return;
-      this.destroyTabs();
+      this.detachViews();
       this.mainWindow = null;
+      this.attached = false;
+      this.emitState();
     });
+    if (this.attached) this.attachActiveView();
   }
 
   ensureWindow() {
@@ -277,12 +280,17 @@ class ElectronBrowserAdapter {
   attachActiveView() {
     const tab = this.ensureActiveTab();
     if (!this.attached) return tab;
-    for (const current of this.tabs.values()) {
-      try { this.mainWindow.contentView.removeChildView(current.view); } catch (_) {}
-    }
+    this.detachViews();
     this.mainWindow.contentView.addChildView(tab.view);
     if (this.bounds) tab.view.setBounds(this.bounds);
     return tab;
+  }
+
+  detachViews(window = this.mainWindow) {
+    if (!window || window.isDestroyed()) return;
+    for (const tab of this.tabs.values()) {
+      try { window.contentView.removeChildView(tab.view); } catch (_) {}
+    }
   }
 
   show() {
@@ -293,12 +301,8 @@ class ElectronBrowserAdapter {
   }
 
   hide() {
-    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-      for (const tab of this.tabs.values()) {
-        tab.agentAllowed = false;
-        try { this.mainWindow.contentView.removeChildView(tab.view); } catch (_) {}
-      }
-    }
+    for (const tab of this.tabs.values()) tab.agentAllowed = false;
+    this.detachViews();
     this.attached = false;
     this.emitState();
   }

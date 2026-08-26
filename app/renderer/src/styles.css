@@ -3173,6 +3173,14 @@ textarea {
   background: var(--ant-color-bg-container);
 }
 
+.browser-window-shell {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--ant-color-bg-layout);
+}
+
 .browser-tabs {
   display: flex;
   flex: 0 0 34px;

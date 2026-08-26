@@ -1,8 +1,10 @@
 'use strict';
 
-const { dialog, shell } = require('electron');
+const path = require('path');
+const { BrowserWindow, dialog, shell } = require('electron');
 const { BrowserService } = require('./browser-service');
 const { ElectronBrowserAdapter } = require('./electron-browser-adapter');
+const { BROWSER_DISPLAY_MODE } = require('./browser-display-mode');
 const { createBrowserBridgeServer } = require('./browser-bridge-server');
 const {
   setBuiltInBrowserMcpAuthorized,
@@ -33,6 +35,12 @@ const IPC_METHODS = Object.freeze({
   'browser:getPageSnapshot': 'getPageSnapshot',
 });
 
+const WINDOW_IPC_METHODS = Object.freeze({
+  OPEN: 'browser:openWindow',
+  EMBED: 'browser:embed',
+  CLOSE: 'browser:closeWindow',
+});
+
 const STATE_METHODS = new Set([
   'open', 'close', 'createTab', 'closeTab', 'selectTab', 'navigate', 'setBounds', 'goBack', 'goForward',
   'reload', 'stop', 'getState', 'openDevTools', 'setZoomFactor', 'setAgentAllowed', 'clearDebugData',
@@ -42,30 +50,133 @@ function createBrowserController({ ipcMain }) {
   const service = new BrowserService(new ElectronBrowserAdapter({ shell, dialog }));
   const bridge = createBrowserBridgeServer(service);
   let mainWindow = null;
+  let browserWindow = null;
+  let displayMode = BROWSER_DISPLAY_MODE.HIDDEN;
+  let destroying = false;
+
+  const getBrowserState = (state = service.getState()) => ({ ...state, displayMode });
+
+  const sendToRenderers = (channel, payload) => {
+    for (const window of [mainWindow, browserWindow]) {
+      if (window && !window.isDestroyed()) window.webContents.send(channel, payload);
+    }
+  };
+
+  const isAllowedSender = (sender) => [mainWindow, browserWindow]
+    .some((window) => window && !window.isDestroyed() && sender === window.webContents);
+
+  const loadBrowserRenderer = (window) => {
+    if (process.env.MSG_AGENT_DEV) {
+      return window.loadURL('http://localhost:5173/index.html?window=browser');
+    }
+    return window.loadFile(path.join(__dirname, '../renderer/dist/index.html'), { query: { window: 'browser' } });
+  };
+
+  const closeBrowser = () => {
+    displayMode = BROWSER_DISPLAY_MODE.HIDDEN;
+    const state = service.close();
+    if (browserWindow && !browserWindow.isDestroyed()) browserWindow.hide();
+    return getBrowserState(state);
+  };
+
+  const ensureBrowserWindow = () => {
+    if (browserWindow && !browserWindow.isDestroyed()) return browserWindow;
+
+    browserWindow = new BrowserWindow({
+      width: 1200,
+      height: 820,
+      minWidth: 760,
+      minHeight: 520,
+      title: '内置浏览器',
+      show: false,
+      webPreferences: {
+        preload: path.join(__dirname, '../preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    if (process.platform !== 'darwin') browserWindow.setMenu(null);
+
+    browserWindow.once('ready-to-show', () => {
+      if (displayMode === BROWSER_DISPLAY_MODE.WINDOW && browserWindow && !browserWindow.isDestroyed()) {
+        browserWindow.show();
+      }
+    });
+    browserWindow.on('close', (event) => {
+      if (destroying) return;
+      event.preventDefault();
+      closeBrowser();
+    });
+    browserWindow.once('closed', () => {
+      browserWindow = null;
+    });
+    loadBrowserRenderer(browserWindow).catch((error) => {
+      console.error(`[browser] 独立窗口加载失败：${error.message}`);
+    });
+    return browserWindow;
+  };
+
+  const openBrowserWindow = async (url) => {
+    const window = ensureBrowserWindow();
+    displayMode = BROWSER_DISPLAY_MODE.WINDOW;
+    service.setMainWindow(window);
+    window.show();
+    window.focus();
+    return getBrowserState(await service.open(url));
+  };
+
+  const embedBrowser = async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) throw new Error('应用窗口尚未就绪');
+    displayMode = BROWSER_DISPLAY_MODE.EMBEDDED;
+    service.setMainWindow(mainWindow);
+    if (browserWindow && !browserWindow.isDestroyed()) browserWindow.hide();
+    mainWindow.show();
+    mainWindow.focus();
+    return getBrowserState(await service.open());
+  };
 
   service.setStateListener((state) => {
     setBuiltInBrowserMcpAuthorized(state.visible && state.agentAllowed);
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('browser:state', state);
+    sendToRenderers('browser:state', getBrowserState(state));
   });
-  service.setDebugListener((data) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('browser:debug', data);
-  });
+  service.setDebugListener((data) => sendToRenderers('browser:debug', data));
 
   for (const [channel, method] of Object.entries(IPC_METHODS)) {
     ipcMain.handle(channel, async (event, ...args) => {
-      if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
-        return { ok: false, error: '无效的浏览器调用' };
-      }
+      if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
       try {
+        if (method === 'close') return { ok: true, state: closeBrowser() };
         const result = await service[method](...args);
         return STATE_METHODS.has(method)
-          ? { ok: true, state: result }
-          : { ok: true, data: result, state: service.getState() };
+          ? { ok: true, state: getBrowserState(result) }
+          : { ok: true, data: result, state: getBrowserState() };
       } catch (error) {
-        return { ok: false, error: error.message, state: service.getState() };
+        return { ok: false, error: error.message, state: getBrowserState() };
       }
     });
   }
+
+  ipcMain.handle(WINDOW_IPC_METHODS.OPEN, async (event, url) => {
+    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
+    try {
+      return { ok: true, state: await openBrowserWindow(url) };
+    } catch (error) {
+      return { ok: false, error: error.message, state: getBrowserState() };
+    }
+  });
+  ipcMain.handle(WINDOW_IPC_METHODS.EMBED, async (event) => {
+    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
+    try {
+      return { ok: true, state: await embedBrowser() };
+    } catch (error) {
+      return { ok: false, error: error.message, state: getBrowserState() };
+    }
+  });
+  ipcMain.handle(WINDOW_IPC_METHODS.CLOSE, (event) => {
+    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
+    return { ok: true, state: closeBrowser() };
+  });
 
   return {
     async start() {
@@ -74,16 +185,21 @@ function createBrowserController({ ipcMain }) {
     },
     setMainWindow(window) {
       mainWindow = window;
-      service.setMainWindow(window);
+      if (displayMode !== BROWSER_DISPLAY_MODE.WINDOW) service.setMainWindow(window);
     },
     destroy() {
+      destroying = true;
       setBuiltInBrowserMcpConnection(null);
       setBuiltInBrowserMcpAuthorized(false);
       bridge.stop().catch(() => {});
       service.destroy();
-      for (const channel of Object.keys(IPC_METHODS)) ipcMain.removeHandler(channel);
+      if (browserWindow && !browserWindow.isDestroyed()) browserWindow.destroy();
+      browserWindow = null;
+      for (const channel of [...Object.keys(IPC_METHODS), ...Object.values(WINDOW_IPC_METHODS)]) {
+        ipcMain.removeHandler(channel);
+      }
     },
   };
 }
 
-module.exports = { createBrowserController, IPC_METHODS };
+module.exports = { createBrowserController, IPC_METHODS, WINDOW_IPC_METHODS };
