@@ -106,7 +106,7 @@ export function NewProjectModal({ open, existingIds, onClose, onCreated }) {
     const p = await window.agent.pickProjectDir();
     if (!p) return;
     setDir(p);
-    const base = p.split('/').filter(Boolean).pop() || '';
+    const base = p.split(/[\\/]+/).filter(Boolean).pop() || '';
     if (!id.trim()) setId(base); // 仅当用户还没手改过 id 时自动填
   }
 
