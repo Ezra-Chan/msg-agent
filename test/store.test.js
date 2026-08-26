@@ -40,6 +40,18 @@ test('新会话保存默认引擎和自定义模型', () => {
   assert.equal(saved.model, 'GPT-5.6-Sol-joybuilder');
 });
 
+test('会话别名写入会话和索引，空值可清除', () => {
+  const conversation = store.createConversation('自动生成标题');
+
+  assert.equal(store.setAlias(conversation.id, ' 修复登录页白屏 '), '修复登录页白屏');
+  assert.equal(store.getConversation(conversation.id).alias, '修复登录页白屏');
+  assert.equal(store.listConversations().find((item) => item.id === conversation.id).alias, '修复登录页白屏');
+
+  assert.equal(store.setAlias(conversation.id, '  '), '');
+  assert.equal(store.getConversation(conversation.id).alias, undefined);
+  assert.equal(store.listConversations().find((item) => item.id === conversation.id).alias, '');
+});
+
 test('重命名失败时清理临时文件且不留下半文件', () => {
   const renameSync = fs.renameSync;
   fs.renameSync = () => { throw new Error('rename failed'); };

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Dropdown, App as AntApp, Empty } from 'antd';
+import { Dropdown, App as AntApp, Empty, Input } from 'antd';
 import { DownOutlined, FolderOutlined, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
@@ -8,6 +8,7 @@ import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 const INITIAL_VISIBLE = 5;
 const LOAD_MORE_STEP = 5;
 const GENERAL_GROUP = '__general__';
+const MAX_ALIAS_LENGTH = 80;
 
 function conversationProjects(conversation) {
   if (Array.isArray(conversation.projects) && conversation.projects.length) return conversation.projects;
@@ -71,7 +72,7 @@ export default function ConvList() {
     if (statusFilter === 'needs' && conversation._state !== 'needs') return false;
     if (statusFilter === 'done' && conversation._state !== 'done') return false;
     if (!keyword) return true;
-    const haystack = `${conversationTitle(conversation)} ${conversationProjects(conversation).join(' ')}`.toLowerCase();
+    const haystack = `${conversation.alias || ''} ${conversationTitle(conversation)} ${conversationProjects(conversation).join(' ')}`.toLowerCase();
     return haystack.includes(keyword);
   });
 
@@ -112,6 +113,7 @@ export default function ConvList() {
     if (canMarkDone) menuItems.push({ key: 'markDone', label: '标记为已完成' });
     else if (conversation.manuallyDone) menuItems.push({ key: 'undoDone', label: '撤销「已完成」' });
     menuItems.push(
+      { key: 'alias', label: '别名' },
       { key: 'resume', label: '复制续接命令' },
       { key: 'del', label: '删除', danger: true },
     );
@@ -119,7 +121,33 @@ export default function ConvList() {
       items: menuItems,
       onClick: async ({ key, domEvent }) => {
         domEvent.stopPropagation();
-        if (key === 'markDone' || key === 'undoDone') {
+        if (key === 'alias') {
+          let alias = conversation.alias || '';
+          modal.confirm({
+            title: '设置会话别名',
+            content: (
+              <Input
+                autoFocus
+                allowClear
+                defaultValue={alias}
+                maxLength={MAX_ALIAS_LENGTH}
+                placeholder="例如：修复登录页白屏"
+                onChange={(event) => { alias = event.target.value; }}
+              />
+            ),
+            okText: '保存',
+            cancelText: '取消',
+            onOk: async () => {
+              const result = await window.agent.setConversationAlias(conversation.id, alias);
+              if (!result?.ok) {
+                message.error(result?.error || '保存失败');
+                throw new Error(result?.error || '保存失败');
+              }
+              await refreshConvs();
+              message.success(result.alias ? '别名已保存' : '别名已清除');
+            },
+          });
+        } else if (key === 'markDone' || key === 'undoDone') {
           const done = key === 'markDone';
           try {
             const result = await window.agent.markDone(conversation.id, done);
@@ -150,7 +178,8 @@ export default function ConvList() {
 
   const renderConversation = (conversation) => {
     const projects = conversationProjects(conversation);
-    const title = conversationTitle(conversation);
+    const originalTitle = conversationTitle(conversation);
+    const title = conversation.alias || originalTitle;
     return (
       <Dropdown key={conversation.id} menu={menuFor(conversation)} trigger={['contextMenu']}>
         <div
@@ -158,7 +187,7 @@ export default function ConvList() {
           onClick={() => openConv(conversation.id)}
         >
           <div className="conversation-row__title-line">
-            <span className="conversation-row__title" title={title}>{title}</span>
+            <span className="conversation-row__title" title={conversation.alias ? `${conversation.alias} · ${originalTitle}` : title}>{title}</span>
             {projects.length > 1 ? (
               <span className="conversation-row__project-count" title={projects.map(projectName).join(' · ')}>+{projects.length - 1}</span>
             ) : null}
