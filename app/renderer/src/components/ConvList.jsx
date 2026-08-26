@@ -123,11 +123,15 @@ export default function ConvList() {
         domEvent.stopPropagation();
         if (key === 'alias') {
           let alias = conversation.alias || '';
+          const aliasInputRef = React.createRef();
           modal.confirm({
             title: '设置会话别名',
+            afterOpenChange: (open) => {
+              if (open) aliasInputRef.current?.focus();
+            },
             content: (
               <Input
-                autoFocus
+                ref={aliasInputRef}
                 allowClear
                 defaultValue={alias}
                 maxLength={MAX_ALIAS_LENGTH}
