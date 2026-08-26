@@ -397,10 +397,14 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const [headroomStatus, setHeadroomStatus] = useState(null);
   const [headroomBusy, setHeadroomBusy] = useState(false);
   const [headroomProgress, setHeadroomProgress] = useState(null);
+  const [workspaceOpeners, setWorkspaceOpeners] = useState([]);
 
   useEffect(() => {
     (async () => { if (window.agent) { const e = await window.agent.envInfo(); setVer(e?.version || '—'); } })();
     window.agent?.getCapabilities?.().then(setCapabilities).catch(() => {});
+    window.agent?.workspaceOpeners?.().then((items) => {
+      setWorkspaceOpeners(Array.isArray(items) ? items : []);
+    }).catch(() => {});
     if (!window.agent) return;
     window.agent.onUpdateProgress(({ step }) => setUpdating(step || ''));
     const removeWhisperProgress = window.agent.onWhisperProgress((progress) => setWhisperProgress({
@@ -599,6 +603,25 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
                 ? `${m.label}（当前: ${codexCurrentModel}）` : m.label,
               value: m.value,
             }))} />
+        </Field>
+        <Field label="默认打开方式" info="点击会话工作区的打开按钮时，默认使用这里选择的工具">
+          <Select
+            style={{ width: '100%' }}
+            value={cfg.defaultWorkspaceOpener || 'vscode'}
+            onChange={(value) => patchCfg({ defaultWorkspaceOpener: value })}
+            options={[
+              { label: '内置编辑器', value: 'builtin' },
+              ...workspaceOpeners.map((opener) => ({ label: opener.label, value: opener.id })),
+              ...(!workspaceOpeners.some((opener) => opener.id === (cfg.defaultWorkspaceOpener || 'vscode'))
+                && (cfg.defaultWorkspaceOpener || 'vscode') !== 'builtin'
+                ? [{
+                  label: `${(cfg.defaultWorkspaceOpener || 'vscode') === 'vscode' ? 'VSCode' : (cfg.defaultWorkspaceOpener || 'vscode')}（未检测到）`,
+                  value: cfg.defaultWorkspaceOpener || 'vscode',
+                  disabled: true,
+                }]
+                : []),
+            ]}
+          />
         </Field>
         <ModelConfiguration cfg={cfg} onChange={patchCfg} />
         <Field label="上下文压缩" info="可选启用应用私有的 Headroom，本地压缩工具输出和历史上下文后再请求模型；不会经过 dongcc。异常时自动降级为原链路直连。">

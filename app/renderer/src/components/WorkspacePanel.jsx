@@ -65,6 +65,7 @@ function FileRow({ convId, file }) {
 export default function WorkspacePanel({ convId }) {
   const { message } = App.useApp();
   const currentConv = useStore((s) => s.currentConv);
+  const defaultWorkspaceOpener = useStore((s) => s.cfg?.defaultWorkspaceOpener || 'vscode');
   const running = useStore((s) => s.runningByConv[convId]);
   const liveWorkspaceKey = useStore((s) => {
     const liveTask = Object.entries(s.liveProgress).find(([, task]) => task.convId === convId);
@@ -161,7 +162,12 @@ export default function WorkspacePanel({ convId }) {
   const filteredBranches = normalizedBranchSearch
     ? branches.filter((branch) => branch.toLocaleLowerCase().includes(normalizedBranchSearch))
     : branches;
-  const defaultOpener = openers.find((opener) => opener.id === 'vscode') || openers[0];
+  const defaultOpener = defaultWorkspaceOpener === 'builtin'
+    ? { id: 'builtin', label: '内置编辑器' }
+    : openers.find((opener) => opener.id === defaultWorkspaceOpener)
+      || openers.find((opener) => opener.id === 'vscode')
+      || openers[0]
+      || { id: 'builtin', label: '内置编辑器' };
 
   return (
     <div style={{ flexShrink: 0, borderBottom: '1px solid var(--ant-color-border)', background: 'var(--ant-color-bg-container)' }}>

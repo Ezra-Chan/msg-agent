@@ -22,6 +22,7 @@ const DEFAULTS = {
   theme: 'light',          // 外观主题：light(浅) | dark(深) | auto(跟随系统)
   defaultModel: '',        // 全局默认模型(空=claude CLI 默认)；会话可单独覆盖
   defaultEngine: 'claude', // 全局默认执行引擎：claude | codex | deepseek；会话可单独覆盖
+  defaultWorkspaceOpener: 'vscode', // 工作区默认打开方式；可在设置中切换
   modelCatalog: DEFAULT_MODEL_CATALOG,
   modelProviders: [],
   headroom: DEFAULT_HEADROOM_CONFIG,
