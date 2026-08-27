@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, Empty, Input, Modal, Spin, Tree, Tooltip } from 'antd';
 import {
+  CodeOutlined,
   CloseOutlined,
   DiffOutlined,
   DownOutlined,
@@ -15,6 +16,7 @@ import {
   UpOutlined,
 } from '@ant-design/icons';
 import { useResizable } from '../utils/useResizable.js';
+import TerminalPanel from './TerminalPanel.jsx';
 
 const FILE_STATUS = Object.freeze({
   ADDED: 'A',
@@ -313,6 +315,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const undoStackRef = useRef([]);
   const lastEditAtRef = useRef(0);
   const [workspace, setWorkspace] = useState(null);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [treeData, setTreeData] = useState([]);
   const [expandedKeys, setExpandedKeys] = useState([]);
   const [loadedKeys, setLoadedKeys] = useState([]);
@@ -381,6 +384,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setUndoDepth(0);
     setSearchOpen(false);
     setSearchQuery('');
+    setTerminalOpen(false);
   }, [convId]);
 
   useEffect(() => {
@@ -823,6 +827,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
           <Tooltip title="刷新目录">
             <Button type="text" size="small" icon={<ReloadOutlined />} loading={loadingTree} onClick={loadRoot} />
           </Tooltip>
+          <Tooltip title={terminalOpen ? '隐藏终端' : '打开终端'}>
+            <Button
+              type={terminalOpen ? 'primary' : 'text'}
+              size="small"
+              icon={<CodeOutlined />}
+              onClick={() => setTerminalOpen((value) => !value)}
+            />
+          </Tooltip>
           <Tooltip title="关闭内置编辑器">
             <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
           </Tooltip>
@@ -1026,6 +1038,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
         ) : (
           <div className="code-workspace-empty"><Empty description="从左侧选择文件开始编辑" /></div>
         )}
+        <TerminalPanel convId={convId} open={terminalOpen} onClose={() => setTerminalOpen(false)} />
       </main>
       <Modal
         title="搜索文件"

@@ -151,6 +151,20 @@ contextBridge.exposeInMainWorld('agent', {
   workspaceOpeners: () => ipcRenderer.invoke('workspace:openers'),
   openWorkspace: (id, openerId) => ipcRenderer.invoke('workspace:open', id, openerId),
   openVscode: (id) => ipcRenderer.invoke('workspace:openVscode', id),
+  workspaceTerminalStart: (id) => ipcRenderer.invoke('workspace:terminal:start', id),
+  workspaceTerminalWrite: (id, data) => ipcRenderer.invoke('workspace:terminal:write', id, data),
+  workspaceTerminalInterrupt: (id) => ipcRenderer.invoke('workspace:terminal:interrupt', id),
+  workspaceTerminalStop: (id) => ipcRenderer.invoke('workspace:terminal:stop', id),
+  onWorkspaceTerminalData: (callback) => {
+    const listener = (event, payload) => callback(payload);
+    ipcRenderer.on('workspace:terminal:data', listener);
+    return () => ipcRenderer.removeListener('workspace:terminal:data', listener);
+  },
+  onWorkspaceTerminalExit: (callback) => {
+    const listener = (event, payload) => callback(payload);
+    ipcRenderer.on('workspace:terminal:exit', listener);
+    return () => ipcRenderer.removeListener('workspace:terminal:exit', listener);
+  },
   // 语音播报(TTS)
   speak: (payload) => ipcRenderer.invoke('voice:speak', payload),
   stopSpeak: () => ipcRenderer.invoke('voice:stop'),

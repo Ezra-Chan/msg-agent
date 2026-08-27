@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const gitInfo = require('../lib/git-info');
 const workspaceFiles = require('../lib/workspace-files');
+const { createTerminalManager } = require('./terminal-manager');
 
 function childDirectories(parent, matcher) {
   if (!parent) return [];
@@ -141,6 +142,8 @@ async function workspaceOpeners() {
 }
 
 function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir }) {
+  const terminalManager = createTerminalManager();
+
   async function openWorkspace(id, openerId) {
     const { cwd } = resolveConvWorkdir(id);
     if (!cwd) return { ok: false, error: '无工作目录' };
@@ -208,6 +211,19 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir }) {
   ipcMain.handle('workspace:openers', () => workspaceOpeners());
   ipcMain.handle('workspace:open', (event, id, openerId = 'vscode') => openWorkspace(id, openerId));
   ipcMain.handle('workspace:openVscode', (event, id) => openWorkspace(id, 'vscode'));
+  ipcMain.handle('workspace:terminal:start', (event, id) => {
+    try {
+      const { cwd } = resolveConvWorkdir(id);
+      return terminalManager.start(event.sender, id, cwd);
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+  ipcMain.handle('workspace:terminal:write', (event, id, data) => terminalManager.write(event.sender, id, data));
+  ipcMain.handle('workspace:terminal:interrupt', (event, id) => terminalManager.interrupt(event.sender, id));
+  ipcMain.handle('workspace:terminal:stop', (event, id) => terminalManager.stop(event.sender, id));
+
+  return { destroy: () => terminalManager.destroy() };
 }
 
 module.exports = { registerWorkspaceIpc };

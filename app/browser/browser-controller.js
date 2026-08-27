@@ -100,7 +100,7 @@ function createBrowserController({ ipcMain }) {
     browserWindow = new BrowserWindow({
       width: 1200,
       height: 820,
-      minWidth: 760,
+      minWidth: 300,
       minHeight: 520,
       title: '内置浏览器',
       show: false,

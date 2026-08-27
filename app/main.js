@@ -865,7 +865,7 @@ ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathI
 registerFileIpc({ app, clipboard, dialog, getMainWindow: () => mainWindow, ipcMain, nativeImage, shell, store });
 
 // ---- 会话工作区：Git、文件编辑与外部应用打开 ----
-registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir });
+const workspaceIpc = registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir });
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
@@ -1347,5 +1347,6 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => {
   browserController.destroy();
+  workspaceIpc.destroy();
   headroom.stopAll().catch(() => {});
 });
