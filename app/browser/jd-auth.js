@@ -9,12 +9,11 @@ const JD_AUTH_COOKIE_NAME = 'ssa.global.ticket';
 const JD_AUTH_STORE_PATH = dataPath('jd-auth.json');
 const JD_DEFAULT_RETURN_URL = 'https://www.jd.com/';
 const JD_SSO_LOGIN_URL = 'https://ssa.jd.com/sso/login';
-const JOYSPACE_HOME_URL = 'https://joyspace.jd.com/';
-const JOYSPACE_API_URL = 'https://apijoyspace.jd.com';
-const JOYSPACE_TOKEN_COOKIE_NAME = 'token';
+const USER_PROFILE_API_URL = 'https://dongtest-api.jd.com/api/v1/users/getLoginUser';
 const AUTH_STORE_VERSION = 1;
 const AUTH_FAILURE_STATUS = 401;
 const AUTH_FORBIDDEN_STATUS = 403;
+const USER_PROFILE_SUCCESS_CODE = 200;
 
 function parseWebUrl(input) {
   try {
@@ -52,16 +51,6 @@ function buildJdLoginUrl(returnUrl) {
   return `${JD_SSO_LOGIN_URL}?ReturnUrl=${encodeURIComponent(normalizeReturnUrl(returnUrl))}`;
 }
 
-function decodeJoyspaceUserId(token) {
-  const payload = String(token || '').split('.')[1];
-  if (!payload) return '';
-  try {
-    return String(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')).id || '');
-  } catch (_) {
-    return '';
-  }
-}
-
 function getTerminalDepartment(fullDepartment) {
   return String(fullDepartment || '').split(/[-/＞>]/).map((part) => part.trim()).filter(Boolean).at(-1) || '';
 }
@@ -69,14 +58,13 @@ function getTerminalDepartment(fullDepartment) {
 function normalizeUserInfo(payload) {
   const data = payload?.data;
   if (!data || typeof data !== 'object') return null;
-  const membership = data.membership && typeof data.membership === 'object' ? data.membership : {};
-  const name = String(data.name || membership.name || '').trim();
+  const name = String(data.name || '').trim();
   if (!name) return null;
-  const fullDepartment = membership.full_org_name || data.full_org_name || '';
+  const fullDepartment = data.organizationName || '';
   return {
     name,
-    department: String(membership.org_name || data.org_name || getTerminalDepartment(fullDepartment)).trim(),
-    avatarUrl: String(data.avatar_url || membership.avatar_url || '').trim(),
+    department: getTerminalDepartment(fullDepartment),
+    avatarUrl: String(data.avatar || '').trim(),
   };
 }
 
@@ -244,33 +232,23 @@ class JdAuthManager {
     this.completeLogin(true);
   }
 
-  async clearJoyspaceToken() {
-    const cookies = await this.authSession.cookies.get({ name: JOYSPACE_TOKEN_COOKIE_NAME });
-    await Promise.all(cookies.filter(isJdCookie).map((cookie) => this.authSession.cookies.remove(
-      `${cookie.secure === false ? 'http' : 'https'}://${String(cookie.domain).replace(/^\./, '')}${cookie.path || '/'}`,
-      cookie.name,
-    )));
-  }
-
   async loadUserInfo() {
-    if (!await this.ensureLogin(JOYSPACE_HOME_URL)) return null;
-    await this.clearJoyspaceToken();
-    const homeResponse = await this.fetch(JOYSPACE_HOME_URL);
-    if (!homeResponse.ok) return null;
-    const tokenCookies = await this.authSession.cookies.get({
-      url: JOYSPACE_HOME_URL,
-      name: JOYSPACE_TOKEN_COOKIE_NAME,
-    });
-    const userId = decodeJoyspaceUserId(tokenCookies[0]?.value);
-    if (!userId) return null;
-    const profileResponse = await this.fetch(`${JOYSPACE_API_URL}/v1/users/${encodeURIComponent(userId)}`, {
-      headers: {
-        Accept: 'application/json',
-        Referer: JOYSPACE_HOME_URL,
-      },
+    if (!await this.ensureLogin(USER_PROFILE_API_URL)) return null;
+    let profileResponse = await this.fetch(USER_PROFILE_API_URL, {
+      headers: { Accept: 'application/json' },
     });
     if (!profileResponse.ok) return null;
-    return normalizeUserInfo(await profileResponse.json());
+    let payload = await profileResponse.json();
+    if (Number(payload?.code) === AUTH_FAILURE_STATUS) {
+      if (!await this.login(USER_PROFILE_API_URL, { force: true })) return null;
+      profileResponse = await this.fetch(USER_PROFILE_API_URL, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!profileResponse.ok) return null;
+      payload = await profileResponse.json();
+    }
+    if (Number(payload?.code) !== USER_PROFILE_SUCCESS_CODE) return null;
+    return normalizeUserInfo(payload);
   }
 
   async getUserInfo() {
@@ -393,7 +371,6 @@ module.exports = {
   JD_AUTH_STORE_PATH,
   JdAuthManager,
   buildJdLoginUrl,
-  decodeJoyspaceUserId,
   isJdAuthFailureStatus,
   isJdLoginUrl,
   isJdUrl,

@@ -11,7 +11,6 @@ const {
   JD_AUTH_PARTITION,
   JdAuthManager,
   buildJdLoginUrl,
-  decodeJoyspaceUserId,
   isJdLoginUrl,
   isJdUrl,
   normalizeUserInfo,
@@ -274,15 +273,12 @@ test('清理浏览器失效 token 不影响产品登录态', async (t) => {
   manager.destroy();
 });
 
-test('从 JoySpace token 和用户资料提取姓名与末级部门', () => {
-  const payload = Buffer.from(JSON.stringify({ id: 'joyspace-user-id' })).toString('base64url');
-  assert.equal(decodeJoyspaceUserId(`header.${payload}.signature`), 'joyspace-user-id');
-  assert.equal(decodeJoyspaceUserId('invalid-token'), '');
+test('从用户资料提取姓名与末级部门', () => {
   assert.deepEqual(normalizeUserInfo({
     data: {
       name: '张三',
-      avatar_url: 'https://img.example.com/avatar.jpg',
-      full_org_name: '京东集团-零售事业群-前端研发部',
+      avatar: 'https://img.example.com/avatar.jpg',
+      organizationName: '京东集团-零售事业群-前端研发部',
     },
   }), {
     name: '张三',
@@ -291,38 +287,25 @@ test('从 JoySpace token 和用户资料提取姓名与末级部门', () => {
   });
 });
 
-test('登录后通过 JoySpace 用户资料展示当前用户', async (t) => {
+test('登录后直接获取当前用户资料并缓存', async (t) => {
   const storePath = createStore(t);
   const authCookies = new FakeCookies([createToken('product-token')]);
   const browserCookies = new FakeCookies();
   const requests = [];
-  const payload = Buffer.from(JSON.stringify({ id: 'joyspace-user-id' })).toString('base64url');
   const manager = createManager(authCookies, browserCookies, storePath, {
     async fetch(url, options) {
       requests.push({ url, options });
-      if (url === 'https://joyspace.jd.com/') {
-        await authCookies.set({
-          url,
-          name: 'token',
-          value: `header.${payload}.signature`,
-          domain: '.jd.com',
-          path: '/',
-          secure: true,
-          httpOnly: true,
-        });
-        return { ok: true, status: 200, url };
-      }
       return {
         ok: true,
         status: 200,
         url,
         async json() {
           return {
-            status: 'success',
+            code: 200,
             data: {
               name: '张三',
-              avatar_url: 'https://img.example.com/avatar.jpg',
-              membership: { org_name: '前端研发部' },
+              avatar: 'https://img.example.com/avatar.jpg',
+              organizationName: '京东集团-零售事业群-前端研发部',
             },
           };
         },
@@ -337,9 +320,54 @@ test('登录后通过 JoySpace 用户资料展示当前用户', async (t) => {
     department: '前端研发部',
     avatarUrl: 'https://img.example.com/avatar.jpg',
   });
-  assert.equal(requests.length, 2);
-  assert.equal(requests[1].url, 'https://apijoyspace.jd.com/v1/users/joyspace-user-id');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'https://dongtest-api.jd.com/api/v1/users/getLoginUser');
   assert.deepEqual(await manager.getUserInfo(), userInfo);
+  assert.equal(requests.length, 1);
+  manager.destroy();
+});
+
+test('用户资料接口返回未登录时重新登录并重试', async (t) => {
+  const storePath = createStore(t);
+  const authCookies = new FakeCookies([createToken('expired-product-token')]);
+  const browserCookies = new FakeCookies();
+  const requests = [];
+  const loginCalls = [];
+  const manager = createManager(authCookies, browserCookies, storePath, {
+    async fetch(url) {
+      requests.push(url);
+      return {
+        ok: true,
+        status: 200,
+        url,
+        async json() {
+          if (requests.length === 1) return { code: 401, message: '请先登录' };
+          return {
+            code: 200,
+            data: {
+              name: '李四',
+              avatar: '',
+              organizationName: '京东集团-技术部',
+            },
+          };
+        },
+      };
+    },
+  });
+  manager.login = async (url, options) => {
+    loginCalls.push({ url, options });
+    return true;
+  };
+
+  assert.deepEqual(await manager.getUserInfo(), {
+    name: '李四',
+    department: '技术部',
+    avatarUrl: '',
+  });
   assert.equal(requests.length, 2);
+  assert.deepEqual(loginCalls, [{
+    url: 'https://dongtest-api.jd.com/api/v1/users/getLoginUser',
+    options: { force: true },
+  }]);
   manager.destroy();
 });
