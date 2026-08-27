@@ -8,11 +8,17 @@ class FakeDebugger extends EventEmitter {
   constructor() {
     super();
     this.attached = false;
+    this.commands = [];
+    this.commandHandlers = new Map();
   }
 
   attach() { this.attached = true; }
   isAttached() { return this.attached; }
-  async sendCommand() { return {}; }
+  async sendCommand(method, params) {
+    this.commands.push({ method, params });
+    const handler = this.commandHandlers.get(method);
+    return handler ? handler(params) : {};
+  }
 }
 
 class FakeSession extends EventEmitter {
@@ -172,5 +178,43 @@ test('Electron 浏览器适配层采集并脱敏调试数据', async () => {
   let prevented = false;
   tab.view.webContents.emit('will-redirect', { preventDefault() { prevented = true; } }, 'file:///tmp/secret');
   assert.equal(prevented, true);
+  adapter.destroy();
+});
+
+test('Electron 浏览器适配层在请求完成时缓存响应正文', async () => {
+  const adapter = new ElectronBrowserAdapter({
+    shell: { async openExternal() {} },
+    dialog: { async showSaveDialog() { return { canceled: true }; } },
+  });
+  adapter.setMainWindow(createMainWindow());
+  adapter.show();
+  const tab = adapter.ensureActiveTab();
+  let responseBodyReads = 0;
+  tab.view.webContents.debugger.commandHandlers.set('Network.getResponseBody', async () => {
+    responseBodyReads += 1;
+    if (responseBodyReads > 1) throw new Error('No resource with given identifier found');
+    return { body: '{"ok":true}', base64Encoded: false };
+  });
+
+  adapter.handleDebuggerMessage(tab, 'Network.requestWillBeSent', {
+    requestId: 'request-with-body',
+    type: 'XHR',
+    request: { method: 'GET', url: 'https://example.com/api', headers: {} },
+  });
+  adapter.handleDebuggerMessage(tab, 'Network.loadingFinished', {
+    requestId: 'request-with-body',
+    encodedDataLength: 11,
+  });
+
+  assert.deepEqual(await adapter.getResponseBody('request-with-body'), {
+    body: '{"ok":true}',
+    base64Encoded: false,
+    size: 11,
+  });
+  assert.equal(responseBodyReads, 1);
+  assert.equal(
+    tab.view.webContents.debugger.commands.find((command) => command.method === 'Network.enable').params.maxResourceBufferSize,
+    2 * 1024 * 1024,
+  );
   adapter.destroy();
 });

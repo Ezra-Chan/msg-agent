@@ -9,6 +9,8 @@ const EMPTY_PAGE_URL = 'about:blank';
 const MAX_CONSOLE_LOGS = 500;
 const MAX_REQUESTS = 1000;
 const MAX_RESPONSE_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_CACHED_RESPONSE_BODY_BYTES = 20 * 1024 * 1024;
+const NETWORK_TOTAL_BUFFER_BYTES = 50 * 1024 * 1024;
 const MAX_SCREENSHOT_BYTES = 10 * 1024 * 1024;
 const MAX_TABS = 20;
 const REDACTED = '[已脱敏]';
@@ -121,6 +123,9 @@ class ElectronBrowserAdapter {
       consoleLogs: [],
       requests: new Map(),
       requestOrder: [],
+      responseBodies: new Map(),
+      responseBodyPromises: new Map(),
+      responseBodyBytes: 0,
       snapshotRefs: new Map(),
       agentAllowed: false,
       lastError: '',
@@ -222,7 +227,10 @@ class ElectronBrowserAdapter {
     if (webContents.isDestroyed() || webContents.debugger.isAttached()) return;
     try {
       webContents.debugger.attach('1.3');
-      webContents.debugger.sendCommand('Network.enable').catch(() => {});
+      webContents.debugger.sendCommand('Network.enable', {
+        maxTotalBufferSize: NETWORK_TOTAL_BUFFER_BYTES,
+        maxResourceBufferSize: MAX_RESPONSE_BODY_BYTES,
+      }).catch(() => {});
       webContents.debugger.sendCommand('Page.enable').catch(() => {});
       if (!tab.debuggerListenersBound) {
         tab.debuggerListenersBound = true;
@@ -248,9 +256,16 @@ class ElectronBrowserAdapter {
         size: null,
         error: '',
       };
+      this.deleteCachedResponseBody(tab, params.requestId);
+      tab.responseBodyPromises.delete(params.requestId);
       if (!tab.requests.has(params.requestId)) tab.requestOrder.push(params.requestId);
       tab.requests.set(params.requestId, item);
-      while (tab.requestOrder.length > MAX_REQUESTS) tab.requests.delete(tab.requestOrder.shift());
+      while (tab.requestOrder.length > MAX_REQUESTS) {
+        const expiredRequestId = tab.requestOrder.shift();
+        tab.requests.delete(expiredRequestId);
+        this.deleteCachedResponseBody(tab, expiredRequestId);
+        tab.responseBodyPromises.delete(expiredRequestId);
+      }
       this.emitDebug(tab);
       return;
     }
@@ -268,6 +283,7 @@ class ElectronBrowserAdapter {
     } else if (method === 'Network.loadingFinished') {
       item.duration = Date.now() - item.startedAt;
       item.size = Number(params.encodedDataLength || 0);
+      if (item.size <= MAX_RESPONSE_BODY_BYTES) this.cacheResponseBody(tab, params.requestId).catch(() => {});
     } else if (method === 'Network.loadingFailed') {
       item.duration = Date.now() - item.startedAt;
       item.error = params.errorText || '请求失败';
@@ -275,6 +291,46 @@ class ElectronBrowserAdapter {
       return;
     }
     this.emitDebug(tab);
+  }
+
+  deleteCachedResponseBody(tab, requestId) {
+    const cached = tab.responseBodies.get(requestId);
+    if (cached) tab.responseBodyBytes -= cached.size;
+    tab.responseBodies.delete(requestId);
+  }
+
+  storeResponseBody(tab, requestId, responseBody) {
+    this.deleteCachedResponseBody(tab, requestId);
+    tab.responseBodies.set(requestId, responseBody);
+    tab.responseBodyBytes += responseBody.size;
+    for (const cachedRequestId of tab.requestOrder) {
+      if (tab.responseBodyBytes <= MAX_CACHED_RESPONSE_BODY_BYTES) break;
+      this.deleteCachedResponseBody(tab, cachedRequestId);
+    }
+  }
+
+  cacheResponseBody(tab, requestId) {
+    const cached = tab.responseBodies.get(requestId);
+    if (cached) return Promise.resolve(cached);
+    const pending = tab.responseBodyPromises.get(requestId);
+    if (pending) return pending;
+    const request = tab.requests.get(requestId);
+    if (!request) return Promise.reject(new Error('请求记录不存在或已过期'));
+
+    const promise = tab.view.webContents.debugger.sendCommand('Network.getResponseBody', { requestId })
+      .then((result) => {
+        if (tab.requests.get(requestId) !== request) throw new Error('请求记录不存在或已过期');
+        const bytes = Buffer.byteLength(result.body || '', result.base64Encoded ? 'base64' : 'utf8');
+        if (bytes > MAX_RESPONSE_BODY_BYTES) throw new Error('响应正文超过 2 MB，已拒绝读取');
+        const responseBody = { body: result.body || '', base64Encoded: result.base64Encoded === true, size: bytes };
+        this.storeResponseBody(tab, requestId, responseBody);
+        return responseBody;
+      })
+      .finally(() => {
+        if (tab.responseBodyPromises.get(requestId) === promise) tab.responseBodyPromises.delete(requestId);
+      });
+    tab.responseBodyPromises.set(requestId, promise);
+    return promise;
   }
 
   attachActiveView() {
@@ -387,6 +443,9 @@ class ElectronBrowserAdapter {
     tab.consoleLogs = [];
     tab.requests.clear();
     tab.requestOrder = [];
+    tab.responseBodies.clear();
+    tab.responseBodyPromises.clear();
+    tab.responseBodyBytes = 0;
     this.emitDebug(tab);
   }
 
@@ -412,12 +471,18 @@ class ElectronBrowserAdapter {
     const request = tab.requests.get(requestId);
     if (!request) throw new Error('请求记录不存在或已过期');
     if (request.size > MAX_RESPONSE_BODY_BYTES) throw new Error('响应正文超过 2 MB，已拒绝读取');
+    const cached = tab.responseBodies.get(requestId);
+    if (cached) return cached;
     this.attachDebugger(tab);
     if (!tab.view.webContents.debugger.isAttached()) throw new Error('调试连接不可用，请关闭原生 DevTools 后重试');
-    const result = await tab.view.webContents.debugger.sendCommand('Network.getResponseBody', { requestId });
-    const bytes = Buffer.byteLength(result.body || '', result.base64Encoded ? 'base64' : 'utf8');
-    if (bytes > MAX_RESPONSE_BODY_BYTES) throw new Error('响应正文超过 2 MB，已拒绝读取');
-    return { body: result.body || '', base64Encoded: result.base64Encoded === true, size: bytes };
+    try {
+      return await this.cacheResponseBody(tab, requestId);
+    } catch (error) {
+      if (/No resource (?:with given identifier )?found/i.test(error.message)) {
+        throw new Error('响应正文已被浏览器回收，请刷新页面后重试');
+      }
+      throw error;
+    }
   }
 
   async takeScreenshot(options = {}) {
