@@ -8,7 +8,7 @@ const BRIDGE_URL = process.env.MSG_AGENT_BROWSER_BRIDGE_URL || '';
 const BRIDGE_TOKEN = process.env.MSG_AGENT_BROWSER_BRIDGE_TOKEN || '';
 
 const TOOLS = [
-  ['browser_list_tabs', '读取当前已授权标签页和页面状态', { type: 'object', properties: {} }],
+  ['browser_list_tabs', '读取当前浏览器标签页和页面状态', { type: 'object', properties: {} }],
   ['browser_open', '在当前标签页打开网页', { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] }],
   ['browser_navigate', '导航当前网页', { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] }],
   ['browser_back', '后退', { type: 'object', properties: {} }],

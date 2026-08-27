@@ -3295,23 +3295,7 @@ textarea {
 
 .browser-zoom { min-width: 38px; color: var(--ant-color-text-tertiary); font-size: 11px; text-align: center; }
 
-.browser-security-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  overflow: hidden;
-  min-height: 26px;
-  padding: 3px 12px;
-  color: var(--ant-color-text-tertiary);
-  font-size: 11px;
-  line-height: 18px;
-  border-bottom: 1px solid var(--ant-color-border-secondary);
-}
-
-.browser-security-bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.browser-security-bar label { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; cursor: pointer; }
-.browser-security-bar .is-error, .browser-network-row .is-error { color: var(--ant-color-error); }
+.browser-network-row .is-error { color: var(--ant-color-error); }
 
 .browser-viewport {
   flex: 1;

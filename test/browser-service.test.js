@@ -17,7 +17,7 @@ class FakeBrowserAdapter {
       loading: false,
       canGoBack: false,
       canGoForward: false,
-      agentAllowed: false,
+      agentAllowed: true,
       error: '',
     };
     this.listener = () => {};
@@ -86,12 +86,12 @@ test('浏览器服务通过适配层打开和导航', async () => {
   assert.equal(service.close().visible, false);
 });
 
-test('Agent 操作必须由用户显式授权', async () => {
+test('Agent 默认可操作已打开的内置浏览器', async () => {
   const adapter = new FakeBrowserAdapter();
   const service = new BrowserService(adapter);
 
-  await assert.rejects(() => service.invokeAgent('navigate', ['example.com']), /允许 Agent 操作/);
-  service.setAgentAllowed(true);
+  await assert.rejects(() => service.invokeAgent('navigate', ['example.com']), /打开内置浏览器/);
+  await service.open();
   await service.invokeAgent('navigate', ['example.com']);
   assert.equal(service.getState().url, 'https://example.com/');
   assert.deepEqual(await service.invokeAgent('getConsoleLogs'), [{ level: 'error', message: 'demo' }]);
@@ -151,8 +151,6 @@ test('Agent 状态仅暴露当前标签页', () => {
   const adapter = new FakeBrowserAdapter();
   adapter.state.tabs.push({ id: 'tab-2', title: '其他页面', url: 'https://private.example.com' });
   const service = new BrowserService(adapter);
-  service.setAgentAllowed(true);
-
   const state = service.getAgentState();
   assert.deepEqual(state.tabs.map((tab) => tab.id), ['tab-1']);
 });

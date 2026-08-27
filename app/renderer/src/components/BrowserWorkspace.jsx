@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { App, Badge, Button, Input, Segmented, Switch, Tooltip } from 'antd';
+import { App, Badge, Button, Input, Segmented, Tooltip } from 'antd';
 import {
   BugOutlined,
   CameraOutlined,
@@ -167,10 +167,6 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
       message.warning('请先选择一个会话');
       return;
     }
-    if (!browserState.agentAllowed) {
-      message.warning('请先允许 Agent 操作当前标签页');
-      return;
-    }
     const target = browserState.url || '当前页面';
     useStore.getState().submitMessage(
       currentConvId,
@@ -179,7 +175,7 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
       false,
     );
     message.success('已交给 Agent 验证');
-  }, [browserState.agentAllowed, browserState.url, currentConvId, message]);
+  }, [browserState.url, currentConvId, message]);
 
   return (
     <div className="browser-workspace">
@@ -230,13 +226,6 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
           <Button type="text" icon={standalone ? <ImportOutlined /> : <ExportOutlined />} onClick={onChangeDisplayMode} />
         </Tooltip>
         <Tooltip title="关闭浏览器"><Button type="text" icon={<CloseOutlined />} onClick={onClose} /></Tooltip>
-      </div>
-      <div className="browser-security-bar">
-        <span className={browserState.error ? 'is-error' : ''}>{browserState.error || browserState.title || '内置浏览器'}</span>
-        <label>
-          <Switch size="small" checked={browserState.agentAllowed} onChange={(checked) => invoke('setAgentAllowed', checked)} />
-          <span>允许 Agent 操作当前标签页</span>
-        </label>
       </div>
       <div ref={viewportRef} className="browser-viewport" />
       {debugOpen && (

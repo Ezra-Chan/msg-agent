@@ -135,7 +135,7 @@ class ElectronBrowserAdapter {
       responseBodyPromises: new Map(),
       responseBodyBytes: 0,
       snapshotRefs: new Map(),
-      agentAllowed: false,
+      agentAllowed: true,
       lastError: '',
       debuggerListenersBound: false,
       jdNavigationAllowed: false,
@@ -396,7 +396,6 @@ class ElectronBrowserAdapter {
   }
 
   hide() {
-    for (const tab of this.tabs.values()) tab.agentAllowed = false;
     this.detachViews();
     this.attached = false;
     this.emitState();

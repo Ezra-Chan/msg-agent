@@ -97,7 +97,7 @@ function createMainWindow() {
   return window;
 }
 
-test('Electron 浏览器适配层维护多标签与授权生命周期', async () => {
+test('Electron 浏览器适配层默认允许 Agent 操作标签页', async () => {
   const adapter = new ElectronBrowserAdapter({
     shell: { async openExternal() {} },
     dialog: { async showSaveDialog() { return { canceled: true }; } },
@@ -112,10 +112,9 @@ test('Electron 浏览器适配层维护多标签与授权生命周期', async ()
   assert.equal(adapter.getState().tabs.length, 2);
 
   adapter.selectTab(firstTabId);
-  adapter.setAgentAllowed(true);
   assert.equal(adapter.getState().agentAllowed, true);
   adapter.hide();
-  assert.equal(adapter.getState().agentAllowed, false);
+  assert.equal(adapter.getState().agentAllowed, true);
 
   adapter.show();
   adapter.closeTab(firstTabId);
@@ -137,8 +136,6 @@ test('Electron 浏览器适配层切换宿主窗口时保留标签页状态', as
   adapter.setMainWindow(embeddedWindow);
   adapter.show();
   await adapter.navigate('https://example.com/retained');
-  adapter.setAgentAllowed(true);
-
   const activeTab = adapter.ensureActiveTab();
   adapter.setMainWindow(standaloneWindow);
 

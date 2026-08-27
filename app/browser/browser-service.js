@@ -102,7 +102,7 @@ class BrowserService {
 
   async invokeAgent(method, args = []) {
     if (!AGENT_METHODS.has(method) || typeof this[method] !== 'function') throw new Error('不支持的浏览器工具');
-    if (!this.getState().agentAllowed) throw new Error('请先在浏览器工具栏开启“允许 Agent 操作”');
+    if (!this.getState().visible) throw new Error('请先打开内置浏览器');
     const result = await this[method](...args);
     return method === 'getResponseBody' ? sanitizeAgentResponseBody(result) : result;
   }
