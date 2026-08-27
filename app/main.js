@@ -1273,6 +1273,7 @@ app.whenReady().then(async () => {
   headroom.ensureDefault(loadConfig().headroom).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
   await browserController.start().catch((error) => console.warn(`[browser] Agent 桥接启动失败：${error.message}`));
   createWindow();
+  browserController.ensureJdLogin().catch((error) => console.warn(`[jd-auth] 登录失败：${error.message}`));
   notchController = createNotchController({
     openMainWindow: () => {
       if (!mainWindow || mainWindow.isDestroyed()) createWindow();

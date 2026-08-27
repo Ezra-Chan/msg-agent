@@ -218,3 +218,128 @@ test('Electron 浏览器适配层在请求完成时缓存响应正文', async ()
   );
   adapter.destroy();
 });
+
+test('Electron 浏览器适配层允许已鉴权的京东页面完成重定向链', async () => {
+  let ensureBrowserLoginCount = 0;
+  const adapter = new ElectronBrowserAdapter({
+    shell: { async openExternal() {} },
+    dialog: { async showSaveDialog() { return { canceled: true }; } },
+    jdAuth: {
+      async ensureBrowserLogin() {
+        ensureBrowserLoginCount += 1;
+        return true;
+      },
+    },
+  });
+  adapter.setMainWindow(createMainWindow());
+  adapter.show();
+  const tab = adapter.ensureActiveTab();
+  let redirectPrevented = false;
+  tab.view.webContents.loadURL = async function loadURL(url) {
+    this.emit('will-redirect', {
+      preventDefault() { redirectPrevented = true; },
+    }, 'https://www.jd.com/redirected');
+    this.url = url;
+  };
+
+  await adapter.navigate('https://item.jd.com/100.html');
+
+  assert.equal(redirectPrevented, false);
+  assert.equal(ensureBrowserLoginCount, 1);
+  assert.equal(tab.jdNavigationAllowed, false);
+  adapter.destroy();
+});
+
+test('Electron 浏览器适配层遇到 SSO 重定向时清理浏览器 token 并重试原页面', async () => {
+  let ensureBrowserLoginCount = 0;
+  let clearBrowserTokenCount = 0;
+  const loadedUrls = [];
+  const adapter = new ElectronBrowserAdapter({
+    shell: { async openExternal() {} },
+    dialog: { async showSaveDialog() { return { canceled: true }; } },
+    jdAuth: {
+      async ensureBrowserLogin() {
+        ensureBrowserLoginCount += 1;
+        return true;
+      },
+      async clearBrowserToken() {
+        clearBrowserTokenCount += 1;
+      },
+    },
+  });
+  adapter.setMainWindow(createMainWindow());
+  adapter.show();
+  const tab = adapter.ensureActiveTab();
+  let redirectPrevented = false;
+  tab.view.webContents.loadURL = async function loadURL(url) {
+    loadedUrls.push(url);
+    if (loadedUrls.length === 1) {
+      this.emit('will-redirect', {
+        preventDefault() { redirectPrevented = true; },
+      }, `https://ssa.jd.com/sso/login?ReturnUrl=${encodeURIComponent(url)}`);
+      const error = new Error('navigation aborted');
+      error.code = 'ERR_ABORTED';
+      throw error;
+    }
+    this.url = url;
+  };
+
+  await adapter.navigate('https://item.jd.com/100.html');
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(redirectPrevented, true);
+  assert.equal(clearBrowserTokenCount, 1);
+  assert.equal(ensureBrowserLoginCount, 2);
+  assert.deepEqual(loadedUrls, [
+    'https://item.jd.com/100.html',
+    'https://item.jd.com/100.html',
+  ]);
+  adapter.destroy();
+});
+
+test('Electron 浏览器适配层遇到主文档 401 或 403 时仅恢复一次并重试原页面', async () => {
+  for (const status of [401, 403]) {
+    let ensureBrowserLoginCount = 0;
+    let clearBrowserTokenCount = 0;
+    const adapter = new ElectronBrowserAdapter({
+      shell: { async openExternal() {} },
+      dialog: { async showSaveDialog() { return { canceled: true }; } },
+      jdAuth: {
+        async ensureBrowserLogin() {
+          ensureBrowserLoginCount += 1;
+          return true;
+        },
+        async clearBrowserToken() {
+          clearBrowserTokenCount += 1;
+        },
+      },
+    });
+    adapter.setMainWindow(createMainWindow());
+    adapter.show();
+    const tab = adapter.ensureActiveTab();
+    const url = `https://item.jd.com/${status}.html`;
+    await adapter.navigate(url);
+
+    adapter.handleDebuggerMessage(tab, 'Network.requestWillBeSent', {
+      requestId: `document-${status}`,
+      type: 'Document',
+      request: { method: 'GET', url, headers: {} },
+    });
+    adapter.handleDebuggerMessage(tab, 'Network.responseReceived', {
+      requestId: `document-${status}`,
+      type: 'Document',
+      response: { status, url, headers: {} },
+    });
+    adapter.handleDebuggerMessage(tab, 'Network.responseReceived', {
+      requestId: `document-${status}`,
+      type: 'Document',
+      response: { status, url, headers: {} },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(clearBrowserTokenCount, 1);
+    assert.equal(ensureBrowserLoginCount, 2);
+    assert.equal(tab.view.webContents.getURL(), url);
+    adapter.destroy();
+  }
+});

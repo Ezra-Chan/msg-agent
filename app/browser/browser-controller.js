@@ -1,11 +1,12 @@
 'use strict';
 
 const path = require('path');
-const { BrowserWindow, dialog, shell } = require('electron');
+const { BrowserWindow, dialog, safeStorage, session, shell } = require('electron');
 const { BrowserService } = require('./browser-service');
 const { ElectronBrowserAdapter } = require('./electron-browser-adapter');
 const { BROWSER_DISPLAY_MODE } = require('./browser-display-mode');
 const { createBrowserBridgeServer } = require('./browser-bridge-server');
+const { BROWSER_PARTITION, JD_AUTH_PARTITION, JdAuthManager } = require('./jd-auth');
 const {
   setBuiltInBrowserMcpAuthorized,
   setBuiltInBrowserMcpConnection,
@@ -47,12 +48,22 @@ const STATE_METHODS = new Set([
 ]);
 
 function createBrowserController({ ipcMain }) {
-  const service = new BrowserService(new ElectronBrowserAdapter({ shell, dialog }));
-  const bridge = createBrowserBridgeServer(service);
   let mainWindow = null;
   let browserWindow = null;
   let displayMode = BROWSER_DISPLAY_MODE.HIDDEN;
   let destroying = false;
+  const getParentWindow = () => {
+    if (browserWindow && !browserWindow.isDestroyed() && browserWindow.isVisible()) return browserWindow;
+    if (mainWindow && !mainWindow.isDestroyed()) return mainWindow;
+    return null;
+  };
+  const jdAuth = new JdAuthManager({
+    BrowserWindow,
+    safeStorage,
+    getParentWindow,
+  });
+  const service = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth }));
+  const bridge = createBrowserBridgeServer(service);
 
   const getBrowserState = (state = service.getState()) => ({ ...state, displayMode });
 
@@ -180,8 +191,22 @@ function createBrowserController({ ipcMain }) {
 
   return {
     async start() {
+      jdAuth.setSessions({
+        authSession: session.fromPartition(JD_AUTH_PARTITION),
+        browserSession: session.fromPartition(BROWSER_PARTITION),
+      });
+      await jdAuth.start();
       const info = await bridge.start();
       setBuiltInBrowserMcpConnection(info);
+    },
+    ensureJdLogin(returnUrl) {
+      return jdAuth.ensureLogin(returnUrl);
+    },
+    getJdAuthHeaders(url) {
+      return jdAuth.getAuthHeaders(url);
+    },
+    fetchJd(url, options) {
+      return jdAuth.fetch(url, options);
     },
     setMainWindow(window) {
       mainWindow = window;
@@ -192,6 +217,7 @@ function createBrowserController({ ipcMain }) {
       setBuiltInBrowserMcpConnection(null);
       setBuiltInBrowserMcpAuthorized(false);
       bridge.stop().catch(() => {});
+      jdAuth.destroy();
       service.destroy();
       if (browserWindow && !browserWindow.isDestroyed()) browserWindow.destroy();
       browserWindow = null;

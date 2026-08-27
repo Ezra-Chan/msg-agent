@@ -3,13 +3,16 @@
 const fs = require('fs');
 const { WebContentsView } = require('electron');
 const { isAllowedExternalUrl, isWebUrl } = require('./browser-url');
+const { BROWSER_PARTITION, isJdLoginUrl, isJdUrl } = require('./jd-auth');
 
-const BROWSER_PARTITION = 'persist:msg-agent-browser';
 const EMPTY_PAGE_URL = 'about:blank';
 const MAX_CONSOLE_LOGS = 500;
 const MAX_REQUESTS = 1000;
 const MAX_RESPONSE_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_CACHED_RESPONSE_BODY_BYTES = 20 * 1024 * 1024;
+const JD_AUTH_FAILURE_STATUSES = new Set([401, 403]);
+const NAVIGATION_ABORTED_ERROR_CODE = 'ERR_ABORTED';
+const NAVIGATION_ABORTED_ERROR_NUMBER = -3;
 const NETWORK_TOTAL_BUFFER_BYTES = 50 * 1024 * 1024;
 const MAX_SCREENSHOT_BYTES = 10 * 1024 * 1024;
 const MAX_TABS = 20;
@@ -64,10 +67,15 @@ function parseKeyInput(input) {
   return { keyCode, modifiers: [...new Set(modifiers)] };
 }
 
+function isNavigationAborted(error) {
+  return error?.code === NAVIGATION_ABORTED_ERROR_CODE || error?.errno === NAVIGATION_ABORTED_ERROR_NUMBER;
+}
+
 class ElectronBrowserAdapter {
-  constructor({ shell, dialog }) {
+  constructor({ shell, dialog, jdAuth = null }) {
     this.shell = shell;
     this.dialog = dialog;
+    this.jdAuth = jdAuth;
     this.mainWindow = null;
     this.tabs = new Map();
     this.activeTabId = null;
@@ -130,6 +138,10 @@ class ElectronBrowserAdapter {
       agentAllowed: false,
       lastError: '',
       debuggerListenersBound: false,
+      jdNavigationAllowed: false,
+      jdNavigationTarget: '',
+      jdAuthRecoveryAttempted: false,
+      jdAuthRecoveryPromise: null,
     };
     this.tabs.set(id, tab);
     this.bindView(tab);
@@ -156,7 +168,26 @@ class ElectronBrowserAdapter {
       return { action: 'deny' };
     });
     const guardNavigation = (event, url) => {
-      if (url === EMPTY_PAGE_URL || isWebUrl(url)) return;
+      if (url === EMPTY_PAGE_URL) return;
+      if (this.jdAuth && isJdUrl(url)) {
+        if (isJdLoginUrl(url) && tab.jdNavigationTarget) {
+          if (tab.jdAuthRecoveryAttempted) return;
+          event.preventDefault();
+          this.recoverJdNavigation(tab).catch((error) => {
+            tab.lastError = error.message;
+            this.emitState();
+          });
+          return;
+        }
+        if (tab.jdNavigationAllowed) return;
+        event.preventDefault();
+        this.loadTabUrl(tab, url).catch((error) => {
+          tab.lastError = error.message;
+          this.emitState();
+        });
+        return;
+      }
+      if (isWebUrl(url)) return;
       event.preventDefault();
       if (isAllowedExternalUrl(url)) this.shell.openExternal(url).catch(() => {});
     };
@@ -280,6 +311,14 @@ class ElectronBrowserAdapter {
         responseHeaders: sanitizeHeaders(response.headers),
         remoteIPAddress: response.remoteIPAddress || '',
       });
+      if (params.type === 'Document' && JD_AUTH_FAILURE_STATUSES.has(response.status) && isJdUrl(response.url || '')) {
+        this.recoverJdNavigation(tab).catch((error) => {
+          tab.lastError = error.message;
+          this.emitState();
+        });
+      } else if (params.type === 'Document' && response.status < 400 && !isJdLoginUrl(response.url || '')) {
+        tab.jdAuthRecoveryAttempted = false;
+      }
     } else if (method === 'Network.loadingFinished') {
       item.duration = Date.now() - item.startedAt;
       item.size = Number(params.encodedDataLength || 0);
@@ -375,11 +414,46 @@ class ElectronBrowserAdapter {
     if (this.attached && tab && nextBounds.width > 0 && nextBounds.height > 0) tab.view.setBounds(nextBounds);
   }
 
+  async recoverJdNavigation(tab) {
+    if (tab.jdAuthRecoveryPromise) return tab.jdAuthRecoveryPromise;
+    if (!this.jdAuth || !tab.jdNavigationTarget || tab.jdAuthRecoveryAttempted) return false;
+    tab.jdAuthRecoveryAttempted = true;
+    tab.jdAuthRecoveryPromise = (async () => {
+      await this.jdAuth.clearBrowserToken();
+      await this.loadTabUrl(tab, tab.jdNavigationTarget, { preserveRecoveryState: true });
+      return true;
+    })().finally(() => {
+      tab.jdAuthRecoveryPromise = null;
+    });
+    return tab.jdAuthRecoveryPromise;
+  }
+
+  async loadTabUrl(tab, url, { preserveRecoveryState = false } = {}) {
+    if (!isJdUrl(url) || isJdLoginUrl(url)) {
+      tab.jdNavigationTarget = '';
+      tab.jdAuthRecoveryAttempted = false;
+    }
+    if (this.jdAuth && isJdUrl(url) && !isJdLoginUrl(url)) {
+      tab.jdNavigationTarget = url;
+      if (!preserveRecoveryState) tab.jdAuthRecoveryAttempted = false;
+      const authenticated = await this.jdAuth.ensureBrowserLogin(url);
+      if (!authenticated) throw new Error('京东账号未登录');
+      tab.jdNavigationAllowed = true;
+    }
+    try {
+      await tab.view.webContents.loadURL(url);
+    } catch (error) {
+      if (!tab.jdAuthRecoveryAttempted || !isNavigationAborted(error)) throw error;
+    } finally {
+      tab.jdNavigationAllowed = false;
+    }
+  }
+
   async createTab(url) {
     const tab = this.createTabRecord();
     this.activeTabId = tab.id;
     if (this.attached) this.attachActiveView();
-    if (url) await tab.view.webContents.loadURL(url);
+    if (url) await this.loadTabUrl(tab, url);
     this.emitState();
     return this.getState();
   }
@@ -406,7 +480,7 @@ class ElectronBrowserAdapter {
   async navigate(url) {
     const tab = this.ensureActiveTab();
     tab.lastError = '';
-    await tab.view.webContents.loadURL(url);
+    await this.loadTabUrl(tab, url);
     this.emitState();
   }
 
