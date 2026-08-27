@@ -42,6 +42,10 @@ const WINDOW_IPC_METHODS = Object.freeze({
   CLOSE: 'browser:closeWindow',
 });
 
+const AUTH_IPC_METHODS = Object.freeze({
+  GET_USER_INFO: 'auth:getUserInfo',
+});
+
 const STATE_METHODS = new Set([
   'open', 'close', 'createTab', 'closeTab', 'selectTab', 'navigate', 'setBounds', 'goBack', 'goForward',
   'reload', 'stop', 'getState', 'openDevTools', 'setZoomFactor', 'setAgentAllowed', 'clearDebugData',
@@ -168,6 +172,15 @@ function createBrowserController({ ipcMain }) {
     });
   }
 
+  ipcMain.handle(AUTH_IPC_METHODS.GET_USER_INFO, async (event) => {
+    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的登录信息调用' };
+    try {
+      return { ok: true, userInfo: await jdAuth.getUserInfo() };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+
   ipcMain.handle(WINDOW_IPC_METHODS.OPEN, async (event, url) => {
     if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
     try {
@@ -221,11 +234,15 @@ function createBrowserController({ ipcMain }) {
       service.destroy();
       if (browserWindow && !browserWindow.isDestroyed()) browserWindow.destroy();
       browserWindow = null;
-      for (const channel of [...Object.keys(IPC_METHODS), ...Object.values(WINDOW_IPC_METHODS)]) {
+      for (const channel of [
+        ...Object.keys(IPC_METHODS),
+        ...Object.values(WINDOW_IPC_METHODS),
+        ...Object.values(AUTH_IPC_METHODS),
+      ]) {
         ipcMain.removeHandler(channel);
       }
     },
   };
 }
 
-module.exports = { createBrowserController, IPC_METHODS, WINDOW_IPC_METHODS };
+module.exports = { AUTH_IPC_METHODS, createBrowserController, IPC_METHODS, WINDOW_IPC_METHODS };

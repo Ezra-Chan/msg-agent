@@ -185,6 +185,46 @@ textarea {
   margin-top: 2px;
 }
 
+.sidebar-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 2px -4px -4px;
+  padding: 10px 6px 2px;
+  border-top: 1px solid color-mix(in srgb, var(--ant-color-border) 72%, transparent);
+}
+
+.sidebar-user__avatar {
+  flex: 0 0 auto;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+}
+
+.sidebar-user__details {
+  min-width: 0;
+}
+
+.sidebar-user__name,
+.sidebar-user__department {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-user__name {
+  color: var(--ant-color-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.sidebar-user__department {
+  color: var(--ant-color-text-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
 .conversation-list {
   padding: 0 2px 10px;
 }

@@ -9,6 +9,9 @@ const BROWSER_DISPLAY_MODE = Object.freeze({
 
 // 安全桥接：只暴露需要的 API 给渲染进程
 contextBridge.exposeInMainWorld('agent', {
+  auth: {
+    getUserInfo: () => ipcRenderer.invoke('auth:getUserInfo'),
+  },
   browser: {
     displayModes: BROWSER_DISPLAY_MODE,
     openWindow: (url) => ipcRenderer.invoke('browser:openWindow', url),

@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Flex, Button, Segmented, Input } from 'antd';
+import React, { useEffect, useRef, useState } from 'react';
+import { Avatar, Flex, Button, Segmented, Input } from 'antd';
 import { EditOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ConvList from './ConvList.jsx';
@@ -36,6 +36,7 @@ export default function Sidebar() {
   const convs = useStore((s) => s.convs);
   const runningByConv = useStore((s) => s.runningByConv);
   const searchRef = useRef(null);
+  const [userInfo, setUserInfo] = useState(null);
 
   useEffect(() => { refreshConvs(); }, [refreshConvs]);
   useEffect(() => {
@@ -47,6 +48,16 @@ export default function Sidebar() {
     if (focusRequest.target !== 'search') return;
     searchRef.current?.focus({ cursor: 'all' });
   }, [focusRequest]);
+
+  useEffect(() => {
+    let active = true;
+    window.agent?.auth?.getUserInfo()
+      .then((result) => {
+        if (active && result?.ok) setUserInfo(result.userInfo);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // 各状态计数(给过滤器加徽标)
   const counts = { active: 0, needs: 0 };
@@ -86,6 +97,17 @@ export default function Sidebar() {
       <div className="conversation-list-scroll" style={{ flex: 1, overflow: 'auto', marginInline: -4 }}>
         <ConvList />
       </div>
+      {userInfo ? (
+        <div className="sidebar-user" title={[userInfo.name, userInfo.department].filter(Boolean).join(' · ')}>
+          <Avatar className="sidebar-user__avatar" size={34} src={userInfo.avatarUrl || undefined}>
+            {userInfo.name.slice(0, 1)}
+          </Avatar>
+          <div className="sidebar-user__details">
+            <div className="sidebar-user__name">{userInfo.name}</div>
+            {userInfo.department ? <div className="sidebar-user__department">{userInfo.department}</div> : null}
+          </div>
+        </div>
+      ) : null}
     </Flex>
   );
 }
