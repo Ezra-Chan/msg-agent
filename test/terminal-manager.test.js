@@ -32,6 +32,24 @@ function processExists(pid) {
   }
 }
 
+function terminalOutput(messages, id) {
+  return messages
+    .filter(({ payload }) => payload.id === id && payload.data)
+    .map(({ payload }) => payload.data)
+    .join('');
+}
+
+async function startBackgroundProcess(manager, sender, id, cwd, messages) {
+  assert.equal(manager.start(sender, id, cwd).ok, true);
+  assert.equal(manager.write(
+    sender,
+    id,
+    'sh -c \'printf "__CHILD__%s\\n" "$$"; exec sleep 60\' &\n',
+  ).ok, true);
+  await waitFor(() => /__CHILD__\d+/.test(terminalOutput(messages, id)));
+  return Number(terminalOutput(messages, id).match(/__CHILD__(\d+)/)?.[1]);
+}
+
 test('终端在工作目录启动并转发命令输出', async (t) => {
   if (process.platform === 'win32') return t.skip('Windows shell 行为单独由平台验证');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-terminal-'));
@@ -49,10 +67,12 @@ test('终端在工作目录启动并转发命令输出', async (t) => {
 
   const started = manager.start(sender, 'conversation-1', cwd);
   assert.equal(started.ok, true);
-  assert.equal(manager.write(sender, 'conversation-1', 'printf "terminal-ready\\n"\n').ok, true);
+  assert.equal(manager.write(sender, 'conversation-1', 'test -t 0 && test -t 1; printf "terminal-ready-%s-%s\\n" "$$" "$?"\n').ok, true);
 
-  await waitFor(() => messages.some(({ payload }) => payload.data?.includes('terminal-ready')));
-  assert.equal(messages.find(({ payload }) => payload.data?.includes('terminal-ready')).channel, 'workspace:terminal:data');
+  await waitFor(() => /terminal-ready-\d+-0/.test(terminalOutput(messages, 'conversation-1')));
+  assert.equal(messages.some(({ channel, payload }) => (
+    channel === 'workspace:terminal:data' && payload.id === 'conversation-1'
+  )), true);
   assert.equal(manager.stop(sender, 'conversation-1').ok, true);
 });
 
@@ -69,6 +89,54 @@ test('终端会话按渲染进程隔离', (t) => {
 
   assert.equal(manager.start(senderA, 'same-id', cwd).ok, true);
   assert.equal(manager.write(senderB, 'same-id', 'echo forbidden\n').ok, false);
+});
+
+test('停止终端时清理后台子进程', async (t) => {
+  if (process.platform === 'win32') return t.skip('Windows shell 行为单独由平台验证');
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-terminal-'));
+  const messages = [];
+  const sender = {
+    id: 8,
+    isDestroyed: () => false,
+    send: (channel, payload) => messages.push({ channel, payload }),
+  };
+  const manager = createTerminalManager({ resolveShell: () => '/bin/sh' });
+  let childPid;
+  t.after(() => {
+    manager.destroy();
+    if (childPid && processExists(childPid)) process.kill(childPid, 'SIGKILL');
+    fs.rmSync(cwd, { recursive: true, force: true });
+  });
+
+  childPid = await startBackgroundProcess(manager, sender, 'conversation-stop', cwd, messages);
+  assert.equal(processExists(childPid), true);
+
+  assert.equal(manager.stop(sender, 'conversation-stop').ok, true);
+  await waitFor(() => !processExists(childPid));
+});
+
+test('销毁终端管理器时清理后台子进程', async (t) => {
+  if (process.platform === 'win32') return t.skip('Windows shell 行为单独由平台验证');
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-terminal-'));
+  const messages = [];
+  const sender = {
+    id: 9,
+    isDestroyed: () => false,
+    send: (channel, payload) => messages.push({ channel, payload }),
+  };
+  const manager = createTerminalManager({ resolveShell: () => '/bin/sh' });
+  let childPid;
+  t.after(() => {
+    manager.destroy();
+    if (childPid && processExists(childPid)) process.kill(childPid, 'SIGKILL');
+    fs.rmSync(cwd, { recursive: true, force: true });
+  });
+
+  childPid = await startBackgroundProcess(manager, sender, 'conversation-destroy', cwd, messages);
+  assert.equal(processExists(childPid), true);
+
+  manager.destroy();
+  await waitFor(() => !processExists(childPid));
 });
 
 test('渲染进程销毁时停止其全部终端会话', async (t) => {
@@ -90,10 +158,10 @@ test('渲染进程销毁时停止其全部终端会话', async (t) => {
   assert.equal(manager.start(sender, 'conversation-2', cwd).ok, true);
   assert.equal(manager.write(sender, 'conversation-1', 'printf "__PID__%s\\n" "$$"\n').ok, true);
   assert.equal(manager.write(sender, 'conversation-2', 'printf "__PID__%s\\n" "$$"\n').ok, true);
-  await waitFor(() => messages.filter(({ payload }) => payload.data?.includes('__PID__')).length === 2);
-  const pids = messages
-    .filter(({ payload }) => payload.data?.includes('__PID__'))
-    .map(({ payload }) => Number(payload.data.match(/__PID__(\d+)/)?.[1]));
+  await waitFor(() => ['conversation-1', 'conversation-2']
+    .every((id) => /__PID__\d+/.test(terminalOutput(messages, id))));
+  const pids = ['conversation-1', 'conversation-2']
+    .map((id) => Number(terminalOutput(messages, id).match(/__PID__(\d+)/)?.[1]));
   assert.equal(pids.every(processExists), true);
 
   destroyed = true;

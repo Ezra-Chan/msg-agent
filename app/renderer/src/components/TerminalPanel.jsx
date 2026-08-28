@@ -82,7 +82,6 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
     historyRef.current = [...historyRef.current.filter((item) => item !== value), value].slice(-100);
     historyIndexRef.current = historyRef.current.length;
     setCommand('');
-    appendOutput(`$ ${value}\n`);
     const result = await window.agent.workspaceTerminalWrite(convId, `${value}\n`);
     if (!result?.ok) appendOutput(`${result?.error || '命令发送失败'}\n`);
   };
@@ -104,7 +103,6 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && !command) {
       event.preventDefault();
       window.agent.workspaceTerminalInterrupt(convId);
-      appendOutput('^C\n');
     }
   };
 

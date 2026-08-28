@@ -1,7 +1,11 @@
 'use strict';
 
-const { spawn } = require('child_process');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
+const { ensureNodePtyHelperExecutable } = require('../scripts/prepare-node-pty');
+
+ensureNodePtyHelperExecutable();
+const pty = require('node-pty');
 
 const MAX_INPUT_LENGTH = 64 * 1024;
 
@@ -24,16 +28,46 @@ function send(sender, channel, payload) {
   sender.send(channel, payload);
 }
 
-function killProcessTree(child, signal = 'SIGTERM') {
-  if (!child || child.killed) return;
-  try {
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
-    } else {
-      process.kill(-child.pid, signal);
+function terminalProcessGroups(rootPid) {
+  if (process.platform === 'win32' || !rootPid) return [];
+
+  const output = execFileSync('ps', ['-axo', 'pid=,ppid=,pgid='], { encoding: 'utf8' });
+  const processes = output.trim().split('\n').map((line) => {
+    const [pid, parentPid, processGroupId] = line.trim().split(/\s+/).map(Number);
+    return { pid, parentPid, processGroupId };
+  }).filter(({ pid, parentPid, processGroupId }) => pid && parentPid >= 0 && processGroupId);
+  const processIds = new Set([rootPid]);
+
+  let foundChild = true;
+  while (foundChild) {
+    foundChild = false;
+    for (const child of processes) {
+      if (processIds.has(child.pid) || !processIds.has(child.parentPid)) continue;
+      processIds.add(child.pid);
+      foundChild = true;
     }
+  }
+
+  const groups = new Set(processes
+    .filter(({ pid }) => processIds.has(pid))
+    .map(({ processGroupId }) => processGroupId));
+  groups.delete(rootPid);
+  return [...groups, rootPid];
+}
+
+function killTerminal(terminal, signal = 'SIGTERM') {
+  if (!terminal) return;
+
+  try {
+    for (const processGroupId of terminalProcessGroups(terminal.pid)) {
+      try { process.kill(-processGroupId, signal); } catch (_) {}
+    }
+  } catch (_) {}
+
+  try {
+    terminal.kill(signal);
   } catch (_) {
-    try { child.kill(signal); } catch (_) {}
+    try { process.kill(terminal.pid, signal); } catch (_) {}
   }
 }
 
@@ -41,6 +75,7 @@ function createTerminalManager(options = {}) {
   const sessions = new Map();
   const senderDestroyedHandlers = new Map();
   const resolveShell = options.resolveShell || defaultShell;
+  const spawnTerminal = options.spawnTerminal || pty.spawn;
 
   function untrackSender(sender) {
     const handler = senderDestroyedHandlers.get(sender);
@@ -53,7 +88,7 @@ function createTerminalManager(options = {}) {
     for (const [key, session] of sessions) {
       if (session.sender !== sender) continue;
       sessions.delete(key);
-      killProcessTree(session.child, 'SIGKILL');
+      killTerminal(session.terminal, 'SIGKILL');
     }
     untrackSender(sender);
   }
@@ -78,46 +113,43 @@ function createTerminalManager(options = {}) {
 
     const key = sessionKey(sender, id);
     const existing = sessions.get(key);
-    if (existing?.child && existing.child.exitCode === null) {
+    if (existing?.terminal && !existing.exited) {
       return { ok: true, cwd: existing.cwd, shell: existing.shell, running: true };
     }
 
     const shell = resolveShell();
-    let child;
+    let terminal;
     try {
-      child = spawn(shell, shellArgs(shell), {
+      terminal = spawnTerminal(shell, shellArgs(shell), {
+        name: 'xterm-256color',
+        cols: 80,
+        rows: 24,
         cwd,
-        detached: process.platform !== 'win32',
         env: {
           ...process.env,
           TERM: 'xterm-256color',
           COLORTERM: 'truecolor',
           FORCE_COLOR: '1',
         },
-        stdio: ['pipe', 'pipe', 'pipe'],
-        windowsHide: true,
       });
     } catch (error) {
       return { ok: false, error: `终端启动失败：${error.message}` };
     }
 
-    const session = { child, cwd, shell, sender, id };
+    const session = { terminal, cwd, shell, sender, id, exited: false };
     sessions.set(key, session);
     trackSender(sender);
 
     const forward = (data) => send(sender, 'workspace:terminal:data', {
       id,
-      data: data.toString('utf8'),
+      data,
     });
-    child.stdout.on('data', forward);
-    child.stderr.on('data', forward);
-    child.once('error', (error) => {
-      send(sender, 'workspace:terminal:data', { id, data: `\r\n终端错误：${error.message}\r\n` });
-    });
-    child.once('exit', (code, signal) => {
+    terminal.onData(forward);
+    terminal.onExit(({ exitCode, signal }) => {
+      session.exited = true;
       if (sessions.get(key) === session) sessions.delete(key);
       untrackIdleSender(sender);
-      send(sender, 'workspace:terminal:exit', { id, code, signal });
+      send(sender, 'workspace:terminal:exit', { id, code: exitCode, signal });
     });
 
     return { ok: true, cwd, shell, running: true };
@@ -125,17 +157,17 @@ function createTerminalManager(options = {}) {
 
   function write(sender, id, data) {
     const session = sessions.get(sessionKey(sender, id));
-    if (!session?.child?.stdin?.writable) return { ok: false, error: '终端未启动' };
+    if (!session?.terminal || session.exited) return { ok: false, error: '终端未启动' };
     const input = String(data || '');
     if (!input || input.length > MAX_INPUT_LENGTH) return { ok: false, error: '终端输入无效' };
-    session.child.stdin.write(input);
+    session.terminal.write(input);
     return { ok: true };
   }
 
   function interrupt(sender, id) {
     const session = sessions.get(sessionKey(sender, id));
     if (!session) return { ok: false, error: '终端未启动' };
-    killProcessTree(session.child, 'SIGINT');
+    session.terminal.write('\x03');
     return { ok: true };
   }
 
@@ -144,13 +176,13 @@ function createTerminalManager(options = {}) {
     const session = sessions.get(key);
     if (!session) return { ok: true };
     sessions.delete(key);
-    killProcessTree(session.child, 'SIGKILL');
+    killTerminal(session.terminal, 'SIGKILL');
     untrackIdleSender(sender);
     return { ok: true };
   }
 
   function destroy() {
-    for (const session of sessions.values()) killProcessTree(session.child, 'SIGKILL');
+    for (const session of sessions.values()) killTerminal(session.terminal, 'SIGKILL');
     sessions.clear();
     for (const sender of senderDestroyedHandlers.keys()) untrackSender(sender);
   }
