@@ -11,7 +11,7 @@ function cleanOutput(value) {
     .replace(/\r(?!\n)/g, '\n');
 }
 
-export default function TerminalPanel({ convId, open, onClose }) {
+export default function TerminalPanel({ convId, open, onClose, panelRef, height }) {
   const outputRef = useRef(null);
   const historyRef = useRef([]);
   const historyIndexRef = useRef(0);
@@ -109,7 +109,12 @@ export default function TerminalPanel({ convId, open, onClose }) {
   };
 
   return (
-    <section className={`code-terminal${open ? ' is-open' : ''}`} aria-hidden={!open}>
+    <section
+      ref={panelRef}
+      className={`code-terminal${open ? ' is-open' : ''}`}
+      style={{ height, flexBasis: height }}
+      aria-hidden={!open}
+    >
       <header className="code-terminal-header">
         <strong>终端</strong>
         <span title={cwd}>{cwd || '正在启动…'}</span>

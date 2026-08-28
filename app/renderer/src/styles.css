@@ -3199,14 +3199,29 @@ textarea {
   flex-direction: column;
   min-width: 0;
   min-height: 160px;
+  max-height: 75%;
   overflow: hidden;
-  color: #e5e7eb;
-  background: #111827;
-  border-top: 1px solid var(--ant-color-border);
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-container);
+  border-top: 1px solid var(--ant-color-border-secondary);
 }
 
 .code-terminal.is-open {
   display: flex;
+}
+
+.code-terminal-resize-handle {
+  z-index: 8;
+  flex: 0 0 6px;
+  width: 100%;
+  cursor: row-resize;
+  background: transparent;
+  transition: background .15s;
+}
+
+.code-terminal-resize-handle:hover,
+.code-terminal-resize-handle.is-dragging {
+  background: var(--ant-color-primary-border);
 }
 
 .code-terminal-header {
@@ -3216,8 +3231,8 @@ textarea {
   gap: 8px;
   min-width: 0;
   padding: 0 6px 0 12px;
-  color: #d1d5db;
-  background: #1f2937;
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-quaternary);
 }
 
 .code-terminal-header strong {
@@ -3228,24 +3243,24 @@ textarea {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: #9ca3af;
+  color: var(--ant-color-text-secondary);
   font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .code-terminal-header i {
-  color: #9ca3af;
+  color: var(--ant-color-text-tertiary);
   font-size: 10px;
   font-style: normal;
 }
 
 .code-terminal-header i.is-running {
-  color: #34d399;
+  color: var(--ant-color-success);
 }
 
 .code-terminal-header .ant-btn {
-  color: #d1d5db;
+  color: var(--ant-color-text-secondary);
 }
 
 .code-terminal-output {
@@ -3254,7 +3269,7 @@ textarea {
   margin: 0;
   padding: 10px 12px;
   overflow: auto;
-  color: #e5e7eb;
+  color: var(--ant-color-text);
   font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -3265,18 +3280,18 @@ textarea {
   flex: 0 0 34px;
   align-items: center;
   padding: 0 8px 0 12px;
-  color: #34d399;
-  background: #111827;
-  border-top: 1px solid #374151;
+  color: var(--ant-color-success);
+  background: var(--ant-color-bg-container);
+  border-top: 1px solid var(--ant-color-border-secondary);
 }
 
 .code-terminal-command .ant-input {
-  color: #f9fafb;
+  color: var(--ant-color-text);
   font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .code-terminal-command .ant-input::placeholder {
-  color: #6b7280;
+  color: var(--ant-color-text-quaternary);
 }
 
 .browser-pane {

@@ -59,3 +59,49 @@ export function useResizable({ storageKey, defaultWidth, min, max, maxRatio, loc
 
   return { width, dragging, handleProps: { onMouseDown }, panelRef };
 }
+
+export function useResizableHeight({ storageKey, defaultHeight, min, max, maxRatio, dir = -1 }) {
+  const [height, setHeight] = useState(() => {
+    const saved = parseInt(localStorage.getItem(storageKey), 10);
+    return saved && saved >= min && (max == null || saved <= max) ? saved : defaultHeight;
+  });
+  const [dragging, setDragging] = useState(false);
+  const panelRef = useRef(null);
+  const stateRef = useRef({ startY: 0, startH: 0, lastH: height });
+
+  const onMouseDown = useCallback((event) => {
+    event.preventDefault();
+    const startH = panelRef.current ? panelRef.current.offsetHeight : height;
+    const parentHeight = panelRef.current?.parentElement?.clientHeight || 0;
+    const resolvedMax = maxRatio && parentHeight > 0 ? parentHeight * maxRatio : max;
+    stateRef.current = { startY: event.clientY, startH, lastH: startH };
+    setDragging(true);
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (moveEvent) => {
+      const { startY, startH: initialHeight } = stateRef.current;
+      let nextHeight = initialHeight + (moveEvent.clientY - startY) * dir;
+      nextHeight = Math.max(min, Math.min(resolvedMax ?? Number.POSITIVE_INFINITY, nextHeight));
+      stateRef.current.lastH = nextHeight;
+      if (panelRef.current) {
+        panelRef.current.style.height = `${nextHeight}px`;
+        panelRef.current.style.flex = `0 0 ${nextHeight}px`;
+      }
+    };
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      setDragging(false);
+      const nextHeight = stateRef.current.lastH;
+      localStorage.setItem(storageKey, String(nextHeight));
+      setHeight(nextHeight);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }, [dir, height, max, maxRatio, min, storageKey]);
+
+  return { height, dragging, handleProps: { onMouseDown }, panelRef };
+}

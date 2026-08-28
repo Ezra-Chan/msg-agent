@@ -15,7 +15,7 @@ import {
   UndoOutlined,
   UpOutlined,
 } from '@ant-design/icons';
-import { useResizable } from '../utils/useResizable.js';
+import { useResizable, useResizableHeight } from '../utils/useResizable.js';
 import TerminalPanel from './TerminalPanel.jsx';
 
 const FILE_STATUS = Object.freeze({
@@ -299,9 +299,22 @@ function ResizeHandle({ dragging, ...props }) {
   return <div className={`code-resize-handle${dragging ? ' is-dragging' : ''}`} {...props} />;
 }
 
+function TerminalResizeHandle({ dragging, ...props }) {
+  return (
+    <div
+      className={`code-terminal-resize-handle${dragging ? ' is-dragging' : ''}`}
+      role="separator"
+      aria-label="调整终端高度"
+      aria-orientation="horizontal"
+      {...props}
+    />
+  );
+}
+
 export default function CodeWorkspace({ active, convId, conversationSide, onToggleConversationSide, onClose }) {
   const { message, modal } = App.useApp();
   const explorer = useResizable({ storageKey: 'codeExplorerW', defaultWidth: 250, min: 180, max: 520, dir: 1 });
+  const terminal = useResizableHeight({ storageKey: 'codeTerminalH', defaultHeight: 260, min: 160, maxRatio: 0.75 });
   const editorRef = useRef(null);
   const textSearchRef = useRef(null);
   const highlightRef = useRef(null);
@@ -1038,7 +1051,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
         ) : (
           <div className="code-workspace-empty"><Empty description="从左侧选择文件开始编辑" /></div>
         )}
-        <TerminalPanel convId={convId} open={terminalOpen} onClose={() => setTerminalOpen(false)} />
+        {terminalOpen ? <TerminalResizeHandle dragging={terminal.dragging} {...terminal.handleProps} /> : null}
+        <TerminalPanel
+          convId={convId}
+          open={terminalOpen}
+          onClose={() => setTerminalOpen(false)}
+          panelRef={terminal.panelRef}
+          height={terminal.height}
+        />
       </main>
       <Modal
         title="搜索文件"
