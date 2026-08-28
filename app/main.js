@@ -243,6 +243,14 @@ function showMainWindow() {
   mainWindow.focus();
 }
 
+function toggleMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) {
+    mainWindow.hide();
+    return;
+  }
+  showMainWindow();
+}
+
 function syncShowAppShortcut(config = loadConfig()) {
   const shortcuts = config.shortcuts || {};
   const accelerator = Object.prototype.hasOwnProperty.call(shortcuts, 'showApp')
@@ -256,7 +264,7 @@ function syncShowAppShortcut(config = loadConfig()) {
   if (!accelerator) return;
 
   try {
-    if (globalShortcut.register(accelerator, showMainWindow)) {
+    if (globalShortcut.register(accelerator, toggleMainWindow)) {
       registeredShowAppShortcut = accelerator;
       return;
     }
@@ -265,7 +273,7 @@ function syncShowAppShortcut(config = loadConfig()) {
     console.warn(`[shortcut] 全局快捷键无效：${accelerator}，${error.message}`);
   }
 
-  if (previousShortcut && globalShortcut.register(previousShortcut, showMainWindow)) {
+  if (previousShortcut && globalShortcut.register(previousShortcut, toggleMainWindow)) {
     registeredShowAppShortcut = previousShortcut;
   }
 }
