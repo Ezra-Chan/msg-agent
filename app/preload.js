@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('agent', {
   compactConversation: (id) => ipcRenderer.invoke('conv:compact', id),
   setConvModel: (id, model) => ipcRenderer.invoke('conv:setModel', id, model),
   setConvEngine: (id, engine) => ipcRenderer.invoke('conv:setEngine', id, engine),
+  setConvEffort: (id, effort) => ipcRenderer.invoke('conv:setEffort', id, effort),
   setConvPermission: (id, permissionMode) => ipcRenderer.invoke('conv:setPermission', id, permissionMode),
   resumeCmd: (id) => ipcRenderer.invoke('conv:resumeCmd', id),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),

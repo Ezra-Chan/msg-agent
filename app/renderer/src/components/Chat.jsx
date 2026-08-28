@@ -7,10 +7,11 @@ import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
-import { ENGINE_LABEL, engineModelCatalog, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
+import { ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 
 const DEFAULT_MODEL_OPTION = '__default_model__';
+const DEFAULT_EFFORT_OPTION = '__default_effort__';
 const EMPTY_QUEUE = Object.freeze([]);
 const EMPTY_ATTACHMENTS = Object.freeze([]);
 
@@ -92,11 +93,13 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const sendTick = useStore((s) => s.sendTick);
   const pendingAttachments = useStore((s) => s.pendingAttachmentsByConv[currentConvId || ''] || EMPTY_ATTACHMENTS);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
-  // 空会话(currentConvId=null)时切的引擎/模型暂存在这，发消息建会话后应用
+  // 空会话(currentConvId=null)时切的引擎/模型/推理强度暂存在这，发消息建会话后应用
   const pendingEngine = useStore((s) => s.pendingEngine);
   const pendingModel = useStore((s) => s.pendingModel);
+  const pendingEffort = useStore((s) => s.pendingEffort);
   const setPendingEngine = useStore((s) => s.setPendingEngine);
   const setPendingModel = useStore((s) => s.setPendingModel);
+  const setPendingEffort = useStore((s) => s.setPendingEffort);
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
   const composerRef = useRef(null);
@@ -156,7 +159,11 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const effectiveModelSel = curEngineSel
     ? curModelSel
     : modelForEngine(effEngineSel, cfg?.defaultModel || '', cfg?.modelCatalog);
+  const currentEffort = currentConvId ? conv?.effort : pendingEffort;
+  const effectiveEffortSel = effortForEngine(effEngineSel, currentEffort);
+  const availableEfforts = effortsForEngine(effEngineSel);
   const selectedEngineModelKey = `${effEngineSel}:${effectiveModelSel || DEFAULT_MODEL_OPTION}`;
+  const selectedEffortKey = `effort:${effectiveEffortSel || DEFAULT_EFFORT_OPTION}`;
   const engineModelChoices = Object.entries(availableEngineModels).flatMap(([engine, models]) => (
     models.map((model) => ({
       key: `${engine}:${model.value || DEFAULT_MODEL_OPTION}`,
@@ -167,7 +174,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         : model.label,
     }))
   ));
-  const engineModelMenuItems = Object.entries(availableEngineModels).map(([engine, models]) => ({
+  const modelMenuItems = Object.entries(availableEngineModels).map(([engine, models]) => ({
     type: 'group',
     label: ENGINE_LABEL[engine],
     children: models.map((model) => {
@@ -187,10 +194,34 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       };
     }),
   }));
+  const engineModelMenuItems = [
+    ...modelMenuItems,
+    ...(availableEfforts.length ? [
+      { type: 'divider' },
+      {
+        type: 'group',
+        label: '推理强度',
+        children: ['', ...availableEfforts].map((effort) => {
+          const key = `effort:${effort || DEFAULT_EFFORT_OPTION}`;
+          return {
+            key,
+            className: selectedEffortKey === key ? 'composer-engine-model-popup__selected' : '',
+            label: (
+              <span className="composer-engine-model-popup__option">
+                <span>{REASONING_EFFORT_LABEL[effort]}</span>
+                {selectedEffortKey === key ? <CheckOutlined /> : null}
+              </span>
+            ),
+          };
+        }),
+      },
+    ] : []),
+  ];
   const currentEngineLabel = ENGINE_LABEL[effEngineSel] || effEngineSel;
   const currentModelLabel = effEngineSel === 'codex' && !effectiveModelSel && codexCurrentModel
     ? codexCurrentModel
     : modelLabel(effEngineSel, effectiveModelSel, cfg?.modelCatalog);
+  const currentEffortLabel = REASONING_EFFORT_LABEL[effectiveEffortSel];
 
   const currentPermissionMode = conv?.selfDev
     ? 'bypassPermissions'
@@ -209,6 +240,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     if (!currentConvId) {
       setPendingEngine(nextEngine);
       setPendingModel(nextModel);
+      if (currentEffort !== undefined) setPendingEffort(effortForEngine(effectiveEngine, currentEffort));
     } else {
       await window.agent.setConvEngine(currentConvId, nextEngine || null);
       await window.agent.setConvModel(currentConvId, nextModel || null);
@@ -216,6 +248,17 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     }
 
     if (effectiveEngine === 'deepseek') await ensureRuntime('deepseek', { modal, message });
+  }
+
+  async function selectReasoningEffort(key) {
+    const rawEffort = key.slice('effort:'.length);
+    const nextEffort = rawEffort === DEFAULT_EFFORT_OPTION ? '' : effortForEngine(effEngineSel, rawEffort);
+    if (!currentConvId) {
+      setPendingEffort(nextEffort);
+      return;
+    }
+    await window.agent.setConvEffort(currentConvId, nextEffort || null);
+    await useStore.getState().reloadCurrent();
   }
 
   async function selectPermissionMode(permissionMode) {
@@ -275,10 +318,11 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     if (!cid) {
       const c = await window.agent.createConversation(selectedProjectId, selectedWorkspace);
       cid = c.id;
-      // 应用空会话期间暂存的引擎/模型(必须在 openConv 前写盘，openConv 读回的 conv 才带上；
+      // 应用空会话期间暂存的引擎/模型/推理强度(必须在 openConv 前写盘，openConv 读回的 conv 才带上；
       // 且 openConv 会清 pending)。undefined=未暂存则不动，沿用全局默认。
       if (pendingEngine !== undefined) await window.agent.setConvEngine(cid, pendingEngine || null);
       if (pendingModel !== undefined) await window.agent.setConvModel(cid, pendingModel || null);
+      if (pendingEffort !== undefined) await window.agent.setConvEffort(cid, pendingEffort || null);
       await useStore.getState().openConv(cid);
       await useStore.getState().refreshConvs();
     }
@@ -726,16 +770,16 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                 overlayClassName="composer-engine-model-popup"
                 menu={{
                   items: engineModelMenuItems,
-                  onClick: ({ key }) => selectEngineModel(key),
+                  onClick: ({ key }) => key.startsWith('effort:') ? selectReasoningEffort(key) : selectEngineModel(key),
                 }}
               >
                 <Button
                   className="composer-engine-model"
                   type="text"
-                  title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}（点击切换）`}
-                  aria-label={`切换引擎和模型，当前为${currentEngineLabel}，${currentModelLabel}`}
+                  title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}${availableEfforts.length ? `；推理强度：${currentEffortLabel}` : ''}（点击切换）`}
+                  aria-label={`切换引擎、模型和推理强度，当前为${currentEngineLabel}，${currentModelLabel}${availableEfforts.length ? `，${currentEffortLabel}` : ''}`}
                 >
-                  <span className="composer-engine-model__text">{currentEngineLabel} · {currentModelLabel}</span>
+                  <span className="composer-engine-model__text">{currentEngineLabel} · {currentModelLabel}{availableEfforts.length ? ` · ${currentEffortLabel}` : ''}</span>
                   <DownOutlined className={`composer-engine-model__arrow${engineModelOpen ? ' is-open' : ''}`} />
                 </Button>
               </Dropdown>

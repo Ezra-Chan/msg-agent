@@ -52,6 +52,7 @@ const { processMessage, runOrchestration, runLightReview } = require('../lib/pip
 const { audit } = require('../lib/logger');
 const { CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
 const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
+const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig, DEFAULTS } = require('./config');
@@ -437,6 +438,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
           signal: ac.signal,
           engine: conv.engine || loadConfig().defaultEngine || 'claude',
           model: conv.model || null,
+          effort: normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort),
         });
         projectId = decision.projectId; project = decision.project;
       }
@@ -447,6 +449,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
         signal: ac.signal,
         engine: conv.engine || loadConfig().defaultEngine || 'claude',
         model: conv.model || null,
+        effort: normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort),
       });
       running.delete(id);
       if (!plan.subtasks.length) throw new Error('拆分结果为空');
@@ -526,6 +529,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     // 会话显式选过 model 就用它(切引擎时已归一化成本引擎合法值)；没选则只有 claude 回落全局默认，codex 交给其 CLI 默认。
     ...((conv.model || (effEngine === 'claude' ? cfg.defaultModel : '')) ? { model: conv.model || cfg.defaultModel } : {}),
     engine: conv.engine || cfg.defaultEngine || 'claude',
+    effort: normalizeReasoningEffort(effEngine, conv.effort),
     autoReview: () => control.autoReview,
     onSteerReady: (steer) => { control.steer = steer; },
     onStage: (stage, detail) => {
@@ -975,8 +979,16 @@ ipcMain.handle('conv:setEngine', (e, id, engine) => {
   const conv = store.getConversation(id);
   if (!conv) return null;
   conv.engine = engine || null;   // null=用全局默认引擎(cfg.defaultEngine)
+  conv.effort = normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort);
   store.saveConversation(conv);
   return conv.engine;
+});
+ipcMain.handle('conv:setEffort', (e, id, effort) => {
+  const conv = store.getConversation(id);
+  if (!conv) return null;
+  conv.effort = normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', effort);
+  store.saveConversation(conv);
+  return conv.effort;
 });
 ipcMain.handle('conv:setPermission', (e, id, permissionMode) => {
   const conv = store.getConversation(id);
@@ -1042,12 +1054,13 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
   }
   if (!sess) return { ok: false, error: '该会话还没跑过任务，没有可续接的终端会话' };
   model = resolveConfiguredModel(loadConfig(), sessEngine, model);
+  const effort = normalizeReasoningEffort(sessEngine, conv.effort);
   // 路径可能含空格，加引号更稳妥
   const q = (p) => /[\s'"]/.test(p) ? `'${String(p).replace(/'/g, `'\\''`)}'` : p;
   // 命令按产生该 session 的引擎生成：codex 用 `codex exec resume <id>`，claude 用 `claude --resume <id>`。
   const resumePart = sessEngine === 'codex'
-    ? `codex exec resume ${sess}${model ? ` -m ${model}` : ''}`
-    : `claude --resume ${sess}${model ? ` --model ${model}` : ''}`;
+    ? `codex exec resume ${sess}${model ? ` -m ${model}` : ''}${effort ? ` -c model_reasoning_effort="${effort}"` : ''}`
+    : `claude --resume ${sess}${model ? ` --model ${model}` : ''}${effort ? ` --effort ${effort}` : ''}`;
   const cmd = `cd ${q(cwd)} && ${resumePart}`;
   return { ok: true, cmd, cwd, sessionId: sess };
 });
@@ -1211,6 +1224,7 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       scheduler: getScheduler(),
       signal: abortController.signal,
       model: conv.model || null,
+      effort: normalizeReasoningEffort(engine, conv.effort),
       engine,
       onStage: (stage, detail) => {
         // 验收 subAgent 的说话/工具动作实时转发到前端，让验收过程可见、进度不再是 0 段 0 项。
@@ -1284,7 +1298,7 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
     const result = await runOrchestration(
       { projectId: orch.projectId, project, background: orch.background, subtasks: orch.plan, workers: orch.workers || [], review: orch.review !== false },
       {
-        scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, engine: conv.engine || loadConfig().defaultEngine || 'claude', resumeFrom: startFrom,
+        scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, effort: normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort), engine: conv.engine || loadConfig().defaultEngine || 'claude', resumeFrom: startFrom,
         onWorker: (subtaskId, patch) => {
           store.patchWorker(convId, msgId, subtaskId, patch);
           const cur = store.getConversation(convId);

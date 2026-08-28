@@ -33,11 +33,16 @@ test('新会话保存默认引擎和自定义模型', () => {
   const conversation = store.createConversation('自定义模型测试', {
     engine: 'codex',
     model: 'GPT-5.6-Sol-joybuilder',
+    effort: 'high',
   });
   const saved = store.getConversation(conversation.id);
 
   assert.equal(saved.engine, 'codex');
   assert.equal(saved.model, 'GPT-5.6-Sol-joybuilder');
+  assert.equal(saved.effort, 'high');
+
+  const branch = store.branchConversation(conversation.id);
+  assert.equal(branch.effort, 'high');
 });
 
 test('会话别名写入会话和索引，空值可清除', () => {

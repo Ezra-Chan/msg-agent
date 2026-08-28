@@ -21,6 +21,31 @@ export const ENGINE_MODELS = {
 
 export const ENGINE_DEFAULT_MODEL = { claude: '', codex: '', deepseek: 'deepseek-v4-flash' };
 
+export const REASONING_EFFORT_LABEL = {
+  '': '跟随 CLI 配置',
+  minimal: '最小',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '极高',
+  max: '最大',
+};
+
+export const ENGINE_REASONING_EFFORTS = {
+  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
+  codex: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+  deepseek: [],
+};
+
+export function effortsForEngine(engine) {
+  return ENGINE_REASONING_EFFORTS[normalizeEngine(engine)] || [];
+}
+
+export function effortForEngine(engine, effort) {
+  const value = String(effort || '').toLowerCase().trim();
+  return effortsForEngine(engine).includes(value) ? value : '';
+}
+
 export function normalizeEngine(v) {
   const s = String(v || '').toLowerCase().trim();
   return (s === 'claude' || s === 'codex' || s === 'deepseek') ? s : 'claude';
