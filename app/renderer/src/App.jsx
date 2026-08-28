@@ -217,6 +217,14 @@ export default function App() {
         toggleBuiltInEditor();
         return;
       }
+      if (matchesShortcut(e, shortcuts.openTerminal)) {
+        e.preventDefault();
+        if (!st.currentConvId) return;
+        if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
+        setCodeMode(true);
+        window.dispatchEvent(new CustomEvent('code-workspace:open-terminal'));
+        return;
+      }
       if (codeMode && matchesShortcut(e, shortcuts.searchWorkspaceText)) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('code-workspace:focus-text-search'));
@@ -272,7 +280,7 @@ export default function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [closeSettings, codeMode, settingsOpen, toggleBuiltInEditor]);
+  }, [browserDisplayMode, closeSettings, codeMode, settingsOpen, toggleBuiltInEditor]);
 
   useEffect(() => {
     (async () => {

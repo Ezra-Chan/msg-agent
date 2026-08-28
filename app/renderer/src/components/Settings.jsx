@@ -571,11 +571,17 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       </Section>
 
       <Section title="快捷键" info="点击输入框后直接按下新的组合键；Delete 或 Backspace 可清空" hidden={activeSection !== 'shortcuts'}>
+        <Field label="唤醒并打开应用（系统全局）">
+          <ShortcutInput value={shortcuts.showApp} onChange={(value) => patchShortcut('showApp', value)} />
+        </Field>
         <Field label="搜索会话全文、项目">
           <ShortcutInput value={shortcuts.search} onChange={(value) => patchShortcut('search', value)} />
         </Field>
         <Field label="用内置编辑器打开">
           <ShortcutInput value={shortcuts.openBuiltInEditor} onChange={(value) => patchShortcut('openBuiltInEditor', value)} />
+        </Field>
+        <Field label="打开内置终端">
+          <ShortcutInput value={shortcuts.openTerminal} onChange={(value) => patchShortcut('openTerminal', value)} />
         </Field>
         <Field label="搜索仓库全文">
           <ShortcutInput value={shortcuts.searchWorkspaceText} onChange={(value) => patchShortcut('searchWorkspaceText', value)} />

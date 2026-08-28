@@ -403,11 +403,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   useEffect(() => {
     const focusTextSearch = () => textSearchRef.current?.focus();
     const openFileSearch = () => setFileSearchOpen(true);
+    const openTerminal = () => setTerminalOpen(true);
     window.addEventListener('code-workspace:focus-text-search', focusTextSearch);
     window.addEventListener('code-workspace:open-file-search', openFileSearch);
+    window.addEventListener('code-workspace:open-terminal', openTerminal);
     return () => {
       window.removeEventListener('code-workspace:focus-text-search', focusTextSearch);
       window.removeEventListener('code-workspace:open-file-search', openFileSearch);
+      window.removeEventListener('code-workspace:open-terminal', openTerminal);
     };
   }, []);
 

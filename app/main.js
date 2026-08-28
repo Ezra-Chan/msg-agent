@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createCapabilities } = require('./capabilities');
@@ -54,7 +54,7 @@ const { CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
 const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
-const { loadConfig, saveConfig } = require('./config');
+const { loadConfig, saveConfig, DEFAULTS } = require('./config');
 const { resolveConfiguredModel, resolveModelRuntime } = require('../lib/model-config');
 const { setProviderApiKey, getProviderApiKey, getProviderSecretStatus } = require('./provider-secrets');
 const { dataPath } = require('../lib/paths');
@@ -90,6 +90,7 @@ try {
 } catch (e) {}
 
 let mainWindow = null;
+let registeredShowAppShortcut = '';
 let notchController = null;
 const browserController = createBrowserController({ ipcMain });
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
@@ -232,6 +233,40 @@ function createWindow() {
     mainWindow.webContents.openDevTools({ mode: 'right' });
   } else {
     mainWindow.loadFile(path.join(__dirname, 'renderer', 'dist', 'index.html'));
+  }
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function syncShowAppShortcut(config = loadConfig()) {
+  const shortcuts = config.shortcuts || {};
+  const accelerator = Object.prototype.hasOwnProperty.call(shortcuts, 'showApp')
+    ? shortcuts.showApp
+    : DEFAULTS.shortcuts.showApp;
+  if (accelerator === registeredShowAppShortcut) return;
+
+  const previousShortcut = registeredShowAppShortcut;
+  if (previousShortcut) globalShortcut.unregister(previousShortcut);
+  registeredShowAppShortcut = '';
+  if (!accelerator) return;
+
+  try {
+    if (globalShortcut.register(accelerator, showMainWindow)) {
+      registeredShowAppShortcut = accelerator;
+      return;
+    }
+    console.warn(`[shortcut] 全局快捷键注册失败：${accelerator}`);
+  } catch (error) {
+    console.warn(`[shortcut] 全局快捷键无效：${accelerator}，${error.message}`);
+  }
+
+  if (previousShortcut && globalShortcut.register(previousShortcut, showMainWindow)) {
+    registeredShowAppShortcut = previousShortcut;
   }
 }
 
@@ -798,6 +833,7 @@ ipcMain.handle('metrics:get', (e, periodDays) => require('../lib/metrics').getMe
 ipcMain.handle('codex:currentModel', () => readCodexCurrentModel());
 ipcMain.handle('config:set', async (e, patch) => {
   const cfg = saveConfig({ ...loadConfig(), ...patch });
+  if (patch.shortcuts) syncShowAppShortcut(cfg);
   // 并发数变了要重建调度器（仅在空闲时安全，这里简单重建）
   if (patch.concurrent) scheduler = createScheduler({ maxConcurrent: cfg.concurrent });
   if (Object.prototype.hasOwnProperty.call(patch, 'showNotch') && notchController) notchController.setEnabled(cfg.showNotch !== false);
@@ -1273,19 +1309,15 @@ app.whenReady().then(async () => {
   headroom.ensureDefault(loadConfig().headroom).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
   await browserController.start().catch((error) => console.warn(`[browser] Agent 桥接启动失败：${error.message}`));
   createWindow();
+  syncShowAppShortcut();
   browserController.ensureJdLogin().catch((error) => console.warn(`[jd-auth] 登录失败：${error.message}`));
   notchController = createNotchController({
-    openMainWindow: () => {
-      if (!mainWindow || mainWindow.isDestroyed()) createWindow();
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    },
+    openMainWindow: showMainWindow,
   });
   notchController.setEnabled(loadConfig().showNotch !== false);
   syncInboxWatch();
   scheduleMemoryBranchCleanup();
-  app.on('activate', () => { if (!mainWindow || mainWindow.isDestroyed()) createWindow(); });
+  app.on('activate', showMainWindow);
   // 启动后延迟清理旧归档(保留天数/个数可在设置里配)，非阻塞
   setTimeout(() => {
     try {
@@ -1346,6 +1378,7 @@ app.whenReady().then(async () => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => {
+  globalShortcut.unregisterAll();
   browserController.destroy();
   workspaceIpc.destroy();
   headroom.stopAll().catch(() => {});

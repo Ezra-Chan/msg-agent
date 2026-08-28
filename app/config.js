@@ -15,7 +15,9 @@ const DEFAULTS = {
   showNotch: true,         // 是否展示灵动岛状态窗
   builtInBrowserEnabled: true,
   shortcuts: {
+    showApp: 'CommandOrControl+1',
     search: 'CommandOrControl+F',
+    openTerminal: 'CommandOrControl+T',
     newConversation: 'CommandOrControl+N',
     switchRunningConversation: 'CommandOrControl+E',
     toggleNotch: 'CommandOrControl+L',
