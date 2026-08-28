@@ -8,6 +8,13 @@ ensureNodePtyHelperExecutable();
 const pty = require('node-pty');
 
 const MAX_INPUT_LENGTH = 64 * 1024;
+const DEFAULT_COLS = 80;
+const DEFAULT_ROWS = 24;
+
+function terminalSize(value, fallback, maximum) {
+  const size = Number(value);
+  return Number.isInteger(size) && size > 0 && size <= maximum ? size : fallback;
+}
 
 function defaultShell() {
   if (process.platform === 'win32') return process.env.COMSPEC || 'cmd.exe';
@@ -105,15 +112,19 @@ function createTerminalManager(options = {}) {
     untrackSender(sender);
   }
 
-  function start(sender, id, cwd) {
+  function start(sender, id, cwd, dimensions = {}) {
     if (!id || !cwd) return { ok: false, error: '无工作目录' };
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
       return { ok: false, error: '工作目录不存在' };
     }
 
+    const requestedDimensions = dimensions || {};
+    const cols = terminalSize(requestedDimensions.cols, DEFAULT_COLS, 500);
+    const rows = terminalSize(requestedDimensions.rows, DEFAULT_ROWS, 300);
     const key = sessionKey(sender, id);
     const existing = sessions.get(key);
     if (existing?.terminal && !existing.exited) {
+      existing.terminal.resize(cols, rows);
       return { ok: true, cwd: existing.cwd, shell: existing.shell, running: true };
     }
 
@@ -122,8 +133,8 @@ function createTerminalManager(options = {}) {
     try {
       terminal = spawnTerminal(shell, shellArgs(shell), {
         name: 'xterm-256color',
-        cols: 80,
-        rows: 24,
+        cols,
+        rows,
         cwd,
         env: {
           ...process.env,
@@ -164,6 +175,16 @@ function createTerminalManager(options = {}) {
     return { ok: true };
   }
 
+  function resize(sender, id, cols, rows) {
+    const session = sessions.get(sessionKey(sender, id));
+    if (!session?.terminal || session.exited) return { ok: false, error: '终端未启动' };
+    const nextCols = terminalSize(cols, 0, 500);
+    const nextRows = terminalSize(rows, 0, 300);
+    if (!nextCols || !nextRows) return { ok: false, error: '终端尺寸无效' };
+    session.terminal.resize(nextCols, nextRows);
+    return { ok: true };
+  }
+
   function interrupt(sender, id) {
     const session = sessions.get(sessionKey(sender, id));
     if (!session) return { ok: false, error: '终端未启动' };
@@ -187,7 +208,7 @@ function createTerminalManager(options = {}) {
     for (const sender of senderDestroyedHandlers.keys()) untrackSender(sender);
   }
 
-  return { start, write, interrupt, stop, destroy };
+  return { start, write, resize, interrupt, stop, destroy };
 }
 
 module.exports = { createTerminalManager };

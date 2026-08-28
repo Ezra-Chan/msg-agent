@@ -1,110 +1,130 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Input, Tooltip } from 'antd';
+import { Button, Tooltip } from 'antd';
 import { ClearOutlined, CloseOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
 
-const MAX_OUTPUT_LENGTH = 200000;
+const TERMINAL_FONT = "'MesloLGS NF', 'JetBrainsMono Nerd Font', 'SFMono-Regular', Menlo, Monaco, Consolas, monospace";
 
-function cleanOutput(value) {
-  return String(value || '')
-    .replace(/\x1B\][^\x07]*(?:\x07|\x1B\\)/g, '')
-    .replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '')
-    .replace(/\r(?!\n)/g, '\n');
+function terminalTheme(element) {
+  const styles = getComputedStyle(element);
+  const color = styles.getPropertyValue('--ant-color-text').trim() || '#f5f5f5';
+  const background = styles.getPropertyValue('--ant-color-bg-container').trim() || '#141414';
+  return {
+    background,
+    foreground: color,
+    cursor: color,
+    cursorAccent: background,
+    selectionBackground: styles.getPropertyValue('--ant-color-primary-bg').trim() || '#264f78',
+  };
 }
 
 export default function TerminalPanel({ convId, open, onClose, panelRef, height }) {
-  const outputRef = useRef(null);
-  const historyRef = useRef([]);
-  const historyIndexRef = useRef(0);
+  const terminalHostRef = useRef(null);
+  const terminalRef = useRef(null);
+  const fitAddonRef = useRef(null);
   const startedRef = useRef(false);
-  const [output, setOutput] = useState('');
-  const [command, setCommand] = useState('');
+  const openRef = useRef(open);
   const [running, setRunning] = useState(false);
   const [cwd, setCwd] = useState('');
+  openRef.current = open;
 
-  const appendOutput = useCallback((text) => {
-    setOutput((current) => `${current}${cleanOutput(text)}`.slice(-MAX_OUTPUT_LENGTH));
+  const fitTerminal = useCallback(() => {
+    const terminal = terminalRef.current;
+    const fitAddon = fitAddonRef.current;
+    if (!terminal || !fitAddon || !openRef.current) return;
+    fitAddon.fit();
   }, []);
 
   const start = useCallback(async (restart = false) => {
-    if (!convId) return;
+    const terminal = terminalRef.current;
+    if (!convId || !terminal) return;
     if (restart) {
       await window.agent.workspaceTerminalStop(convId);
       startedRef.current = false;
-      setOutput('');
+      terminal.reset();
     }
-    const result = await window.agent.workspaceTerminalStart(convId);
+    const result = await window.agent.workspaceTerminalStart(convId, {
+      cols: terminal.cols,
+      rows: terminal.rows,
+    });
     if (!result?.ok) {
-      appendOutput(`${result?.error || '终端启动失败'}\n`);
+      terminal.writeln(`\r\n${result?.error || '终端启动失败'}`);
       return;
     }
     startedRef.current = true;
     setRunning(true);
     setCwd(result.cwd || '');
-  }, [appendOutput, convId]);
+    terminal.focus();
+  }, [convId]);
 
   useEffect(() => {
-    setOutput('');
-    setCommand('');
-    setCwd('');
-    setRunning(false);
-    startedRef.current = false;
+    const host = terminalHostRef.current;
+    if (!host) return undefined;
 
+    const terminal = new Terminal({
+      cursorBlink: true,
+      fontFamily: TERMINAL_FONT,
+      fontSize: 13,
+      lineHeight: 1.2,
+      scrollback: 5000,
+      theme: terminalTheme(host),
+    });
+    const fitAddon = new FitAddon();
+    terminal.loadAddon(fitAddon);
+    terminal.open(host);
+    terminalRef.current = terminal;
+    fitAddonRef.current = fitAddon;
+
+    const inputDisposable = terminal.onData(async (data) => {
+      if (!startedRef.current) await start();
+      const result = await window.agent.workspaceTerminalWrite(convId, data);
+      if (!result?.ok) terminal.writeln(`\r\n${result?.error || '命令发送失败'}`);
+    });
+    const resizeDisposable = terminal.onResize(({ cols, rows }) => {
+      if (startedRef.current) window.agent.workspaceTerminalResize(convId, cols, rows);
+    });
     const offData = window.agent.onWorkspaceTerminalData((payload) => {
-      if (payload?.id === convId) appendOutput(payload.data);
+      if (payload?.id === convId) terminal.write(payload.data);
     });
     const offExit = window.agent.onWorkspaceTerminalExit((payload) => {
       if (payload?.id !== convId) return;
       startedRef.current = false;
       setRunning(false);
-      appendOutput(`\n[进程已退出${payload.signal ? `：${payload.signal}` : `，退出码 ${payload.code ?? 0}`} ]\n`);
+      terminal.writeln(`\r\n[进程已退出${payload.signal ? `：${payload.signal}` : `，退出码 ${payload.code ?? 0}`}]`);
     });
+    const resizeObserver = new ResizeObserver(() => fitTerminal());
+    resizeObserver.observe(host);
+    const themeObserver = new MutationObserver(() => {
+      terminal.options.theme = terminalTheme(host);
+    });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
 
+    requestAnimationFrame(() => fitTerminal());
     return () => {
       offData?.();
       offExit?.();
+      inputDisposable.dispose();
+      resizeDisposable.dispose();
+      resizeObserver.disconnect();
+      themeObserver.disconnect();
+      terminal.dispose();
+      terminalRef.current = null;
+      fitAddonRef.current = null;
+      startedRef.current = false;
       window.agent.workspaceTerminalStop(convId);
     };
-  }, [appendOutput, convId]);
+  }, [convId, fitTerminal, start]);
 
   useEffect(() => {
-    if (open && !startedRef.current) start();
-  }, [open, start]);
-
-  useEffect(() => {
-    if (!open || !outputRef.current) return;
-    outputRef.current.scrollTop = outputRef.current.scrollHeight;
-  }, [open, output]);
-
-  const submit = async () => {
-    const value = command;
-    if (!value.trim()) return;
-    if (!startedRef.current) await start();
-    historyRef.current = [...historyRef.current.filter((item) => item !== value), value].slice(-100);
-    historyIndexRef.current = historyRef.current.length;
-    setCommand('');
-    const result = await window.agent.workspaceTerminalWrite(convId, `${value}\n`);
-    if (!result?.ok) appendOutput(`${result?.error || '命令发送失败'}\n`);
-  };
-
-  const handleKeyDown = (event) => {
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      submit();
-      return;
-    }
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      const offset = event.key === 'ArrowUp' ? -1 : 1;
-      const next = Math.max(0, Math.min(historyRef.current.length, historyIndexRef.current + offset));
-      historyIndexRef.current = next;
-      setCommand(historyRef.current[next] || '');
-      return;
-    }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && !command) {
-      event.preventDefault();
-      window.agent.workspaceTerminalInterrupt(convId);
-    }
-  };
+    if (!open) return;
+    requestAnimationFrame(() => {
+      fitTerminal();
+      terminalRef.current?.focus();
+      if (!startedRef.current) start();
+    });
+  }, [fitTerminal, open, start]);
 
   return (
     <section
@@ -117,31 +137,24 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
         <strong>终端</strong>
         <span title={cwd}>{cwd || '正在启动…'}</span>
         <i className={running ? 'is-running' : ''}>{running ? '运行中' : '已停止'}</i>
+
         <Tooltip title="中断当前命令 (Ctrl+C)">
           <Button type="text" size="small" disabled={!running} onClick={() => window.agent.workspaceTerminalInterrupt(convId)}>^C</Button>
         </Tooltip>
+
         <Tooltip title="清空输出">
-          <Button type="text" size="small" icon={<ClearOutlined />} onClick={() => setOutput('')} />
+          <Button type="text" size="small" icon={<ClearOutlined />} onClick={() => terminalRef.current?.clear()} />
         </Tooltip>
+
         <Tooltip title="重启终端">
           <Button type="text" size="small" icon={<ReloadOutlined />} onClick={() => start(true)} />
         </Tooltip>
+
         <Tooltip title="隐藏终端">
           <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
         </Tooltip>
       </header>
-      <pre ref={outputRef} className="code-terminal-output">{output || '终端已就绪，可在下方输入命令。\n'}</pre>
-      <div className="code-terminal-command">
-        <span>$</span>
-        <Input
-          variant="borderless"
-          value={command}
-          placeholder="输入命令并按 Enter 执行"
-          spellCheck={false}
-          onChange={(event) => setCommand(event.target.value)}
-          onKeyDown={handleKeyDown}
-        />
-      </div>
+      <div ref={terminalHostRef} className="code-terminal-output" />
     </section>
   );
 }

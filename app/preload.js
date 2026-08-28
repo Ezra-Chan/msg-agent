@@ -151,8 +151,9 @@ contextBridge.exposeInMainWorld('agent', {
   workspaceOpeners: () => ipcRenderer.invoke('workspace:openers'),
   openWorkspace: (id, openerId) => ipcRenderer.invoke('workspace:open', id, openerId),
   openVscode: (id) => ipcRenderer.invoke('workspace:openVscode', id),
-  workspaceTerminalStart: (id) => ipcRenderer.invoke('workspace:terminal:start', id),
+  workspaceTerminalStart: (id, dimensions) => ipcRenderer.invoke('workspace:terminal:start', id, dimensions),
   workspaceTerminalWrite: (id, data) => ipcRenderer.invoke('workspace:terminal:write', id, data),
+  workspaceTerminalResize: (id, cols, rows) => ipcRenderer.invoke('workspace:terminal:resize', id, cols, rows),
   workspaceTerminalInterrupt: (id) => ipcRenderer.invoke('workspace:terminal:interrupt', id),
   workspaceTerminalStop: (id) => ipcRenderer.invoke('workspace:terminal:stop', id),
   onWorkspaceTerminalData: (callback) => {

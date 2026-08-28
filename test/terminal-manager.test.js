@@ -91,6 +91,31 @@ test('终端会话按渲染进程隔离', (t) => {
   assert.equal(manager.write(senderB, 'same-id', 'echo forbidden\n').ok, false);
 });
 
+test('终端按界面尺寸启动并支持动态调整', async (t) => {
+  if (process.platform === 'win32') return t.skip('Windows shell 行为单独由平台验证');
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-terminal-'));
+  const messages = [];
+  const sender = {
+    id: 7,
+    isDestroyed: () => false,
+    send: (channel, payload) => messages.push({ channel, payload }),
+  };
+  const manager = createTerminalManager({ resolveShell: () => '/bin/sh' });
+  t.after(() => {
+    manager.destroy();
+    fs.rmSync(cwd, { recursive: true, force: true });
+  });
+
+  assert.equal(manager.start(sender, 'conversation-size', cwd, { cols: 101, rows: 37 }).ok, true);
+  assert.equal(manager.write(sender, 'conversation-size', 'printf "__INITIAL__"; stty size\n').ok, true);
+  await waitFor(() => /__INITIAL__37 101/.test(terminalOutput(messages, 'conversation-size')));
+
+  assert.equal(manager.resize(sender, 'conversation-size', 88, 29).ok, true);
+  assert.equal(manager.write(sender, 'conversation-size', 'printf "__RESIZED__"; stty size\n').ok, true);
+  await waitFor(() => /__RESIZED__29 88/.test(terminalOutput(messages, 'conversation-size')));
+  assert.equal(manager.resize(sender, 'conversation-size', 0, 29).ok, false);
+});
+
 test('停止终端时清理后台子进程', async (t) => {
   if (process.platform === 'win32') return t.skip('Windows shell 行为单独由平台验证');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-terminal-'));

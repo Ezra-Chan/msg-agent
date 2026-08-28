@@ -211,15 +211,16 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir }) {
   ipcMain.handle('workspace:openers', () => workspaceOpeners());
   ipcMain.handle('workspace:open', (event, id, openerId = 'vscode') => openWorkspace(id, openerId));
   ipcMain.handle('workspace:openVscode', (event, id) => openWorkspace(id, 'vscode'));
-  ipcMain.handle('workspace:terminal:start', (event, id) => {
+  ipcMain.handle('workspace:terminal:start', (event, id, dimensions) => {
     try {
       const { cwd } = resolveConvWorkdir(id);
-      return terminalManager.start(event.sender, id, cwd);
+      return terminalManager.start(event.sender, id, cwd, dimensions);
     } catch (error) {
       return { ok: false, error: error.message };
     }
   });
   ipcMain.handle('workspace:terminal:write', (event, id, data) => terminalManager.write(event.sender, id, data));
+  ipcMain.handle('workspace:terminal:resize', (event, id, cols, rows) => terminalManager.resize(event.sender, id, cols, rows));
   ipcMain.handle('workspace:terminal:interrupt', (event, id) => terminalManager.interrupt(event.sender, id));
   ipcMain.handle('workspace:terminal:stop', (event, id) => terminalManager.stop(event.sender, id));
 

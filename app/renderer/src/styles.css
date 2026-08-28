@@ -3266,32 +3266,16 @@ textarea {
 .code-terminal-output {
   flex: 1;
   min-height: 0;
-  margin: 0;
-  padding: 10px 12px;
-  overflow: auto;
-  color: var(--ant-color-text);
-  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.code-terminal-command {
-  display: flex;
-  flex: 0 0 34px;
-  align-items: center;
-  padding: 0 8px 0 12px;
-  color: var(--ant-color-success);
   background: var(--ant-color-bg-container);
-  border-top: 1px solid var(--ant-color-border-secondary);
+  padding: 8px 10px;
 }
 
-.code-terminal-command .ant-input {
-  color: var(--ant-color-text);
-  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+.code-terminal-output .xterm {
+  height: 100%;
 }
 
-.code-terminal-command .ant-input::placeholder {
-  color: var(--ant-color-text-quaternary);
+.code-terminal-output .xterm-viewport {
+  scrollbar-color: var(--ant-color-fill-secondary) transparent;
 }
 
 .browser-pane {
