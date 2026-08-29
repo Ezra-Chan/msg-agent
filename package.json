@@ -8,7 +8,8 @@
     "test": "node --test",
     "build:notch-helper": "node scripts/build-notch-helper.js",
     "build:embedding-helper": "node scripts/build-embedding-helper.js",
-    "build:native-helpers": "npm run build:notch-helper && npm run build:embedding-helper",
+    "build:modifier-shortcut-helper": "node scripts/build-modifier-shortcut-helper.js",
+    "build:native-helpers": "npm run build:notch-helper && npm run build:embedding-helper && npm run build:modifier-shortcut-helper",
     "prestart": "npm run build:native-helpers",
     "start": "electron .",
     "start:owner": "MSG_AGENT_SELF_DEV=1 electron .",
@@ -75,6 +76,10 @@
         {
           "from": "app/native/bin/embedding-helper",
           "to": "embedding-helper"
+        },
+        {
+          "from": "app/native/bin/modifier-shortcut-helper",
+          "to": "modifier-shortcut-helper"
         }
       ]
     },

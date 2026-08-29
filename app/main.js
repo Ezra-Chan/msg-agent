@@ -58,6 +58,8 @@ const { readCliDefaults } = require('../lib/cli-defaults');
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig, DEFAULTS } = require('./config');
+const { electronAccelerator, isModifierShortcut } = require('../lib/modifier-shortcuts');
+const { createModifierShortcutMonitor } = require('./modifier-shortcut-monitor');
 const { resolveConfiguredModel, resolveModelRuntime } = require('../lib/model-config');
 const { setProviderApiKey, getProviderApiKey, getProviderSecretStatus } = require('./provider-secrets');
 const { dataPath } = require('../lib/paths');
@@ -94,6 +96,7 @@ try {
 
 let mainWindow = null;
 let registeredShowAppShortcut = '';
+const modifierShortcutMonitor = createModifierShortcutMonitor({ app, onTrigger: toggleMainWindow });
 let notchController = null;
 const browserController = createBrowserController({ ipcMain });
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
@@ -262,12 +265,18 @@ function syncShowAppShortcut(config = loadConfig()) {
   if (accelerator === registeredShowAppShortcut) return;
 
   const previousShortcut = registeredShowAppShortcut;
-  if (previousShortcut) globalShortcut.unregister(previousShortcut);
+  if (previousShortcut) {
+    if (process.platform === 'darwin' && isModifierShortcut(previousShortcut)) modifierShortcutMonitor.setShortcut('');
+    else globalShortcut.unregister(electronAccelerator(previousShortcut));
+  }
   registeredShowAppShortcut = '';
   if (!accelerator) return;
 
   try {
-    if (globalShortcut.register(accelerator, toggleMainWindow)) {
+    const registered = process.platform === 'darwin' && isModifierShortcut(accelerator)
+      ? modifierShortcutMonitor.setShortcut(accelerator)
+      : globalShortcut.register(electronAccelerator(accelerator), toggleMainWindow);
+    if (registered) {
       registeredShowAppShortcut = accelerator;
       return;
     }
@@ -276,8 +285,11 @@ function syncShowAppShortcut(config = loadConfig()) {
     console.warn(`[shortcut] 全局快捷键无效：${accelerator}，${error.message}`);
   }
 
-  if (previousShortcut && globalShortcut.register(previousShortcut, toggleMainWindow)) {
-    registeredShowAppShortcut = previousShortcut;
+  if (previousShortcut) {
+    const restored = process.platform === 'darwin' && isModifierShortcut(previousShortcut)
+      ? modifierShortcutMonitor.setShortcut(previousShortcut)
+      : globalShortcut.register(electronAccelerator(previousShortcut), toggleMainWindow);
+    if (restored) registeredShowAppShortcut = previousShortcut;
   }
 }
 
@@ -1409,6 +1421,7 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => {
   globalShortcut.unregisterAll();
+  modifierShortcutMonitor.destroy();
   browserController.destroy();
   workspaceIpc.destroy();
   headroom.stopAll().catch(() => {});

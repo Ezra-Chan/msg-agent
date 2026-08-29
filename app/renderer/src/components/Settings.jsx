@@ -7,7 +7,7 @@ import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
 import { ENGINE_LABEL, modelForEngine, modelsForEngine } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
-import { DEFAULT_SHORTCUTS, shortcutFromEvent, shortcutLabel } from '../utils/shortcuts.js';
+import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS, shortcutLabel, shortcutsConflict } from '../utils/shortcuts.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 import { downloadDetail, installPercent } from '../utils/installProgress.js';
 
@@ -66,20 +66,61 @@ function SwitchRow({ label, info, risk, checked, loading = false, disabled = fal
 }
 
 function ShortcutInput({ value, onChange }) {
+  const trackerRef = useRef(createShortcutEventTracker());
+  const pendingTimerRef = useRef(null);
+  const pendingShortcutRef = useRef('');
+
+  function clearPendingShortcut() {
+    if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+    pendingTimerRef.current = null;
+    pendingShortcutRef.current = '';
+  }
+
+  useEffect(() => clearPendingShortcut, []);
+
+  function commitTrackedShortcut(shortcut) {
+    if (!shortcut) return;
+    if (shortcut.startsWith('Double')) {
+      clearPendingShortcut();
+      onChange(shortcut);
+      return;
+    }
+    if (['Command', 'Control', 'Option'].includes(shortcut)) {
+      clearPendingShortcut();
+      pendingShortcutRef.current = shortcut;
+      pendingTimerRef.current = setTimeout(() => {
+        onChange(pendingShortcutRef.current);
+        clearPendingShortcut();
+      }, MODIFIER_TAP_INTERVAL_MS);
+      return;
+    }
+    clearPendingShortcut();
+    onChange(shortcut);
+  }
+
+  function handleKeyEvent(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type === 'keydown'
+      && (event.key === 'Backspace' || event.key === 'Delete')
+      && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      clearPendingShortcut();
+      onChange('');
+      return;
+    }
+    commitTrackedShortcut(trackerRef.current.handle(event));
+  }
+
   return (
     <Input
       readOnly
       value={shortcutLabel(value)}
-      placeholder="点击后按下快捷键"
-      onKeyDown={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if ((event.key === 'Backspace' || event.key === 'Delete') && !event.metaKey && !event.ctrlKey && !event.altKey) {
-          onChange('');
-          return;
-        }
-        const shortcut = shortcutFromEvent(event);
-        if (shortcut) onChange(shortcut);
+      placeholder="点击后按下快捷键；修饰键可单按或连按两次"
+      onKeyDown={handleKeyEvent}
+      onKeyUp={handleKeyEvent}
+      onBlur={() => {
+        if (pendingShortcutRef.current) onChange(pendingShortcutRef.current);
+        clearPendingShortcut();
       }}
     />
   );
@@ -510,7 +551,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const shortcuts = { ...DEFAULT_SHORTCUTS, ...(cfg.shortcuts || {}) };
   async function patchVoice(patch) { await patchCfg({ voice: { ...voice, ...patch } }); }
   async function patchShortcut(key, shortcut) {
-    const duplicated = shortcut && Object.entries(shortcuts).some(([name, value]) => name !== key && value === shortcut);
+    const duplicated = shortcut && Object.entries(shortcuts).some(([name, value]) => name !== key && shortcutsConflict(value, shortcut));
     if (duplicated) {
       message.error('该快捷键已被其他操作占用');
       return;
@@ -570,7 +611,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         </Text>
       </Section>
 
-      <Section title="快捷键" info="点击输入框后直接按下新的组合键；Delete 或 Backspace 可清空" hidden={activeSection !== 'shortcuts'}>
+      <Section title="快捷键" info="点击输入框后按下组合键；Mac 可单按 Control/Option/Command，或连续按两次修饰键；Delete 或 Backspace 可清空" hidden={activeSection !== 'shortcuts'}>
         <Field label="唤醒并打开应用（系统全局）">
           <ShortcutInput value={shortcuts.showApp} onChange={(value) => patchShortcut('showApp', value)} />
         </Field>

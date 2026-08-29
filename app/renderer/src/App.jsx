@@ -8,7 +8,7 @@ import { useResizable } from './utils/useResizable.js';
 import { useTaskEvents } from './utils/useTaskEvents.js';
 import { useScrollbarAutoHide } from './utils/useScrollbarAutoHide.js';
 import { downloadDetail, installPercent } from './utils/installProgress.js';
-import { DEFAULT_SHORTCUTS, matchesShortcut } from './utils/shortcuts.js';
+import { createShortcutEventTracker, DEFAULT_SHORTCUTS, matchesShortcut } from './utils/shortcuts.js';
 import Header from './components/Header.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Chat from './components/Chat.jsx';
@@ -115,6 +115,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState('general');
   const settingsRef = useRef(null);
+  const shortcutTrackerRef = useRef(createShortcutEventTracker());
   const [codeMode, setCodeMode] = useState(false);
   const [browserDisplayMode, setBrowserDisplayMode] = useState(BROWSER_DISPLAY_MODE.HIDDEN);
   const [conversationSide, setConversationSide] = useState(() => localStorage.getItem('codeConversationSide') === 'right' ? 'right' : 'left');
@@ -204,6 +205,8 @@ export default function App() {
   // 全局 Esc:停掉当前会话正在跑的任务(像 Claude Code 终端按 esc)
   useEffect(() => {
     const onKey = async (e) => {
+      const trackedShortcut = shortcutTrackerRef.current.handle(e);
+      if (e.type === 'keyup' && !trackedShortcut) return;
       if (e.key === 'Escape' && settingsOpen) {
         e.preventDefault();
         closeSettings();
@@ -212,12 +215,12 @@ export default function App() {
 
       const st = useStore.getState();
       const shortcuts = { ...DEFAULT_SHORTCUTS, ...(st.cfg?.shortcuts || {}) };
-      if (matchesShortcut(e, shortcuts.openBuiltInEditor)) {
+      if (matchesShortcut(e, shortcuts.openBuiltInEditor, trackedShortcut)) {
         e.preventDefault();
         toggleBuiltInEditor();
         return;
       }
-      if (matchesShortcut(e, shortcuts.openTerminal)) {
+      if (matchesShortcut(e, shortcuts.openTerminal, trackedShortcut)) {
         e.preventDefault();
         if (!st.currentConvId) return;
         if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
@@ -225,34 +228,34 @@ export default function App() {
         window.dispatchEvent(new CustomEvent('code-workspace:open-terminal'));
         return;
       }
-      if (codeMode && matchesShortcut(e, shortcuts.searchWorkspaceText)) {
+      if (codeMode && matchesShortcut(e, shortcuts.searchWorkspaceText, trackedShortcut)) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('code-workspace:focus-text-search'));
         return;
       }
-      if (codeMode && matchesShortcut(e, shortcuts.searchWorkspaceFile)) {
+      if (codeMode && matchesShortcut(e, shortcuts.searchWorkspaceFile, trackedShortcut)) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('code-workspace:open-file-search'));
         return;
       }
-      if (matchesShortcut(e, shortcuts.search)) {
+      if (matchesShortcut(e, shortcuts.search, trackedShortcut)) {
         e.preventDefault();
         st.requestFocus('search');
         return;
       }
-      if (matchesShortcut(e, shortcuts.focusComposer)) {
+      if (matchesShortcut(e, shortcuts.focusComposer, trackedShortcut)) {
         e.preventDefault();
         st.requestFocus('composer');
         return;
       }
 
-      if (matchesShortcut(e, shortcuts.newConversation)) {
+      if (matchesShortcut(e, shortcuts.newConversation, trackedShortcut)) {
         e.preventDefault();
         st.backToInbox();
         st.requestFocus('composer');
         return;
       }
-      if (matchesShortcut(e, shortcuts.switchRunningConversation)) {
+      if (matchesShortcut(e, shortcuts.switchRunningConversation, trackedShortcut)) {
         e.preventDefault();
         const orderedIds = st.convs.map((conv) => conv.id);
         const runningIds = orderedIds.filter((id) => st.runningByConv[id]);
@@ -266,7 +269,7 @@ export default function App() {
         }
         return;
       }
-      if (matchesShortcut(e, shortcuts.toggleNotch)) {
+      if (matchesShortcut(e, shortcuts.toggleNotch, trackedShortcut)) {
         e.preventDefault();
         const showNotch = st.cfg?.showNotch === false;
         const cfg = await window.agent.setConfig({ showNotch });
@@ -279,7 +282,11 @@ export default function App() {
       }
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    document.addEventListener('keyup', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keyup', onKey);
+    };
   }, [browserDisplayMode, closeSettings, codeMode, settingsOpen, toggleBuiltInEditor]);
 
   useEffect(() => {

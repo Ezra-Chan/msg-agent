@@ -25,6 +25,7 @@ try {
   if (platform === 'mac') {
     run('npm', ['run', 'build:notch-helper', '--', `--arch=${arch}`]);
     run('npm', ['run', 'build:embedding-helper', '--', `--arch=${arch}`]);
+    run('npm', ['run', 'build:modifier-shortcut-helper', '--', `--arch=${arch}`]);
   }
   run('node', ['scripts/gen-build-info.js']);
   run('npx', ['electron-builder', `--${platform}`, `--${arch}`]);
