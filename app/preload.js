@@ -72,6 +72,8 @@ contextBridge.exposeInMainWorld('agent', {
   setProviderSecret: (providerId, apiKey) => ipcRenderer.invoke('providerSecrets:set', providerId, apiKey),
   // 读 ~/.codex/config.toml 的 model 当前值（codex 引擎展示用）
   codexCurrentModel: () => ipcRenderer.invoke('codex:currentModel'),
+  // 读取 Claude/Codex CLI 当前模型和推理强度。
+  cliDefaults: () => ipcRenderer.invoke('cli:defaults'),
   // 发消息（新签名：{message, convId, attachments, orchestrate}）
   sendMessage: (payload) => ipcRenderer.invoke('msg:send', payload),
   confirmRoute: (payload) => ipcRenderer.invoke('route:confirm', payload),
@@ -102,6 +104,7 @@ contextBridge.exposeInMainWorld('agent', {
   setConvModel: (id, model) => ipcRenderer.invoke('conv:setModel', id, model),
   setConvEngine: (id, engine) => ipcRenderer.invoke('conv:setEngine', id, engine),
   setConvEffort: (id, effort) => ipcRenderer.invoke('conv:setEffort', id, effort),
+  setConvMultiAgentMode: (id, mode) => ipcRenderer.invoke('conv:setMultiAgentMode', id, mode),
   setConvPermission: (id, permissionMode) => ipcRenderer.invoke('conv:setPermission', id, permissionMode),
   resumeCmd: (id) => ipcRenderer.invoke('conv:resumeCmd', id),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),

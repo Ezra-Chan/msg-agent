@@ -15,12 +15,18 @@ export const useStore = create((set, get) => ({
   cfg: null,
   setCfg: (cfg) => set({ cfg }),
 
-  // ~/.codex/config.toml 的 model 当前值（codex 引擎展示用，用户手改 toml 切模型）
+  // Claude/Codex CLI 当前模型与推理强度。
   codexCurrentModel: '',
+  cliDefaults: {},
   refreshCodexCurrentModel: async () => {
+    if (window.agent?.cliDefaults) {
+      const cliDefaults = await window.agent.cliDefaults();
+      set({ cliDefaults: cliDefaults || {}, codexCurrentModel: cliDefaults?.codex?.model || '' });
+      return;
+    }
     if (!window.agent?.codexCurrentModel) return;
-    const m = await window.agent.codexCurrentModel();
-    set({ codexCurrentModel: m || '' });
+    const model = await window.agent.codexCurrentModel();
+    set({ codexCurrentModel: model || '' });
   },
 
   convs: [],                 // 收件箱条目摘要列表
@@ -38,15 +44,17 @@ export const useStore = create((set, get) => ({
       [convId || '']: list,
     },
   })),
-  // 空会话(点"写新消息"还没发消息，currentConvId=null)时选的引擎/模型/推理强度：先暂存，发消息建会话后应用。
+  // 空会话(点"写新消息"还没发消息，currentConvId=null)时选的引擎/模型/推理强度/协同模式：先暂存，发消息建会话后应用。
   // null=未选，沿用全局默认；'' 是引擎/模型的合法值(claude 的"CLI默认")故用 undefined 表示"未暂存"。
   pendingEngine: undefined,
   pendingModel: undefined,
   pendingEffort: undefined,
+  pendingMultiAgentMode: undefined,
   steeringByConv: {},
   setPendingEngine: (v) => set({ pendingEngine: v }),
   setPendingModel: (v) => set({ pendingModel: v }),
   setPendingEffort: (v) => set({ pendingEffort: v }),
+  setPendingMultiAgentMode: (v) => set({ pendingMultiAgentMode: v }),
   draftByConv: {},           // convId -> 输入框草稿（按会话隔离；未选中会话用 '' 作 key）
   sendTick: 0,
   // 写当前会话的输入草稿。send=true 时同时 +1 sendTick 触发 Chat 发送。
@@ -73,17 +81,17 @@ export const useStore = create((set, get) => ({
   openConv: async (id) => {
     if (!window.agent) return;
     const conv = await window.agent.getConversation(id);
-    if (conv) set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined });
+    if (conv) set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
   },
 
   // 回到收件箱(不选中任何条目)。清空引擎/模型/推理强度暂存，下一个新会话从全局默认起。
-  backToInbox: () => set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined }),
+  backToInbox: () => set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined }),
 
   newConv: async () => {
     if (!window.agent) return;
     const conv = await window.agent.createConversation();
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
   },
 
   branchConv: async (id, throughMessageId) => {
@@ -91,7 +99,7 @@ export const useStore = create((set, get) => ({
     const conv = await window.agent.branchConversation(id, throughMessageId);
     if (!conv) return null;
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
     get().requestFocus('composer');
     return conv;
   },
@@ -100,13 +108,13 @@ export const useStore = create((set, get) => ({
     if (!window.agent) return;
     const conv = await window.agent.openSelfDev();
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
   },
 
   deleteConv: async (id) => {
     if (!window.agent) return;
     await window.agent.deleteConversation(id);
-    if (get().currentConvId === id) set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined });
+    if (get().currentConvId === id) set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
     await get().refreshConvs();
   },
 
@@ -115,7 +123,7 @@ export const useStore = create((set, get) => ({
     const conv = await window.agent.openSelfDev();
     await window.agent.clearConversation(conv.id);
     const fresh = await window.agent.getConversation(conv.id);
-    set({ currentConv: fresh, currentConvId: fresh ? fresh.id : null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined });
+    set({ currentConv: fresh, currentConvId: fresh ? fresh.id : null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
     await get().refreshConvs();
   },
 

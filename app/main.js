@@ -53,6 +53,8 @@ const { audit } = require('../lib/logger');
 const { CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
 const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
 const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
+const { normalizeMultiAgentMode, codexReasoningEffort, codexMultiAgentArgs } = require('../lib/multi-agent-mode');
+const { readCliDefaults } = require('../lib/cli-defaults');
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig, DEFAULTS } = require('./config');
@@ -530,6 +532,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     ...((conv.model || (effEngine === 'claude' ? cfg.defaultModel : '')) ? { model: conv.model || cfg.defaultModel } : {}),
     engine: conv.engine || cfg.defaultEngine || 'claude',
     effort: normalizeReasoningEffort(effEngine, conv.effort),
+    multiAgentMode: normalizeMultiAgentMode(effEngine, conv.multiAgentMode),
     autoReview: () => control.autoReview,
     onSteerReady: (steer) => { control.steer = steer; },
     onStage: (stage, detail) => {
@@ -797,16 +800,9 @@ function scheduleMemoryBranchCleanup() {
 }
 
 // ---- IPC ----
-// 读 ~/.codex/config.toml 的 model 字段（单值，用户手改这里切 codex 模型）。
-// 读失败/不存在/没匹配到都返回 ''，不抛。UI 侧据此展示"跟随 Codex 配置（当前: X）"。
+// 保留旧 IPC：从 CLI 默认配置中读取 Codex 当前模型。
 function readCodexCurrentModel() {
-  try {
-    const os = require('os');
-    const toml = path.join(os.homedir(), '.codex', 'config.toml');
-    const txt = fs.readFileSync(toml, 'utf8');
-    const m = txt.match(/^\s*model\s*=\s*"([^"]+)"/m);
-    return m ? m[1] : '';
-  } catch { return ''; }
+  return readCliDefaults().codex.model;
 }
 
 ipcMain.handle('config:get', () => loadConfig());
@@ -843,6 +839,7 @@ ipcMain.handle('headroom:setEnabled', async (event, enabled) => {
 });
 ipcMain.handle('metrics:get', (e, periodDays) => require('../lib/metrics').getMetrics(periodDays));
 ipcMain.handle('codex:currentModel', () => readCodexCurrentModel());
+ipcMain.handle('cli:defaults', () => readCliDefaults());
 ipcMain.handle('config:set', async (e, patch) => {
   const cfg = saveConfig({ ...loadConfig(), ...patch });
   if (patch.shortcuts) syncShowAppShortcut(cfg);
@@ -980,6 +977,7 @@ ipcMain.handle('conv:setEngine', (e, id, engine) => {
   if (!conv) return null;
   conv.engine = engine || null;   // null=用全局默认引擎(cfg.defaultEngine)
   conv.effort = normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort);
+  conv.multiAgentMode = normalizeMultiAgentMode(conv.engine || loadConfig().defaultEngine || 'claude', conv.multiAgentMode);
   store.saveConversation(conv);
   return conv.engine;
 });
@@ -989,6 +987,13 @@ ipcMain.handle('conv:setEffort', (e, id, effort) => {
   conv.effort = normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', effort);
   store.saveConversation(conv);
   return conv.effort;
+});
+ipcMain.handle('conv:setMultiAgentMode', (e, id, mode) => {
+  const conv = store.getConversation(id);
+  if (!conv) return null;
+  conv.multiAgentMode = normalizeMultiAgentMode(conv.engine || loadConfig().defaultEngine || 'claude', mode);
+  store.saveConversation(conv);
+  return conv.multiAgentMode;
 });
 ipcMain.handle('conv:setPermission', (e, id, permissionMode) => {
   const conv = store.getConversation(id);
@@ -1055,11 +1060,14 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
   if (!sess) return { ok: false, error: '该会话还没跑过任务，没有可续接的终端会话' };
   model = resolveConfiguredModel(loadConfig(), sessEngine, model);
   const effort = normalizeReasoningEffort(sessEngine, conv.effort);
+  const multiAgentMode = normalizeMultiAgentMode(sessEngine, conv.multiAgentMode);
+  const cliEffort = codexReasoningEffort(effort, multiAgentMode);
+  const multiAgentArgs = codexMultiAgentArgs(multiAgentMode).join(' ');
   // 路径可能含空格，加引号更稳妥
   const q = (p) => /[\s'"]/.test(p) ? `'${String(p).replace(/'/g, `'\\''`)}'` : p;
   // 命令按产生该 session 的引擎生成：codex 用 `codex exec resume <id>`，claude 用 `claude --resume <id>`。
   const resumePart = sessEngine === 'codex'
-    ? `codex exec resume ${sess}${model ? ` -m ${model}` : ''}${effort ? ` -c model_reasoning_effort="${effort}"` : ''}`
+    ? `codex exec resume ${sess}${model ? ` -m ${model}` : ''}${cliEffort ? ` -c model_reasoning_effort="${cliEffort}"` : ''}${multiAgentArgs ? ` ${multiAgentArgs}` : ''}`
     : `claude --resume ${sess}${model ? ` --model ${model}` : ''}${effort ? ` --effort ${effort}` : ''}`;
   const cmd = `cd ${q(cwd)} && ${resumePart}`;
   return { ok: true, cmd, cwd, sessionId: sess };
@@ -1298,7 +1306,7 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
     const result = await runOrchestration(
       { projectId: orch.projectId, project, background: orch.background, subtasks: orch.plan, workers: orch.workers || [], review: orch.review !== false },
       {
-        scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, effort: normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort), engine: conv.engine || loadConfig().defaultEngine || 'claude', resumeFrom: startFrom,
+        scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, effort: normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort), multiAgentMode: normalizeMultiAgentMode(conv.engine || loadConfig().defaultEngine || 'claude', conv.multiAgentMode), engine: conv.engine || loadConfig().defaultEngine || 'claude', resumeFrom: startFrom,
         onWorker: (subtaskId, patch) => {
           store.patchWorker(convId, msgId, subtaskId, patch);
           const cur = store.getConversation(convId);

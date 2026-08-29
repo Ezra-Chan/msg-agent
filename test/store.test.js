@@ -34,15 +34,18 @@ test('新会话保存默认引擎和自定义模型', () => {
     engine: 'codex',
     model: 'GPT-5.6-Sol-joybuilder',
     effort: 'high',
+    multiAgentMode: 'ultra',
   });
   const saved = store.getConversation(conversation.id);
 
   assert.equal(saved.engine, 'codex');
   assert.equal(saved.model, 'GPT-5.6-Sol-joybuilder');
   assert.equal(saved.effort, 'high');
+  assert.equal(saved.multiAgentMode, 'ultra');
 
   const branch = store.branchConversation(conversation.id);
   assert.equal(branch.effort, 'high');
+  assert.equal(branch.multiAgentMode, 'ultra');
 });
 
 test('会话别名写入会话和索引，空值可清除', () => {

@@ -22,18 +22,20 @@ export const ENGINE_MODELS = {
 export const ENGINE_DEFAULT_MODEL = { claude: '', codex: '', deepseek: 'deepseek-v4-flash' };
 
 export const REASONING_EFFORT_LABEL = {
-  '': '跟随 CLI 配置',
-  minimal: '最小',
-  low: '低',
+  none: '极低',
+  low: '轻度',
   medium: '中',
   high: '高',
   xhigh: '极高',
-  max: '最大',
+  max: '最高',
 };
+
+export const MULTI_AGENT_MODE = { STANDARD: 'standard', ULTRA: 'ultra' };
+export const MULTI_AGENT_MODE_LABEL = { standard: '标准', ultra: 'Ultra' };
 
 export const ENGINE_REASONING_EFFORTS = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
-  codex: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+  codex: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
   deepseek: [],
 };
 
@@ -44,6 +46,14 @@ export function effortsForEngine(engine) {
 export function effortForEngine(engine, effort) {
   const value = String(effort || '').toLowerCase().trim();
   return effortsForEngine(engine).includes(value) ? value : '';
+}
+
+export function multiAgentModesForEngine(engine) {
+  return normalizeEngine(engine) === 'codex' ? Object.values(MULTI_AGENT_MODE) : [];
+}
+
+export function multiAgentModeForEngine(engine, mode) {
+  return normalizeEngine(engine) === 'codex' && Object.values(MULTI_AGENT_MODE).includes(mode) ? mode : '';
 }
 
 export function normalizeEngine(v) {

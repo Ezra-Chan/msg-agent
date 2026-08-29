@@ -3,7 +3,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createCodexUsageTracker } = require('../lib/codex-app-server');
+const { createCodexUsageTracker, buildTurnOverrides } = require('../lib/codex-app-server');
+
+test('Codex App Server 通过 ultra 推理强度启用协同模式', () => {
+  assert.deepEqual(buildTurnOverrides({ model: 'GPT-5.6-Sol-joybuilder', effort: 'max', multiAgentMode: 'ultra' }), {
+    model: 'GPT-5.6-Sol-joybuilder',
+    effort: 'ultra',
+  });
+});
 
 test('Codex usage 累加当前 turn 的每次模型请求', () => {
   const tracker = createCodexUsageTracker();

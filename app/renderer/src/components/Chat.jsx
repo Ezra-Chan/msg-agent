@@ -7,11 +7,10 @@ import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
-import { ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, modelLabel, modelForEngine, normalizeEngine } from '../constants/engines.js';
+import { ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 
 const DEFAULT_MODEL_OPTION = '__default_model__';
-const DEFAULT_EFFORT_OPTION = '__default_effort__';
 const EMPTY_QUEUE = Object.freeze([]);
 const EMPTY_ATTACHMENTS = Object.freeze([]);
 
@@ -80,6 +79,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const conv = useStore((s) => s.currentConv);
   const cfg = useStore((s) => s.cfg);
   const codexCurrentModel = useStore((s) => s.codexCurrentModel);
+  const cliDefaults = useStore((s) => s.cliDefaults);
   const refreshCodexCurrentModel = useStore((s) => s.refreshCodexCurrentModel);
   const currentConvId = useStore((s) => s.currentConvId);
   const branchConv = useStore((s) => s.branchConv);
@@ -93,13 +93,15 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const sendTick = useStore((s) => s.sendTick);
   const pendingAttachments = useStore((s) => s.pendingAttachmentsByConv[currentConvId || ''] || EMPTY_ATTACHMENTS);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
-  // 空会话(currentConvId=null)时切的引擎/模型/推理强度暂存在这，发消息建会话后应用
+  // 空会话(currentConvId=null)时切的引擎/模型/推理强度/协同模式暂存在这，发消息建会话后应用
   const pendingEngine = useStore((s) => s.pendingEngine);
   const pendingModel = useStore((s) => s.pendingModel);
   const pendingEffort = useStore((s) => s.pendingEffort);
+  const pendingMultiAgentMode = useStore((s) => s.pendingMultiAgentMode);
   const setPendingEngine = useStore((s) => s.setPendingEngine);
   const setPendingModel = useStore((s) => s.setPendingModel);
   const setPendingEffort = useStore((s) => s.setPendingEffort);
+  const setPendingMultiAgentMode = useStore((s) => s.setPendingMultiAgentMode);
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
   const composerRef = useRef(null);
@@ -159,18 +161,25 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const effectiveModelSel = curEngineSel
     ? curModelSel
     : modelForEngine(effEngineSel, cfg?.defaultModel || '', cfg?.modelCatalog);
-  const currentEffort = currentConvId ? conv?.effort : pendingEffort;
-  const effectiveEffortSel = effortForEngine(effEngineSel, currentEffort);
   const availableEfforts = effortsForEngine(effEngineSel);
+  const currentEffort = currentConvId ? conv?.effort : pendingEffort;
+  const cliEffort = effortForEngine(effEngineSel, cliDefaults?.[effEngineSel]?.effort);
+  const effectiveEffortSel = effortForEngine(effEngineSel, currentEffort) || cliEffort || availableEfforts[0] || '';
+  const availableMultiAgentModes = multiAgentModesForEngine(effEngineSel);
+  const currentMultiAgentMode = currentConvId ? conv?.multiAgentMode : pendingMultiAgentMode;
+  const effectiveMultiAgentMode = multiAgentModeForEngine(effEngineSel, currentMultiAgentMode)
+    || multiAgentModeForEngine(effEngineSel, cliDefaults?.[effEngineSel]?.multiAgentMode)
+    || MULTI_AGENT_MODE.STANDARD;
   const selectedEngineModelKey = `${effEngineSel}:${effectiveModelSel || DEFAULT_MODEL_OPTION}`;
-  const selectedEffortKey = `effort:${effectiveEffortSel || DEFAULT_EFFORT_OPTION}`;
+  const selectedEffortKey = `effort:${effectiveEffortSel}`;
+  const selectedMultiAgentModeKey = `multi-agent:${effectiveMultiAgentMode}`;
   const engineModelChoices = Object.entries(availableEngineModels).flatMap(([engine, models]) => (
     models.map((model) => ({
       key: `${engine}:${model.value || DEFAULT_MODEL_OPTION}`,
       engine,
       model: model.value || '',
-      label: model.value === '' && engine === 'codex'
-        ? (codexCurrentModel || 'Codex 默认模型')
+      label: model.value === ''
+        ? (cliDefaults?.[engine]?.model || (engine === 'codex' ? codexCurrentModel : '') || model.label)
         : model.label,
     }))
   ));
@@ -179,8 +188,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     label: ENGINE_LABEL[engine],
     children: models.map((model) => {
       const key = `${engine}:${model.value || DEFAULT_MODEL_OPTION}`;
-      const label = model.value === '' && engine === 'codex'
-        ? (codexCurrentModel || 'Codex 默认模型')
+      const label = model.value === ''
+        ? (cliDefaults?.[engine]?.model || (engine === 'codex' ? codexCurrentModel : '') || model.label)
         : model.label;
       return {
         key,
@@ -194,34 +203,70 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       };
     }),
   }));
-  const engineModelMenuItems = [
-    ...modelMenuItems,
-    ...(availableEfforts.length ? [
-      { type: 'divider' },
-      {
-        type: 'group',
-        label: '推理强度',
-        children: ['', ...availableEfforts].map((effort) => {
-          const key = `effort:${effort || DEFAULT_EFFORT_OPTION}`;
-          return {
-            key,
-            className: selectedEffortKey === key ? 'composer-engine-model-popup__selected' : '',
-            label: (
-              <span className="composer-engine-model-popup__option">
-                <span>{REASONING_EFFORT_LABEL[effort]}</span>
-                {selectedEffortKey === key ? <CheckOutlined /> : null}
-              </span>
-            ),
-          };
-        }),
-      },
-    ] : []),
-  ];
   const currentEngineLabel = ENGINE_LABEL[effEngineSel] || effEngineSel;
   const currentModelLabel = effEngineSel === 'codex' && !effectiveModelSel && codexCurrentModel
     ? codexCurrentModel
-    : modelLabel(effEngineSel, effectiveModelSel, cfg?.modelCatalog);
+    : (!effectiveModelSel && cliDefaults?.[effEngineSel]?.model)
+      ? cliDefaults[effEngineSel].model
+      : modelLabel(effEngineSel, effectiveModelSel, cfg?.modelCatalog);
   const currentEffortLabel = REASONING_EFFORT_LABEL[effectiveEffortSel];
+  const currentMultiAgentModeLabel = MULTI_AGENT_MODE_LABEL[effectiveMultiAgentMode];
+  const engineModelMenuItems = [
+    {
+      key: 'model-menu',
+      label: (
+        <span className="composer-engine-model-popup__setting">
+          <span>模型</span>
+          <span>{currentModelLabel}</span>
+        </span>
+      ),
+      children: modelMenuItems,
+    },
+    ...(availableEfforts.length ? [{
+      key: 'effort-menu',
+      label: (
+        <span className="composer-engine-model-popup__setting">
+          <span>推理强度</span>
+          <span>{currentEffortLabel}</span>
+        </span>
+      ),
+      children: availableEfforts.map((effort) => {
+        const key = `effort:${effort}`;
+        return {
+          key,
+          className: selectedEffortKey === key ? 'composer-engine-model-popup__selected' : '',
+          label: (
+            <span className="composer-engine-model-popup__option">
+              <span>{REASONING_EFFORT_LABEL[effort]}</span>
+              {selectedEffortKey === key ? <CheckOutlined /> : null}
+            </span>
+          ),
+        };
+      }),
+    }] : []),
+    ...(availableMultiAgentModes.length ? [{
+      key: 'multi-agent-menu',
+      label: (
+        <span className="composer-engine-model-popup__setting">
+          <span>协同模式</span>
+          <span>{currentMultiAgentModeLabel}</span>
+        </span>
+      ),
+      children: availableMultiAgentModes.map((mode) => {
+        const key = `multi-agent:${mode}`;
+        return {
+          key,
+          className: selectedMultiAgentModeKey === key ? 'composer-engine-model-popup__selected' : '',
+          label: (
+            <span className="composer-engine-model-popup__option">
+              <span>{MULTI_AGENT_MODE_LABEL[mode]}</span>
+              {selectedMultiAgentModeKey === key ? <CheckOutlined /> : null}
+            </span>
+          ),
+        };
+      }),
+    }] : []),
+  ];
 
   const currentPermissionMode = conv?.selfDev
     ? 'bypassPermissions'
@@ -241,6 +286,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       setPendingEngine(nextEngine);
       setPendingModel(nextModel);
       if (currentEffort !== undefined) setPendingEffort(effortForEngine(effectiveEngine, currentEffort));
+      if (currentMultiAgentMode !== undefined) setPendingMultiAgentMode(multiAgentModeForEngine(effectiveEngine, currentMultiAgentMode));
     } else {
       await window.agent.setConvEngine(currentConvId, nextEngine || null);
       await window.agent.setConvModel(currentConvId, nextModel || null);
@@ -252,12 +298,23 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
 
   async function selectReasoningEffort(key) {
     const rawEffort = key.slice('effort:'.length);
-    const nextEffort = rawEffort === DEFAULT_EFFORT_OPTION ? '' : effortForEngine(effEngineSel, rawEffort);
+    const nextEffort = effortForEngine(effEngineSel, rawEffort);
     if (!currentConvId) {
       setPendingEffort(nextEffort);
       return;
     }
     await window.agent.setConvEffort(currentConvId, nextEffort || null);
+    await useStore.getState().reloadCurrent();
+  }
+
+  async function selectMultiAgentMode(key) {
+    const rawMode = key.slice('multi-agent:'.length);
+    const nextMode = multiAgentModeForEngine(effEngineSel, rawMode);
+    if (!currentConvId) {
+      setPendingMultiAgentMode(nextMode);
+      return;
+    }
+    await window.agent.setConvMultiAgentMode(currentConvId, nextMode || null);
     await useStore.getState().reloadCurrent();
   }
 
@@ -298,7 +355,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     if (el) el.scrollTop = el.scrollHeight;
   }, [currentConvId]);
 
-  // 挂载时读一次 ~/.codex/config.toml 的 model 当前值，供 codex 引擎下拉展示
+  // 挂载时读取 Claude/Codex CLI 当前模型和推理强度，供选择器展示。
   useEffect(() => { refreshCodexCurrentModel(); }, []);
 
   // 监听用户滚动，实时更新"是否贴底"。阈值 60px，容忍一点误差。
@@ -323,6 +380,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       if (pendingEngine !== undefined) await window.agent.setConvEngine(cid, pendingEngine || null);
       if (pendingModel !== undefined) await window.agent.setConvModel(cid, pendingModel || null);
       if (pendingEffort !== undefined) await window.agent.setConvEffort(cid, pendingEffort || null);
+      if (pendingMultiAgentMode !== undefined) await window.agent.setConvMultiAgentMode(cid, pendingMultiAgentMode || null);
       await useStore.getState().openConv(cid);
       await useStore.getState().refreshConvs();
     }
@@ -766,20 +824,27 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                 trigger={['click']}
                 placement="topRight"
                 open={engineModelOpen}
-                onOpenChange={setEngineModelOpen}
+                onOpenChange={(open) => {
+                  setEngineModelOpen(open);
+                  if (open) refreshCodexCurrentModel();
+                }}
                 overlayClassName="composer-engine-model-popup"
                 menu={{
                   items: engineModelMenuItems,
-                  onClick: ({ key }) => key.startsWith('effort:') ? selectReasoningEffort(key) : selectEngineModel(key),
+                  onClick: ({ key }) => key.startsWith('effort:')
+                    ? selectReasoningEffort(key)
+                    : key.startsWith('multi-agent:')
+                      ? selectMultiAgentMode(key)
+                      : selectEngineModel(key),
                 }}
               >
                 <Button
                   className="composer-engine-model"
                   type="text"
-                  title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}${availableEfforts.length ? `；推理强度：${currentEffortLabel}` : ''}（点击切换）`}
-                  aria-label={`切换引擎、模型和推理强度，当前为${currentEngineLabel}，${currentModelLabel}${availableEfforts.length ? `，${currentEffortLabel}` : ''}`}
+                  title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}${availableEfforts.length ? `；推理强度：${currentEffortLabel}` : ''}${effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '；协同模式：Ultra' : ''}（点击切换）`}
+                  aria-label={`切换引擎、模型、推理强度和协同模式，当前为${currentEngineLabel}，${currentModelLabel}${availableEfforts.length ? `，${currentEffortLabel}` : ''}${effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '，Ultra 多智能体协同' : ''}`}
                 >
-                  <span className="composer-engine-model__text">{currentEngineLabel} · {currentModelLabel}{availableEfforts.length ? ` · ${currentEffortLabel}` : ''}</span>
+                  <span className="composer-engine-model__text">{currentModelLabel}{availableEfforts.length ? `  ${currentEffortLabel}` : ''}{effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '  Ultra' : ''}</span>
                   <DownOutlined className={`composer-engine-model__arrow${engineModelOpen ? ' is-open' : ''}`} />
                 </Button>
               </Dropdown>

@@ -864,6 +864,22 @@ textarea {
   width: 100%;
 }
 
+.composer-engine-model-popup__setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-width: 190px;
+}
+
+.composer-engine-model-popup__setting > span:last-child {
+  max-width: 150px;
+  overflow: hidden;
+  color: var(--ant-color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .composer-engine-model-popup__option .anticon {
   flex: 0 0 auto;
   font-size: 12px;
