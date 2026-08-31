@@ -16,7 +16,7 @@ import { useStore } from '../store.js';
 
 const STAGE_LABEL = {
   routing: '路由中：判断该交给哪个项目', routed: '已路由', queued: '排队等待工作区',
-  preparing: '准备工作区', dispatching: '调度到工作目录', subagent_start: 'subAgent 执行中', reviewing: '轻量 reviewer 验收中', reviewed: '验收完成',
+  preparing: '准备工作区', dispatching: '调度到工作目录', context: '上下文准备', subagent_start: 'subAgent 执行中', reviewing: '轻量 reviewer 验收中', reviewed: '验收完成',
   executed: '完成', needs_input: '需要拍板', aborted: '已打断', error: '出错',
   memory_saved: '已记入记忆', chat: '闲聊回复',
 };
@@ -30,6 +30,11 @@ const STATUS_LABEL = {
 const MEM_SCOPE_LABEL = { global: '全局记忆', pref: '用户偏好', project: '项目记忆' };
 
 function stageSub(stage, detail = {}) {
+  if (stage === 'context') {
+    const modeLabel = { bootstrap: '新会话初始化', resume: '续接原会话', rehydrate: '新会话恢复' }[detail.mode] || detail.mode || '';
+    const layers = Array.isArray(detail.layers) && detail.layers.length ? ` · ${detail.layers.join(' / ')}` : '';
+    return `${modeLabel}${layers}`;
+  }
   if (stage === 'routed') return `${detail.projectId || (detail.scaffold ? '新建应用' : '未匹配')} · ${detail.taskType || ''} · 置信度 ${detail.confidence ?? '-'}`;
   if (stage === 'dispatching') return (detail.resumed ? '续接上次会话 · ' : '') + (detail.isBackup ? '使用 backup 副本' : '');
   if (stage === 'subagent_start') return (detail.resumed ? '续接 · ' : '') + (detail.mode === 'readonly' ? '只读模式' : '写模式');
@@ -203,7 +208,7 @@ function RerouteButton({ message, current }) {
   );
 }
 
-function RouteConfirmation({ decision }) {
+function RouteConfirmation({ decision, messageId }) {
   const currentConvId = useStore((s) => s.currentConvId);
   const [projects, setProjects] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -230,8 +235,8 @@ function RouteConfirmation({ decision }) {
     setSubmitting(true);
     try {
       await window.agent.confirmRoute({
-        message: decision.taskDescription || '',
         convId: currentConvId,
+        replyToMessageId: messageId,
         fromProjectId: decision.projectId,
         toProjectId,
         taskType: decision.taskType,
@@ -262,7 +267,7 @@ function RouteConfirmation({ decision }) {
 }
 
 // 汇总结果 body：badges + 状态 + needs_input 选项 + 结果 markdown
-function ResultBody({ msg, setInputValue, onFixReview }) {
+function ResultBody({ msg, convId, onFixReview }) {
   const d = msg.decision || {};
   const status = msg.status;
   const result = msg.result || msg.liveText || '';
@@ -301,7 +306,10 @@ function ResultBody({ msg, setInputValue, onFixReview }) {
     );
   }
 
-  const questions = status === 'needs_input' && Array.isArray(msg.questions) ? msg.questions : null;
+  const resolvedQuestionIds = new Set(Array.isArray(msg.resolvedQuestionIds) ? msg.resolvedQuestionIds : []);
+  const questions = status === 'needs_input' && !msg.questionResolvedAt && Array.isArray(msg.questions)
+    ? msg.questions.filter((question) => typeof question === 'string' || !resolvedQuestionIds.has(question.id))
+    : null;
 
   return (
     <div style={{ marginTop: 10 }}>
@@ -309,19 +317,21 @@ function ResultBody({ msg, setInputValue, onFixReview }) {
       {!SUCCESS_STATUSES.has(status) ? <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginBottom: 4 }}>{STATUS_LABEL[status] || status}</div> : null}
       {d.relatedNote ? <div style={{ color: 'var(--ant-color-warning)', fontSize: 12 }}>🔗 <span dangerouslySetInnerHTML={{ __html: mdInline(d.relatedNote) }} /></div> : null}
       {d.reason && (status === 'routed_only' || status === 'no_match' || status === 'low_confidence') ? <div style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 12, marginTop: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.reason) }} /> : null}
-      {status === 'low_confidence' && d.projectId ? <RouteConfirmation decision={d} /> : null}
+      {status === 'low_confidence' && d.projectId ? <RouteConfirmation decision={d} messageId={msg.id} /> : null}
       {result ? (() => { const body = stripMarkers(result); return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} onClick={onMdClick} /> : null; })() : null}
       {msg.reason && (status === 'route_error' || status === 'dispatch_error' || status === 'aborted') ? <div style={{ color: 'var(--ant-color-warning)', marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdInline(msg.reason) }} /> : null}
-      {questions ? <NeedsInput questions={questions} setInputValue={setInputValue} /> : null}
+      {questions ? <NeedsInput questions={questions} convId={convId} messageId={msg.id} /> : null}
     </div>
   );
 }
 
 // needs_input 多问题选择：每题选一个，全部选完出现「提交」按钮，点了才一起发送。
-function NeedsInput({ questions, setInputValue }) {
+function NeedsInput({ questions, convId, messageId, onSubmit }) {
   const [picks, setPicks] = useState({});     // 问题idx -> 选中项的 label
   const [customs, setCustoms] = useState({}); // 问题idx -> 自定义输入文本
   const [customOn, setCustomOn] = useState({}); // 问题idx -> 是否展开自定义输入
+  const [submitting, setSubmitting] = useState(false);
+  const { message: messageApi } = App.useApp();
 
   // 归一化选项：兼容旧数据(纯字符串)与新结构 {label,desc,recommended}
   const normOptions = (q) => {
@@ -330,15 +340,35 @@ function NeedsInput({ questions, setInputValue }) {
   };
   const withOptions = questions.filter((q) => normOptions(q).length);
   // 每题的答案:选了选项 → picks[i];开了自定义且填了内容 → customs[i]。两者取其一即"已答"
-  const answerOf = (i) => (customOn[i] && customs[i] && customs[i].trim()) ? customs[i].trim() : (picks[i] != null ? picks[i] : null);
-  const allPicked = withOptions.length > 0 && questions.every((q, i) => !normOptions(q).length || answerOf(i) != null);
+  const answerOf = (i) => {
+    if (!normOptions(questions[i]).length) return customs[i] && customs[i].trim() ? customs[i].trim() : null;
+    return (customOn[i] && customs[i] && customs[i].trim()) ? customs[i].trim() : (picks[i] != null ? picks[i] : null);
+  };
+  const allPicked = questions.length > 0 && questions.every((q, i) => answerOf(i) != null);
 
-  function submit() {
+  async function submit() {
     const answered = questions.map((q, i) => ({ q, ans: answerOf(i) })).filter((x) => x.ans != null);
     const text = (answered.length === 1 && withOptions.length === 1)
       ? answered[0].ans
       : answered.map(({ q, ans }) => `${(typeof q === 'string' ? q : q.text || '').trim()}：${ans}`).join('\n');
-    setInputValue(text, true);
+    const answers = answered.map(({ q, ans }) => ({
+      questionId: typeof q === 'object' ? q.id || null : null,
+      question: typeof q === 'string' ? q : q.text || '',
+      answer: ans,
+    }));
+    setSubmitting(true);
+    try {
+      if (onSubmit) await onSubmit({ text, answers });
+      else await useStore.getState().submitMessage(convId, text, [], false, {
+        replyToMessageId: messageId,
+        questionId: answers.length === 1 ? answers[0].questionId : null,
+        answers,
+      });
+    } catch (error) {
+      messageApi.error(error.message || '答案提交失败');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -405,20 +435,26 @@ function NeedsInput({ questions, setInputValue }) {
                   ) : null}
                 </div>
               </div>
-            ) : null}
+            ) : (
+              <Input.TextArea
+                autoSize={{ minRows: 1, maxRows: 4 }}
+                size="small"
+                placeholder="输入你的答案…"
+                value={customs[i] || ''}
+                onChange={(e) => setCustoms((current) => ({ ...current, [i]: e.target.value }))}
+              />
+            )}
           </div>
         );
       })}
-      {withOptions.length ? (
+      {questions.length ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
-          <Button type="primary" size="small" disabled={!allPicked} onClick={submit}>提交</Button>
+          <Button type="primary" size="small" loading={submitting} disabled={!allPicked} onClick={submit}>提交</Button>
           <span style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
-            {allPicked ? '点提交发送所选(可含自定义)' : `请为每个问题选一项或自己填`}
+          {allPicked ? '点提交发送答案' : '请回答每个问题'}
           </span>
         </div>
-      ) : (
-        <div style={{ fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>在下方输入框回复后重新发送。</div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -427,17 +463,21 @@ function NeedsInput({ questions, setInputValue }) {
 function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
   const currentConvId = useStore((s) => s.currentConvId);
   const [starting, setStarting] = useState(false);
+  const { message: messageApi } = App.useApp();
   const plan = orch.plan || [];
   const workers = (liveWorkers && liveWorkers.length) ? liveWorkers : (orch.workers || []);
   const workerOf = (id) => workers.find((worker) => String(worker.subtaskId) === String(id)) || null;
   const status = orch.status || 'awaiting_confirm';
   const convId = (msg && msg.convId) || currentConvId;
 
-  const start = async (resumeFrom) => {
+  const start = async (resumeFrom, replyContext = null) => {
     if (!convId || !msg) return;
     setStarting(true);
     try {
-      await window.agent.startOrchestration(convId, msg.id, null, resumeFrom);
+      const result = await window.agent.startOrchestration(convId, msg.id, null, resumeFrom, replyContext);
+      if (result && result.ok === false) messageApi.error(result.error || '编排启动失败');
+    } catch (error) {
+      messageApi.error(error.message || '编排启动失败');
     } finally {
       setStarting(false);
     }
@@ -445,6 +485,9 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
 
   const completedCount = workers.filter((worker) => worker.status === 'done').length;
   const pausedAt = workers.findIndex((worker) => ['needs_input', 'paused', 'error', 'review_failed', 'dispatch_error'].includes(worker.status));
+  const pendingWorker = pausedAt >= 0 && workers[pausedAt] && workers[pausedAt].status === 'needs_input'
+    ? workers[pausedAt]
+    : null;
   const progress = plan.length ? Math.round((completedCount / plan.length) * 100) : 0;
   const orchestrationLabel = status === 'awaiting_confirm'
     ? '待确认'
@@ -553,8 +596,22 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
         })}
       </div>
 
-      {status === 'awaiting_confirm' && !live ? (
-        <div className="orchestration-panel__actions">
+    {status === 'awaiting_confirm' && !live ? (
+      <>
+      {pendingWorker && Array.isArray(pendingWorker.questions) && pendingWorker.questions.length ? (
+        <NeedsInput
+          questions={pendingWorker.questions}
+          convId={convId}
+          messageId={msg.id}
+          onSubmit={({ text, answers }) => start(pausedAt, {
+            text,
+            answers,
+            replyToMessageId: msg.id,
+            subtaskId: pendingWorker.subtaskId,
+          })}
+        />
+      ) : null}
+      {!pendingWorker ? <div className="orchestration-panel__actions">
           <div>
             <strong>{pausedAt >= 0 ? '处理完问题后可继续' : '准备好后启动协作'}</strong>
             <span>{pausedAt >= 0 ? '请先在下方回复所需信息' : `将按顺序执行 ${plan.length} 个子任务`}</span>
@@ -567,8 +624,9 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
           >
             {pausedAt >= 0 ? '继续执行' : (orch.resumeFrom ? '继续执行' : '开始执行')}
           </Button>
-        </div>
-      ) : null}
+      </div> : null}
+      </>
+    ) : null}
     </section>
   );
 }
@@ -619,7 +677,6 @@ function TaskCollapsibleSection({ className = '', title, count, expanded, onTogg
 }
 
 function TaskCard({ live, msg, taskId }) {
-  const setInputValue = useStore((s) => s.setInputValue);
   const currentConvId = useStore((s) => s.currentConvId);
   const reloadCurrent = useStore((s) => s.reloadCurrent);
   const setLiveAutoReview = useStore((s) => s.setLiveAutoReview);
@@ -912,7 +969,7 @@ function TaskCard({ live, msg, taskId }) {
             onToggle={() => setResultExpanded((expanded) => !expanded)}
           >
             <div className="task-cockpit__result-body">
-              <ResultBody msg={msg} setInputValue={setInputValue} onFixReview={fixReview} />
+              <ResultBody msg={msg} convId={currentConvId} onFixReview={fixReview} />
             </div>
           </TaskCollapsibleSection>
         ) : null}

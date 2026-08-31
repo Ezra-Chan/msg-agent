@@ -9,6 +9,12 @@ const path = require('node:path');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-store-'));
 process.env.MSG_AGENT_DATA = dataDir;
 const store = require('../lib/store');
+const {
+  createTaskState,
+  continueTask,
+  recordDecision,
+  applyTaskResult,
+} = require('../lib/task-context');
 
 test.after(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
@@ -27,6 +33,159 @@ test('会话和索引以完整 JSON 落盘', () => {
     fs.readdirSync(path.join(dataDir, 'conversations')).filter((file) => file.endsWith('.tmp')),
     [],
   );
+});
+
+test('任务状态和 session 上下文指纹会持久化', () => {
+  const conversation = store.createConversation('上下文状态');
+  store.setActiveTask(conversation.id, { version: 1, id: 'task-1', originalRequest: '保留原始需求' });
+  store.updateProjectSession(
+    conversation.id,
+    'project-a',
+    'session-a',
+    '/tmp/project-a',
+    'codex',
+    'workspace-write',
+    'bridge-v1',
+    { policyVersion: 'policy-v1', memoryHash: 'memory-v1' },
+  );
+
+  const saved = store.getConversation(conversation.id);
+  assert.equal(saved.activeTask.originalRequest, '保留原始需求');
+  assert.equal(saved.projectSessions['project-a'].contextState.policyVersion, 'policy-v1');
+
+  store.updateProjectSession(conversation.id, 'project-a', 'session-a', '/tmp/project-a', 'codex', 'workspace-write', 'bridge-v1');
+  assert.equal(store.getProjectSession(conversation.id, 'project-a').contextState.memoryHash, 'memory-v1');
+  store.updateProjectSession(conversation.id, 'project-a', 'session-b', '/tmp/project-a', 'codex', 'workspace-write', 'bridge-v1');
+  assert.equal(store.getProjectSession(conversation.id, 'project-a').contextState, null);
+});
+
+test('从历史消息分支时任务状态只保留分叉点前的内容', () => {
+  const conversation = store.createConversation('任务状态分支');
+  const initial = store.appendMessage(conversation.id, {
+    id: 'user-initial',
+    role: 'user',
+    text: '实现上下文恢复。必须保留原始需求。',
+    ts: 1,
+  });
+  let task = createTaskState({
+    id: 'task-branch',
+    requestMessageId: initial.id,
+    rawRequest: initial.text,
+    ts: 1,
+  });
+
+  const firstResult = store.appendMessage(conversation.id, {
+    id: 'agent-first',
+    role: 'agent',
+    status: 'done',
+    projectId: 'msg-agent',
+    workdir: '/tmp/msg-agent',
+    sessionId: 'session-first',
+    result: '已完成基础分析',
+    ts: 2,
+  });
+  task = applyTaskResult(task, {
+    status: firstResult.status,
+    projectId: firstResult.projectId,
+    workdir: firstResult.workdir,
+    sessionId: firstResult.sessionId,
+    result: firstResult.result,
+    messageId: firstResult.id,
+    ts: 2,
+  });
+
+  const branchPoint = store.appendMessage(conversation.id, {
+    id: 'user-branch-point',
+    role: 'user',
+    text: '只修改分叉逻辑，不要改其他功能。',
+    ts: 3,
+  });
+  task = continueTask(task, {
+    id: task.id,
+    requestMessageId: branchPoint.id,
+    rawRequest: branchPoint.text,
+    ts: 3,
+  });
+
+  const question = store.appendMessage(conversation.id, {
+    id: 'agent-question',
+    role: 'agent',
+    status: 'needs_input',
+    questions: [{ id: 'question-1', text: '是否继续？' }],
+    result: '等待确认',
+    ts: 4,
+  });
+  task = applyTaskResult(task, {
+    status: question.status,
+    questions: question.questions,
+    result: question.result,
+    messageId: question.id,
+    ts: 4,
+  });
+
+  const answer = store.appendMessage(conversation.id, {
+    id: 'user-answer',
+    role: 'user',
+    text: '继续',
+    replyToMessageId: question.id,
+    questionId: 'question-1',
+    ts: 5,
+  });
+  task = continueTask(task, {
+    id: task.id,
+    requestMessageId: answer.id,
+    rawRequest: answer.text,
+    kind: 'decision',
+    ts: 5,
+  });
+  task = recordDecision(task, {
+    replyToMessageId: question.id,
+    questionId: 'question-1',
+    question: '是否继续？',
+    answer: answer.text,
+    ts: 5,
+  });
+
+  const futureResult = store.appendMessage(conversation.id, {
+    id: 'agent-future',
+    role: 'agent',
+    status: 'done',
+    result: '分叉点后的未来进展',
+    ts: 6,
+  });
+  task = applyTaskResult(task, {
+    status: futureResult.status,
+    result: futureResult.result,
+    messageId: futureResult.id,
+    ts: 6,
+  });
+  const futureRequest = store.appendMessage(conversation.id, {
+    id: 'user-future',
+    role: 'user',
+    text: '后续需求：禁止保留旧实现。',
+    ts: 7,
+  });
+  task = continueTask(task, {
+    id: task.id,
+    requestMessageId: futureRequest.id,
+    rawRequest: futureRequest.text,
+    ts: 7,
+  });
+  store.setActiveTask(conversation.id, task);
+
+  const branch = store.branchConversation(conversation.id, branchPoint.id);
+  assert.deepEqual(branch.messages.map((message) => message.id), [initial.id, firstResult.id, branchPoint.id]);
+  assert.deepEqual(branch.activeTask.requests.map((request) => request.messageId), [initial.id, branchPoint.id]);
+  assert.deepEqual(branch.activeTask.constraints, ['必须保留原始需求。', '只修改分叉逻辑，不要改其他功能。']);
+  assert.deepEqual(branch.activeTask.decisions, []);
+  assert.equal(branch.activeTask.status, 'active');
+  assert.equal(branch.activeTask.progressSummary, '已完成基础分析');
+  assert.doesNotMatch(JSON.stringify(branch.activeTask), /未来进展|禁止保留旧实现/);
+
+  const decisionBranch = store.branchConversation(conversation.id, answer.id);
+  assert.equal(decisionBranch.activeTask.decisions.length, 1);
+  assert.equal(decisionBranch.activeTask.decisions[0].answer, '继续');
+  assert.doesNotMatch(JSON.stringify(decisionBranch.activeTask), /未来进展|禁止保留旧实现/);
 });
 
 test('新会话保存默认引擎和自定义模型', () => {

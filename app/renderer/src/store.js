@@ -236,14 +236,14 @@ export const useStore = create((set, get) => ({
       pendingByConv: { ...st.pendingByConv, [convId]: true },
     }));
     if (!window.agent) return;
-    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext })
+    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext, replyContext: item.replyContext || null })
       .catch(() => { useStore.getState().clearPending(convId); useStore.getState().pump(convId); });
   },
   // 运行中优先补充到当前 turn；引擎尚未就绪或不支持时回退排队。
-  submitMessage: async (convId, message, attachments, orchestrate) => {
+  submitMessage: async (convId, message, attachments, orchestrate, replyContext = null) => {
     const state = useStore.getState();
     const taskId = state.runningByConv[convId];
-    if (taskId && !orchestrate && window.agent && window.agent.steerMessage) {
+    if (taskId && !orchestrate && !replyContext && window.agent && window.agent.steerMessage) {
       useStore.getState().enqueue(convId, {
         id: `steer-${Date.now()}-${++queueSeq}`,
         message,
@@ -260,6 +260,7 @@ export const useStore = create((set, get) => ({
       message,
       attachments: attachments || [],
       orchestrate: !!orchestrate,
+      replyContext,
       editorContext: window.__msgAgentEditorContexts?.[convId] || null,
     });
     useStore.getState().pump(convId);

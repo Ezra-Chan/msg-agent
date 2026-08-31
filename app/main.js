@@ -62,10 +62,19 @@ const { electronAccelerator, isModifierShortcut } = require('../lib/modifier-sho
 const { createModifierShortcutMonitor } = require('./modifier-shortcut-monitor');
 const { resolveConfiguredModel, resolveModelRuntime } = require('../lib/model-config');
 const { setProviderApiKey, getProviderApiKey, getProviderSecretStatus } = require('./provider-secrets');
-const { dataPath } = require('../lib/paths');
+const { dataPath, ensureDir } = require('../lib/paths');
 const store = require('../lib/store');
 const { buildConversationContext } = require('../lib/conversation-context');
 const { resolveFollowUpTaskType } = require('../lib/task-types');
+const {
+  normalizeQuestions,
+  continueTask,
+  recordDecision,
+  applyTaskResult,
+  findPendingQuestion,
+  buildTaskAnchor,
+} = require('../lib/task-context');
+const { resolveContextMode } = require('../lib/session-context');
 const projectsStore = require('../lib/projects-store');
 const { discardClipboardTemp, registerFileIpc } = require('./file-ipc');
 const { recordRouteCorrection, registerProjectIpc } = require('./project-ipc');
@@ -321,6 +330,26 @@ function appendEditorContext(message, editorContext) {
   return `${message}\n\n【内置编辑器上下文】\n${lines.join('\n')}`;
 }
 
+function resolvePendingReply(pendingQuestion, replyContext = {}) {
+  if (!pendingQuestion) return { selectedQuestion: null, answeredQuestionIds: [] };
+  const knownQuestionIds = new Set(pendingQuestion.questions.map((question) => question.id));
+  const submittedQuestionIds = [
+    replyContext.questionId,
+    ...(Array.isArray(replyContext.answers) ? replyContext.answers.map((answer) => answer && answer.questionId) : []),
+  ].filter(Boolean);
+  const invalidQuestionId = submittedQuestionIds.find((questionId) => !knownQuestionIds.has(questionId));
+  if (invalidQuestionId) throw new Error('待确认问题已失效，请刷新会话后重试');
+  const selectedQuestion = pendingQuestion.questions.find((question) => question.id === replyContext.questionId)
+    || pendingQuestion.questions[0]
+    || null;
+  return {
+    selectedQuestion,
+    answeredQuestionIds: Array.from(new Set(submittedQuestionIds.length
+      ? submittedQuestionIds
+      : selectedQuestion ? [selectedQuestion.id] : [])),
+  };
+}
+
 async function handleMessage(message, source, convId, attachmentPaths, execOverride = null, extraOpts = {}) {
   const cfg = loadConfig();
   const executionMessage = appendEditorContext(message, extraOpts.editorContext);
@@ -350,7 +379,17 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   const codexSandbox = codexPermissionOptions(permissionMode).sandbox;
   const previousMessages = Array.isArray(conv.messages) ? conv.messages : [];
   const lastAgent = [...previousMessages].reverse().find((m) => m.role === 'agent');
-  const answeringQuestion = !!(lastAgent && lastAgent.status === 'needs_input');
+  const replyContext = extraOpts.replyContext || {};
+  const pendingQuestion = findPendingQuestion(previousMessages, replyContext);
+  const hasReplyReference = !!(replyContext.replyToMessageId
+    || replyContext.questionId
+    || (Array.isArray(replyContext.answers) && replyContext.answers.length));
+  if (hasReplyReference && !pendingQuestion) {
+    throw new Error('待确认问题已失效，请刷新会话后重试');
+  }
+  const { selectedQuestion, answeredQuestionIds } = resolvePendingReply(pendingQuestion, replyContext);
+  const answeringQuestion = !!pendingQuestion;
+  const followUpAgent = pendingQuestion ? pendingQuestion.message : lastAgent;
   let directDispatch = null;
 
   // 元条目(开发 agent 自身)：跳过路由，直连 msg-agent，默认可写
@@ -378,18 +417,20 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   let routedProject = null;
   if (!isSelfDev && !directDispatch) {
     routedProject = lastRoutedOf(conv);
-    const lastProject = routedProject || conv.initialProjectId;
+    const lastProject = (followUpAgent && followUpAgent.projectId) || routedProject || conv.initialProjectId;
     if (lastProject) {
       const { loadProjects, matchOtherProject } = require('../lib/router');
       // 上一轮是 needs_input(在问用户) → 本条是"回答",一律续接当前项目,不重新路由(回答里常含别项目名的描述,会误判)
       const hitOther = (answeringQuestion || !routedProject) ? null : matchOtherProject(message, lastProject);
       if (!hitOther) {
-        const project = loadProjects().find((p) => p.id === lastProject) || null;
+        const project = lastProject === '__general__'
+          ? { id: '__general__', path: ensureDir(dataPath('workspace')), capabilities: ['query', 'external'] }
+          : loadProjects().find((p) => p.id === lastProject) || null;
         if (project) {
           directDispatch = {
             project,
             projectId: lastProject,
-            taskType: resolveFollowUpTaskType(lastAgent),
+            taskType: resolveFollowUpTaskType(followUpAgent),
             isWrite: true,
           };
           followProjectId = lastProject;
@@ -401,24 +442,75 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // 合并意图识别：上一 agent turn 是"是否合并预发"的 needs_input 且本条含确认词 → allowMerge
   let allowMerge = false;
   try {
-    const lastAgent = [...(conv.messages || [])].reverse().find((m) => m.role === 'agent');
-    const askedMerge = lastAgent && lastAgent.status === 'needs_input'
-      && (lastAgent.questions || []).some((q) => /合并|推送|预发|push|pre/i.test(typeof q === 'string' ? q : (q.text || '')));
+    const askedMerge = followUpAgent && followUpAgent.status === 'needs_input'
+      && (followUpAgent.questions || []).some((q) => /合并|推送|预发|push|pre/i.test(typeof q === 'string' ? q : (q.text || '')));
     const confirmed = /^(是|好|好的|合|合并|确认|推|推送|可以|ok|yes|go)\b|合并|推送|确认/i.test(message.trim());
     if (askedMerge && confirmed) allowMerge = true;
   } catch (e) {}
 
   // 存用户消息(含附件副本)。低置信度确认沿用原消息，不重复插入。
-  let attachments = [];
+  let attachments = Array.isArray(extraOpts.existingAttachments) ? extraOpts.existingAttachments : [];
+  let userMsg = null;
   if (!(extraOpts && extraOpts.skipUserMessage)) {
-    const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
+    userMsg = store.appendMessage(convId, {
+      role: 'user',
+      text: message,
+      attachments: [],
+      replyToMessageId: pendingQuestion ? pendingQuestion.message.id : null,
+      questionId: replyContext.questionId || (selectedQuestion && selectedQuestion.id) || null,
+      answers: replyContext.answers || null,
+    });
     attachments = store.copyAttachments(convId, userMsg.id, attachmentPaths || []);
     if (attachments.length) store.updateMessage(convId, userMsg.id, { attachments });
-  for (const filePath of attachmentPaths || []) discardClipboardTemp(app, filePath);
+    for (const filePath of attachmentPaths || []) discardClipboardTemp(app, filePath);
   }
 
+  if (answeringQuestion && !pendingQuestion.orchestration) {
+    const resolvedQuestionIds = Array.from(new Set([
+      ...(Array.isArray(pendingQuestion.message.resolvedQuestionIds) ? pendingQuestion.message.resolvedQuestionIds : []),
+      ...answeredQuestionIds,
+    ]));
+    const allResolved = pendingQuestion.questions.every((question) => resolvedQuestionIds.includes(question.id));
+    store.updateMessage(convId, pendingQuestion.message.id, {
+      resolvedQuestionIds,
+      questionResolvedAt: allResolved ? Date.now() : null,
+      answerMessageId: userMsg ? userMsg.id : null,
+    });
+  }
+
+  let activeTask = continueTask(conv.activeTask, {
+    id: conv.activeTask && conv.activeTask.id ? conv.activeTask.id : store.genId('t'),
+    requestMessageId: userMsg ? userMsg.id : (extraOpts.requestMessageId || null),
+    rawRequest: message,
+    projectId: followProjectId || null,
+    kind: answeringQuestion ? 'decision' : 'request',
+  });
+  if (answeringQuestion) {
+    activeTask = recordDecision(activeTask, {
+      replyToMessageId: pendingQuestion.message.id,
+      questionId: replyContext.questionId || (selectedQuestion && selectedQuestion.id),
+      question: selectedQuestion ? selectedQuestion.text : '',
+      answer: message,
+      answers: replyContext.answers || [],
+    });
+  }
+  if (extraOpts.routeConfirmation) {
+    activeTask = recordDecision(activeTask, {
+      replyToMessageId: extraOpts.routeConfirmation.replyToMessageId || null,
+      question: '确认目标项目',
+      answer: extraOpts.routeConfirmation.projectId,
+    });
+  }
+  store.setActiveTask(convId, activeTask);
+
   // agent turn 占位(阶段/流式往它身上追加)
-  const agentMsg = store.appendMessage(convId, { role: 'agent', text: '', status: 'running', stages: [] });
+  const agentMsg = store.appendMessage(convId, {
+    role: 'agent',
+    text: '',
+    status: 'running',
+    stages: [],
+    requestMessageId: userMsg ? userMsg.id : (extraOpts.requestMessageId || activeTask.requestMessageId || null),
+  });
 
       send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments, autoReview: false });
 
@@ -469,6 +561,15 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       if (!plan.subtasks.length) throw new Error('拆分结果为空');
       const orchestration = { status: 'awaiting_confirm', projectId, background: plan.background, plan: plan.subtasks, workers: [], resumeFrom: 0, review: true };
       store.updateMessage(convId, agentMsg.id, { status: 'awaiting_orchestration', orchestration });
+      const current = store.getConversation(convId);
+      if (current && current.activeTask) {
+        store.setActiveTask(convId, applyTaskResult(current.activeTask, {
+          status: 'awaiting_orchestration',
+          projectId,
+          messageId: agentMsg.id,
+          nextStep: '等待用户确认编排计划',
+        }));
+      }
       send('task:done', { id, convId, msgId: agentMsg.id, status: 'awaiting_orchestration', orchestration });
       return { status: 'awaiting_orchestration', orchestration };
     } catch (e) {
@@ -486,6 +587,36 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // 跨引擎不复用 sessionId：codex thread_id 拿去 claude --resume 会 "No conversation found"；反之丢上下文。
   const canResume = (sess) => !!(sess && sess.sessionId && (sess.engine || 'claude') === effEngine
     && (effEngine !== 'codex' || (sess.sandbox === codexSandbox && sess.mcpBridgeVersion === CODEX_MCP_BRIDGE_VERSION)));
+  const resumeReason = (session) => {
+    if (!session || !session.sessionId) return null;
+    if ((session.engine || 'claude') !== effEngine) return 'engine_changed';
+    if (effEngine === 'codex' && session.sandbox !== codexSandbox) return 'sandbox_changed';
+    if (effEngine === 'codex' && session.mcpBridgeVersion !== CODEX_MCP_BRIDGE_VERSION) return 'mcp_bridge_changed';
+    return null;
+  };
+  const resumeOptions = (session) => {
+    const resumable = canResume(session);
+    return {
+      resumeSessionId: resumable ? session.sessionId : null,
+      lockedWorkdir: resumable ? (session.workdir || null) : null,
+      sessionContext: resumable ? (session.contextState || null) : null,
+      contextMode: resolveContextMode({
+        resumeSessionId: resumable ? session.sessionId : null,
+        previousSessionId: session && session.sessionId,
+      }),
+      contextReason: resumable ? null : resumeReason(session),
+    };
+  };
+  const selfSession = {
+    sessionId: conv.sessionId,
+    engine: conv.sessionEngine,
+    sandbox: conv.sessionSandbox,
+    mcpBridgeVersion: conv.sessionMcpBridgeVersion,
+    workdir: conv.workdir,
+    contextState: conv.sessionContextState || null,
+  };
+  const selfResumeOptions = resumeOptions(selfSession);
+  const followResumeOptions = resumeOptions(followSession);
 
   // 用户显式指定用主目录/主副本、不走 backup → 强制调度器只认项目主目录(忙则排队等它，不分流 backup)。
   // selfDev(msg-agent 自身)无 backup 概念，不适用。
@@ -499,6 +630,14 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
 
   let activeProjectId = null;
   let activeWorkdir = null;
+  const currentTask = (store.getConversation(convId) || {}).activeTask || activeTask;
+  const currentRequestMessageId = userMsg ? userMsg.id : extraOpts.requestMessageId || null;
+  const taskContext = buildTaskAnchor(currentTask, { compact: true, excludeMessageId: currentRequestMessageId });
+  const fullTaskContext = buildTaskAnchor(currentTask, { compact: false, excludeMessageId: currentRequestMessageId });
+  const recentConversation = buildConversationContext(previousMessages);
+  const recoveryContext = [fullTaskContext, recentConversation ? `【关键对话记录】\n${recentConversation}` : '']
+    .filter(Boolean)
+    .join('\n\n');
   let r;
   try {
     r = await processMessage(executionMessage, {
@@ -507,21 +646,19 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     source,
     attachments,
     signal: ac.signal,
-    conversationContext: (isSelfDev || answeringQuestion || followProjectId)
-      ? buildConversationContext(previousMessages)
-      : '',
-    forceConversationContext: answeringQuestion,
+      conversationContext: recentConversation,
+      recoveryContext,
+      taskContext,
+      forceConversationContext: false,
     allowMerge,
     ...(allowMerge && !isSelfDev ? { permissionMode } : {}),
     ...(isSelfDev ? {
       directDispatch,
       permissionMode: PERMISSION_MODE.FULL_ACCESS,
-      resumeSessionId: canResume({ sessionId: conv.sessionId, engine: conv.sessionEngine, sandbox: conv.sessionSandbox }) ? conv.sessionId : null,
-      lockedWorkdir: conv.workdir || null,
+        ...selfResumeOptions,
     } : followProjectId ? {
       directDispatch,
-      resumeSessionId: canResume(followSession) ? followSession.sessionId : null,
-      lockedWorkdir: followSession.workdir || null,
+        ...followResumeOptions,
       forceMainWorkspace: forceMain,
       forceBackupWorkspace: forceBackup,
       // 粘性续接默认无调度器(靠 lockedWorkdir 复用上次目录)。但用户指定主目录/backup、而上次恰好锁在另一侧时，
@@ -532,7 +669,14 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       // 跨引擎不续接：只有产生 sessionId 的引擎与本次一致才透出 sessionId(否则 pipeline 新起会话)。
       resolveResume: (projectId) => {
         const ps = store.getProjectSession(convId, projectId);
-        return canResume(ps) ? ps : (ps ? { ...ps, sessionId: null } : null);
+          if (!ps) return null;
+          const resolved = resumeOptions(ps);
+          return {
+            ...ps,
+            ...resolved,
+            previousSessionId: ps.sessionId || null,
+            sessionId: resolved.resumeSessionId,
+          };
       },
       forceMainWorkspace: forceMain,
       forceBackupWorkspace: forceBackup,
@@ -571,17 +715,18 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       // warn/todos/usage/text 是瞬时或已单独持久化，不进 stages；其余(路由/执行阶段/activity)落库供回放
       if (stage === 'session' && detail && detail.sessionId) {
         try {
-          if (isSelfDev) {
-            const current = store.getConversation(convId);
-            if (current) {
-              current.sessionId = detail.sessionId;
+        if (isSelfDev) {
+          const current = store.getConversation(convId);
+          if (current) {
+            if (current.sessionId !== detail.sessionId) current.sessionContextState = null;
+            current.sessionId = detail.sessionId;
               current.sessionEngine = effEngine;
               current.sessionSandbox = effEngine === 'codex' ? codexSandbox : null;
               current.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null;
               if (activeWorkdir) current.workdir = activeWorkdir;
               store.saveConversation(current);
             }
-          } else if (activeProjectId && activeProjectId !== '__general__') {
+        } else if (activeProjectId) {
             store.updateProjectSession(
               convId,
               activeProjectId,
@@ -605,6 +750,16 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     running.delete(id);
     const reason = error && error.message ? error.message : String(error);
     store.updateMessage(convId, agentMsg.id, { status: 'dispatch_error', reason });
+    const failedConversation = store.getConversation(convId);
+    if (failedConversation && failedConversation.activeTask) {
+      store.setActiveTask(convId, applyTaskResult(failedConversation.activeTask, {
+        status: 'dispatch_error',
+        projectId: activeProjectId || followProjectId || null,
+        workdir: activeWorkdir || null,
+        reason,
+        messageId: agentMsg.id,
+      }));
+    }
     send('task:done', { id, convId, msgId: agentMsg.id, status: 'dispatch_error', reason });
     return { status: 'dispatch_error', reason };
   }
@@ -612,6 +767,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   running.delete(id);
 
   const projectId = r.decision && r.decision.projectId;
+  const questions = normalizeQuestions(r.questions, { messageId: agentMsg.id });
+  r.questions = questions;
 
   // 更新 agent turn 落库
   const agentPatch = {
@@ -619,7 +776,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     autoReview: control.autoReview,
     result: r.result || null,
     reason: r.reason || null,
-    questions: r.questions || null,
+    questions: questions.length ? questions : null,
     file: r.file || null,
     isBackup: r.isBackup || false,
     durationMs: r.durationMs || null,
@@ -638,6 +795,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       isWrite: r.decision.isWrite,
       confidence: r.decision.confidence,
       taskDescription: r.decision.taskDescription,
+      originalRequest: r.decision.originalRequest || message,
       reason: r.decision.reason,
       relatedNote: r.decision.relatedNote || null,
       scaffoldRule: r.decision.scaffoldRule || null,
@@ -648,16 +806,30 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // selfDev：更新自身 session 供下条续接(记住产生它的引擎，切引擎后不跨引擎 resume)
   if (isSelfDev && r.sessionId) {
     const c = store.getConversation(convId);
-    if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = effEngine === 'codex' ? codexSandbox : null; c.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
+      if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = effEngine === 'codex' ? codexSandbox : null; c.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null; c.sessionContextState = r.contextState || c.sessionContextState || null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
   }
   // 普通条目：记住该项目的 session(同条目内续接) + 回填标题
   if (!isSelfDev && projectId && r.sessionId) {
-    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, effEngine === 'codex' ? codexSandbox : null, effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null);
+    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, effEngine === 'codex' ? codexSandbox : null, effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null, r.contextState || null);
     const label = projectLabel(projectId);
     const cur = store.getConversation(convId);
     if (cur && (!cur.title || cur.title === '新消息' || cur.title === store.autoTitle(message))) {
       store.setTitle(convId, store.composeTitle(label, r.decision.taskDescription || message));
     }
+  }
+
+  const latestConversation = store.getConversation(convId);
+  if (latestConversation && latestConversation.activeTask) {
+    store.setActiveTask(convId, applyTaskResult(latestConversation.activeTask, {
+      status: r.status,
+      projectId,
+      workdir: r.workdir,
+      sessionId: r.sessionId,
+      result: r.result,
+      reason: r.reason,
+      questions,
+      messageId: agentMsg.id,
+    }));
   }
   // 上下文占用记在条目本身
   store.setContextUsage(convId, r.contextTokens, r.contextWindow);
@@ -869,26 +1041,40 @@ ipcMain.handle('config:set', async (e, patch) => {
 ipcMain.handle('msg:send', (e, payload) => {
   // 兼容旧签名(纯字符串)与新签名({message, convId, attachments, orchestrate})
   if (typeof payload === 'string') return handleMessage(payload, 'chat');
-  const { message, convId, attachments, orchestrate, editorContext } = payload || {};
-  return handleMessage(message, 'chat', convId || null, attachments || [], null, { orchestrate: !!orchestrate, editorContext });
+  const { message, convId, attachments, orchestrate, editorContext, replyContext } = payload || {};
+  return handleMessage(message, 'chat', convId || null, attachments || [], null, { orchestrate: !!orchestrate, editorContext, replyContext });
 });
 ipcMain.handle('route:confirm', (e, payload) => {
-  const { message, convId, fromProjectId, toProjectId, taskType, isWrite } = payload || {};
-  if (!message || !convId || !toProjectId) throw new Error('缺少路由确认参数');
+  const { message, convId, replyToMessageId, fromProjectId, toProjectId, taskType, isWrite } = payload || {};
+  if (!convId || !toProjectId) throw new Error('缺少路由确认参数');
+  const conversation = store.getConversation(convId);
+  if (!conversation) throw new Error('会话不存在');
+  const routeMessage = replyToMessageId
+    ? (conversation.messages || []).find((item) => item.id === replyToMessageId && item.role === 'agent')
+    : null;
+  const routeMessageIndex = routeMessage ? conversation.messages.indexOf(routeMessage) : -1;
+  const requestMessage = routeMessage && routeMessage.requestMessageId
+    ? (conversation.messages || []).find((item) => item.id === routeMessage.requestMessageId)
+    : (routeMessageIndex >= 0 ? [...conversation.messages.slice(0, routeMessageIndex)].reverse().find((item) => item.role === 'user') : null);
+  const originalMessage = (requestMessage && requestMessage.text) || message;
+  if (!originalMessage) throw new Error('找不到路由确认对应的原始需求');
   if (fromProjectId && fromProjectId !== toProjectId) {
-    recordRouteCorrection(message, toProjectId, fromProjectId);
+    recordRouteCorrection(originalMessage, toProjectId, fromProjectId);
   }
   audit('route_confirmed', {
-    message,
+    message: originalMessage,
     fromProjectId: fromProjectId || null,
     toProjectId,
     corrected: !!fromProjectId && fromProjectId !== toProjectId,
   });
-  return handleMessage(message, 'chat', convId, [], null, {
+  return handleMessage(originalMessage, 'chat', convId, [], null, {
     confirmedProjectId: toProjectId,
     confirmedTaskType: taskType,
     confirmedIsWrite: isWrite,
     skipUserMessage: true,
+    requestMessageId: requestMessage && requestMessage.id,
+    existingAttachments: (requestMessage && requestMessage.attachments) || [],
+    routeConfirmation: { replyToMessageId: routeMessage && routeMessage.id, projectId: toProjectId },
   });
 });
 ipcMain.handle('msg:steer', async (e, payload) => {
@@ -904,6 +1090,18 @@ ipcMain.handle('msg:steer', async (e, payload) => {
         const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
         const copied = store.copyAttachments(convId, userMsg.id, attachments);
         if (copied.length) store.updateMessage(convId, userMsg.id, { attachments: copied });
+        const currentConversation = store.getConversation(convId);
+        if (currentConversation) {
+          store.setActiveTask(convId, continueTask(currentConversation.activeTask, {
+            id: currentConversation.activeTask && currentConversation.activeTask.id
+              ? currentConversation.activeTask.id
+              : store.genId('t'),
+            requestMessageId: userMsg.id,
+            rawRequest: message,
+            projectId: control.activeProjectId || null,
+            kind: 'request',
+          }));
+        }
         store.moveMessageToEnd(convId, control.msgId);
         const detail = { kind: 'think', label: '已收到补充消息，继续当前任务' };
         store.appendStage(convId, control.msgId, 'activity', detail);
@@ -1127,10 +1325,15 @@ ipcMain.handle('conv:compact', async (e, id) => {
       : await callEngine(sessEngine, '/compact', compactOptions);
     // 压缩会新起一段被压缩后的上下文，session_id 可能变化——续接到最新的
     const compactedSess = res.sessionId || sess;
-    if (res.sessionId) {
-      if (conv.selfDev) { conv.sessionId = res.sessionId; conv.sessionEngine = sessEngine; store.saveConversation(conv); }
-      else { const proj = lastRoutedOf(conv); if (proj) store.updateProjectSession(id, proj, res.sessionId, cwd, sessEngine); }
-    }
+      if (conv.selfDev) {
+        conv.sessionId = compactedSess;
+        conv.sessionEngine = sessEngine;
+        conv.sessionContextState = null;
+        store.saveConversation(conv);
+      } else {
+        const proj = lastRoutedOf(conv);
+        if (proj) store.updateProjectSession(id, proj, compactedSess, cwd, sessEngine, undefined, undefined, null);
+      }
     // /compact 返回的 usage 反映的是「读历史+生成摘要」的开销、且顶层字段常为 0(真实值在 modelUsage)，
     // 都不是压缩后剩余量。发一个极小探针请求 resume 压缩后的 session，其 usage 才是压缩后真实上下文占用。
     let tokens = 0, win = res.contextWindow || conv.contextWindow || 200000;
@@ -1288,17 +1491,51 @@ ipcMain.handle('task:listRunning', () => Array.from(running, ([id, control]) => 
   };
 }));
 
-ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resumeFrom) => {
+ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resumeFrom, replyContext) => {
   const conv = store.getConversation(convId);
   if (!conv) return { ok: false, error: '会话不存在' };
   const m = (conv.messages || []).find((x) => x.id === msgId);
   if (!m || !m.orchestration) return { ok: false, error: '找不到编排计划' };
   const orch = m.orchestration;
+  const taskId = `orch-${msgId}`;
+  if (running.has(taskId)) return { ok: false, error: '编排任务正在执行' };
   if (editedPlan && Array.isArray(editedPlan.subtasks)) { orch.plan = editedPlan.subtasks; if (editedPlan.background != null) orch.background = editedPlan.background; }
+  const answerText = String(replyContext && replyContext.text || '').trim();
+  if (answerText) {
+    const pending = findPendingQuestion([m], { replyToMessageId: msgId });
+    if (!pending || !pending.orchestration) return { ok: false, error: '待确认的编排问题已失效' };
+    let selectedQuestion;
+    try {
+      ({ selectedQuestion } = resolvePendingReply(pending, replyContext || {}));
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+    const userMessage = store.appendMessage(convId, {
+      role: 'user',
+      text: answerText,
+      replyToMessageId: msgId,
+      questionId: replyContext.questionId || (selectedQuestion && selectedQuestion.id) || null,
+      answers: replyContext.answers || null,
+    });
+    let taskState = continueTask(conv.activeTask, {
+      id: conv.activeTask && conv.activeTask.id ? conv.activeTask.id : store.genId('t'),
+      requestMessageId: userMessage.id,
+      rawRequest: answerText,
+      projectId: orch.projectId,
+      kind: 'decision',
+    });
+    taskState = recordDecision(taskState, {
+      replyToMessageId: msgId,
+      questionId: replyContext.questionId || (selectedQuestion && selectedQuestion.id),
+      question: selectedQuestion ? selectedQuestion.text : '',
+      answer: answerText,
+      answers: replyContext.answers || [],
+    });
+    store.setActiveTask(convId, taskState);
+  }
   const project = require('../lib/router').loadProjects().find((p) => p.id === orch.projectId) || null;
   if (!project) return { ok: false, error: `项目 ${orch.projectId} 未找到` };
 
-  const taskId = `orch-${msgId}`;
   const ac = new AbortController();
   running.set(taskId, {
     abortController: ac,
@@ -1319,8 +1556,13 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
       { projectId: orch.projectId, project, background: orch.background, subtasks: orch.plan, workers: orch.workers || [], review: orch.review !== false },
       {
         scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, effort: normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort), multiAgentMode: normalizeMultiAgentMode(conv.engine || loadConfig().defaultEngine || 'claude', conv.multiAgentMode), engine: conv.engine || loadConfig().defaultEngine || 'claude', resumeFrom: startFrom,
+        resumeAnswer: answerText || null,
+        taskContext: buildTaskAnchor((store.getConversation(convId) || {}).activeTask, { compact: true }),
         onWorker: (subtaskId, patch) => {
-          store.patchWorker(convId, msgId, subtaskId, patch);
+          const normalizedPatch = patch && patch.questions
+            ? { ...patch, questions: normalizeQuestions(patch.questions, { messageId: msgId, prefix: `${msgId}:${subtaskId}` }) }
+            : patch;
+          store.patchWorker(convId, msgId, subtaskId, normalizedPatch);
           const cur = store.getConversation(convId);
           const cm = cur && (cur.messages || []).find((x) => x.id === msgId);
           send('task:stage', { id: taskId, convId, msgId, stage: 'worker', detail: { workers: cm ? cm.orchestration.workers : [] } });
@@ -1335,12 +1577,31 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
     store.updateMessage(convId, msgId, { status: finalStatus });
     const cur = store.getConversation(convId);
     const cm = cur && (cur.messages || []).find((x) => x.id === msgId);
+    if (cur && cur.activeTask) {
+      const waitingWorker = cm && cm.orchestration && (cm.orchestration.workers || []).find((worker) => worker.status === 'needs_input');
+      store.setActiveTask(convId, applyTaskResult(cur.activeTask, {
+        status: finalStatus,
+        projectId: orch.projectId,
+        questions: waitingWorker ? waitingWorker.questions : [],
+        messageId: msgId,
+        result: result.status === 'done' ? '编排中的全部子任务已完成' : result.reason,
+      }));
+    }
     send('task:done', { id: taskId, convId, msgId, status: finalStatus, orchestration: cm ? cm.orchestration : orch });
     return { ok: true, result };
   } catch (err) {
     running.delete(taskId);
     store.patchOrchestration(convId, msgId, { status: 'awaiting_confirm' });
     store.updateMessage(convId, msgId, { status: 'awaiting_orchestration' });
+    const failedConversation = store.getConversation(convId);
+    if (failedConversation && failedConversation.activeTask) {
+      store.setActiveTask(convId, applyTaskResult(failedConversation.activeTask, {
+        status: 'dispatch_error',
+        projectId: orch.projectId,
+        reason: err.message,
+        messageId: msgId,
+      }));
+    }
     send('task:done', { id: taskId, convId, msgId, status: 'awaiting_orchestration' });
     return { ok: false, error: err.message };
   }
