@@ -1,0 +1,107 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  JD_GATEWAY_SOURCE,
+  buildManagedCatalog,
+  mergeManagedCatalog,
+  resolveApiRuntime,
+} = require('../app/jd-model-gateway');
+
+test('京东模型协议自动映射到执行引擎', () => {
+  assert.deepEqual(resolveApiRuntime('claude_messages'), {
+    apiType: 'claude_messages',
+    engine: 'claude',
+    protocol: 'anthropic',
+    baseUrl: 'http://llm-gw.jd.local/anthropic/v1',
+  });
+  assert.equal(resolveApiRuntime('open_ai_responses').engine, 'codex');
+  assert.equal(resolveApiRuntime('open_ai_chat_completions').protocol, 'openai-chat');
+  assert.equal(resolveApiRuntime('gemini_responses'), null);
+});
+
+test('同一模型聚合多个已授权 API Key', () => {
+  const entries = [6572, 9681].map((id) => ({
+    apiKey: { id, key: `secret-${id}`, keyId: `oxygen-${id}` },
+    models: [{
+      id: 35,
+      name: 'Claude-Sonnet-4.6-hq',
+      identifier: 'Claude-Sonnet-4.6-joybuilder',
+      apiTypes: 'claude_messages',
+      provider: 'JoyBuilder',
+      charged: 1,
+      dataCrossDomainType: 1,
+    }],
+  }));
+  const managed = buildManagedCatalog(entries);
+  const model = managed.modelsByEngine.claude[0];
+
+  assert.equal(managed.providers.length, 2);
+  assert.equal(model.providerIds.length, 2);
+  assert.equal(model.provider, model.providerIds[0]);
+  assert.equal(model.protocol, 'anthropic');
+  assert.equal(Object.keys(managed.secrets).length, 2);
+  assert.ok(Object.values(managed.secrets).every((secret) => secret.startsWith('secret-')));
+});
+
+test('同步授权模型时替换旧托管项并保留自定义配置', () => {
+  const managed = buildManagedCatalog([{
+    apiKey: { id: 6572, key: 'secret', keyId: 'oxygen-6572' },
+    models: [{
+      name: 'GPT-5.5',
+      identifier: 'GPT-5.5-joybuilder',
+      apiTypes: 'open_ai_chat_completions',
+    }],
+  }]);
+  const patch = mergeManagedCatalog({
+    modelProviders: [
+      { id: 'custom', label: 'Custom', baseUrl: 'https://example.com/v1', protocol: 'openai-responses' },
+      { id: 'old-managed', label: 'Old', baseUrl: 'https://old.example.com', protocol: 'openai-chat', source: JD_GATEWAY_SOURCE },
+    ],
+    modelCatalog: {
+      codex: {
+        models: [
+          { value: 'custom-model', label: 'Custom Model', target: 'custom-model', provider: 'custom' },
+          { value: 'old-model', label: 'Old Model', target: 'old-model', provider: 'old-managed', source: JD_GATEWAY_SOURCE },
+        ],
+      },
+    },
+  }, managed, 123);
+
+  assert.ok(patch.modelProviders.some((provider) => provider.id === 'custom'));
+  assert.ok(!patch.modelProviders.some((provider) => provider.id === 'old-managed'));
+  assert.ok(patch.modelCatalog.codex.models.some((model) => model.value === 'custom-model'));
+  assert.ok(!patch.modelCatalog.codex.models.some((model) => model.value === 'old-model'));
+  assert.equal(patch.jdGateway.authorizedModels.length, 1);
+  assert.equal(patch.jdGateway.authorizedModels[0].target, 'GPT-5.5-joybuilder');
+  assert.equal(patch.jdGateway.lastSyncedAt, 123);
+});
+
+test('已选授权模型失效时切换到新的可用授权模型', () => {
+  const managed = buildManagedCatalog([{
+    apiKey: { id: 6572, key: 'secret', keyId: 'oxygen-6572' },
+    models: [{
+      name: 'GPT-5.5',
+      identifier: 'GPT-5.5-joybuilder',
+      apiTypes: 'open_ai_responses',
+    }],
+  }]);
+  const patch = mergeManagedCatalog({
+    defaultEngine: 'claude',
+    defaultModel: 'jd_gateway:anthropic:expired-model',
+    modelCatalog: {
+      claude: {
+        models: [{
+          value: 'jd_gateway:anthropic:expired-model',
+          label: 'Expired Model',
+          target: 'expired-model',
+          source: JD_GATEWAY_SOURCE,
+        }],
+      },
+    },
+  }, managed);
+
+  assert.equal(patch.defaultEngine, 'codex');
+  assert.equal(patch.defaultModel, managed.modelsByEngine.codex[0].value);
+});

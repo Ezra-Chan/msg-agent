@@ -3,7 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  MODEL_CONFIG_VERSION,
   normalizeModelCatalog,
+  normalizeModelConfiguration,
   resolveConfiguredModel,
   resolveModelRuntime,
 } = require('../lib/model-config');
@@ -53,7 +55,7 @@ test('模型目录保留内置项并允许扩展新引擎', () => {
     future: { label: 'Future', models: [{ value: 'fast', label: 'Fast', target: 'future-fast' }] },
   });
 
-  assert.deepEqual(catalog.claude.models.map((model) => model.value), ['', 'opus', 'sonnet', 'haiku']);
+  assert.deepEqual(catalog.claude.models.map((model) => model.value), ['', 'sonnet', 'opus', 'haiku']);
   assert.equal(catalog.claude.models.find((model) => model.value === 'opus').target, 'mapped-opus');
   assert.equal(catalog.future.models[0].target, 'future-fast');
   assert.equal(resolveConfiguredModel({ defaultEngine: 'future', defaultModel: 'fast', modelCatalog: catalog }, 'future'), 'future-fast');
@@ -103,4 +105,108 @@ test('DeepSeek 内置模型可映射为 Provider 的实际模型 ID', () => {
   const runtime = resolveModelRuntime(config, 'deepseek', null);
   assert.equal(runtime.model, 'GPT-5.6-Sol-joybuilder');
   assert.equal(runtime.provider.id, 'deepseek-api');
+});
+
+test('旧模型目录迁移为统一模型池和引擎选择配置', () => {
+  const normalized = normalizeModelConfiguration({
+    defaultEngine: 'codex',
+    defaultModel: 'jd_gateway:openai-responses:gpt-5',
+    modelProviders: [
+      { id: 'jd-key', label: 'JD', baseUrl: 'http://llm-gw.jd.local/v1', protocol: 'openai-responses', source: 'jd-model-gateway' },
+      { id: 'custom-provider', label: 'Custom', baseUrl: 'https://example.com/v1', protocol: 'openai-chat' },
+    ],
+    modelCatalog: {
+      codex: {
+        models: [
+          {
+            value: 'jd_gateway:openai-responses:gpt-5',
+            label: 'GPT 5',
+            target: 'gpt-5',
+            provider: 'jd-key',
+            source: 'jd-model-gateway',
+            protocol: 'openai-responses',
+          },
+          { value: 'custom-chat', label: 'Custom Chat', target: 'custom-chat', provider: 'custom-provider' },
+        ],
+      },
+    },
+  });
+
+  assert.equal(normalized.modelConfigVersion, MODEL_CONFIG_VERSION);
+  assert.equal(normalized.jdGateway.authorizedModels.length, 1);
+  const customChat = normalized.customModels.find((model) => model.target === 'custom-chat');
+  assert.ok(customChat);
+  assert.deepEqual(normalized.engineModelConfig.codex, [
+    'jd_gateway:openai-responses:gpt-5',
+    customChat.id,
+  ]);
+  assert.equal(normalized.modelCatalog.codex.models.length, 3);
+  assert.equal(normalized.defaultModel, 'jd_gateway:openai-responses:gpt-5');
+});
+
+test('引擎选择配置生成 Claude 映射及 Codex、DSH 多模型目录', () => {
+  const normalized = normalizeModelConfiguration({
+    modelConfigVersion: MODEL_CONFIG_VERSION,
+    defaultEngine: 'claude',
+    defaultModel: '',
+    modelProviders: [
+      { id: 'anthropic', label: 'Anthropic', baseUrl: 'https://example.com/anthropic/v1', protocol: 'anthropic' },
+      { id: 'chat', label: 'Chat', baseUrl: 'https://example.com/v1', protocol: 'openai-chat' },
+    ],
+    customModels: [
+      { id: 'claude-custom', label: 'Claude Custom', target: 'claude-custom', provider: 'anthropic', protocol: 'anthropic' },
+      { id: 'chat-custom', label: 'Chat Custom', target: 'chat-custom', provider: 'chat', protocol: 'openai-chat' },
+    ],
+    engineModelConfig: {
+      claude: { default: 'claude-custom', sonnet: 'claude-custom', opus: '', haiku: '' },
+      codex: ['chat-custom'],
+      deepseek: ['chat-custom'],
+    },
+  });
+
+  assert.equal(resolveConfiguredModel(normalized, 'claude', ''), 'claude-custom');
+  assert.equal(resolveConfiguredModel(normalized, 'claude', 'sonnet'), 'claude-custom');
+  assert.deepEqual(normalized.modelCatalog.codex.models.map((model) => model.value), ['', 'chat-custom']);
+  assert.deepEqual(normalized.modelCatalog.deepseek.models.map((model) => model.value), ['chat-custom']);
+  assert.equal(resolveModelRuntime(normalized, 'deepseek', 'chat-custom').provider.id, 'chat');
+});
+
+test('已迁移配置会移除误归类的京东授权自定义模型并保留选择', () => {
+  const authorized = {
+    id: 'jd_gateway:openai-chat:gpt-5',
+    value: 'jd_gateway:openai-chat:gpt-5',
+    label: 'GPT 5',
+    target: 'gpt-5',
+    provider: 'jd-key',
+    providerIds: ['jd-key'],
+    protocol: 'openai-chat',
+    source: 'jd-model-gateway',
+    engine: 'codex',
+  };
+  const normalized = normalizeModelConfiguration({
+    modelConfigVersion: MODEL_CONFIG_VERSION,
+    defaultEngine: 'codex',
+    defaultModel: 'custom_bad_gateway_copy',
+    modelProviders: [
+      { id: 'jd-key', label: 'JD', baseUrl: 'http://llm-gw.jd.local/v1', protocol: 'openai-chat', source: 'jd-model-gateway' },
+    ],
+    jdGateway: { authorizedModels: [authorized] },
+    customModels: [{
+      id: 'custom_bad_gateway_copy',
+      value: 'custom_bad_gateway_copy',
+      label: 'GPT 5',
+      target: 'gpt-5',
+      provider: 'jd-key',
+      protocol: 'openai-responses',
+    }],
+    engineModelConfig: {
+      claude: { default: '', sonnet: '', opus: '', haiku: '' },
+      codex: ['custom_bad_gateway_copy'],
+      deepseek: [],
+    },
+  });
+
+  assert.equal(normalized.customModels.length, 0);
+  assert.deepEqual(normalized.engineModelConfig.codex, [authorized.id]);
+  assert.equal(normalized.defaultModel, authorized.value);
 });

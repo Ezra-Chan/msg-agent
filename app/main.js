@@ -62,6 +62,12 @@ const { electronAccelerator, isModifierShortcut } = require('../lib/modifier-sho
 const { createModifierShortcutMonitor } = require('./modifier-shortcut-monitor');
 const { resolveConfiguredModel, resolveModelRuntime } = require('../lib/model-config');
 const { setProviderApiKey, getProviderApiKey, getProviderSecretStatus } = require('./provider-secrets');
+const {
+  JD_GATEWAY_SOURCE,
+  buildManagedCatalog,
+  fetchAuthorizedModels,
+  mergeManagedCatalog,
+} = require('./jd-model-gateway');
 const { dataPath, ensureDir } = require('../lib/paths');
 const store = require('../lib/store');
 const { buildConversationContext } = require('../lib/conversation-context');
@@ -992,6 +998,32 @@ function readCodexCurrentModel() {
 ipcMain.handle('config:get', () => loadConfig());
 ipcMain.handle('providerSecrets:status', (e, providerIds) => getProviderSecretStatus(providerIds));
 ipcMain.handle('providerSecrets:set', (e, providerId, apiKey) => setProviderApiKey(providerId, apiKey, safeStorage));
+ipcMain.handle('jdGateway:syncModels', async () => {
+  try {
+    const current = loadConfig();
+    const entries = await fetchAuthorizedModels((url, options) => browserController.fetchJd(url, options));
+    const managed = buildManagedCatalog(entries);
+    const nextProviderIds = new Set(managed.providers.map((provider) => provider.id));
+    for (const provider of current.modelProviders || []) {
+      if (provider.source === JD_GATEWAY_SOURCE && !nextProviderIds.has(provider.id)) {
+        setProviderApiKey(provider.id, '', safeStorage);
+      }
+    }
+    for (const [providerId, apiKey] of Object.entries(managed.secrets)) {
+      setProviderApiKey(providerId, apiKey, safeStorage);
+    }
+    const patch = mergeManagedCatalog(current, managed);
+    const config = saveConfig({ ...current, ...patch });
+    return {
+      ok: true,
+      config,
+      summary: config.jdGateway,
+      unsupported: managed.unsupported,
+    };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
 ipcMain.handle('runtime:status', (event, runtimeIds) => runtimeSetup.checkRuntimes(runtimeIds));
 ipcMain.handle('runtime:install', (event, runtimeIds) => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
   event.sender.send('runtime:install-progress', progress);

@@ -2,7 +2,13 @@
 const fs = require('fs');
 const { dataPath } = require('../lib/paths');
 const { DEFAULT_PERMISSION_MODE } = require('../lib/permissions');
-const { DEFAULT_MODEL_CATALOG, normalizeModelCatalog, normalizeProviderCatalog } = require('../lib/model-config');
+const {
+  DEFAULT_CUSTOM_MODELS,
+  DEFAULT_ENGINE_MODEL_CONFIG,
+  DEFAULT_MODEL_CATALOG,
+  MODEL_CONFIG_VERSION,
+  normalizeModelConfiguration,
+} = require('../lib/model-config');
 const { DEFAULT_HEADROOM_CONFIG, normalizeHeadroomConfig } = require('../lib/headroom-config');
 
 const CONFIG_PATH = dataPath('config.json');
@@ -28,6 +34,16 @@ const DEFAULTS = {
   defaultWorkspaceOpener: 'vscode', // 工作区默认打开方式；可在设置中切换
   modelCatalog: DEFAULT_MODEL_CATALOG,
   modelProviders: [],
+  modelConfigVersion: MODEL_CONFIG_VERSION,
+  customModels: DEFAULT_CUSTOM_MODELS,
+  engineModelConfig: DEFAULT_ENGINE_MODEL_CONFIG,
+  jdGateway: {
+    autoFailover: true,
+    lastSyncedAt: 0,
+    keyCount: 0,
+    modelCount: 0,
+    unsupportedCount: 0,
+  },
   headroom: DEFAULT_HEADROOM_CONFIG,
   defaultPermissionMode: DEFAULT_PERMISSION_MODE,
   quickMessages: ['继续'], // 输入框上方的快捷发送内容
@@ -59,14 +75,20 @@ const DEFAULTS = {
 function loadConfig() {
   try {
     const raw = fs.readFileSync(CONFIG_PATH, 'utf8');
-    const cfg = { ...DEFAULTS, ...JSON.parse(raw) };
+    const stored = JSON.parse(raw);
+    const cfg = { ...DEFAULTS, ...stored };
+    if (!Object.prototype.hasOwnProperty.call(stored, 'modelConfigVersion')) {
+      cfg.modelConfigVersion = 0;
+      cfg.customModels = undefined;
+      cfg.engineModelConfig = undefined;
+    }
     // 迁移:旧版 mailBridge 用 enabled 布尔,新版用 mode(off/on/auto)。补 mode + 合并默认字段。
     cfg.mailBridge = { ...DEFAULTS.mailBridge, ...(cfg.mailBridge || {}) };
     if (cfg.mailBridge.mode === undefined) {
       cfg.mailBridge.mode = cfg.mailBridge.enabled ? 'on' : 'off';
     }
-    cfg.modelCatalog = normalizeModelCatalog(cfg.modelCatalog);
-    cfg.modelProviders = normalizeProviderCatalog(cfg.modelProviders);
+    cfg.jdGateway = { ...DEFAULTS.jdGateway, ...(cfg.jdGateway || {}) };
+    Object.assign(cfg, normalizeModelConfiguration(cfg));
     cfg.headroom = normalizeHeadroomConfig(cfg.headroom);
     return cfg;
   } catch (e) {
@@ -75,11 +97,16 @@ function loadConfig() {
 }
 
 function saveConfig(cfg) {
+  const modelConfig = normalizeModelConfiguration({
+    ...DEFAULTS,
+    ...(cfg || {}),
+    jdGateway: { ...DEFAULTS.jdGateway, ...(cfg && cfg.jdGateway || {}) },
+  });
   const merged = {
     ...DEFAULTS,
     ...cfg,
-    modelCatalog: normalizeModelCatalog(cfg && cfg.modelCatalog),
-    modelProviders: normalizeProviderCatalog(cfg && cfg.modelProviders),
+    ...modelConfig,
+    jdGateway: { ...DEFAULTS.jdGateway, ...modelConfig.jdGateway },
     headroom: normalizeHeadroomConfig(cfg && cfg.headroom),
   };
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 2) + '\n');

@@ -63,7 +63,9 @@ export function normalizeEngine(v) {
 
 export function modelsForEngine(engine, modelCatalog) {
   const normalizedEngine = normalizeEngine(engine);
-  const configured = modelCatalog?.[normalizedEngine]?.models;
+  const entry = modelCatalog?.[normalizedEngine];
+  const configured = entry?.models;
+  if (entry?.replaceDefaults === true && Array.isArray(configured)) return configured;
   return Array.isArray(configured) && configured.length
     ? configured
     : (ENGINE_MODELS[normalizedEngine] || []);

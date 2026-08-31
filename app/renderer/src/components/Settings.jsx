@@ -1,6 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress, Modal } from 'antd';
-import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined } from '@ant-design/icons';
+import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
@@ -132,51 +132,166 @@ const PROVIDER_PROTOCOL_OPTIONS = [
   { value: 'anthropic', label: 'Anthropic Messages' },
 ];
 
-function providerSupportsEngine(engine, protocol) {
-  if (engine === 'claude') return protocol === 'anthropic';
-  return protocol !== 'anthropic';
+const JD_GATEWAY_SOURCE = 'jd-model-gateway';
+const JD_GATEWAY_LOGICAL_URL = 'http://llm-gw.jd.local';
+const DATA_CROSS_DOMAIN_TYPE = Object.freeze({ OUTSIDE: 1 });
+const PROVIDER_PROTOCOL_LABEL = {
+  anthropic: 'Anthropic Messages',
+  'openai-responses': 'OpenAI Responses',
+  'openai-chat': 'OpenAI Chat（自动转 Responses）',
+};
+
+function modelSelectionValue(engine, model) {
+  return JSON.stringify([engine, model]);
+}
+
+function ExecutionModelPicker({ cfg, onChange }) {
+  const { message } = App.useApp();
+  const setCfg = useStore((state) => state.setCfg);
+  const syncStartedRef = useRef(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState('');
+  const catalogEntries = Object.entries(cfg.modelCatalog || {});
+  const allModels = catalogEntries.flatMap(([engine, entry]) => (
+    (entry.models || []).map((model) => ({ ...model, engine }))
+  ));
+  const gatewayModels = allModels.filter((model) => model.source === JD_GATEWAY_SOURCE);
+  const customModels = allModels.filter((model) => model.source !== JD_GATEWAY_SOURCE);
+  const selectedEngine = cfg.defaultEngine || 'claude';
+  const selectedValue = modelSelectionValue(selectedEngine, cfg.defaultModel || '');
+  const selectedModel = allModels.find((model) => (
+    model.engine === selectedEngine && model.value === (cfg.defaultModel || '')
+  ));
+
+  const createOptions = (models) => models.map((model) => ({
+    value: modelSelectionValue(model.engine, model.value),
+    label: model.label,
+    searchText: `${model.label} ${model.target || ''} ${model.manufacturer || ''} ${model.gatewayProvider || ''}`,
+    model,
+  }));
+  const options = [
+    ...(gatewayModels.length ? [{ label: `京东已授权模型（${gatewayModels.length}）`, options: createOptions(gatewayModels) }] : []),
+    { label: '自定义与 CLI 模型', options: createOptions(customModels) },
+  ];
+
+  async function syncModels({ silent = false } = {}) {
+    if (!window.agent?.syncJdGatewayModels || syncing) return;
+    setSyncing(true);
+    setSyncError('');
+    try {
+      const result = await window.agent.syncJdGatewayModels();
+      if (!result?.ok) throw new Error(result?.error || '授权模型同步失败');
+      setCfg(result.config);
+      if (!silent) message.success(`已同步 ${result.summary?.modelCount || 0} 个授权模型`);
+    } catch (error) {
+      setSyncError(error.message || '授权模型同步失败');
+      if (!silent) message.error(error.message || '授权模型同步失败');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  useEffect(() => {
+    if (syncStartedRef.current) return;
+    syncStartedRef.current = true;
+    syncModels({ silent: true });
+  }, []);
+
+  return (
+    <Field label="默认模型" info="自动读取当前京东账号下所有启用 API Key 已授权的模型。选择后自动匹配执行引擎和协议；自定义 Provider 与模型仍可继续使用。">
+      <Flex vertical gap={8} style={{ width: '100%' }}>
+        <Flex gap={8} align="center">
+          <Select
+            showSearch
+            style={{ flex: 1 }}
+            value={selectedValue}
+            optionFilterProp="searchText"
+            popupMatchSelectWidth={720}
+            options={options}
+            onChange={(value) => {
+              const [engine, model] = JSON.parse(value);
+              onChange({ defaultEngine: engine, defaultModel: model });
+            }}
+            optionRender={(option) => {
+              const model = option.data.model;
+              if (!model || model.source !== JD_GATEWAY_SOURCE) return option.label;
+              return (
+                <Flex justify="space-between" align="center" gap={8}>
+                  <span>{model.label}</span>
+                  <Flex gap={4}>
+                    <Tag color={model.charged ? 'orange' : 'green'}>{model.charged ? '收费' : '免费'}</Tag>
+                    {model.dataCrossDomainType == null ? null : (
+                      <Tag color={model.dataCrossDomainType === DATA_CROSS_DOMAIN_TYPE.OUTSIDE ? 'red' : 'blue'}>
+                        {model.dataCrossDomainType === DATA_CROSS_DOMAIN_TYPE.OUTSIDE ? '数据出域' : '数据不出域'}
+                      </Tag>
+                    )}
+                    <Tag color="purple">{model.gatewayProvider || '京东模型网关'}</Tag>
+                    <Tag color="cyan">{PROVIDER_PROTOCOL_LABEL[model.protocol] || model.protocol}</Tag>
+                  </Flex>
+                </Flex>
+              );
+            }}
+          />
+          <Button icon={<SyncOutlined />} loading={syncing} onClick={() => syncModels()}>刷新授权</Button>
+        </Flex>
+        {selectedModel?.source === JD_GATEWAY_SOURCE ? (
+          <Flex gap={6} align="center" wrap>
+            <Tag color="cyan">{PROVIDER_PROTOCOL_LABEL[selectedModel.protocol] || selectedModel.protocol}</Tag>
+            <Tag>{selectedModel.providerIds?.length || 1} 个可用 API Key</Tag>
+            {selectedModel.capacities ? <Text type="secondary" style={{ fontSize: 12 }}>{selectedModel.capacities}</Text> : null}
+          </Flex>
+        ) : <Text type="secondary" style={{ fontSize: 12 }}>当前使用自定义或 CLI 模型。</Text>}
+        {syncError ? <Text type="danger" style={{ fontSize: 12 }}>{syncError}</Text> : null}
+        {cfg.jdGateway?.unsupportedCount ? (
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            另有 {cfg.jdGateway.unsupportedCount} 个模型因协议暂不兼容而未展示。
+          </Text>
+        ) : null}
+        <SwitchRow
+          label="额度耗尽时自动切换 API Key"
+          info="同一模型存在多个已授权 Key 时，遇到“API Key请求当前模型配额已用尽”会在请求层切换下一个 Key，不重复启动任务。"
+          checked={cfg.jdGateway?.autoFailover !== false}
+          onChange={(autoFailover) => onChange({ jdGateway: { ...(cfg.jdGateway || {}), autoFailover } })}
+        />
+      </Flex>
+    </Field>
+  );
 }
 
 function ProviderConfiguration({ cfg, onChange }) {
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
   const providers = cfg.modelProviders || [];
+  const customProviders = providers.filter((provider) => provider.source !== JD_GATEWAY_SOURCE);
   const [secretStatus, setSecretStatus] = useState({});
 
   async function refreshSecretStatus() {
     if (!window.agent?.getProviderSecretStatus) return;
-    setSecretStatus(await window.agent.getProviderSecretStatus(providers.map((provider) => provider.id)));
+    setSecretStatus(await window.agent.getProviderSecretStatus(customProviders.map((provider) => provider.id)));
   }
 
-  useEffect(() => { refreshSecretStatus(); }, [providers.map((provider) => provider.id).join(',')]);
+  useEffect(() => { refreshSecretStatus(); }, [customProviders.map((provider) => provider.id).join(',')]);
 
   function updateProvider(id, patch) {
-    const next = {
+    onChange({
       modelProviders: providers.map((provider) => (
         provider.id === id ? { ...provider, ...patch } : provider
       )),
-    };
-    if (patch.protocol) {
-      next.modelCatalog = Object.fromEntries(Object.entries(cfg.modelCatalog || {}).map(([engine, entry]) => [
-        engine,
-        {
-          ...entry,
-          models: (entry.models || []).map((model) => {
-            const incompatible = model.provider === id && !providerSupportsEngine(engine, patch.protocol);
-            return incompatible ? { ...model, provider: '' } : model;
-          }),
-        },
-      ]));
-    }
-    onChange(next);
+      ...(patch.protocol ? {
+        customModels: (cfg.customModels || []).map((model) => (
+          model.provider === id ? { ...model, protocol: patch.protocol } : model
+        )),
+      } : {}),
+    });
   }
 
   async function removeProvider(id) {
     await window.agent.setProviderSecret(id, '');
-    const modelCatalog = Object.fromEntries(Object.entries(cfg.modelCatalog || {}).map(([engine, entry]) => [
-      engine,
-      { ...entry, models: (entry.models || []).map((model) => model.provider === id ? { ...model, provider: '' } : model) },
-    ]));
-    await onChange({ modelProviders: providers.filter((provider) => provider.id !== id), modelCatalog });
+    await onChange({
+      modelProviders: providers.filter((provider) => provider.id !== id),
+      customModels: (cfg.customModels || []).map((model) => model.provider === id
+        ? { ...model, provider: '', providerIds: [] }
+        : model),
+    });
   }
 
   async function saveSecret(id, input) {
@@ -205,9 +320,23 @@ function ProviderConfiguration({ cfg, onChange }) {
   }
 
   return (
-    <Field label="模型供应商" info="配置服务地址、协议和密钥。密钥使用系统安全存储加密，不写入 config.json。Codex 使用 Chat Completions、DeepSeek 使用 Responses 时会由应用内置代理自动转换。">
+    <Field label="Provider" info="京东模型网关为内置 Provider；还可以添加自定义 Provider。自定义密钥使用系统安全存储加密，不写入 config.json。">
       <Flex vertical gap={10} style={{ width: '100%' }}>
-        {providers.map((provider) => (
+        <Flex vertical gap={6} style={{ padding: 10, border: '1px solid var(--ant-color-primary-border)', borderRadius: 8, background: 'var(--ant-color-primary-bg)' }}>
+          <Flex justify="space-between" align="center" gap={8}>
+            <Flex align="center" gap={8} wrap>
+              <Text strong>京东模型网关</Text>
+              <Tag color="blue">默认</Tag>
+              <Tag>自动协议</Tag>
+              <Tag>自动 API Key</Tag>
+            </Flex>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {cfg.jdGateway?.keyCount || 0} 个 Key · {cfg.jdGateway?.modelCount || 0} 个模型
+            </Text>
+          </Flex>
+          <Input size="small" value={JD_GATEWAY_LOGICAL_URL} readOnly />
+        </Flex>
+        {customProviders.map((provider) => (
           <Flex key={provider.id} vertical gap={6} style={{ padding: 10, border: '1px solid var(--ant-color-border-secondary)', borderRadius: 8 }}>
             <Flex gap={8} align="center">
               <Input size="small" defaultValue={provider.label} placeholder="Provider 名称" onBlur={(event) => updateProvider(provider.id, { label: event.target.value.trim() || provider.id })} />
@@ -229,191 +358,246 @@ function ProviderConfiguration({ cfg, onChange }) {
 }
 
 function ModelConfiguration({ cfg, onChange }) {
-  const defaultDeepSeekModel = 'deepseek-v4-flash';
-  const [newCodexLabel, setNewCodexLabel] = useState('');
-  const [newCodexModel, setNewCodexModel] = useState('');
-  const [newCodexProvider, setNewCodexProvider] = useState('');
-  const [newDeepSeekLabel, setNewDeepSeekLabel] = useState('');
-  const [newDeepSeekModel, setNewDeepSeekModel] = useState('');
-  const [newDeepSeekProvider, setNewDeepSeekProvider] = useState('');
-  const claudeModels = modelsForEngine('claude', cfg.modelCatalog);
-  const codexModels = modelsForEngine('codex', cfg.modelCatalog);
-  const deepseekModels = modelsForEngine('deepseek', cfg.modelCatalog);
-  const providers = cfg.modelProviders || [];
-  const providerOptions = (engine) => [
+  const authorizedModels = cfg.jdGateway?.authorizedModels || [];
+  const customModels = cfg.customModels || [];
+  const customProviders = (cfg.modelProviders || []).filter((provider) => provider.source !== JD_GATEWAY_SOURCE);
+  const engineModelConfig = cfg.engineModelConfig || {};
+  const [newModel, setNewModel] = useState({
+    label: '',
+    target: '',
+    provider: '',
+    protocol: 'openai-responses',
+  });
+
+  const providerOptions = [
     { value: '', label: '沿用 CLI 配置' },
-    ...providers.filter((provider) => providerSupportsEngine(engine, provider.protocol))
-      .map((provider) => ({ value: provider.id, label: provider.label })),
+    ...customProviders.map((provider) => ({ value: provider.id, label: provider.label })),
+  ];
+  const providerById = new Map(customProviders.map((provider) => [provider.id, provider]));
+  const modelRef = (model) => model.id || model.value;
+  const supportsEngine = (model, engine) => {
+    if (engine === 'claude') return model.protocol === 'anthropic';
+    if (engine === 'deepseek') return model.protocol === 'openai-chat';
+    return model.protocol === 'openai-responses' || model.protocol === 'openai-chat';
+  };
+  const createModelOptions = (models) => models.map((model) => ({
+    value: modelRef(model),
+    label: model.label,
+    searchText: `${model.label} ${model.target || ''} ${model.manufacturer || ''} ${model.gatewayProvider || ''}`,
+  }));
+  const optionsForEngine = (engine) => [
+    ...(authorizedModels.some((model) => supportsEngine(model, engine)) ? [{
+      label: '京东已授权模型',
+      options: createModelOptions(authorizedModels.filter((model) => supportsEngine(model, engine))),
+    }] : []),
+    ...(customModels.some((model) => supportsEngine(model, engine)) ? [{
+      label: '自定义模型',
+      options: createModelOptions(customModels.filter((model) => supportsEngine(model, engine))),
+    }] : []),
   ];
 
-  async function saveModels(engine, models, defaultModelPatch) {
-    const currentEngine = cfg.modelCatalog?.[engine] || {};
-    const patch = {
-      modelCatalog: {
-        ...(cfg.modelCatalog || {}),
-        [engine]: {
-          ...currentEngine,
-          label: currentEngine.label || ENGINE_LABEL[engine] || engine,
-          models,
-        },
-      },
-      ...(defaultModelPatch || {}),
-    };
-    await onChange(patch);
-  }
-
-  function updateClaudeModel(value, patch) {
-    saveModels('claude', claudeModels.map((model) => (
-      model.value === value ? { ...model, ...patch } : model
-    )));
-  }
-
-  function updateCodexModel(previousValue, patch) {
-    const nextValue = patch.value === undefined ? previousValue : patch.value.trim();
-    if (!nextValue) return;
-    const models = codexModels.map((model) => (
-      model.value === previousValue
-        ? { ...model, ...patch, value: nextValue, target: nextValue, label: (patch.label ?? model.label).trim() || nextValue }
-        : model
-    ));
-    const defaultModelPatch = cfg.defaultEngine === 'codex' && cfg.defaultModel === previousValue
-      ? { defaultModel: nextValue }
-      : null;
-    saveModels('codex', models, defaultModelPatch);
-  }
-
-  function removeCodexModel(value) {
-    const defaultModelPatch = cfg.defaultEngine === 'codex' && cfg.defaultModel === value
-      ? { defaultModel: '' }
-      : null;
-    saveModels('codex', codexModels.filter((model) => model.value !== value), defaultModelPatch);
-  }
-
-  function addCodexModel() {
-    const value = newCodexModel.trim();
-    if (!value || codexModels.some((model) => model.value === value)) return;
-    saveModels('codex', [
-      ...codexModels,
-      { value, target: value, label: newCodexLabel.trim() || value, provider: newCodexProvider },
-    ]);
-    setNewCodexLabel('');
-    setNewCodexModel('');
-    setNewCodexProvider('');
-  }
-
-  function updateDeepSeekModel(previousValue, patch) {
-    const nextValue = patch.value === undefined ? previousValue : patch.value.trim();
-    if (!nextValue) return;
-    const models = deepseekModels.map((model) => {
-      if (model.value !== previousValue) return model;
-      const nextTarget = patch.target === undefined
-        ? (patch.value === undefined ? model.target : nextValue)
-        : patch.target.trim();
-      return { ...model, ...patch, value: nextValue, target: nextTarget, label: (patch.label ?? model.label).trim() || nextValue };
+  function updateCustomModel(id, patch) {
+    const provider = patch.provider === undefined ? null : providerById.get(patch.provider);
+    onChange({
+      customModels: customModels.map((model) => model.id === id ? {
+        ...model,
+        ...patch,
+        ...(provider ? { protocol: provider.protocol } : {}),
+      } : model),
     });
-    const defaultModelPatch = cfg.defaultEngine === 'deepseek' && cfg.defaultModel === previousValue
-      ? { defaultModel: nextValue }
-      : null;
-    saveModels('deepseek', models, defaultModelPatch);
   }
 
-  function removeDeepSeekModel(value) {
-    const defaultModelPatch = cfg.defaultEngine === 'deepseek' && cfg.defaultModel === value
-      ? { defaultModel: deepseekModels.find((model) => model.value !== value)?.value || '' }
-      : null;
-    saveModels('deepseek', deepseekModels.filter((model) => model.value !== value), defaultModelPatch);
+  function removeCustomModel(id) {
+    onChange({ customModels: customModels.filter((model) => model.id !== id) });
   }
 
-  function addDeepSeekModel() {
-    const value = newDeepSeekModel.trim();
-    if (!value || deepseekModels.some((model) => model.value === value)) return;
-    saveModels('deepseek', [
-      ...deepseekModels,
-      { value, target: value, label: newDeepSeekLabel.trim() || value, provider: newDeepSeekProvider },
-    ]);
-    setNewDeepSeekLabel('');
-    setNewDeepSeekModel('');
-    setNewDeepSeekProvider('');
+  function addCustomModel() {
+    const target = newModel.target.trim();
+    if (!target) return;
+    const id = `custom_${Date.now().toString(36)}`;
+    const provider = providerById.get(newModel.provider);
+    onChange({
+      customModels: [
+        ...customModels,
+        {
+          id,
+          value: id,
+          label: newModel.label.trim() || target,
+          target,
+          provider: newModel.provider,
+          providerIds: newModel.provider ? [newModel.provider] : [],
+          protocol: provider?.protocol || newModel.protocol,
+          source: 'custom',
+        },
+      ],
+    });
+    setNewModel({ label: '', target: '', provider: '', protocol: 'openai-responses' });
   }
+
+  function updateEngineConfig(engine, value) {
+    onChange({
+      engineModelConfig: {
+        ...engineModelConfig,
+        [engine]: value,
+      },
+    });
+  }
+
+  const claudeConfig = engineModelConfig.claude || {};
+  const claudeSlots = [
+    { key: 'default', label: '默认模型' },
+    { key: 'sonnet', label: 'Sonnet 映射模型' },
+    { key: 'opus', label: 'Opus 映射模型' },
+    { key: 'haiku', label: 'Haiku 映射模型' },
+  ];
 
   return (
     <>
       <ProviderConfiguration cfg={cfg} onChange={onChange} />
-      <Field label="Claude 模型映射" info="为 Opus、Sonnet、Haiku 别名指定实际模型 ID。留空时继续使用 Claude CLI 自带映射。">
-        <Flex vertical gap={8} style={{ width: '100%' }}>
-          {claudeModels.filter((model) => model.value).map((model) => (
-            <Flex key={`${model.value}:${model.target}`} align="center" gap={8}>
-              <span style={{ width: 58, flexShrink: 0 }}>{model.label}</span>
+      <Field label="模型列表" info="先展示京东模型网关授权模型，再展示可增删改的自定义模型。授权模型由账号权限自动同步，只能查看和选择。">
+        <Flex vertical gap={12} style={{ width: '100%' }}>
+          <Flex vertical gap={6}>
+            <Flex justify="space-between" align="center">
+              <Text strong style={{ fontSize: 12 }}>授权模型</Text>
+              <Tag color="blue">{authorizedModels.length}</Tag>
+            </Flex>
+            {authorizedModels.length ? authorizedModels.map((model) => (
+              <Flex key={modelRef(model)} justify="space-between" align="center" gap={8} style={{ padding: '7px 10px', border: '1px solid var(--ant-color-border-secondary)', borderRadius: 8 }}>
+                <Flex vertical gap={2} style={{ minWidth: 0 }}>
+                  <Text ellipsis>{model.label}</Text>
+                  <Text type="secondary" ellipsis style={{ fontSize: 11 }}>{model.target}</Text>
+                </Flex>
+                <Flex gap={4} wrap justify="flex-end">
+                  <Tag color={model.charged ? 'orange' : 'green'}>{model.charged ? '收费' : '免费'}</Tag>
+                  <Tag color="cyan">{PROVIDER_PROTOCOL_LABEL[model.protocol] || model.protocol}</Tag>
+                  <Tag>{model.providerIds?.length || 1} 个 Key</Tag>
+                </Flex>
+              </Flex>
+            )) : <Text type="secondary" style={{ fontSize: 12 }}>尚未同步授权模型，可点击上方“刷新授权”。</Text>}
+          </Flex>
+
+          <Flex vertical gap={6}>
+            <Flex justify="space-between" align="center">
+              <Text strong style={{ fontSize: 12 }}>自定义模型</Text>
+              <Tag>{customModels.length}</Tag>
+            </Flex>
+            {customModels.map((model) => (
+              <div key={model.id} style={{ display: 'grid', gridTemplateColumns: '120px minmax(150px, 1fr) 145px 145px 28px', gap: 8, alignItems: 'center' }}>
+                <Input
+                  size="small"
+                  defaultValue={model.label}
+                  placeholder="显示名称"
+                  onBlur={(event) => updateCustomModel(model.id, { label: event.target.value.trim() || model.target })}
+                />
+                <Input
+                  size="small"
+                  defaultValue={model.target}
+                  placeholder="模型 ID"
+                  onBlur={(event) => updateCustomModel(model.id, { target: event.target.value.trim() })}
+                />
+                <Select
+                  size="small"
+                  style={{ width: '100%' }}
+                  value={model.provider || ''}
+                  options={providerOptions}
+                  onChange={(provider) => updateCustomModel(model.id, { provider, providerIds: provider ? [provider] : [] })}
+                />
+                <Select
+                  size="small"
+                  style={{ width: '100%' }}
+                  value={model.protocol}
+                  disabled={!!model.provider}
+                  options={PROVIDER_PROTOCOL_OPTIONS}
+                  onChange={(protocol) => updateCustomModel(model.id, { protocol })}
+                />
+                <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => removeCustomModel(model.id)} />
+              </div>
+            ))}
+            <div style={{ display: 'grid', gridTemplateColumns: '120px minmax(150px, 1fr) 145px 145px 64px', gap: 8, alignItems: 'center' }}>
               <Input
                 size="small"
-                defaultValue={model.target || ''}
-                placeholder={`留空则使用 ${model.value}`}
-                onBlur={(event) => updateClaudeModel(model.value, { target: event.target.value.trim() })}
+                value={newModel.label}
+                placeholder="显示名称（可选）"
+                onChange={(event) => setNewModel((current) => ({ ...current, label: event.target.value }))}
               />
-              <Select size="small" style={{ width: 190 }} value={model.provider || ''} options={providerOptions('claude')} onChange={(provider) => updateClaudeModel(model.value, { provider })} />
+              <Input
+                size="small"
+                value={newModel.target}
+                placeholder="模型 ID"
+                onChange={(event) => setNewModel((current) => ({ ...current, target: event.target.value }))}
+                onPressEnter={addCustomModel}
+              />
+              <Select
+                size="small"
+                style={{ width: '100%' }}
+                value={newModel.provider}
+                options={providerOptions}
+                onChange={(provider) => setNewModel((current) => ({
+                  ...current,
+                  provider,
+                  protocol: providerById.get(provider)?.protocol || current.protocol,
+                }))}
+              />
+              <Select
+                size="small"
+                style={{ width: '100%' }}
+                value={newModel.protocol}
+                disabled={!!newModel.provider}
+                options={PROVIDER_PROTOCOL_OPTIONS}
+                onChange={(protocol) => setNewModel((current) => ({ ...current, protocol }))}
+              />
+              <Button size="small" type="dashed" disabled={!newModel.target.trim()} onClick={addCustomModel}>添加</Button>
+            </div>
+          </Flex>
+        </Flex>
+      </Field>
+
+      <Field label="Claude 模型配置" info="默认模型和三个 Claude 别名都从 Anthropic Messages 模型中选择。留空时沿用 Claude CLI 默认配置。">
+        <Flex vertical gap={8} style={{ width: '100%' }}>
+          {claudeSlots.map((slot) => (
+            <Flex key={slot.key} align="center" gap={8}>
+              <Text style={{ width: 108, flexShrink: 0 }}>{slot.label}</Text>
+              <Select
+                allowClear
+                showSearch
+                style={{ flex: 1 }}
+                value={claudeConfig[slot.key] || undefined}
+                placeholder="沿用 Claude CLI 配置"
+                optionFilterProp="searchText"
+                options={optionsForEngine('claude')}
+                onChange={(value) => updateEngineConfig('claude', { ...claudeConfig, [slot.key]: value || '' })}
+              />
             </Flex>
           ))}
         </Flex>
       </Field>
-      <Field label="Codex 模型列表" info="模型 ID 会直接传给 Codex CLI。新增、编辑或切换后，从下一次模型调用开始生效。">
-        <Flex vertical gap={8} style={{ width: '100%' }}>
-          {codexModels.filter((model) => model.value).map((model) => (
-            <Flex key={model.value} align="center" gap={8}>
-              <Input
-                size="small"
-                defaultValue={model.label}
-                placeholder="显示名称"
-                onBlur={(event) => updateCodexModel(model.value, { label: event.target.value })}
-              />
-              <Input
-                size="small"
-                defaultValue={model.target || model.value}
-                placeholder="模型 ID"
-                onBlur={(event) => updateCodexModel(model.value, { value: event.target.value })}
-              />
-              <Select size="small" style={{ width: 190 }} value={model.provider || ''} options={providerOptions('codex')} onChange={(provider) => updateCodexModel(model.value, { provider })} />
-              <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => removeCodexModel(model.value)} />
-            </Flex>
-          ))}
-          <Flex align="center" gap={8}>
-            <Input size="small" value={newCodexLabel} placeholder="显示名称（可选）" onChange={(event) => setNewCodexLabel(event.target.value)} />
-            <Input size="small" value={newCodexModel} placeholder="模型 ID，如 gpt-5.2-codex" onChange={(event) => setNewCodexModel(event.target.value)} onPressEnter={addCodexModel} />
-            <Select size="small" style={{ width: 190 }} value={newCodexProvider} options={providerOptions('codex')} onChange={setNewCodexProvider} />
-            <Button size="small" type="dashed" disabled={!newCodexModel.trim()} onClick={addCodexModel}>添加</Button>
-          </Flex>
-        </Flex>
+
+      <Field label="Codex 模型配置" info="选择允许在 Codex 引擎中使用的一个或多个 OpenAI Responses / Chat 模型。">
+        <Select
+          mode="multiple"
+          allowClear
+          showSearch
+          style={{ width: '100%' }}
+          value={engineModelConfig.codex || []}
+          placeholder="选择 Codex 模型"
+          optionFilterProp="searchText"
+          options={optionsForEngine('codex')}
+          onChange={(models) => updateEngineConfig('codex', models)}
+        />
       </Field>
-      <Field label="DeepSeek 模型列表" info="模型 ID 会传给独立的 DeepSeek Harness 运行时；当前支持 OpenAI Chat Completions Provider。">
-        <Flex vertical gap={8} style={{ width: '100%' }}>
-          {deepseekModels.map((model) => (
-            <Flex key={model.value} align="center" gap={8}>
-              <Input
-                size="small"
-                defaultValue={model.label}
-                placeholder="显示名称"
-                onBlur={(event) => updateDeepSeekModel(model.value, { label: event.target.value })}
-              />
-              <Input
-                size="small"
-                defaultValue={model.target || model.value}
-                placeholder="模型 ID"
-                onBlur={(event) => updateDeepSeekModel(model.value, model.value === defaultDeepSeekModel
-                  ? { target: event.target.value.trim() }
-                  : { value: event.target.value })}
-              />
-              <Select size="small" style={{ width: 190 }} value={model.provider || ''} options={providerOptions('deepseek')} onChange={(provider) => updateDeepSeekModel(model.value, { provider })} />
-              {model.value !== defaultDeepSeekModel
-                ? <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => removeDeepSeekModel(model.value)} />
-                : null}
-            </Flex>
-          ))}
-          <Flex align="center" gap={8}>
-            <Input size="small" value={newDeepSeekLabel} placeholder="显示名称（可选）" onChange={(event) => setNewDeepSeekLabel(event.target.value)} />
-            <Input size="small" value={newDeepSeekModel} placeholder="模型 ID" onChange={(event) => setNewDeepSeekModel(event.target.value)} onPressEnter={addDeepSeekModel} />
-            <Select size="small" style={{ width: 190 }} value={newDeepSeekProvider} options={providerOptions('deepseek')} onChange={setNewDeepSeekProvider} />
-            <Button size="small" type="dashed" disabled={!newDeepSeekModel.trim()} onClick={addDeepSeekModel}>添加</Button>
-          </Flex>
-        </Flex>
+
+      <Field label="DSH 模型配置" info="选择允许在 DSH 中使用的一个或多个 OpenAI Chat Completions 模型。">
+        <Select
+          mode="multiple"
+          allowClear
+          showSearch
+          style={{ width: '100%' }}
+          value={engineModelConfig.deepseek || []}
+          placeholder="选择 DSH 模型"
+          optionFilterProp="searchText"
+          options={optionsForEngine('deepseek')}
+          onChange={(models) => updateEngineConfig('deepseek', models)}
+        />
       </Field>
     </>
   );
@@ -423,9 +607,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const cfg = useStore((s) => s.cfg) || {};
   const setCfg = useStore((s) => s.setCfg);
   const isMac = navigator.platform.toLowerCase().includes('mac');
-  const codexCurrentModel = useStore((s) => s.codexCurrentModel);
-  const refreshCodexCurrentModel = useStore((s) => s.refreshCodexCurrentModel);
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
 
   const [ver, setVer] = useState('—');
   const [upd, setUpd] = useState(null);
@@ -455,7 +637,6 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     }));
     (async () => { if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); })();
     // 每次打开设置读盘：拉取 ~/.codex/config.toml 的 model 当前值，供 codex 引擎展示
-    refreshCodexCurrentModel();
     return removeWhisperProgress;
   }, []);
 
@@ -647,21 +828,14 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       </Section>
 
       <Section title="执行" hidden={activeSection !== 'execution'}>
-        <Field label="默认引擎" info="路由、压缩与 subAgent 派发均使用当前会话选择的引擎。切换引擎会自动把模型重置为该引擎的默认模型；单个会话可在发送框旁单独覆盖">
+        <ExecutionModelPicker cfg={cfg} onChange={patchCfg} />
+        <Field label="执行引擎（高级）" info="选择京东授权模型时会自动匹配引擎。仅在使用 CLI 默认模型或自定义模型时需要手动切换；单个会话仍可在发送框旁覆盖。">
           <Segmented block value={cfg.defaultEngine || 'claude'}
             onChange={async (v) => {
               await patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel, cfg.modelCatalog) });
               if (v === 'deepseek') await ensureRuntime('deepseek', { modal, message });
             }}
             options={['claude', 'codex', 'deepseek'].map((engine) => ({ label: ENGINE_LABEL[engine], value: engine }))} />
-        </Field>
-        <Field label="默认模型" info="所有会话默认用它；单个会话可在发送框旁单独切换覆盖">
-          <Select style={{ width: '100%' }} value={cfg.defaultModel || ''} onChange={(v) => patchCfg({ defaultModel: v })}
-            options={modelsForEngine(cfg.defaultEngine || 'claude', cfg.modelCatalog).map((m) => ({
-              label: (m.value === '' && (cfg.defaultEngine || 'claude') === 'codex' && codexCurrentModel)
-                ? `${m.label}（当前: ${codexCurrentModel}）` : m.label,
-              value: m.value,
-            }))} />
         </Field>
         <Field label="默认打开方式" info="点击会话工作区的打开按钮时，默认使用这里选择的工具">
           <Select
