@@ -844,7 +844,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                   title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}${availableEfforts.length ? `；推理强度：${currentEffortLabel}` : ''}${effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '；协同模式：Ultra' : ''}（点击切换）`}
                   aria-label={`切换引擎、模型、推理强度和协同模式，当前为${currentEngineLabel}，${currentModelLabel}${availableEfforts.length ? `，${currentEffortLabel}` : ''}${effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '，Ultra 多智能体协同' : ''}`}
                 >
-                  <span className="composer-engine-model__text">{currentModelLabel}{availableEfforts.length ? `  ${currentEffortLabel}` : ''}{effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '  Ultra' : ''}</span>
+                  <span className="composer-engine-model__text">{currentEngineLabel} · {currentModelLabel}{availableEfforts.length ? `  ${currentEffortLabel}` : ''}{effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '  Ultra' : ''}</span>
                   <DownOutlined className={`composer-engine-model__arrow${engineModelOpen ? ' is-open' : ''}`} />
                 </Button>
               </Dropdown>

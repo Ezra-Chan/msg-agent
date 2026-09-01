@@ -145,29 +145,6 @@ function modelReference(model) {
   return model?.id || model?.value || '';
 }
 
-function actualModelLabels(models, providers) {
-  const modelCounts = new Map();
-  const providerLabels = new Map((providers || []).map((provider) => [provider.id, provider.label]));
-  for (const model of models) {
-    const label = model.label || model.target || modelReference(model);
-    const target = model.target || model.value || modelReference(model);
-    const identity = `${label}\u0000${target}`;
-    modelCounts.set(identity, (modelCounts.get(identity) || 0) + 1);
-  }
-  return new Map(models.map((model) => {
-    const reference = modelReference(model);
-    const label = model.label || model.target || reference;
-    const target = model.target || model.value || reference;
-    const identity = `${label}\u0000${target}`;
-    const baseLabel = `${label} · ${target}`;
-    if (modelCounts.get(identity) <= 1) return [reference, baseLabel];
-    const providerLabel = model.source === JD_GATEWAY_SOURCE
-      ? PROVIDER_PROTOCOL_LABEL[model.protocol]
-      : providerLabels.get(model.provider);
-    return [reference, `${baseLabel}（${providerLabel || PROVIDER_PROTOCOL_LABEL[model.protocol] || model.protocol}）`];
-  }));
-}
-
 function configuredModelReferences(cfg, engine) {
   const configured = cfg.engineModelConfig?.[engine];
   const references = engine === 'claude'
@@ -176,11 +153,10 @@ function configuredModelReferences(cfg, engine) {
   return [...new Set(references.filter(Boolean))];
 }
 
-function createModelOptions(models, providers) {
-  const labels = actualModelLabels(models, providers);
+function createModelOptions(models) {
   return models.map((model) => ({
     value: modelReference(model),
-    label: labels.get(modelReference(model)),
+    label: model.label || model.target || modelReference(model),
     searchText: `${model.label || ''} ${model.target || ''} ${model.manufacturer || ''} ${model.gatewayProvider || ''}`,
     model,
   }));
@@ -190,11 +166,11 @@ function groupedModelOptions(authorizedModels, customModels, providers) {
   return [
     ...(authorizedModels.length ? [{
       label: `京东已授权模型（${authorizedModels.length}）`,
-      options: createModelOptions(authorizedModels, providers),
+      options: createModelOptions(authorizedModels),
     }] : []),
     ...(customModels.length ? [{
       label: `自定义模型（${customModels.length}）`,
-      options: createModelOptions(customModels, providers),
+      options: createModelOptions(customModels),
     }] : []),
   ];
 }
