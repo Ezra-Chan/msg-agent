@@ -210,3 +210,32 @@ test('已迁移配置会移除误归类的京东授权自定义模型并保留�
   assert.deepEqual(normalized.engineModelConfig.codex, [authorized.id]);
   assert.equal(normalized.defaultModel, authorized.value);
 });
+
+test('未指定 Provider 的自定义模型默认绑定京东模型网关', () => {
+  const normalized = normalizeModelConfiguration({
+    modelConfigVersion: MODEL_CONFIG_VERSION,
+    modelProviders: [
+      { id: 'jd-key-1', label: 'JD 1', baseUrl: 'http://llm-gw.jd.local/v1', protocol: 'openai-responses', source: 'jd-model-gateway' },
+      { id: 'jd-key-2', label: 'JD 2', baseUrl: 'http://llm-gw.jd.local/v1', protocol: 'openai-responses', source: 'jd-model-gateway' },
+      { id: 'jd-claude', label: 'JD Claude', baseUrl: 'http://llm-gw.jd.local/anthropic/v1', protocol: 'anthropic', source: 'jd-model-gateway' },
+    ],
+    customModels: [{
+      id: 'custom-responses',
+      label: 'Custom Responses',
+      target: 'custom-responses',
+      protocol: 'openai-responses',
+    }],
+    engineModelConfig: {
+      claude: { default: '', sonnet: '', opus: '', haiku: '' },
+      codex: ['custom-responses'],
+      deepseek: [],
+    },
+  });
+
+  assert.equal(normalized.customModels[0].provider, 'jd-key-1');
+  assert.deepEqual(normalized.customModels[0].providerIds, ['jd-key-1', 'jd-key-2']);
+  assert.deepEqual(resolveModelRuntime(normalized, 'codex', 'custom-responses').providers.map((provider) => provider.id), [
+    'jd-key-1',
+    'jd-key-2',
+  ]);
+});

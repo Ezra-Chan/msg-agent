@@ -422,19 +422,30 @@ function ModelConfiguration({ cfg, onChange }) {
   const authorizedModels = cfg.jdGateway?.authorizedModels || [];
   const customModels = cfg.customModels || [];
   const customProviders = (cfg.modelProviders || []).filter((provider) => provider.source !== JD_GATEWAY_SOURCE);
+  const gatewayProviders = (cfg.modelProviders || []).filter((provider) => provider.source === JD_GATEWAY_SOURCE);
   const engineModelConfig = cfg.engineModelConfig || {};
   const [newModel, setNewModel] = useState({
     label: '',
     target: '',
-    provider: '',
+    provider: JD_GATEWAY_SOURCE,
     protocol: 'openai-responses',
   });
 
   const providerOptions = [
-    { value: '', label: '沿用 CLI 配置' },
+    { value: JD_GATEWAY_SOURCE, label: '京东模型网关' },
     ...customProviders.map((provider) => ({ value: provider.id, label: provider.label })),
   ];
   const providerById = new Map(customProviders.map((provider) => [provider.id, provider]));
+  const gatewayProviderIds = new Set(gatewayProviders.map((provider) => provider.id));
+  const gatewayProviderPatch = (protocol) => {
+    const providerIds = gatewayProviders
+      .filter((provider) => provider.protocol === protocol)
+      .map((provider) => provider.id);
+    return { provider: providerIds[0] || '', providerIds, protocol };
+  };
+  const providerSelection = (model) => (
+    !model.provider || gatewayProviderIds.has(model.provider) ? JD_GATEWAY_SOURCE : model.provider
+  );
   const modelRef = (model) => model.id || model.value;
   const supportsEngine = (model, engine) => {
     if (engine === 'claude') return model.protocol === 'anthropic';
@@ -458,13 +469,16 @@ function ModelConfiguration({ cfg, onChange }) {
   ];
 
   function updateCustomModel(id, patch) {
-    const provider = patch.provider === undefined ? null : providerById.get(patch.provider);
     onChange({
-      customModels: customModels.map((model) => model.id === id ? {
-        ...model,
-        ...patch,
-        ...(provider ? { protocol: provider.protocol } : {}),
-      } : model),
+      customModels: customModels.map((model) => {
+        if (model.id !== id) return model;
+        const selection = patch.provider === undefined ? providerSelection(model) : patch.provider;
+        const protocol = providerById.get(selection)?.protocol || patch.protocol || model.protocol;
+        const providerPatch = selection === JD_GATEWAY_SOURCE
+          ? gatewayProviderPatch(protocol)
+          : { provider: selection, providerIds: selection ? [selection] : [], protocol };
+        return { ...model, ...patch, ...providerPatch };
+      }),
     });
   }
 
@@ -477,6 +491,13 @@ function ModelConfiguration({ cfg, onChange }) {
     if (!target) return;
     const id = `custom_${Date.now().toString(36)}`;
     const provider = providerById.get(newModel.provider);
+    const providerPatch = newModel.provider === JD_GATEWAY_SOURCE
+      ? gatewayProviderPatch(newModel.protocol)
+      : {
+        provider: newModel.provider,
+        providerIds: newModel.provider ? [newModel.provider] : [],
+        protocol: provider?.protocol || newModel.protocol,
+      };
     onChange({
       customModels: [
         ...customModels,
@@ -485,14 +506,12 @@ function ModelConfiguration({ cfg, onChange }) {
           value: id,
           label: newModel.label.trim() || target,
           target,
-          provider: newModel.provider,
-          providerIds: newModel.provider ? [newModel.provider] : [],
-          protocol: provider?.protocol || newModel.protocol,
+          ...providerPatch,
           source: 'custom',
         },
       ],
     });
-    setNewModel({ label: '', target: '', provider: '', protocol: 'openai-responses' });
+    setNewModel({ label: '', target: '', provider: JD_GATEWAY_SOURCE, protocol: 'openai-responses' });
   }
 
   function updateEngineConfig(engine, value) {
@@ -559,7 +578,7 @@ function ModelConfiguration({ cfg, onChange }) {
                 <Select
                   size="small"
                   style={{ width: '100%' }}
-                  value={model.provider || ''}
+                  value={providerSelection(model)}
                   options={providerOptions}
                   onChange={(provider) => updateCustomModel(model.id, { provider, providerIds: provider ? [provider] : [] })}
                 />
@@ -567,7 +586,7 @@ function ModelConfiguration({ cfg, onChange }) {
                   size="small"
                   style={{ width: '100%' }}
                   value={model.protocol}
-                  disabled={!!model.provider}
+                  disabled={providerSelection(model) !== JD_GATEWAY_SOURCE}
                   options={PROVIDER_PROTOCOL_OPTIONS}
                   onChange={(protocol) => updateCustomModel(model.id, { protocol })}
                 />
@@ -603,7 +622,7 @@ function ModelConfiguration({ cfg, onChange }) {
                 size="small"
                 style={{ width: '100%' }}
                 value={newModel.protocol}
-                disabled={!!newModel.provider}
+                disabled={newModel.provider !== JD_GATEWAY_SOURCE}
                 options={PROVIDER_PROTOCOL_OPTIONS}
                 onChange={(protocol) => setNewModel((current) => ({ ...current, protocol }))}
               />
