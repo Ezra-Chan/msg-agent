@@ -1,11 +1,11 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress, Modal } from 'antd';
+import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress, Modal, Tabs } from 'antd';
 import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
-import { ENGINE_LABEL, modelForEngine, modelsForEngine } from '../constants/engines.js';
+import { ENGINE_LABEL } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS, shortcutLabel, shortcutsConflict } from '../utils/shortcuts.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
@@ -138,22 +138,11 @@ const DATA_CROSS_DOMAIN_TYPE = Object.freeze({ OUTSIDE: 1 });
 const PROVIDER_PROTOCOL_LABEL = {
   anthropic: 'Anthropic Messages',
   'openai-responses': 'OpenAI Responses',
-  'openai-chat': 'OpenAI Chat（自动转 Responses）',
+  'openai-chat': 'OpenAI Chat Completions',
 };
 
 function modelReference(model) {
   return model?.id || model?.value || '';
-}
-
-function defaultEngineForModel(model, cfg) {
-  if (model?.engine) return model.engine;
-  if (model?.protocol === 'anthropic') return 'claude';
-  const reference = modelReference(model);
-  const deepseekModels = cfg.engineModelConfig?.deepseek || [];
-  const codexModels = cfg.engineModelConfig?.codex || [];
-  if (deepseekModels.includes(reference) && !codexModels.includes(reference)) return 'deepseek';
-  if (cfg.defaultEngine === 'deepseek' && deepseekModels.includes(reference)) return 'deepseek';
-  return 'codex';
 }
 
 function actualModelLabels(models, providers) {
@@ -179,6 +168,68 @@ function actualModelLabels(models, providers) {
   }));
 }
 
+function configuredModelReferences(cfg, engine) {
+  const configured = cfg.engineModelConfig?.[engine];
+  const references = engine === 'claude'
+    ? Object.values(configured || {})
+    : (Array.isArray(configured) ? configured : []);
+  return [...new Set(references.filter(Boolean))];
+}
+
+function createModelOptions(models, providers) {
+  const labels = actualModelLabels(models, providers);
+  return models.map((model) => ({
+    value: modelReference(model),
+    label: labels.get(modelReference(model)),
+    searchText: `${model.label || ''} ${model.target || ''} ${model.manufacturer || ''} ${model.gatewayProvider || ''}`,
+    model,
+  }));
+}
+
+function groupedModelOptions(authorizedModels, customModels, providers) {
+  return [
+    ...(authorizedModels.length ? [{
+      label: `京东已授权模型（${authorizedModels.length}）`,
+      options: createModelOptions(authorizedModels, providers),
+    }] : []),
+    ...(customModels.length ? [{
+      label: `自定义模型（${customModels.length}）`,
+      options: createModelOptions(customModels, providers),
+    }] : []),
+  ];
+}
+
+function renderModelOption(option, providers) {
+  const model = option.data.model;
+  if (!model) return option.label;
+  const providerLabels = new Map((providers || []).map((provider) => [provider.id, provider.label]));
+  const modelName = model.label || model.target || modelReference(model);
+  const modelId = model.target || model.value || modelReference(model);
+  const providerLabel = model.source === JD_GATEWAY_SOURCE
+    ? (model.gatewayProvider || '京东模型网关')
+    : (providerLabels.get(model.provider) || model.provider || '未配置 Provider');
+  return (
+    <Flex justify="space-between" align="center" gap={8} style={{ minWidth: 0 }}>
+      <Flex vertical gap={1} style={{ minWidth: 0, flex: 1 }}>
+        <Text ellipsis>{modelName}</Text>
+        <Text type="secondary" ellipsis style={{ fontSize: 11 }}>{modelId}</Text>
+      </Flex>
+      <Flex gap={4} wrap justify="flex-end">
+        <Tag color={model.source === JD_GATEWAY_SOURCE ? (model.charged ? 'orange' : 'green') : 'default'}>
+          {model.source === JD_GATEWAY_SOURCE ? (model.charged ? '收费' : '免费') : '计费未知'}
+        </Tag>
+        <Tag color={model.source === JD_GATEWAY_SOURCE && model.dataCrossDomainType === DATA_CROSS_DOMAIN_TYPE.OUTSIDE ? 'red' : 'blue'}>
+          {model.source === JD_GATEWAY_SOURCE
+            ? (model.dataCrossDomainType === DATA_CROSS_DOMAIN_TYPE.OUTSIDE ? '数据出域' : '数据不出域')
+            : '出域未知'}
+        </Tag>
+        <Tag color="purple">{providerLabel}</Tag>
+        <Tag color="cyan">{PROVIDER_PROTOCOL_LABEL[model.protocol] || model.protocol}</Tag>
+      </Flex>
+    </Flex>
+  );
+}
+
 function ExecutionModelPicker({ cfg, onChange }) {
   const { message } = App.useApp();
   const setCfg = useStore((state) => state.setCfg);
@@ -188,26 +239,19 @@ function ExecutionModelPicker({ cfg, onChange }) {
   const gatewayModels = cfg.jdGateway?.authorizedModels || [];
   const customModels = cfg.customModels || [];
   const allModels = [...gatewayModels, ...customModels];
-  const modelLabels = actualModelLabels(allModels, cfg.modelProviders);
-  const providerLabels = new Map((cfg.modelProviders || []).map((provider) => [provider.id, provider.label]));
   const selectedEngine = cfg.defaultEngine || 'claude';
+  const configuredReferences = configuredModelReferences(cfg, selectedEngine);
+  const configuredModels = configuredReferences
+    .map((reference) => allModels.find((model) => modelReference(model) === reference))
+    .filter(Boolean);
   const selectedProfile = cfg.modelCatalog?.[selectedEngine]?.models?.find((model) => (
     model.value === (cfg.defaultModel || '')
   ));
-  const selectedReference = selectedProfile?.modelRef
-    || (selectedEngine === 'claude' ? cfg.engineModelConfig?.claude?.default : '');
+  const selectedReference = selectedProfile?.modelRef || selectedProfile?.id || '';
   const selectedModel = allModels.find((model) => modelReference(model) === selectedReference);
-
-  const createOptions = (models) => models.map((model) => ({
-    value: modelReference(model),
-    label: modelLabels.get(modelReference(model)),
-    searchText: `${model.label} ${model.target || ''} ${model.manufacturer || ''} ${model.gatewayProvider || ''}`,
-    model,
-  }));
-  const options = [
-    ...(gatewayModels.length ? [{ label: `京东已授权模型（${gatewayModels.length}）`, options: createOptions(gatewayModels) }] : []),
-    ...(customModels.length ? [{ label: `自定义模型（${customModels.length}）`, options: createOptions(customModels) }] : []),
-  ];
+  const configuredGatewayModels = configuredModels.filter((model) => model.source === JD_GATEWAY_SOURCE);
+  const configuredCustomModels = configuredModels.filter((model) => model.source !== JD_GATEWAY_SOURCE);
+  const options = groupedModelOptions(configuredGatewayModels, configuredCustomModels, cfg.modelProviders);
 
   async function syncModels({ silent = false } = {}) {
     if (!window.agent?.syncJdGatewayModels || syncing) return;
@@ -233,7 +277,7 @@ function ExecutionModelPicker({ cfg, onChange }) {
   }, []);
 
   return (
-    <Field label="默认模型" info="自动读取当前京东账号下所有启用 API Key 已授权的模型。选择后自动匹配执行引擎和协议；自定义 Provider 与模型仍可继续使用。">
+    <Field label="默认模型" info="仅展示上一步已分配给当前引擎的模型。模型协议与引擎协议不一致时，由应用自动转换。">
       <Flex vertical gap={8} style={{ width: '100%' }}>
         <Flex gap={8} align="center">
           <Select
@@ -245,53 +289,14 @@ function ExecutionModelPicker({ cfg, onChange }) {
             popupMatchSelectWidth={720}
             options={options}
             onChange={(reference) => {
-              const model = allModels.find((item) => modelReference(item) === reference);
-              if (!model) return;
-              const engine = defaultEngineForModel(model, cfg);
-              const engineModelConfig = cfg.engineModelConfig || {};
-              const nextEngineConfig = engine === 'claude'
-                ? {
-                  ...engineModelConfig,
-                  claude: { ...(engineModelConfig.claude || {}), default: reference },
-                }
-                : {
-                  ...engineModelConfig,
-                  [engine]: [...new Set([...(engineModelConfig[engine] || []), reference])],
-                };
+              const profile = cfg.modelCatalog?.[selectedEngine]?.models?.find((model) => (
+                model.modelRef === reference || model.id === reference || model.value === reference
+              ));
               onChange({
-                defaultEngine: engine,
-                defaultModel: engine === 'claude' ? '' : (model.value || reference),
-                engineModelConfig: nextEngineConfig,
+                defaultModel: profile?.value ?? reference,
               });
             }}
-            optionRender={(option) => {
-              const model = option.data.model;
-              if (!model) return option.label;
-              const modelName = model.label || model.target || modelReference(model);
-              const modelId = model.target || model.value || modelReference(model);
-              return (
-                <Flex justify="space-between" align="center" gap={8}>
-                  <Flex vertical gap={1} style={{ minWidth: 0 }}>
-                    <Text ellipsis>{modelName}</Text>
-                    <Text type="secondary" ellipsis style={{ fontSize: 11 }}>{modelId}</Text>
-                  </Flex>
-                  <Flex gap={4}>
-                    {model.source === JD_GATEWAY_SOURCE ? (
-                      <Tag color={model.charged ? 'orange' : 'green'}>{model.charged ? '收费' : '免费'}</Tag>
-                    ) : null}
-                    {model.source === JD_GATEWAY_SOURCE && model.dataCrossDomainType != null ? (
-                      <Tag color={model.dataCrossDomainType === DATA_CROSS_DOMAIN_TYPE.OUTSIDE ? 'red' : 'blue'}>
-                        {model.dataCrossDomainType === DATA_CROSS_DOMAIN_TYPE.OUTSIDE ? '数据出域' : '数据不出域'}
-                      </Tag>
-                    ) : null}
-                    {model.source === JD_GATEWAY_SOURCE ? (
-                      <Tag color="purple">{model.gatewayProvider || '京东模型网关'}</Tag>
-                    ) : model.provider ? <Tag color="purple">{providerLabels.get(model.provider) || model.provider}</Tag> : null}
-                    <Tag color="cyan">{PROVIDER_PROTOCOL_LABEL[model.protocol] || model.protocol}</Tag>
-                  </Flex>
-                </Flex>
-              );
-            }}
+            optionRender={(option) => renderModelOption(option, cfg.modelProviders)}
           />
           <Button icon={<SyncOutlined />} loading={syncing} onClick={() => syncModels()}>刷新授权</Button>
         </Flex>
@@ -305,7 +310,7 @@ function ExecutionModelPicker({ cfg, onChange }) {
         {syncError ? <Text type="danger" style={{ fontSize: 12 }}>{syncError}</Text> : null}
         {cfg.jdGateway?.unsupportedCount ? (
           <Text type="secondary" style={{ fontSize: 12 }}>
-            另有 {cfg.jdGateway.unsupportedCount} 个模型因协议暂不兼容而未展示。
+            另有 {cfg.jdGateway.unsupportedCount} 个模型使用暂未支持的网关协议，未加入模型列表。
           </Text>
         ) : null}
         <SwitchRow
@@ -418,7 +423,7 @@ function ProviderConfiguration({ cfg, onChange }) {
   );
 }
 
-function ModelConfiguration({ cfg, onChange }) {
+function EngineModelConfiguration({ cfg, onChange }) {
   const authorizedModels = cfg.jdGateway?.authorizedModels || [];
   const customModels = cfg.customModels || [];
   const customProviders = (cfg.modelProviders || []).filter((provider) => provider.source !== JD_GATEWAY_SOURCE);
@@ -446,27 +451,7 @@ function ModelConfiguration({ cfg, onChange }) {
   const providerSelection = (model) => (
     !model.provider || gatewayProviderIds.has(model.provider) ? JD_GATEWAY_SOURCE : model.provider
   );
-  const modelRef = (model) => model.id || model.value;
-  const supportsEngine = (model, engine) => {
-    if (engine === 'claude') return model.protocol === 'anthropic';
-    if (engine === 'deepseek') return model.protocol === 'openai-chat';
-    return model.protocol === 'openai-responses' || model.protocol === 'openai-chat';
-  };
-  const createModelOptions = (models) => models.map((model) => ({
-    value: modelRef(model),
-    label: model.label,
-    searchText: `${model.label} ${model.target || ''} ${model.manufacturer || ''} ${model.gatewayProvider || ''}`,
-  }));
-  const optionsForEngine = (engine) => [
-    ...(authorizedModels.some((model) => supportsEngine(model, engine)) ? [{
-      label: '京东已授权模型',
-      options: createModelOptions(authorizedModels.filter((model) => supportsEngine(model, engine))),
-    }] : []),
-    ...(customModels.some((model) => supportsEngine(model, engine)) ? [{
-      label: '自定义模型',
-      options: createModelOptions(customModels.filter((model) => supportsEngine(model, engine))),
-    }] : []),
-  ];
+  const optionsForEngine = () => groupedModelOptions(authorizedModels, customModels, cfg.modelProviders);
 
   function updateCustomModel(id, patch) {
     onChange({
@@ -534,29 +519,8 @@ function ModelConfiguration({ cfg, onChange }) {
   return (
     <>
       <ProviderConfiguration cfg={cfg} onChange={onChange} />
-      <Field label="模型列表" info="先展示京东模型网关授权模型，再展示可增删改的自定义模型。授权模型由账号权限自动同步，只能查看和选择。">
-        <Flex vertical gap={12} style={{ width: '100%' }}>
-          <Flex vertical gap={6}>
-            <Flex justify="space-between" align="center">
-              <Text strong style={{ fontSize: 12 }}>授权模型</Text>
-              <Tag color="blue">{authorizedModels.length}</Tag>
-            </Flex>
-            {authorizedModels.length ? authorizedModels.map((model) => (
-              <Flex key={modelRef(model)} justify="space-between" align="center" gap={8} style={{ padding: '7px 10px', border: '1px solid var(--ant-color-border-secondary)', borderRadius: 8 }}>
-                <Flex vertical gap={2} style={{ minWidth: 0 }}>
-                  <Text ellipsis>{model.label}</Text>
-                  <Text type="secondary" ellipsis style={{ fontSize: 11 }}>{model.target}</Text>
-                </Flex>
-                <Flex gap={4} wrap justify="flex-end">
-                  <Tag color={model.charged ? 'orange' : 'green'}>{model.charged ? '收费' : '免费'}</Tag>
-                  <Tag color="cyan">{PROVIDER_PROTOCOL_LABEL[model.protocol] || model.protocol}</Tag>
-                  <Tag>{model.providerIds?.length || 1} 个 Key</Tag>
-                </Flex>
-              </Flex>
-            )) : <Text type="secondary" style={{ fontSize: 12 }}>尚未同步授权模型，可点击上方“刷新授权”。</Text>}
-          </Flex>
-
-          <Flex vertical gap={6}>
+      <Field label="自定义模型" info="这里只管理可增删改的自定义模型；京东授权模型无需重复展示，配置引擎时可直接从下拉框选择。">
+        <Flex vertical gap={6} style={{ width: '100%' }}>
             <Flex justify="space-between" align="center">
               <Text strong style={{ fontSize: 12 }}>自定义模型</Text>
               <Tag>{customModels.length}</Tag>
@@ -628,11 +592,10 @@ function ModelConfiguration({ cfg, onChange }) {
               />
               <Button size="small" type="dashed" disabled={!newModel.target.trim()} onClick={addCustomModel}>添加</Button>
             </div>
-          </Flex>
         </Flex>
       </Field>
 
-      <Field label="Claude 模型配置" info="默认模型和三个 Claude 别名都从 Anthropic Messages 模型中选择。留空时沿用 Claude CLI 默认配置。">
+      <Field label="Claude 模型配置" info="配置 Claude 可用的默认模型和三个别名映射。可选择任意协议模型，运行时会自动转换为 Claude Code 使用的 Anthropic Messages。">
         <Flex vertical gap={8} style={{ width: '100%' }}>
           {claudeSlots.map((slot) => (
             <Flex key={slot.key} align="center" gap={8}>
@@ -644,7 +607,9 @@ function ModelConfiguration({ cfg, onChange }) {
                 value={claudeConfig[slot.key] || undefined}
                 placeholder="沿用 Claude CLI 配置"
                 optionFilterProp="searchText"
+                popupMatchSelectWidth={720}
                 options={optionsForEngine('claude')}
+                optionRender={(option) => renderModelOption(option, cfg.modelProviders)}
                 onChange={(value) => updateEngineConfig('claude', { ...claudeConfig, [slot.key]: value || '' })}
               />
             </Flex>
@@ -652,7 +617,7 @@ function ModelConfiguration({ cfg, onChange }) {
         </Flex>
       </Field>
 
-      <Field label="Codex 模型配置" info="选择允许在 Codex 引擎中使用的一个或多个 OpenAI Responses / Chat 模型。">
+      <Field label="Codex 模型配置" info="选择允许在 Codex 中使用的一个或多个模型。Anthropic Messages 与 OpenAI Chat 模型会自动转换为 Responses。">
         <Select
           mode="multiple"
           allowClear
@@ -661,12 +626,14 @@ function ModelConfiguration({ cfg, onChange }) {
           value={engineModelConfig.codex || []}
           placeholder="选择 Codex 模型"
           optionFilterProp="searchText"
+          popupMatchSelectWidth={720}
           options={optionsForEngine('codex')}
+          optionRender={(option) => renderModelOption(option, cfg.modelProviders)}
           onChange={(models) => updateEngineConfig('codex', models)}
         />
       </Field>
 
-      <Field label="DSH 模型配置" info="选择允许在 DSH 中使用的一个或多个 OpenAI Chat Completions 模型。">
+      <Field label="DSH 模型配置" info="选择允许在 DSH 中使用的一个或多个模型。Anthropic Messages 与 OpenAI Responses 模型会自动转换为 Chat Completions。">
         <Select
           mode="multiple"
           allowClear
@@ -675,11 +642,58 @@ function ModelConfiguration({ cfg, onChange }) {
           value={engineModelConfig.deepseek || []}
           placeholder="选择 DSH 模型"
           optionFilterProp="searchText"
+          popupMatchSelectWidth={720}
           options={optionsForEngine('deepseek')}
+          optionRender={(option) => renderModelOption(option, cfg.modelProviders)}
           onChange={(models) => updateEngineConfig('deepseek', models)}
         />
       </Field>
     </>
+  );
+}
+
+function ModelConfiguration({ cfg, onChange }) {
+  const { message, modal } = App.useApp();
+  const defaultEngine = cfg.defaultEngine || 'claude';
+  return (
+    <Tabs
+      defaultActiveKey="models"
+      items={[
+        {
+          key: 'models',
+          label: '1. 模型配置',
+          children: <EngineModelConfiguration cfg={cfg} onChange={onChange} />,
+        },
+        {
+          key: 'defaults',
+          label: '2. 默认执行',
+          forceRender: true,
+          children: (
+            <Flex vertical gap={14} style={{ width: '100%' }}>
+              <Field label="默认引擎" info="先选择默认执行引擎，再从该引擎已配置的模型中选择默认模型；单个会话仍可在发送框旁覆盖。">
+                <Segmented
+                  block
+                  value={defaultEngine}
+                  onChange={async (engine) => {
+                    const firstReference = configuredModelReferences(cfg, engine)[0] || '';
+                    const profile = cfg.modelCatalog?.[engine]?.models?.find((model) => (
+                      model.modelRef === firstReference || model.id === firstReference || model.value === firstReference
+                    ));
+                    await onChange({ defaultEngine: engine, defaultModel: profile?.value ?? firstReference });
+                    if (engine === 'deepseek') await ensureRuntime('deepseek', { modal, message });
+                  }}
+                  options={['claude', 'codex', 'deepseek'].map((engine) => ({
+                    label: ENGINE_LABEL[engine],
+                    value: engine,
+                  }))}
+                />
+              </Field>
+              <ExecutionModelPicker cfg={cfg} onChange={onChange} />
+            </Flex>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -908,15 +922,6 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       </Section>
 
       <Section title="执行" hidden={activeSection !== 'execution'}>
-        <ExecutionModelPicker cfg={cfg} onChange={patchCfg} />
-        <Field label="执行引擎（高级）" info="选择京东授权模型时会自动匹配引擎。仅在使用 CLI 默认模型或自定义模型时需要手动切换；单个会话仍可在发送框旁覆盖。">
-          <Segmented block value={cfg.defaultEngine || 'claude'}
-            onChange={async (v) => {
-              await patchCfg({ defaultEngine: v, defaultModel: modelForEngine(v, cfg.defaultModel, cfg.modelCatalog) });
-              if (v === 'deepseek') await ensureRuntime('deepseek', { modal, message });
-            }}
-            options={['claude', 'codex', 'deepseek'].map((engine) => ({ label: ENGINE_LABEL[engine], value: engine }))} />
-        </Field>
         <Field label="默认打开方式" info="点击会话工作区的打开按钮时，默认使用这里选择的工具">
           <Select
             style={{ width: '100%' }}

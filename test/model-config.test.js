@@ -171,6 +171,32 @@ test('引擎选择配置生成 Claude 映射及 Codex、DSH 多模型目录', ()
   assert.equal(resolveModelRuntime(normalized, 'deepseek', 'chat-custom').provider.id, 'chat');
 });
 
+test('任意协议模型都可分配给 Claude、Codex 和 DSH', () => {
+  const normalized = normalizeModelConfiguration({
+    modelConfigVersion: MODEL_CONFIG_VERSION,
+    modelProviders: [
+      { id: 'anthropic', label: 'Anthropic', baseUrl: 'https://example.com/anthropic/v1', protocol: 'anthropic' },
+      { id: 'responses', label: 'Responses', baseUrl: 'https://example.com/v1', protocol: 'openai-responses' },
+      { id: 'chat', label: 'Chat', baseUrl: 'https://example.com/v1', protocol: 'openai-chat' },
+    ],
+    customModels: [
+      { id: 'anthropic-model', label: 'Anthropic', target: 'anthropic-model', provider: 'anthropic', protocol: 'anthropic' },
+      { id: 'responses-model', label: 'Responses', target: 'responses-model', provider: 'responses', protocol: 'openai-responses' },
+      { id: 'chat-model', label: 'Chat', target: 'chat-model', provider: 'chat', protocol: 'openai-chat' },
+    ],
+    engineModelConfig: {
+      claude: { default: 'responses-model', sonnet: 'chat-model', opus: 'anthropic-model', haiku: '' },
+      codex: ['anthropic-model', 'chat-model'],
+      deepseek: ['anthropic-model', 'responses-model'],
+    },
+  });
+
+  assert.equal(resolveModelRuntime(normalized, 'claude', '').provider.protocol, 'openai-responses');
+  assert.equal(resolveModelRuntime(normalized, 'claude', 'sonnet').provider.protocol, 'openai-chat');
+  assert.deepEqual(normalized.modelCatalog.codex.models.slice(1).map((model) => model.protocol), ['anthropic', 'openai-chat']);
+  assert.deepEqual(normalized.modelCatalog.deepseek.models.map((model) => model.protocol), ['anthropic', 'openai-responses']);
+});
+
 test('已迁移配置会移除误归类的京东授权自定义模型并保留选择', () => {
   const authorized = {
     id: 'jd_gateway:openai-chat:gpt-5',
