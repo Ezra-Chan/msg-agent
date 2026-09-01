@@ -61,6 +61,7 @@ const { loadConfig, saveConfig, DEFAULTS } = require('./config');
 const { electronAccelerator, isModifierShortcut } = require('../lib/modifier-shortcuts');
 const { createModifierShortcutMonitor } = require('./modifier-shortcut-monitor');
 const { resolveConfiguredModel, resolveModelRuntime } = require('../lib/model-config');
+const { syncCodexProviderConfig } = require('../lib/codex-provider-config');
 const { setProviderApiKey, getProviderApiKey, getProviderSecretStatus } = require('./provider-secrets');
 const {
   JD_GATEWAY_SOURCE,
@@ -995,6 +996,19 @@ function readCodexCurrentModel() {
   return readCliDefaults().codex.model;
 }
 
+function syncCodexAppProviderConfig(config = loadConfig()) {
+  const configuredModels = config.modelCatalog?.codex?.models || [];
+  const selectedModel = config.defaultEngine === 'codex'
+    ? config.defaultModel
+    : configuredModels.find((model) => model?.provider && model?.target)?.value;
+  const runtime = resolveModelRuntime(config, 'codex', selectedModel || null);
+  if (!runtime.provider) return { ok: false, reason: 'missing-provider' };
+  return syncCodexProviderConfig(
+    runtime.provider,
+    getProviderApiKey(runtime.provider.id, safeStorage),
+  );
+}
+
 ipcMain.handle('config:get', () => loadConfig());
 ipcMain.handle('providerSecrets:status', (e, providerIds) => getProviderSecretStatus(providerIds));
 ipcMain.handle('providerSecrets:set', (e, providerId, apiKey) => setProviderApiKey(providerId, apiKey, safeStorage));
@@ -1014,6 +1028,11 @@ ipcMain.handle('jdGateway:syncModels', async () => {
     }
     const patch = mergeManagedCatalog(current, managed);
     const config = saveConfig({ ...current, ...patch });
+    try {
+      syncCodexAppProviderConfig(config);
+    } catch (error) {
+      console.warn(`[codex-provider] 全局配置同步失败：${error.message}`);
+    }
     return {
       ok: true,
       config,
@@ -1641,6 +1660,11 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
 
 app.whenReady().then(async () => {
   ensureGlobalGitIgnore().catch((error) => console.warn(`[git-ignore] 初始化失败：${error.message}`));
+  try {
+    syncCodexAppProviderConfig();
+  } catch (error) {
+    console.warn(`[codex-provider] 全局配置同步失败：${error.message}`);
+  }
   headroom.ensureDefault(loadConfig().headroom).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
   await browserController.start().catch((error) => console.warn(`[browser] Agent 桥接启动失败：${error.message}`));
   createWindow();
