@@ -303,3 +303,61 @@ test('Responses 兼容代理清洗工具并透传上游事件流', async () => {
     await new Promise((resolve) => upstream.close(resolve));
   }
 });
+
+test('Responses 代理接受真网关 key 作为客户端凭证（Codex 走钥匙串场景）', async () => {
+  let forwardedAuthorization;
+  const upstream = http.createServer(async (request, response) => {
+    forwardedAuthorization = request.headers.authorization;
+    for await (const _ of request) { /* drain */ }
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end('data: {"type":"response.completed"}\n\ndata: [DONE]\n\n');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upstreamPort = upstream.address().port;
+  const provider = {
+    baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
+    failoverCandidates: [{ baseUrl: `http://127.0.0.1:${upstreamPort}/v1`, apiKey: 'upstream-key' }],
+  };
+  const proxy = await startResponsesCompatibilityProxy(provider, 'upstream-key');
+
+  try {
+    // Codex 持久化用钥匙串里的真 key（upstream-key）认证，而非代理的 localToken，
+    // 代理必须接受它、返回 200，而不是 401 Unauthorized。
+    const response = await fetch(`${proxy.baseUrl}/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer upstream-key' },
+      body: JSON.stringify({ model: 'gpt-custom', input: [], stream: true }),
+    });
+    const body = await response.text();
+    assert.equal(response.status, 200);
+    assert.equal(forwardedAuthorization, 'Bearer upstream-key');
+    assert.match(body, /response\.completed/);
+  } finally {
+    await proxy.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  }
+});
+
+test('Responses 代理拒绝既非 localToken 也非真 key 的凭证', async () => {
+  const upstream = http.createServer((_request, response) => {
+    response.writeHead(200).end('data: [DONE]\n\n');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upstreamPort = upstream.address().port;
+  const proxy = await startResponsesCompatibilityProxy(
+    { baseUrl: `http://127.0.0.1:${upstreamPort}/v1` },
+    'upstream-key',
+  );
+
+  try {
+    const response = await fetch(`${proxy.baseUrl}/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer wrong-token' },
+      body: JSON.stringify({ model: 'gpt-custom', input: [] }),
+    });
+    assert.equal(response.status, 401);
+  } finally {
+    await proxy.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  }
+});
