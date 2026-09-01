@@ -141,8 +141,42 @@ const PROVIDER_PROTOCOL_LABEL = {
   'openai-chat': 'OpenAI Chat（自动转 Responses）',
 };
 
-function modelSelectionValue(engine, model) {
-  return JSON.stringify([engine, model]);
+function modelReference(model) {
+  return model?.id || model?.value || '';
+}
+
+function defaultEngineForModel(model, cfg) {
+  if (model?.engine) return model.engine;
+  if (model?.protocol === 'anthropic') return 'claude';
+  const reference = modelReference(model);
+  const deepseekModels = cfg.engineModelConfig?.deepseek || [];
+  const codexModels = cfg.engineModelConfig?.codex || [];
+  if (deepseekModels.includes(reference) && !codexModels.includes(reference)) return 'deepseek';
+  if (cfg.defaultEngine === 'deepseek' && deepseekModels.includes(reference)) return 'deepseek';
+  return 'codex';
+}
+
+function actualModelLabels(models, providers) {
+  const modelCounts = new Map();
+  const providerLabels = new Map((providers || []).map((provider) => [provider.id, provider.label]));
+  for (const model of models) {
+    const label = model.label || model.target || modelReference(model);
+    const target = model.target || model.value || modelReference(model);
+    const identity = `${label}\u0000${target}`;
+    modelCounts.set(identity, (modelCounts.get(identity) || 0) + 1);
+  }
+  return new Map(models.map((model) => {
+    const reference = modelReference(model);
+    const label = model.label || model.target || reference;
+    const target = model.target || model.value || reference;
+    const identity = `${label}\u0000${target}`;
+    const baseLabel = `${label} · ${target}`;
+    if (modelCounts.get(identity) <= 1) return [reference, baseLabel];
+    const providerLabel = model.source === JD_GATEWAY_SOURCE
+      ? PROVIDER_PROTOCOL_LABEL[model.protocol]
+      : providerLabels.get(model.provider);
+    return [reference, `${baseLabel}（${providerLabel || PROVIDER_PROTOCOL_LABEL[model.protocol] || model.protocol}）`];
+  }));
 }
 
 function ExecutionModelPicker({ cfg, onChange }) {
@@ -151,27 +185,28 @@ function ExecutionModelPicker({ cfg, onChange }) {
   const syncStartedRef = useRef(false);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState('');
-  const catalogEntries = Object.entries(cfg.modelCatalog || {});
-  const allModels = catalogEntries.flatMap(([engine, entry]) => (
-    (entry.models || []).map((model) => ({ ...model, engine }))
-  ));
-  const gatewayModels = allModels.filter((model) => model.source === JD_GATEWAY_SOURCE);
-  const customModels = allModels.filter((model) => model.source !== JD_GATEWAY_SOURCE);
+  const gatewayModels = cfg.jdGateway?.authorizedModels || [];
+  const customModels = cfg.customModels || [];
+  const allModels = [...gatewayModels, ...customModels];
+  const modelLabels = actualModelLabels(allModels, cfg.modelProviders);
+  const providerLabels = new Map((cfg.modelProviders || []).map((provider) => [provider.id, provider.label]));
   const selectedEngine = cfg.defaultEngine || 'claude';
-  const selectedValue = modelSelectionValue(selectedEngine, cfg.defaultModel || '');
-  const selectedModel = allModels.find((model) => (
-    model.engine === selectedEngine && model.value === (cfg.defaultModel || '')
+  const selectedProfile = cfg.modelCatalog?.[selectedEngine]?.models?.find((model) => (
+    model.value === (cfg.defaultModel || '')
   ));
+  const selectedReference = selectedProfile?.modelRef
+    || (selectedEngine === 'claude' ? cfg.engineModelConfig?.claude?.default : '');
+  const selectedModel = allModels.find((model) => modelReference(model) === selectedReference);
 
   const createOptions = (models) => models.map((model) => ({
-    value: modelSelectionValue(model.engine, model.value),
-    label: model.label,
+    value: modelReference(model),
+    label: modelLabels.get(modelReference(model)),
     searchText: `${model.label} ${model.target || ''} ${model.manufacturer || ''} ${model.gatewayProvider || ''}`,
     model,
   }));
   const options = [
     ...(gatewayModels.length ? [{ label: `京东已授权模型（${gatewayModels.length}）`, options: createOptions(gatewayModels) }] : []),
-    { label: '自定义与 CLI 模型', options: createOptions(customModels) },
+    ...(customModels.length ? [{ label: `自定义模型（${customModels.length}）`, options: createOptions(customModels) }] : []),
   ];
 
   async function syncModels({ silent = false } = {}) {
@@ -204,28 +239,54 @@ function ExecutionModelPicker({ cfg, onChange }) {
           <Select
             showSearch
             style={{ flex: 1 }}
-            value={selectedValue}
+            value={selectedReference || undefined}
+            placeholder="请选择实际模型"
             optionFilterProp="searchText"
             popupMatchSelectWidth={720}
             options={options}
-            onChange={(value) => {
-              const [engine, model] = JSON.parse(value);
-              onChange({ defaultEngine: engine, defaultModel: model });
+            onChange={(reference) => {
+              const model = allModels.find((item) => modelReference(item) === reference);
+              if (!model) return;
+              const engine = defaultEngineForModel(model, cfg);
+              const engineModelConfig = cfg.engineModelConfig || {};
+              const nextEngineConfig = engine === 'claude'
+                ? {
+                  ...engineModelConfig,
+                  claude: { ...(engineModelConfig.claude || {}), default: reference },
+                }
+                : {
+                  ...engineModelConfig,
+                  [engine]: [...new Set([...(engineModelConfig[engine] || []), reference])],
+                };
+              onChange({
+                defaultEngine: engine,
+                defaultModel: engine === 'claude' ? '' : (model.value || reference),
+                engineModelConfig: nextEngineConfig,
+              });
             }}
             optionRender={(option) => {
               const model = option.data.model;
-              if (!model || model.source !== JD_GATEWAY_SOURCE) return option.label;
+              if (!model) return option.label;
+              const modelName = model.label || model.target || modelReference(model);
+              const modelId = model.target || model.value || modelReference(model);
               return (
                 <Flex justify="space-between" align="center" gap={8}>
-                  <span>{model.label}</span>
+                  <Flex vertical gap={1} style={{ minWidth: 0 }}>
+                    <Text ellipsis>{modelName}</Text>
+                    <Text type="secondary" ellipsis style={{ fontSize: 11 }}>{modelId}</Text>
+                  </Flex>
                   <Flex gap={4}>
-                    <Tag color={model.charged ? 'orange' : 'green'}>{model.charged ? '收费' : '免费'}</Tag>
-                    {model.dataCrossDomainType == null ? null : (
+                    {model.source === JD_GATEWAY_SOURCE ? (
+                      <Tag color={model.charged ? 'orange' : 'green'}>{model.charged ? '收费' : '免费'}</Tag>
+                    ) : null}
+                    {model.source === JD_GATEWAY_SOURCE && model.dataCrossDomainType != null ? (
                       <Tag color={model.dataCrossDomainType === DATA_CROSS_DOMAIN_TYPE.OUTSIDE ? 'red' : 'blue'}>
                         {model.dataCrossDomainType === DATA_CROSS_DOMAIN_TYPE.OUTSIDE ? '数据出域' : '数据不出域'}
                       </Tag>
-                    )}
-                    <Tag color="purple">{model.gatewayProvider || '京东模型网关'}</Tag>
+                    ) : null}
+                    {model.source === JD_GATEWAY_SOURCE ? (
+                      <Tag color="purple">{model.gatewayProvider || '京东模型网关'}</Tag>
+                    ) : model.provider ? <Tag color="purple">{providerLabels.get(model.provider) || model.provider}</Tag> : null}
                     <Tag color="cyan">{PROVIDER_PROTOCOL_LABEL[model.protocol] || model.protocol}</Tag>
                   </Flex>
                 </Flex>
