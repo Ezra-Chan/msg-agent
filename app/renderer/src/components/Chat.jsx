@@ -105,7 +105,6 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
   const composerRef = useRef(null);
-  const fileDragDepthRef = useRef(0);
   const [fileDragging, setFileDragging] = useState(false);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [engineModelOpen, setEngineModelOpen] = useState(false);
@@ -365,7 +364,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
   }
 
-  async function doSend() {
+  async function doSend(deliveryMode = 'queue') {
     const msg = inputValue.trim();
     if (!msg && !pendingAttachments.length) return;
     if (effEngineSel === 'deepseek' && !await ensureRuntime('deepseek', { modal, message })) return;
@@ -387,7 +386,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     const atts = pendingAttachments.slice();
     setPendingAttachments(currentConvId, []);
     // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
-    useStore.getState().submitMessage(cid, msg, atts, orchestrate);
+    const effectiveOrchestrate = deliveryMode === 'steer' ? false : orchestrate;
+    useStore.getState().submitMessage(cid, msg, atts, effectiveOrchestrate, null, deliveryMode);
   }
 
   useEffect(() => { if (sendTick > 0) doSend(); /* eslint-disable-next-line */ }, [sendTick]);
@@ -482,7 +482,6 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   function handleFileDragEnter(event) {
     if (!isFileDrag(event)) return;
     event.preventDefault();
-    fileDragDepthRef.current += 1;
     setFileDragging(true);
   }
 
@@ -495,14 +494,15 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   function handleFileDragLeave(event) {
     if (!isFileDrag(event)) return;
     event.preventDefault();
-    fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
-    if (!fileDragDepthRef.current) setFileDragging(false);
+    const nextTarget = event.relatedTarget;
+    if (!nextTarget || !(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+      setFileDragging(false);
+    }
   }
 
   function handleFileDrop(event) {
     if (!isFileDrag(event)) return;
     event.preventDefault();
-    fileDragDepthRef.current = 0;
     setFileDragging(false);
 
     const dropped = Array.from(event.dataTransfer.files || [])
@@ -542,7 +542,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const isEmpty = !messages.length && !conv?.selfDev && !liveIds.length;
   const composerPlaceholder = conv?.selfDev
     ? '说需求改 msg-agent 自身…'
-    : (running ? '任务执行中，回车发送会补充到当前任务；按 Esc 打断…'
+    : (running ? '任务执行中：回车发送会排队为新任务，也可点“补充当前任务”…'
       : (conv && messages.length ? '继续追问（自动接着这个项目对话）…' : '输入消息，回车发送…'));
 
   return (
@@ -552,6 +552,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       onDragEnter={handleFileDragEnter}
       onDragOver={handleFileDragOver}
       onDragLeave={handleFileDragLeave}
+      onMouseLeave={() => { if (fileDragging) setFileDragging(false); }}
       onDrop={handleFileDrop}
       style={{ height: '100%', position: 'relative' }}
     >
@@ -861,7 +862,25 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                   },
                 }}
               >
-                <Button className="composer-send" type="primary" icon={<SendOutlined />} onClick={doSend} title={currentConvId && quickMessages.length ? '右键选择快捷发送' : '发送'} aria-label="发送消息" />
+                <div className="composer-send-actions">
+                  {running ? (
+                    <Button
+                      className="composer-supplement"
+                      onClick={() => doSend('steer')}
+                      title="立即补充到正在执行的任务"
+                    >
+                      补充当前任务
+                    </Button>
+                  ) : null}
+                  <Button
+                    className="composer-send"
+                    type="primary"
+                    icon={<SendOutlined />}
+                    onClick={() => doSend('queue')}
+                    title={running ? '排队为新任务' : (currentConvId && quickMessages.length ? '右键选择快捷发送' : '发送')}
+                    aria-label={running ? '排队发送新任务' : '发送消息'}
+                  />
+                </div>
               </Dropdown>
             </div>
           </div>

@@ -19,6 +19,19 @@ function run(command, args) {
   if (result.status !== 0) throw new Error(`${command} 执行失败，退出码 ${result.status || 1}`);
 }
 
+function sealMacApp(targetArch) {
+  const outputDir = path.join(root, 'dist-app');
+  const candidates = [
+    path.join(outputDir, `mac-${targetArch}`, 'msg-agent.app'),
+    path.join(outputDir, 'mac', 'msg-agent.app'),
+  ];
+  const appPath = candidates.find((candidate) => fs.existsSync(candidate));
+  if (!appPath) throw new Error('找不到 macOS 应用产物，无法完成签封');
+  run('xattr', ['-cr', appPath]);
+  run('codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', appPath]);
+  run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', appPath]);
+}
+
 try {
   fs.writeFileSync(profilePath, `${JSON.stringify({ edition, selfDev: edition === 'owner' }, null, 2)}\n`);
   run('npm', ['run', 'build:renderer']);
@@ -29,6 +42,7 @@ try {
   }
   run('node', ['scripts/gen-build-info.js']);
   run('npx', ['electron-builder', `--${platform}`, `--${arch}`]);
+  if (platform === 'mac') sealMacApp(arch);
 } finally {
   fs.writeFileSync(profilePath, originalProfile);
 }

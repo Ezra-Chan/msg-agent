@@ -894,6 +894,19 @@ textarea {
   border-radius: 50%;
 }
 
+.composer-send-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.composer-card .composer-supplement {
+  padding-inline: 10px;
+  border-color: var(--ant-color-primary-border);
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+}
+
 @media (max-width: 680px) {
   .composer-toolbar {
     gap: 6px;
