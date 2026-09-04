@@ -145,6 +145,7 @@ contextBridge.exposeInMainWorld('agent', {
   getPathForFile: (file) => webUtils.getPathForFile(file),
   // 会话工作区(分支/改动文件/diff/本地应用打开)
   workspaceInfo: (id) => ipcRenderer.invoke('workspace:info', id),
+  projectWorkspaceInfo: (projectId, workspaceMode) => ipcRenderer.invoke('workspace:projectInfo', projectId, workspaceMode),
   switchWorkspaceBranch: (id, branch) => ipcRenderer.invoke('workspace:switchBranch', id, branch),
   workspaceGitAction: (id, action) => ipcRenderer.invoke('workspace:gitAction', id, action),
   workspaceFileDiff: (id, file, oldPath) => ipcRenderer.invoke('workspace:fileDiff', id, file, oldPath),

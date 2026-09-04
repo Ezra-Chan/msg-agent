@@ -141,7 +141,7 @@ async function workspaceOpeners() {
   }));
 }
 
-function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir }) {
+function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProjectWorkdir }) {
   const terminalManager = createTerminalManager();
 
   async function openWorkspace(id, openerId) {
@@ -168,6 +168,15 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir }) {
       const { cwd, label, projectId } = resolveConvWorkdir(id);
       const info = await gitInfo.gitInfo(cwd);
       return { cwd, label, projectId, ...info };
+    } catch (error) {
+      return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], ahead: 0, behind: 0, error: error.message };
+    }
+  });
+  ipcMain.handle('workspace:projectInfo', async (event, projectId, workspaceMode) => {
+    try {
+      const resolved = resolveProjectWorkdir(projectId, workspaceMode);
+      const info = await gitInfo.gitInfo(resolved.cwd);
+      return { ...resolved, ...info };
     } catch (error) {
       return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], ahead: 0, behind: 0, error: error.message };
     }

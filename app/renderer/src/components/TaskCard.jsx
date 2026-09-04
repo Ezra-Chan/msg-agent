@@ -754,10 +754,11 @@ function TaskCard({ live, msg, taskId }) {
   const conversationParagraphCount = liveConversation.split(/\n\s*\n/).filter((part) => part.trim()).length;
   const conversationActivityCount = source.filter(({ stage }) => stage === 'activity').length;
   const reviewLocked = visibleStages.some((stage) => stage.key === 'reviewing' || stage.key === 'reviewed');
+  const reviewProjectId = msg?.decision?.projectId || msg?.projectId;
   const canRunReview = done
     && msg?.status === 'executed'
-    && msg?.autoReview !== true
-    && msg?.decision?.taskType === 'code'
+    && reviewProjectId
+    && reviewProjectId !== '__general__'
     && !msg?.review;
 
   const toggleAutoReview = async () => {

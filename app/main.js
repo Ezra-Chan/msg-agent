@@ -905,7 +905,7 @@ function resolveConvWorkdir(id) {
   const activeTask = [...running.values()].find((task) => (
     task.convId === id && task.activeProjectId && task.activeProjectId !== '__general__'
   ));
-  const projectId = activeTask?.activeProjectId || lastRoutedOf(conv);
+  const projectId = activeTask?.activeProjectId || lastRoutedOf(conv) || conv.initialProjectId;
   let cwd = activeTask?.activeWorkdir || conv.workdir || CODE_ROOT;
   let sessionId = null;
   if (projectId) {
@@ -913,13 +913,31 @@ function resolveConvWorkdir(id) {
     if (ps && ps.workdir) cwd = ps.workdir;
     else {
       try {
-        const p = require('../lib/router').loadProjects().find((x) => x.id === projectId);
-        if (p && p.path) cwd = p.path;
+        const { loadProjects, loadRegistry } = require('../lib/router');
+        const project = loadProjects().find((item) => item.id === projectId);
+        const registry = loadRegistry();
+        const backupPath = registry.backupWorkspaces && registry.backupWorkspaces[projectId];
+        if (conv.initialWorkspace === WORKSPACE_MODE.BACKUP && backupPath) cwd = backupPath;
+        else if (project && project.path) cwd = project.path;
       } catch (e) {}
     }
     if (ps && ps.sessionId) sessionId = ps.sessionId;
   }
   return { cwd, projectId, label: projectId ? projectLabel(projectId) : '', sessionId };
+}
+
+function resolveProjectWorkdir(projectId, workspaceMode = WORKSPACE_MODE.AUTO) {
+  const { loadProjects, loadRegistry } = require('../lib/router');
+  const project = loadProjects().find((item) => item.id === projectId && !item.selfDev);
+  if (!project) throw new Error(`项目不存在：${projectId}`);
+  const registry = loadRegistry();
+  const backupPath = registry.backupWorkspaces && registry.backupWorkspaces[project.id];
+  const useBackup = workspaceMode === WORKSPACE_MODE.BACKUP && backupPath;
+  return {
+    cwd: useBackup ? backupPath : project.path,
+    projectId: project.id,
+    label: projectLabel(project.id),
+  };
 }
 
 
@@ -1171,7 +1189,7 @@ ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathI
 registerFileIpc({ app, clipboard, dialog, getMainWindow: () => mainWindow, ipcMain, nativeImage, shell, store });
 
 // ---- 会话工作区：Git、文件编辑与外部应用打开 ----
-const workspaceIpc = registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir });
+const workspaceIpc = registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProjectWorkdir });
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
@@ -1461,8 +1479,6 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
   const messageIndex = messages.findIndex((item) => item.id === msgId);
   const target = messageIndex >= 0 ? messages[messageIndex] : null;
   if (!target || target.status !== 'executed') return { ok: false, error: '仅支持验收已完成任务' };
-  if (target.decision?.taskType !== 'code') return { ok: false, error: '轻量验收仅适用于代码任务' };
-
   const projectId = target.decision?.projectId || target.projectId;
   const { loadProjects } = require('../lib/router');
   const project = loadProjects().find((item) => item.id === projectId);

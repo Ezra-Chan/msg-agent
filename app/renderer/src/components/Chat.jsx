@@ -122,6 +122,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState();
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
+  const [selectedWorkspaceInfo, setSelectedWorkspaceInfo] = useState(null);
 
   useEffect(() => {
     setEditorContext(window.__msgAgentEditorContexts?.[currentConvId] || null);
@@ -143,8 +144,22 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     if (currentConvId) {
       setSelectedProjectId(undefined);
       setSelectedWorkspace(WORKSPACE_MODE.AUTO);
+      setSelectedWorkspaceInfo(null);
     }
   }, [currentConvId]);
+
+  useEffect(() => {
+    let active = true;
+    if (currentConvId || !selectedProjectId || !window.agent?.projectWorkspaceInfo) {
+      setSelectedWorkspaceInfo(null);
+      return () => { active = false; };
+    }
+    setSelectedWorkspaceInfo(null);
+    window.agent.projectWorkspaceInfo(selectedProjectId, selectedWorkspace)
+      .then((info) => { if (active) setSelectedWorkspaceInfo(info); })
+      .catch(() => { if (active) setSelectedWorkspaceInfo(null); });
+    return () => { active = false; };
+  }, [currentConvId, selectedProjectId, selectedWorkspace]);
 
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
   const liveMsgIds = new Set(liveIds.map((tid) => liveProgress[tid].msgId));
@@ -710,7 +725,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               )}
               style={{ flex: 1, minWidth: 160 }}
             />
-            {selectedProjectId && projects.find((project) => project.id === selectedProjectId)?.backupPath ? (
+              {selectedProjectId && projects.find((project) => project.id === selectedProjectId)?.backupPath ? (
               <Segmented
                 size="small"
                 value={selectedWorkspace}
@@ -725,10 +740,17 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                   },
                 ]}
               />
-            ) : (
-              <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 12, paddingRight: 4 }}>不选则自动判断</span>
-            )}
-          </div>
+              ) : (
+                <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 12, paddingRight: 4 }}>不选则自动判断</span>
+              )}
+              {selectedProjectId ? (
+                <Tag icon={<BranchesOutlined />} style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+                  {selectedWorkspaceInfo?.isRepo
+                    ? (selectedWorkspaceInfo.branch || '(游离)')
+                    : (selectedWorkspaceInfo ? '非 Git 目录' : '分支读取中…')}
+                </Tag>
+              ) : null}
+            </div>
         ) : null}
         <div className="composer-card">
             <Input.TextArea
