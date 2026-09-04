@@ -221,6 +221,9 @@ function createBrowserController({ ipcMain }) {
     fetchJd(url, options) {
       return jdAuth.fetch(url, options);
     },
+    openWindow(url) {
+      return openBrowserWindow(url);
+    },
     setMainWindow(window) {
       mainWindow = window;
       if (displayMode !== BROWSER_DISPLAY_MODE.WINDOW) service.setMainWindow(window);

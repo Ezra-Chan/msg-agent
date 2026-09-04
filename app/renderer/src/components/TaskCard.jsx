@@ -684,6 +684,7 @@ function TaskCard({ live, msg, taskId }) {
   const { message: messageApi } = App.useApp();
   const activityRef = useRef(null);
   const conversationRef = useRef(null);
+  const [planExpanded, setPlanExpanded] = useState(true);
   const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
   const [conversationExpanded, setConversationExpanded] = useState(Boolean(live || msg?.status === 'aborted'));
   const [resultExpanded, setResultExpanded] = useState(true);
@@ -897,16 +898,15 @@ function TaskCard({ live, msg, taskId }) {
         ) : null}
 
         {(hasExecutionPanel || activity.length) ? (
-        <div className={`task-cockpit__workspace ${hasExecutionPanel && activity.length ? 'task-cockpit__workspace--split' : ''}`}>
+          <div className="task-cockpit__workspace task-cockpit__workspace--stacked">
           {hasExecutionPanel ? (
-            <div className="task-cockpit__panel">
-              <div className="task-cockpit__panel-head">
-                <div>
-                  <span className="task-cockpit__panel-kicker">PLAN</span>
-                  <strong>{orch ? '任务编排' : '执行清单'}</strong>
-                </div>
-                {todoTotal ? <span className="task-cockpit__panel-count">{todoDone}/{todoTotal}</span> : null}
-              </div>
+              <TaskCollapsibleSection
+                className="task-cockpit__panel task-cockpit__plan-panel"
+                title={orch ? '任务编排' : '执行清单'}
+                count={todoTotal ? `${todoDone}/${todoTotal}` : undefined}
+                expanded={planExpanded}
+                onToggle={() => setPlanExpanded((expanded) => !expanded)}
+              >
               {todos ? (
                 <div className="task-cockpit__todos">
                   {todos.items.map((item, index) => (
@@ -920,7 +920,7 @@ function TaskCard({ live, msg, taskId }) {
                 </div>
               ) : null}
               {orch ? <OrchestrationPanel msg={msg} orch={orch} liveWorkers={eventWorkers} live={Boolean(live)} /> : null}
-            </div>
+            </TaskCollapsibleSection>
           ) : null}
 
         {activity.length ? (

@@ -400,6 +400,9 @@ function ProviderConfiguration({ cfg, onChange }) {
 }
 
 function EngineModelConfiguration({ cfg, onChange }) {
+  const { message } = App.useApp();
+  const setCfg = useStore((state) => state.setCfg);
+  const [syncingModels, setSyncingModels] = useState(false);
   const authorizedModels = cfg.jdGateway?.authorizedModels || [];
   const customModels = cfg.customModels || [];
   const customProviders = (cfg.modelProviders || []).filter((provider) => provider.source !== JD_GATEWAY_SOURCE);
@@ -484,6 +487,21 @@ function EngineModelConfiguration({ cfg, onChange }) {
     });
   }
 
+  async function syncAuthorizedModels() {
+    if (!window.agent?.syncJdGatewayModels || syncingModels) return;
+    setSyncingModels(true);
+    try {
+      const result = await window.agent.syncJdGatewayModels();
+      if (!result?.ok) throw new Error(result?.error || '授权模型同步失败');
+      setCfg(result.config);
+      message.success(`已同步 ${result.summary?.modelCount || 0} 个授权模型`);
+    } catch (error) {
+      message.error(error.message || '授权模型同步失败');
+    } finally {
+      setSyncingModels(false);
+    }
+  }
+
   const claudeConfig = engineModelConfig.claude || {};
   const claudeSlots = [
     { key: 'default', label: '默认模型' },
@@ -495,6 +513,9 @@ function EngineModelConfiguration({ cfg, onChange }) {
   return (
     <>
       <ProviderConfiguration cfg={cfg} onChange={onChange} />
+      <Field label="授权模型" info="从京东模型网关重新同步当前账号已授权的模型与 API Key。">
+        <Button icon={<SyncOutlined />} loading={syncingModels} onClick={syncAuthorizedModels}>刷新授权</Button>
+      </Field>
       <Field label="自定义模型" info="这里只管理可增删改的自定义模型；京东授权模型无需重复展示，配置引擎时可直接从下拉框选择。">
         <Flex vertical gap={6} style={{ width: '100%' }}>
             <Flex justify="space-between" align="center">
@@ -883,7 +904,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
           </Flex>
         </Field>
         <Text type="secondary" style={{ fontSize: 12 }}>
-          Agent 默认不能读取或操作网页。需要在浏览器工具栏中为当前标签页单独授权。
+          启用后，Agent 在内置浏览器打开期间可直接读取和操作当前标签页；关闭浏览器后停止访问。除非明确指定 Chrome，否则网页验证优先使用内置浏览器。
         </Text>
       </Section>
 

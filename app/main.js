@@ -525,7 +525,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     requestMessageId: userMsg ? userMsg.id : (extraOpts.requestMessageId || activeTask.requestMessageId || null),
   });
 
-      send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments, autoReview: false });
+  send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments, autoReview: true });
 
   const ac = new AbortController();
   const control = {
@@ -536,7 +536,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     message,
     attachments,
     startedAt: Date.now(),
-    autoReview: false,
+    autoReview: true,
     activeProjectId: null,
     activeWorkdir: null,
     steer: null,
@@ -703,6 +703,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     effort: normalizeReasoningEffort(effEngine, conv.effort),
     multiAgentMode: normalizeMultiAgentMode(effEngine, conv.multiAgentMode),
     autoReview: () => control.autoReview,
+    ensureBuiltInBrowser: () => browserController.openWindow(),
     onSteerReady: (steer) => { control.steer = steer; },
     onStage: (stage, detail) => {
       if (detail && detail.projectId) {
@@ -1576,6 +1577,7 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       model: conv.model || null,
       effort: normalizeReasoningEffort(engine, conv.effort),
       engine,
+      ensureBuiltInBrowser: () => browserController.openWindow(),
       onStage: (stage, detail) => {
         // 验收 subAgent 的说话/工具动作实时转发到前端，让验收过程可见、进度不再是 0 段 0 项。
         // 只转瞬时进度事件(activity/text/warn/todos)，reviewing/reviewed 阶段由外层落库并单独推送。
@@ -1685,6 +1687,7 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
         scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, effort: normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort), multiAgentMode: normalizeMultiAgentMode(conv.engine || loadConfig().defaultEngine || 'claude', conv.multiAgentMode), engine: conv.engine || loadConfig().defaultEngine || 'claude', resumeFrom: startFrom,
         resumeAnswer: answerText || null,
         taskContext: buildTaskAnchor((store.getConversation(convId) || {}).activeTask, { compact: true }),
+        ensureBuiltInBrowser: () => browserController.openWindow(),
         onWorker: (subtaskId, patch) => {
           const normalizedPatch = patch && patch.questions
             ? { ...patch, questions: normalizeQuestions(patch.questions, { messageId: msgId, prefix: `${msgId}:${subtaskId}` }) }

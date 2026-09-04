@@ -3,13 +3,29 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createCodexUsageTracker, buildTurnOverrides } = require('../lib/codex-app-server');
+const { createCodexUsageTracker, buildTurnOverrides, isActiveWriterError, resumeCodexThread } = require('../lib/codex-app-server');
 
 test('Codex App Server 通过 ultra 推理强度启用协同模式', () => {
   assert.deepEqual(buildTurnOverrides({ model: 'GPT-5.6-Sol-joybuilder', effort: 'max', multiAgentMode: 'ultra' }), {
     model: 'GPT-5.6-Sol-joybuilder',
     effort: 'ultra',
   });
+});
+
+test('Codex 会话存在活跃写入者时 fork 后继续执行', async () => {
+  const calls = [];
+  const request = async (method, params) => {
+    calls.push({ method, params });
+    if (method === 'thread/resume') throw new Error('thread old-thread already has an active writer');
+    return { thread: { id: 'forked-thread' } };
+  };
+  const result = await resumeCodexThread(request, {
+    sessionId: 'old-thread', cwd: '/tmp/project', modelProvider: 'gateway', model: 'gpt-test',
+  });
+  assert.deepEqual(result, { sessionId: 'forked-thread', forked: true });
+  assert.deepEqual(calls.map((call) => call.method), ['thread/resume', 'thread/fork']);
+  assert.equal(calls[1].params.cwd, '/tmp/project');
+  assert.equal(isActiveWriterError(new Error('thread abc already has an active writer')), true);
 });
 
 test('Codex usage 累加当前 turn 的每次模型请求', () => {

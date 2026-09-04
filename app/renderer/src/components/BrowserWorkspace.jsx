@@ -49,6 +49,7 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
   const { message } = App.useApp();
   const currentConvId = useStore((state) => state.currentConvId);
   const viewportRef = useRef(null);
+  const addressInputRef = useRef(null);
   const debugTimerRef = useRef(0);
   const [browserState, setBrowserState] = useState(EMPTY_BROWSER_STATE);
   const [address, setAddress] = useState('');
@@ -114,6 +115,12 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
     setSelectedRequest(null);
     setResponseBody('');
   }, [browserState.activeTabId, browserState.url]);
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const timer = window.setTimeout(() => addressInputRef.current?.focus({ cursor: 'all' }), 0);
+    return () => window.clearTimeout(timer);
+  }, [active, browserState.visible]);
 
   useEffect(() => {
     if (debugOpen) refreshDebug();
@@ -203,6 +210,7 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
           <Button type="text" icon={browserState.loading ? <StopOutlined /> : <ReloadOutlined />} onClick={() => invoke(browserState.loading ? 'stop' : 'reload')} />
         </Tooltip>
         <Input
+          ref={addressInputRef}
           className="browser-address"
           value={address}
           placeholder="输入网址，例如 http://localhost:3000"

@@ -134,6 +134,7 @@ export default function WorkspacePanel({ convId }) {
       if (result && result.ok) {
         message.success(`已切换到 ${branch}`);
         await refresh();
+        useStore.getState().requestFocus('composer');
       } else {
         message.error((result && result.error) || '切换分支失败');
       }
@@ -173,6 +174,7 @@ export default function WorkspacePanel({ convId }) {
     <div style={{ flexShrink: 0, borderBottom: '1px solid var(--ant-color-border)', background: 'var(--ant-color-bg-container)' }}>
       {/* 折叠栏 */}
       <div
+        className="workspace-panel__toolbar"
         onClick={() => isRepo && files.length && setExpanded((v) => !v)}
         style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 16px', fontSize: 12, cursor: isRepo && files.length ? 'pointer' : 'default', color: 'var(--ant-color-text-secondary)' }}
       >
@@ -275,7 +277,9 @@ export default function WorkspacePanel({ convId }) {
         >
           <Tooltip title="丢弃全部改动"><Button type="text" danger size="small" icon={<DeleteOutlined />} disabled={!!running} onClick={(e) => e.stopPropagation()} aria-label="丢弃全部改动" /></Tooltip>
         </Popconfirm>
-        <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={(e) => { e.stopPropagation(); refresh(); }} title="刷新" />
+        <Tooltip title="刷新状态">
+          <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={(e) => { e.stopPropagation(); refresh(); }} aria-label="刷新仓库状态" />
+        </Tooltip>
       </div>
 
       {/* 展开：改动文件列表 */}

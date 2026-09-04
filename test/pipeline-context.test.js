@@ -106,6 +106,7 @@ test('编排 worker 拍板后续接原 session 并只把答案作为本轮消息
   const directory = temporaryDirectory();
   const calls = [];
   const workerPatches = [];
+  const ensureBuiltInBrowser = () => {};
   const { runOrchestration } = loadPipeline(async (decision, options) => {
     calls.push({ decision, options });
     return successfulDispatch(directory, {
@@ -145,6 +146,7 @@ test('编排 worker 拍板后续接原 session 并只把答案作为本轮消息
     engine: 'claude',
     allowWrite: true,
     taskContext: '任务状态锚点',
+    ensureBuiltInBrowser,
     onWorker: (subtaskId, patch) => workerPatches.push({ subtaskId, patch }),
   });
 
@@ -152,7 +154,97 @@ test('编排 worker 拍板后续接原 session 并只把答案作为本轮消息
   assert.equal(calls.length, 1);
   assert.equal(calls[0].options.resumeSessionId, 'worker-session');
   assert.equal(calls[0].options.workdir, directory);
+  assert.equal(calls[0].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
   assert.match(calls[0].decision.taskDescription, /【回答】\n方案 A/);
   assert.doesNotMatch(calls[0].decision.taskDescription, /【整体背景】/);
   assert.ok(workerPatches.some(({ patch }) => patch.status === 'done'));
+});
+
+test('独立轻量验收向 reviewer 透传内置浏览器打开能力', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const ensureBuiltInBrowser = () => {};
+  const { runLightReview } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    return successfulDispatch(directory, { output: 'VERDICT: PASS' });
+  });
+
+  const review = await runLightReview({
+    message: '验证页面交互',
+    taskDescription: '使用浏览器验证页面',
+    result: '功能已完成',
+    project: { id: 'project-a', path: directory },
+    projectId: 'project-a',
+    engine: 'claude',
+    ensureBuiltInBrowser,
+  });
+
+  assert.equal(review.passed, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
+});
+
+test('编排执行与编排 reviewer 都透传内置浏览器打开能力', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const ensureBuiltInBrowser = () => {};
+  const { runOrchestration } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    const output = decision.taskType === 'review' ? 'VERDICT: PASS' : '页面功能已完成';
+    return successfulDispatch(directory, { output });
+  });
+
+  const result = await runOrchestration({
+    projectId: 'project-a',
+    project: { id: 'project-a', path: directory },
+    background: '完成页面并用浏览器验证',
+    review: true,
+    subtasks: [{
+      id: 'worker-1',
+      title: '完成页面验证',
+      goal: '实现并验证主要交互',
+      isWrite: true,
+      requirements: [],
+      acceptance: ['页面交互正常'],
+    }],
+    workers: [],
+  }, {
+    engine: 'claude',
+    allowWrite: true,
+    ensureBuiltInBrowser,
+  });
+
+  assert.equal(result.status, 'done');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
+  assert.equal(calls[1].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
+});
+
+test('自动轻量验收向 reviewer 透传内置浏览器打开能力', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const ensureBuiltInBrowser = () => {};
+  const { processMessage } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    const output = decision.taskType === 'review' ? 'VERDICT: PASS' : '功能已完成';
+    return successfulDispatch(directory, { output });
+  });
+
+  const result = await processMessage('修复并验证页面', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '修复并验证页面',
+      isWrite: true,
+    },
+    ensureBuiltInBrowser,
+  });
+
+  assert.equal(result.status, 'executed');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
 });
