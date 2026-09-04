@@ -887,45 +887,32 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               </Dropdown>
               <div className="composer-send-actions">
                 {running ? (
-                  <>
-                    <Tooltip title="补充当前任务（⌥ Enter）">
-                      <Button
-                        className="composer-delivery-action"
-                        icon={<EditOutlined />}
-                        onClick={() => doSend(DELIVERY_MODE.SUPPLEMENT)}
-                        aria-label="补充当前任务"
-                      />
-                    </Tooltip>
-                    <Dropdown
-                      trigger={['click']}
-                      placement="topRight"
-                      menu={{
-                        items: [
-                          { key: DELIVERY_MODE.BATCH, icon: <PlusOutlined />, label: '加入当前批次（立即执行）' },
-                          { key: DELIVERY_MODE.SUPPLEMENT, icon: <EditOutlined />, label: '补充当前任务' },
-                          { key: DELIVERY_MODE.QUEUE, icon: <ArrowRightOutlined />, label: '排队为新任务' },
-                        ],
-                        onClick: ({ key }) => doSend(key),
-                      }}
-                    >
-                      <Button
-                        className="composer-delivery-menu"
-                        icon={<DownOutlined />}
-                        title="选择发送方式"
-                        aria-label="选择发送方式"
-                      />
-                    </Dropdown>
-                  </>
+                  <Tooltip title="补充当前任务（⌥ Enter）">
+                    <Button
+                      className="composer-delivery-action"
+                      icon={<EditOutlined />}
+                      onClick={() => doSend(DELIVERY_MODE.SUPPLEMENT)}
+                      aria-label="补充当前任务"
+                    />
+                  </Tooltip>
                 ) : null}
                 <Dropdown
-                  trigger={currentConvId && quickMessages.length ? ['contextMenu'] : []}
+                  trigger={running || (currentConvId && quickMessages.length) ? ['contextMenu'] : []}
                   menu={{
-                    items: quickMessages.map((quickMessage, index) => ({
-                      key: String(index),
-                      label: quickMessage,
-                    })),
+                    items: [
+                      ...(running ? [{ key: 'delivery:queue', icon: <ArrowRightOutlined />, label: '排队为新任务' }] : []),
+                      ...(running && quickMessages.length ? [{ type: 'divider' }] : []),
+                      ...quickMessages.map((quickMessage, index) => ({
+                        key: `quick:${index}`,
+                        label: quickMessage,
+                      })),
+                    ],
                     onClick: ({ key }) => {
-                      const quickMessage = quickMessages[Number(key)];
+                      if (key === 'delivery:queue') {
+                        doSend(DELIVERY_MODE.QUEUE);
+                        return;
+                      }
+                      const quickMessage = quickMessages[Number(key.replace('quick:', ''))];
                       if (quickMessage) useStore.getState().submitMessage(currentConvId, quickMessage, [], false);
                     },
                   }}
@@ -935,7 +922,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                     type="primary"
                     icon={<SendOutlined />}
                     onClick={() => doSend()}
-                    title={running ? '立即加入当前批次并保留全部任务' : (currentConvId && quickMessages.length ? '右键选择快捷发送' : '发送')}
+                    title={running ? '立即加入当前批次；右键可排队为新任务' : (currentConvId && quickMessages.length ? '右键选择快捷发送' : '发送')}
                     aria-label={running ? '加入当前批次任务' : '发送消息'}
                   />
                 </Dropdown>
