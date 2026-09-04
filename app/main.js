@@ -376,6 +376,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     conv = store.createConversation(prefix ? prefix + store.autoTitle(message) : null, {
       engine: cfg.defaultEngine,
       model: cfg.defaultModel,
+      effort: normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort),
       permissionMode: normalizePermissionMode(cfg.defaultPermissionMode),
     });
   }
@@ -1213,6 +1214,7 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
   const defaults = {
     engine: cfg.defaultEngine,
     model: cfg.defaultModel,
+    effort: normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort),
     permissionMode: normalizePermissionMode(cfg.defaultPermissionMode),
   };
   if (!projectId) return store.createConversation(null, defaults);

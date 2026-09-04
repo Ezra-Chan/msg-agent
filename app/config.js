@@ -10,6 +10,7 @@ const {
   normalizeModelConfiguration,
 } = require('../lib/model-config');
 const { DEFAULT_HEADROOM_CONFIG, normalizeHeadroomConfig } = require('../lib/headroom-config');
+const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 
 const CONFIG_PATH = dataPath('config.json');
 
@@ -31,6 +32,7 @@ const DEFAULTS = {
   theme: 'light',          // 外观主题：light(浅) | dark(深) | auto(跟随系统)
   defaultModel: '',        // 全局默认模型(空=claude CLI 默认)；会话可单独覆盖
   defaultEngine: 'claude', // 全局默认执行引擎：claude | codex | deepseek；会话可单独覆盖
+  defaultEffort: null, // 全局默认推理强度(null=跟随引擎默认)；会话可单独覆盖
   defaultWorkspaceOpener: 'vscode', // 工作区默认打开方式；可在设置中切换
   modelCatalog: DEFAULT_MODEL_CATALOG,
   modelProviders: [],
@@ -89,6 +91,7 @@ function loadConfig() {
     }
     cfg.jdGateway = { ...DEFAULTS.jdGateway, ...(cfg.jdGateway || {}) };
     Object.assign(cfg, normalizeModelConfiguration(cfg));
+    cfg.defaultEffort = normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort);
     cfg.headroom = normalizeHeadroomConfig(cfg.headroom);
     return cfg;
   } catch (e) {
@@ -106,6 +109,7 @@ function saveConfig(cfg) {
     ...DEFAULTS,
     ...cfg,
     ...modelConfig,
+    defaultEffort: normalizeReasoningEffort(modelConfig.defaultEngine, cfg && cfg.defaultEffort),
     jdGateway: { ...DEFAULTS.jdGateway, ...modelConfig.jdGateway },
     headroom: normalizeHeadroomConfig(cfg && cfg.headroom),
   };

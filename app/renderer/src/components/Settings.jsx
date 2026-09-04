@@ -5,7 +5,7 @@ import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
-import { ENGINE_LABEL } from '../constants/engines.js';
+import { ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS, shortcutLabel, shortcutsConflict } from '../utils/shortcuts.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
@@ -631,6 +631,7 @@ function EngineModelConfiguration({ cfg, onChange }) {
 function ModelConfiguration({ cfg, onChange }) {
   const { message, modal } = App.useApp();
   const defaultEngine = cfg.defaultEngine || 'claude';
+  const reasoningEfforts = effortsForEngine(defaultEngine);
   return (
     <Tabs
       defaultActiveKey="models"
@@ -665,6 +666,21 @@ function ModelConfiguration({ cfg, onChange }) {
                 />
               </Field>
               <ExecutionModelPicker cfg={cfg} onChange={onChange} />
+              <Field label="默认推理强度" info="新会话默认使用的推理强度；选择跟随引擎默认时不主动覆盖引擎配置。">
+                <Select
+                  style={{ width: '100%' }}
+                  value={effortForEngine(defaultEngine, cfg.defaultEffort) || ''}
+                  disabled={reasoningEfforts.length === 0}
+                  options={[
+                    { label: '跟随引擎默认', value: '' },
+                    ...reasoningEfforts.map((effort) => ({
+                      label: REASONING_EFFORT_LABEL[effort] || effort,
+                      value: effort,
+                    })),
+                  ]}
+                  onChange={(effort) => onChange({ defaultEffort: effort || null })}
+                />
+              </Field>
             </Flex>
           ),
         },

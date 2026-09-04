@@ -60,6 +60,18 @@ const WORKSPACE_OPENERS = Object.freeze([
     ],
   },
   {
+    id: 'cursor',
+    label: 'Cursor',
+    actionLabel: '用Cursor打开',
+    appName: 'Cursor',
+    command: 'cursor',
+    windowsCommands: [
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'cursor', 'Cursor.exe'),
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Cursor', 'Cursor.exe'),
+      'cursor',
+    ],
+  },
+  {
     id: 'idea',
     label: 'IDEA',
     actionLabel: '用IDEA打开',

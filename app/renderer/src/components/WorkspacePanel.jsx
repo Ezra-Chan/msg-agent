@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { App, Button, Dropdown, Input, Popconfirm, Spin, Tag, Tooltip } from 'antd';
-import { CloudDownloadOutlined, CloudUploadOutlined, DeleteOutlined, DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined, SearchOutlined } from '@ant-design/icons';
+import { CloudDownloadOutlined, CloudUploadOutlined, DeleteOutlined, DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 
 // 改动状态 → 颜色/字样
@@ -262,6 +262,7 @@ export default function WorkspacePanel({ convId }) {
             </span>
           </Tooltip>
         </div>
+        <Tooltip title="抓取"><Button type="text" size="small" icon={<SyncOutlined />} disabled={!!running} onClick={(e) => { e.stopPropagation(); runGitAction('fetch', '抓取完成'); }} aria-label="抓取远端仓库" /></Tooltip>
         <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={!!running} onClick={(e) => { e.stopPropagation(); runGitAction('pull', '拉取完成'); }} aria-label="拉取仓库" /></Tooltip>
         <Tooltip title="推送"><Button type="text" size="small" icon={<CloudUploadOutlined />} disabled={!!running} onClick={(e) => { e.stopPropagation(); runGitAction('push', '推送完成'); }} aria-label="推送仓库" /></Tooltip>
         <Popconfirm

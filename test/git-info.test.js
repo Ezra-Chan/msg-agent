@@ -6,11 +6,17 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
-const { gitFileDiff, gitInfo } = require('../lib/git-info');
+const { GIT_ACTION, gitAction, gitFileDiff, gitInfo } = require('../lib/git-info');
 
 function git(cwd, ...args) {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
+}
+
+function gitOutput(cwd, ...args) {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
 }
 
 function createRepository() {
@@ -73,4 +79,35 @@ test('重命名文件保留旧路径并展示真实修改前后差异', async (t
   assert.match(diff, /^\+\+\+ b\/renamed\.txt$/m);
   assert.match(diff, /^\+third$/m);
   assert.doesNotMatch(diff, /^--- \/dev\/null$/m);
+});
+
+test('抓取远端更新但不修改当前工作区', async (t) => {
+  const root = createRepository();
+  const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-git-remote-'));
+  const peer = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-git-peer-'));
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(remote, { recursive: true, force: true });
+    fs.rmSync(peer, { recursive: true, force: true });
+  });
+
+  git(remote, 'init', '--bare', '-q');
+  git(root, 'branch', '-M', 'main');
+  git(root, 'remote', 'add', 'origin', remote);
+  git(root, 'push', '-qu', 'origin', 'main');
+  git(peer, 'clone', '-q', remote, '.');
+  git(peer, 'config', 'user.name', 'Msg Agent Test');
+  git(peer, 'config', 'user.email', 'test@example.com');
+  fs.writeFileSync(path.join(peer, 'sample.txt'), 'remote update\n');
+  git(peer, 'add', 'sample.txt');
+  git(peer, 'commit', '-qm', 'remote update');
+  git(peer, 'push', '-q', 'origin', 'main');
+
+  const localHead = gitOutput(root, 'rev-parse', 'HEAD');
+  const result = await gitAction(root, GIT_ACTION.FETCH);
+
+  assert.equal(result.ok, true);
+  assert.equal(gitOutput(root, 'rev-parse', 'HEAD'), localHead);
+  assert.equal(gitOutput(root, 'rev-parse', 'origin/main'), gitOutput(peer, 'rev-parse', 'HEAD'));
+  assert.equal(fs.readFileSync(path.join(root, 'sample.txt'), 'utf8'), 'first\nsecond\n');
 });
