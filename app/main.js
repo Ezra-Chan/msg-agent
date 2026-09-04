@@ -99,6 +99,7 @@ const { createBrowserController } = require('./browser/browser-controller');
 
 const TASK_STAGE = Object.freeze({
   ROUTED: 'routed',
+  STOPPING: 'stopping',
 });
 
 // 一次性迁移：把旧 projects.json 里的 project.dev(单需求↔分支手填) 转成项目「需求」类记忆，
@@ -1472,7 +1473,23 @@ ipcMain.handle('update:perform', async () => {
 });
 ipcMain.handle('msg:abort', (e, taskId) => {
   const control = running.get(taskId);
-  if (control) { control.abortController.abort(); return true; }
+  if (control) {
+    if (control.stopping) return true;
+    control.stopping = true;
+    const detail = { kind: 'think', label: '正在停止任务…' };
+    try {
+      store.appendStage(control.convId, control.msgId, TASK_STAGE.STOPPING, detail);
+      send('task:stage', {
+        id: taskId,
+        convId: control.convId,
+        msgId: control.msgId,
+        stage: TASK_STAGE.STOPPING,
+        detail,
+      });
+    } catch (_) {}
+    control.abortController.abort();
+    return true;
+  }
   return false;
 });
 

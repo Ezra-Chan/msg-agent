@@ -18,8 +18,9 @@ const STAGE_LABEL = {
   routing: '路由中：判断该交给哪个项目', routed: '已路由', queued: '排队等待工作区',
   preparing: '准备工作区', dispatching: '调度到工作目录', context: '上下文准备', subagent_start: 'subAgent 执行中', reviewing: '轻量 reviewer 验收中', reviewed: '验收完成',
   executed: '完成', needs_input: '需要拍板', aborted: '已打断', error: '出错',
-  memory_saved: '已记入记忆', chat: '闲聊回复',
+  memory_saved: '已记入记忆', chat: '闲聊回复', stopping: '正在停止任务…',
 };
+const STOPPING_STAGE = 'stopping';
 const STATUS_LABEL = {
   routed_only: '已路由（未执行）', no_match: '未匹配到项目', low_confidence: '置信度过低，已停止',
   scaffold: '识别为新建应用', skipped_write: '写操作已跳过（交人工确认）', needs_input: '🙋 需要你拍板',
@@ -688,6 +689,7 @@ function TaskCard({ live, msg, taskId }) {
   const [resultExpanded, setResultExpanded] = useState(true);
   const [autoReview, setAutoReview] = useState(Boolean(msg?.autoReview ?? live?.autoReview ?? false));
   const [reviewRunning, setReviewRunning] = useState(false);
+  const [stopRequested, setStopRequested] = useState(false);
   useEffect(() => {
     setAutoReview(Boolean(msg?.autoReview ?? live?.autoReview ?? false));
   }, [live?.autoReview, msg?.autoReview, msg?.id]);
@@ -696,6 +698,7 @@ function TaskCard({ live, msg, taskId }) {
   const source = live
     ? [...(live.source === 'manual-review' ? (msg?.stages || []) : []), ...(live.events || [])]
     : (msg && msg.stages) || [];
+  const stopping = stopRequested || source.some(({ stage }) => stage === STOPPING_STAGE);
   const { stages, activity, todos, warn, liveTokens, liveTokenBreakdown, workers: eventWorkers } = reduceEvents(source);
   const orch = (msg && msg.orchestration) || (live && live.orchestration) || null;
   const workers = (eventWorkers && eventWorkers.length) ? eventWorkers : (orch && orch.workers) || [];
@@ -783,6 +786,21 @@ function TaskCard({ live, msg, taskId }) {
     }
   };
 
+  const stopTask = async () => {
+    if (!taskId || stopping || !window.agent?.abort) return;
+    setStopRequested(true);
+    try {
+      const accepted = await window.agent.abort(taskId);
+      if (!accepted) {
+        setStopRequested(false);
+        messageApi.info('任务已结束');
+      }
+    } catch (error) {
+      setStopRequested(false);
+      messageApi.error(error?.message || '停止任务失败');
+    }
+  };
+
   const fixReview = () => {
     if (!currentConvId || !msg?.review || msg.review.passed) return;
     const task = msg.decision?.taskDescription || '当前任务';
@@ -837,14 +855,16 @@ function TaskCard({ live, msg, taskId }) {
             </Tooltip>
           ) : null}
           {live && taskId ? (
-            <Tooltip title="停止此任务（或按 Esc）">
+            <Tooltip title={stopping ? '正在停止任务…' : '停止此任务（或按 Esc）'}>
               <Button
                 size="small"
                 danger
                 icon={<CloseCircleOutlined />}
-                onClick={() => window.agent.abort(taskId)}
+                loading={stopping}
+                disabled={stopping}
+                onClick={stopTask}
               >
-                停止
+                {stopping ? '停止中…' : '停止'}
               </Button>
             </Tooltip>
           ) : null}
