@@ -116,6 +116,8 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState('general');
   const settingsRef = useRef(null);
   const shortcutTrackerRef = useRef(createShortcutEventTracker());
+  const conversationInteractionRef = useRef(false);
+  const previousBrowserDisplayModeRef = useRef(BROWSER_DISPLAY_MODE.HIDDEN);
   const [codeMode, setCodeMode] = useState(false);
   const [browserDisplayMode, setBrowserDisplayMode] = useState(BROWSER_DISPLAY_MODE.HIDDEN);
   const [conversationSide, setConversationSide] = useState(() => localStorage.getItem('codeConversationSide') === 'right' ? 'right' : 'left');
@@ -148,14 +150,35 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) setCodeMode(false);
-  }, [browserDisplayMode]);
+    const previousDisplayMode = previousBrowserDisplayModeRef.current;
+    previousBrowserDisplayModeRef.current = browserDisplayMode;
+    if (browserDisplayMode !== BROWSER_DISPLAY_MODE.HIDDEN) {
+      conversationInteractionRef.current = false;
+      if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) setCodeMode(false);
+      return;
+    }
+    if (previousDisplayMode !== BROWSER_DISPLAY_MODE.HIDDEN && !codeMode) {
+      conversationInteractionRef.current = true;
+      requestAnimationFrame(() => useStore.getState().requestFocus('composer'));
+    }
+  }, [browserDisplayMode, codeMode]);
+
+  const closeBuiltInEditor = useCallback(() => {
+    conversationInteractionRef.current = true;
+    setCodeMode(false);
+    requestAnimationFrame(() => useStore.getState().requestFocus('composer'));
+  }, []);
 
   const toggleBuiltInEditor = useCallback(() => {
     if (!useStore.getState().currentConvId) return;
     if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
-    setCodeMode((visible) => !visible);
-  }, [browserDisplayMode]);
+    if (codeMode) {
+      closeBuiltInEditor();
+      return;
+    }
+    conversationInteractionRef.current = false;
+    setCodeMode(true);
+  }, [browserDisplayMode, closeBuiltInEditor, codeMode]);
 
   const openBuiltInBrowser = useCallback(() => {
     if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) {
@@ -202,7 +225,19 @@ export default function App() {
     return () => window.removeEventListener('code-workspace:open', toggleBuiltInEditor);
   }, [toggleBuiltInEditor]);
 
-  // 全局 Esc:停掉当前会话正在跑的任务(像 Claude Code 终端按 esc)
+  useEffect(() => {
+    const updateInteractionArea = (event) => {
+      conversationInteractionRef.current = !!event.target?.closest?.('.code-conversation-pane');
+    };
+    document.addEventListener('pointerdown', updateInteractionArea, true);
+    document.addEventListener('focusin', updateInteractionArea, true);
+    return () => {
+      document.removeEventListener('pointerdown', updateInteractionArea, true);
+      document.removeEventListener('focusin', updateInteractionArea, true);
+    };
+  }, []);
+
+  // 会话区域 Esc:停掉当前会话正在跑的任务(像 Claude Code 终端按 esc)
   useEffect(() => {
     const onKey = async (e) => {
       const trackedShortcut = shortcutTrackerRef.current.handle(e);
@@ -276,7 +311,7 @@ export default function App() {
         st.setCfg(cfg);
         return;
       }
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && conversationInteractionRef.current) {
         const tid = st.currentConvId && st.runningByConv[st.currentConvId];
         if (tid && window.agent) window.agent.abort(tid);
       }
@@ -373,7 +408,7 @@ export default function App() {
                   convId={currentConvId}
                   conversationSide={conversationSide}
                   onToggleConversationSide={toggleConversationSide}
-                  onClose={() => setCodeMode(false)}
+                  onClose={closeBuiltInEditor}
                 />
               </section>
               <section className={`browser-pane${browserMode ? ' is-active' : ''}`} style={browserMode ? { order: 1 } : undefined}>

@@ -401,6 +401,12 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   }, [convId]);
 
   useEffect(() => {
+    if (active || !convId) return;
+    setEditorSelection(null);
+    updateEditorContext(convId, null);
+  }, [active, convId]);
+
+  useEffect(() => {
     const focusTextSearch = () => textSearchRef.current?.focus();
     const openFileSearch = () => setFileSearchOpen(true);
     const openTerminal = () => setTerminalOpen(true);
@@ -732,6 +738,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     publishEditorSelection(value, start, end);
   }, [publishEditorSelection, selectedFile]);
 
+  const handleEditorSelectionDrag = useCallback((event) => {
+    if ((event.buttons & 1) === 0) return;
+    const editor = event.currentTarget;
+    window.requestAnimationFrame(() => {
+      publishEditorSelection(editor.value, editor.selectionStart, editor.selectionEnd);
+    });
+  }, [publishEditorSelection]);
+
   const selectMatch = useCallback((nextIndex) => {
     if (!matches.length || !editorRef.current) return;
     const normalized = (nextIndex + matches.length) % matches.length;
@@ -739,7 +753,17 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     const end = start + searchQuery.length;
     setMatchIndex(normalized);
     requestAnimationFrame(() => {
-      editorRef.current?.setSelectionRange(start, end);
+      const editor = editorRef.current;
+      if (!editor) return;
+      const line = content.slice(0, start).split('\n').length;
+      const lineHeight = Number.parseFloat(window.getComputedStyle(editor).lineHeight) || 21;
+      const scrollTop = Math.max(0, (line - 1) * lineHeight - (editor.clientHeight - lineHeight) / 2);
+      editor.focus();
+      editor.setSelectionRange(start, end);
+      editor.scrollTop = scrollTop;
+      if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = scrollTop;
+      if (highlightRef.current) highlightRef.current.scrollTop = scrollTop;
+      if (selectionHighlightRef.current) selectionHighlightRef.current.scrollTop = scrollTop;
       publishEditorSelection(content, start, end);
     });
   }, [content, matches, publishEditorSelection, searchQuery.length]);
@@ -894,6 +918,12 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             placeholder="全文搜索 (⌘⇧F)"
             value={textQuery}
             onChange={(event) => setTextQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.preventDefault();
+              event.stopPropagation();
+              setTextQuery('');
+            }}
           />
         </div>
         {textTruncated && <div className="code-search-hint">仅显示前 500 个结果</div>}
@@ -1040,6 +1070,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                     value={content}
                     onChange={(event) => updateContent(event.target.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
                     onSelect={handleEditorSelection}
+                    onMouseMove={handleEditorSelectionDrag}
                     onKeyDown={handleEditorKeyDown}
                     onScroll={handleEditorScroll}
                   />

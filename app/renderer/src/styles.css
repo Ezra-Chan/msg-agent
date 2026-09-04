@@ -2970,6 +2970,7 @@ textarea {
 }
 
 .code-tree-scroll .ant-tree-node-content-wrapper {
+  padding: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3622,7 +3623,8 @@ textarea {
 }
 
 .code-tree-scroll .ant-tree-switcher {
-  width: 16px;
+  width: 8px;
+  margin-inline-end: 0;
 }
 
 .code-tree-scroll .ant-tree-iconEle {
