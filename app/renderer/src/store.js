@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { DELIVERY_MODE, isImmediateDeliveryMode } from './constants/deliveryModes.js';
 
 // reloadCurrent 并发守卫：多处(切引擎/模型、task:start、task:done)会并发触发 reloadCurrent，
 // 各自 await getConversation 期间无顺序保证。用单调递增的序号，只让最后发起的那次生效，
@@ -168,7 +169,7 @@ export const useStore = create((set, get) => ({
     const state = get();
     const timerKey = String(convId);
     if (state.steeringByConv[convId] || steerTimers.has(timerKey)) return;
-    const item = (state.queueByConv[convId] || []).find((queued) => queued.steer && !queued.sending);
+    const item = (state.queueByConv[convId] || []).find((queued) => isImmediateDeliveryMode(queued.deliveryMode) && !queued.sending);
     if (!item) return;
     const timer = setTimeout(async () => {
       steerTimers.delete(timerKey);
@@ -181,23 +182,32 @@ export const useStore = create((set, get) => ({
       const taskId = latest.runningByConv[convId];
       if (!taskId || !window.agent || !window.agent.steerMessage) {
         set((current) => ({
-          queueByConv: { ...current.queueByConv, [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, steer: false, sending: false } : entry) },
+          queueByConv: {
+            ...current.queueByConv,
+            [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id
+              ? { ...entry, deliveryMode: DELIVERY_MODE.QUEUE, sending: false }
+              : entry),
+          },
         }));
         get().pump(convId);
         return;
       }
       set((current) => ({
         steeringByConv: { ...current.steeringByConv, [convId]: true },
-        queueByConv: { ...current.queueByConv, [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, sending: true } : entry) },
+        queueByConv: {
+          ...current.queueByConv,
+          [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, sending: true } : entry),
+        },
       }));
       let delivered = false;
       try {
         const result = await window.agent.steerMessage({
           taskId,
           convId,
-        message: queued.message,
-        attachments: (queued.attachments || []).map((attachment) => attachment.path),
-        editorContext: queued.editorContext,
+          message: queued.message,
+          attachments: (queued.attachments || []).map((attachment) => attachment.path),
+          editorContext: queued.editorContext,
+          deliveryMode: queued.deliveryMode,
         });
         delivered = !!(result && result.ok);
       } catch (_) {}
@@ -239,17 +249,18 @@ export const useStore = create((set, get) => ({
     window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext, replyContext: item.replyContext || null })
       .catch(() => { useStore.getState().clearPending(convId); useStore.getState().pump(convId); });
   },
-  // 默认作为独立任务排队；只有用户明确选择“补充当前任务”时才追加到当前 turn。
-  submitMessage: async (convId, message, attachments, orchestrate, replyContext = null, deliveryMode = 'queue') => {
+  // 运行中支持补充当前目标、加入当前批次；显式排队则等待当前任务结束后执行。
+  submitMessage: async (convId, message, attachments, orchestrate, replyContext = null, deliveryMode = DELIVERY_MODE.QUEUE) => {
     const state = useStore.getState();
     const taskId = state.runningByConv[convId];
-    if (deliveryMode === 'steer' && taskId && !orchestrate && !replyContext && window.agent && window.agent.steerMessage) {
+    const normalizedDeliveryMode = deliveryMode === 'steer' ? DELIVERY_MODE.SUPPLEMENT : deliveryMode;
+    if (isImmediateDeliveryMode(normalizedDeliveryMode) && taskId && !orchestrate && !replyContext && window.agent && window.agent.steerMessage) {
       useStore.getState().enqueue(convId, {
-        id: `steer-${Date.now()}-${++queueSeq}`,
+        id: `${normalizedDeliveryMode}-${Date.now()}-${++queueSeq}`,
         message,
         attachments: attachments || [],
         orchestrate: false,
-        steer: true,
+        deliveryMode: normalizedDeliveryMode,
         sending: false,
         editorContext: window.__msgAgentEditorContexts?.[convId] || null,
       });

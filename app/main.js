@@ -81,6 +81,7 @@ const {
   findPendingQuestion,
   buildTaskAnchor,
 } = require('../lib/task-context');
+const { DELIVERY_MODE, buildImmediateMessage, normalizeDeliveryMode } = require('../lib/message-delivery');
 const { resolveContextMode } = require('../lib/session-context');
 const projectsStore = require('../lib/projects-store');
 const { discardClipboardTemp, registerFileIpc } = require('./file-ipc');
@@ -1147,36 +1148,47 @@ ipcMain.handle('route:confirm', (e, payload) => {
   });
 });
 ipcMain.handle('msg:steer', async (e, payload) => {
-  const { taskId, convId, message, attachments = [], editorContext } = payload || {};
+  const { taskId, convId, message, attachments = [], editorContext, deliveryMode } = payload || {};
   const control = running.get(taskId);
   if (!control || control.convId !== convId || typeof control.steer !== 'function') return { ok: false };
-  const attachmentHint = attachments.length ? `\n\n补充附件：\n${attachments.map((file) => `- ${file}`).join('\n')}` : '';
+  const mode = normalizeDeliveryMode(deliveryMode === undefined ? 'steer' : deliveryMode);
+  if (mode === DELIVERY_MODE.QUEUE) return { ok: false, error: '排队消息不能追加到当前任务' };
   try {
     const steer = control.steer;
     control.steerChain = control.steerChain.catch(() => {}).then(async () => {
-      await steer(appendEditorContext(String(message || '') + attachmentHint, editorContext));
+      const currentConversation = store.getConversation(convId);
+      const immediateMessage = buildImmediateMessage({
+        deliveryMode: mode,
+        message,
+        activeTask: currentConversation && currentConversation.activeTask,
+      });
+      const attachmentHint = attachments.length ? `\n\n附件：\n${attachments.map((file) => `- ${file}`).join('\n')}` : '';
+      await steer(appendEditorContext(immediateMessage + attachmentHint, editorContext));
       try {
         const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
         const copied = store.copyAttachments(convId, userMsg.id, attachments);
         if (copied.length) store.updateMessage(convId, userMsg.id, { attachments: copied });
-        const currentConversation = store.getConversation(convId);
-        if (currentConversation) {
-          store.setActiveTask(convId, continueTask(currentConversation.activeTask, {
-            id: currentConversation.activeTask && currentConversation.activeTask.id
-              ? currentConversation.activeTask.id
+        const updatedConversation = store.getConversation(convId);
+        if (updatedConversation) {
+          store.setActiveTask(convId, continueTask(updatedConversation.activeTask, {
+            id: updatedConversation.activeTask && updatedConversation.activeTask.id
+              ? updatedConversation.activeTask.id
               : store.genId('t'),
             requestMessageId: userMsg.id,
             rawRequest: message,
             projectId: control.activeProjectId || null,
-            kind: 'request',
+            kind: mode,
           }));
         }
         store.moveMessageToEnd(convId, control.msgId);
-        const detail = { kind: 'think', label: '已收到补充消息，继续当前任务' };
+        const detail = {
+          kind: 'think',
+          label: mode === DELIVERY_MODE.BATCH ? '已加入当前批次，保留全部任务继续执行' : '已收到补充内容，继续当前任务',
+        };
         store.appendStage(convId, control.msgId, 'activity', detail);
         send('task:stage', { id: taskId, convId, msgId: control.msgId, stage: 'activity', detail });
       } catch (error) {
-        console.error('补充消息已送达引擎，但本地记录失败:', error.message);
+        console.error('即时消息已送达引擎，但本地记录失败:', error.message);
       }
     });
     await control.steerChain;

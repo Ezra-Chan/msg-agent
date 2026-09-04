@@ -8,11 +8,22 @@ import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
 import { ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
+import { DELIVERY_MODE } from '../constants/deliveryModes.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 
 const DEFAULT_MODEL_OPTION = '__default_model__';
 const EMPTY_QUEUE = Object.freeze([]);
 const EMPTY_ATTACHMENTS = Object.freeze([]);
+
+function queueDeliveryLabel(item) {
+  if (item.deliveryMode === DELIVERY_MODE.SUPPLEMENT) {
+    return item.sending ? '↗ 正在补充当前任务' : '⏳ 等待补充当前任务';
+  }
+  if (item.deliveryMode === DELIVERY_MODE.BATCH) {
+    return item.sending ? '↗ 正在加入当前批次' : '⏳ 等待加入当前批次';
+  }
+  return null;
+}
 
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
 const PERMISSION_OPTIONS = [
@@ -379,7 +390,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
   }
 
-  async function doSend(deliveryMode = 'queue') {
+  async function doSend(deliveryMode = running ? DELIVERY_MODE.BATCH : DELIVERY_MODE.QUEUE) {
     const msg = inputValue.trim();
     if (!msg && !pendingAttachments.length) return;
     if (effEngineSel === 'deepseek' && !await ensureRuntime('deepseek', { modal, message })) return;
@@ -401,7 +412,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     const atts = pendingAttachments.slice();
     setPendingAttachments(currentConvId, []);
     // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
-    const effectiveOrchestrate = deliveryMode === 'steer' ? false : orchestrate;
+    const effectiveOrchestrate = deliveryMode === DELIVERY_MODE.QUEUE ? orchestrate : false;
     useStore.getState().submitMessage(cid, msg, atts, effectiveOrchestrate, null, deliveryMode);
   }
 
@@ -557,7 +568,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const isEmpty = !messages.length && !conv?.selfDev && !liveIds.length;
   const composerPlaceholder = conv?.selfDev
     ? '说需求改 msg-agent 自身…'
-    : (running ? '任务执行中：回车发送会排队为新任务，也可点“补充当前任务”…'
+    : (running ? '任务执行中：回车加入当前批次；⌥回车补充当前任务…'
       : (conv && messages.length ? '继续追问（自动接着这个项目对话）…' : '输入消息，回车发送…'));
 
   return (
@@ -651,7 +662,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             text={item.message}
             attachments={item.attachments}
             queued
-            queueLabel={item.steer ? (item.sending ? '↗ 正在补充到当前任务' : '⏳ 等待补充到当前任务') : null}
+              queueLabel={queueDeliveryLabel(item)}
             cancelable={!item.sending}
             onCancel={() => dequeue(currentConvId, i)}
             onOpenAttachment={openAttachment}
@@ -769,7 +780,10 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               // 输入法组合中(拼中文/选候选词/输英文候选)按回车 = 确认，不发送。
               // isComposing 是浏览器原生标志；composingRef 兜底(极少数输入法时序下 isComposing 已复位但组合刚结束)
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !composingRef.current) {
-                e.preventDefault(); doSend();
+                e.preventDefault();
+                if (running && e.altKey) doSend(DELIVERY_MODE.SUPPLEMENT);
+                else if (running && (e.metaKey || e.ctrlKey)) doSend(DELIVERY_MODE.QUEUE);
+                else doSend();
               }
             }}
           />
@@ -871,39 +885,61 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                   <DownOutlined className={`composer-engine-model__arrow${engineModelOpen ? ' is-open' : ''}`} />
                 </Button>
               </Dropdown>
-              <Dropdown
-                trigger={currentConvId && quickMessages.length ? ['contextMenu'] : []}
-                menu={{
-                  items: quickMessages.map((quickMessage, index) => ({
-                    key: String(index),
-                    label: quickMessage,
-                  })),
-                  onClick: ({ key }) => {
-                    const quickMessage = quickMessages[Number(key)];
-                    if (quickMessage) useStore.getState().submitMessage(currentConvId, quickMessage, [], false);
-                  },
-                }}
-              >
-                <div className="composer-send-actions">
-                  {running ? (
-                    <Button
-                      className="composer-supplement"
-                      onClick={() => doSend('steer')}
-                      title="立即补充到正在执行的任务"
+              <div className="composer-send-actions">
+                {running ? (
+                  <>
+                    <Tooltip title="补充当前任务（⌥ Enter）">
+                      <Button
+                        className="composer-delivery-action"
+                        icon={<EditOutlined />}
+                        onClick={() => doSend(DELIVERY_MODE.SUPPLEMENT)}
+                        aria-label="补充当前任务"
+                      />
+                    </Tooltip>
+                    <Dropdown
+                      trigger={['click']}
+                      placement="topRight"
+                      menu={{
+                        items: [
+                          { key: DELIVERY_MODE.BATCH, icon: <PlusOutlined />, label: '加入当前批次（立即执行）' },
+                          { key: DELIVERY_MODE.SUPPLEMENT, icon: <EditOutlined />, label: '补充当前任务' },
+                          { key: DELIVERY_MODE.QUEUE, icon: <ArrowRightOutlined />, label: '排队为新任务' },
+                        ],
+                        onClick: ({ key }) => doSend(key),
+                      }}
                     >
-                      补充当前任务
-                    </Button>
-                  ) : null}
+                      <Button
+                        className="composer-delivery-menu"
+                        icon={<DownOutlined />}
+                        title="选择发送方式"
+                        aria-label="选择发送方式"
+                      />
+                    </Dropdown>
+                  </>
+                ) : null}
+                <Dropdown
+                  trigger={currentConvId && quickMessages.length ? ['contextMenu'] : []}
+                  menu={{
+                    items: quickMessages.map((quickMessage, index) => ({
+                      key: String(index),
+                      label: quickMessage,
+                    })),
+                    onClick: ({ key }) => {
+                      const quickMessage = quickMessages[Number(key)];
+                      if (quickMessage) useStore.getState().submitMessage(currentConvId, quickMessage, [], false);
+                    },
+                  }}
+                >
                   <Button
                     className="composer-send"
                     type="primary"
                     icon={<SendOutlined />}
-                    onClick={() => doSend('queue')}
-                    title={running ? '排队为新任务' : (currentConvId && quickMessages.length ? '右键选择快捷发送' : '发送')}
-                    aria-label={running ? '排队发送新任务' : '发送消息'}
+                    onClick={() => doSend()}
+                    title={running ? '立即加入当前批次并保留全部任务' : (currentConvId && quickMessages.length ? '右键选择快捷发送' : '发送')}
+                    aria-label={running ? '加入当前批次任务' : '发送消息'}
                   />
-                </div>
-              </Dropdown>
+                </Dropdown>
+              </div>
             </div>
           </div>
         </div>
