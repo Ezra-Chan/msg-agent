@@ -193,6 +193,14 @@ contextBridge.exposeInMainWorld('agent', {
   onTaskStage: (cb) => ipcRenderer.on('task:stage', (e, d) => cb(d)),
   onTaskDone: (cb) => ipcRenderer.on('task:done', (e, d) => cb(d)),
   onInboxStatus: (cb) => ipcRenderer.on('inbox:status', (e, d) => cb(d)),
-  onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (e, d) => cb(d)),
-  onUpdateProgress: (cb) => ipcRenderer.on('update:progress', (e, d) => cb(d)),
+  onUpdateAvailable: (callback) => {
+    const listener = (event, data) => callback(data);
+    ipcRenderer.on('update:available', listener);
+    return () => ipcRenderer.removeListener('update:available', listener);
+  },
+  onUpdateProgress: (callback) => {
+    const listener = (event, data) => callback(data);
+    ipcRenderer.on('update:progress', listener);
+    return () => ipcRenderer.removeListener('update:progress', listener);
+  },
 });

@@ -100,6 +100,8 @@ npm start
 npm run repack
 ```
 
+公开版通过“设置 → 通用 → 版本与更新”从行云 Coding 发行版一键更新。版本创建时机、产物规范和发布命令见 [公开版更新与发行设计](docs/releasing.md)。
+
 > ⚠️ 注意：打包版读的是 `~/Library/Application Support/msg-agent/projects.json`（首次启动拷入的副本），不是代码里的。
 > - 只想加/改项目：直接用 app 里「设置 → 项目 → 新建项目」，或手动编辑那个副本，重启 app 生效，**无需重新打包**。
 > - 改了代码逻辑：走 `npm run repack`；`projects.json` 副本已存在时不会被覆盖，需要同步的话手动拷 `cp projects.json ~/Library/Application\ Support/msg-agent/`。

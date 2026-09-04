@@ -1,6 +1,6 @@
 {
   "name": "msg-agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "消息驱动的多项目自动化 Agent — 把消息路由到项目并拉起 subAgent 完成任务",
   "main": "app/main.js",
   "scripts": {
@@ -24,6 +24,9 @@
     "dist:mac:x64": "node scripts/build-distribution.js --mac --arch=x64",
     "dist:win": "node scripts/build-distribution.js --win --arch=x64",
     "dist:owner": "node scripts/build-distribution.js --owner --mac",
+    "release:build": "node scripts/build-distribution.js --release",
+    "release:publish": "node scripts/publish-release.js",
+    "release": "npm test && npm run release:build && npm run release:publish",
     "repack": "npm run dist:owner && rm -rf /Applications/msg-agent.app && cp -R dist-app/mac-arm64/msg-agent.app /Applications/ && xattr -dr com.apple.quarantine /Applications/msg-agent.app && echo '✅ 已重新打包并重装到 /Applications/msg-agent.app'"
   },
   "devDependencies": {

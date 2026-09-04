@@ -700,6 +700,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const [checking, setChecking] = useState(false);
   const [updResult, setUpdResult] = useState('');
   const [updating, setUpdating] = useState('');
+  const [updateProgress, setUpdateProgress] = useState(0);
   const [capabilities, setCapabilities] = useState(null);
   const [whisper, setWhisper] = useState(null);      // whisper 安装状态
   const [whisperProgress, setWhisperProgress] = useState(null);
@@ -715,7 +716,10 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       setWorkspaceOpeners(Array.isArray(items) ? items : []);
     }).catch(() => {});
     if (!window.agent) return;
-    window.agent.onUpdateProgress(({ step }) => setUpdating(step || ''));
+    const removeUpdateProgress = window.agent.onUpdateProgress(({ step, percent }) => {
+      setUpdating(step || '');
+      if (Number.isFinite(percent)) setUpdateProgress(Math.max(0, Math.min(100, percent)));
+    });
     const removeWhisperProgress = window.agent.onWhisperProgress((progress) => setWhisperProgress({
       ...progress,
       step: progress?.step || '正在安装语音模型…',
@@ -723,7 +727,10 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     }));
     (async () => { if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); })();
     // 每次打开设置读盘：拉取 ~/.codex/config.toml 的 model 当前值，供 codex 引擎展示
-    return removeWhisperProgress;
+    return () => {
+      removeUpdateProgress?.();
+      removeWhisperProgress?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -835,17 +842,19 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     setChecking(false);
     setUpd(info);
     if (!info) { setUpdResult('检查失败'); return; }
-    if (!info.sourceOk) setUpdResult('⚠️ ' + (info.reason || '无法检查') + '，手动：' + (info.manualCmd || ''));
+    if (!info.sourceOk) setUpdResult('⚠️ ' + (info.reason || '无法检查') + (info.manualCmd ? `，手动：${info.manualCmd}` : ''));
+    else if (info.hasUpdate && info.channel === 'release') setUpdResult(`发现新版本 ${info.latestVersion}`);
     else if (info.hasUpdate) setUpdResult(`有新版本，落后 ${info.behind} 次提交`);
     else setUpdResult('✓ 已是最新版本');
   }
 
   async function doUpdate() {
     setUpdating('开始更新…');
+    setUpdateProgress(0);
     const res = await window.agent.performUpdate();
-    if (res && res.ok) { message.success('更新完成，重启后生效'); setUpd(null); }
+    if (res && res.ok) { message.success('更新已准备完成，应用即将重启'); setUpd(null); }
     else if (res && res.canceled) { setUpdating(''); }
-    else { message.error('更新失败：' + ((res && res.error) || '未知')); setUpdating(''); }
+    else { message.error('更新失败：' + ((res && (res.reason || res.error)) || '未知')); setUpdating(''); setUpdateProgress(0); }
   }
 
   if (!cfg) return <Text type="secondary">加载中…</Text>;
@@ -1137,16 +1146,18 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         </Flex>
       </Field>
 
-      {capabilities?.edition === 'owner' ? (
         <Field label="版本与更新" info={`当前版本 ${ver}`}>
           <Flex gap={8} wrap>
             <Button size="small" loading={checking} onClick={checkUpdate}>检查更新</Button>
             {upd && upd.hasUpdate ? <Button size="small" type="primary" loading={!!updating} onClick={doUpdate}>⬆️ 立即更新</Button> : null}
+            {upd?.releasePage ? <Button size="small" onClick={() => window.agent.openExternal(upd.releasePage)}>查看发行版</Button> : null}
           </Flex>
-          {updating ? <Tag color="processing" style={{ marginTop: 6 }}>⏳ {updating}</Tag> : null}
+          {updating ? <Flex vertical gap={4} style={{ marginTop: 8 }}>
+            <Text type="secondary" style={{ fontSize: 12 }}>{updating}</Text>
+            {upd?.channel === 'release' ? <Progress percent={updateProgress} size="small" status="active" /> : null}
+          </Flex> : null}
           {updResult ? <div style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)', marginTop: 6 }}>{updResult}</div> : null}
         </Field>
-      ) : null}
       </Section>
     </Flex>
   );

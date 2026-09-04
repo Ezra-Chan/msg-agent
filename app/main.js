@@ -1450,7 +1450,20 @@ ipcMain.handle('conv:compact', async (e, id) => {
   }
 });
 registerProjectIpc({ dialog, getMainWindow: () => mainWindow, ipcMain, projectsStore, store });
-ipcMain.handle('update:check', () => updater.checkUpdate(loadConfig()));
+function getUpdateOptions() {
+  return {
+    edition: capabilities.edition,
+    currentVersion: app.getVersion(),
+    platform: process.platform,
+    arch: process.arch,
+    isPackaged: app.isPackaged,
+    tempDir: app.getPath('temp'),
+    currentExecutable: process.execPath,
+    request: (url, options) => browserController.fetchJd(url, options),
+  };
+}
+
+ipcMain.handle('update:check', () => updater.checkUpdate(loadConfig(), getUpdateOptions()));
 ipcMain.handle('app:reloadRenderer', () => {
   loadMainRenderer();
   return { ok: true };
@@ -1469,8 +1482,13 @@ ipcMain.handle('update:perform', async () => {
     });
     if (response !== 1) return { ok: false, canceled: true };
   }
-  const r = await updater.performUpdate(loadConfig(), (step) => send('update:progress', { step }));
-  if (r.ok) { setTimeout(() => { app.relaunch(); app.quit(); }, 800); }
+  const r = await updater.performUpdate(loadConfig(), (progress) => send('update:progress', progress), getUpdateOptions());
+  if (r.ok) {
+    setTimeout(() => {
+      if (r.restartMode === 'relaunch') app.relaunch();
+      app.quit();
+    }, 800);
+  }
   return r;
 });
 ipcMain.handle('msg:abort', (e, taskId) => {
@@ -1735,7 +1753,7 @@ app.whenReady().then(async () => {
   // 启动后延迟自动检测更新（非阻塞，失败静默）
   setTimeout(async () => {
     try {
-      const info = await updater.checkUpdate(loadConfig());
+      const info = await updater.checkUpdate(loadConfig(), getUpdateOptions());
       if (info && info.hasUpdate) send('update:available', info);
     } catch (e) {}
   }, 3000);

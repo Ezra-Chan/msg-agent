@@ -106,6 +106,61 @@ function RuntimeSetup() {
   return null;
 }
 
+function UpdateNotice() {
+  const { modal, message } = AntApp.useApp();
+
+  useEffect(() => {
+    let prompt = null;
+    let updateInfo = null;
+    let progress = { step: '等待下载…', percent: 0 };
+    const renderContent = () => (
+      <div>
+        <div style={{ marginBottom: 12 }}>发现新版本{updateInfo?.latestVersion ? ` ${updateInfo.latestVersion}` : ''}，是否立即更新？</div>
+        {prompt?.updating ? <>
+          {updateInfo?.channel === 'release' ? <Progress percent={progress.percent || 0} size="small" status="active" /> : null}
+          <Text type="secondary">{progress.step}</Text>
+        </> : null}
+      </div>
+    );
+    const removeProgress = window.agent?.onUpdateProgress?.((nextProgress) => {
+      progress = nextProgress || progress;
+      if (prompt?.updating) prompt.update({ content: renderContent() });
+    });
+    const removeAvailable = window.agent?.onUpdateAvailable?.((info) => {
+      if (!info?.hasUpdate || prompt) return;
+      updateInfo = info;
+      prompt = modal.confirm({
+        title: '发现新版本',
+        content: renderContent(),
+        okText: '立即更新',
+        cancelText: '稍后',
+        centered: true,
+        onOk: async () => {
+          prompt.updating = true;
+          prompt.update({ content: renderContent(), okButtonProps: { loading: true, disabled: true }, cancelButtonProps: { disabled: true } });
+          const result = await window.agent.performUpdate();
+          if (result?.canceled) return;
+          if (!result?.ok) {
+            prompt.updating = false;
+            prompt.update({ content: renderContent(), okButtonProps: { loading: false, disabled: false }, cancelButtonProps: { disabled: false } });
+            message.error(`更新失败：${result?.reason || result?.error || '未知错误'}`);
+            throw new Error(result?.reason || '更新失败');
+          }
+          message.success('更新已准备完成，应用即将重启');
+        },
+        afterClose: () => { prompt = null; },
+      });
+    });
+    return () => {
+      removeProgress?.();
+      removeAvailable?.();
+      prompt?.destroy();
+    };
+  }, [message, modal]);
+
+  return null;
+}
+
 export default function App() {
   const setCfg = useStore((s) => s.setCfg);
   const browserEnabled = useStore((s) => s.cfg?.builtInBrowserEnabled !== false);
@@ -367,6 +422,7 @@ export default function App() {
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT), cssVar: true, hashed: false }}>
       <AntApp>
         <RuntimeSetup />
+        <UpdateNotice />
         <style>{`
           @keyframes msgPulse{0%,100%{opacity:1}50%{opacity:.3}}
           .conv-row-running::before{content:'';position:absolute;left:-1px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,var(--ant-color-primary),color-mix(in srgb,var(--ant-color-primary) 58%,white));box-shadow:0 0 10px color-mix(in srgb,var(--ant-color-primary) 36%,transparent);opacity:.82;pointer-events:none;animation:msgPulse 1.8s ease-in-out infinite}
