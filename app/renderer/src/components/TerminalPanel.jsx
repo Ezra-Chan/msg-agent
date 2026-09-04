@@ -53,10 +53,12 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
       terminal.writeln(`\r\n${result?.error || '终端启动失败'}`);
       return;
     }
+    if (result.buffer) terminal.write(result.buffer);
     startedRef.current = true;
     setRunning(true);
     setCwd(result.cwd || '');
     terminal.focus();
+    window.dispatchEvent(new CustomEvent('workspace-terminals-changed'));
   }, [convId]);
 
   useEffect(() => {
@@ -93,6 +95,7 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
       startedRef.current = false;
       setRunning(false);
       terminal.writeln(`\r\n[进程已退出${payload.signal ? `：${payload.signal}` : `，退出码 ${payload.code ?? 0}`}]`);
+      window.dispatchEvent(new CustomEvent('workspace-terminals-changed'));
     });
     const resizeObserver = new ResizeObserver(() => fitTerminal());
     resizeObserver.observe(host);
@@ -113,7 +116,8 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
       terminalRef.current = null;
       fitAddonRef.current = null;
       startedRef.current = false;
-      window.agent.workspaceTerminalStop(convId);
+      window.agent.workspaceTerminalDetach(convId);
+      window.dispatchEvent(new CustomEvent('workspace-terminals-changed'));
     };
   }, [convId, fitTerminal, start]);
 

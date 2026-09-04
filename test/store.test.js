@@ -35,6 +35,16 @@ test('会话和索引以完整 JSON 落盘', () => {
   );
 });
 
+test('会话持续目标支持设置和清除', () => {
+  const conversation = store.createConversation('持续目标测试');
+  const updated = store.setConversationGoal(conversation.id, '完成消息中心重构');
+  assert.equal(updated.goal, '完成消息中心重构');
+  assert.equal(store.getConversation(conversation.id).goal, '完成消息中心重构');
+
+  store.setConversationGoal(conversation.id, null);
+  assert.equal(store.getConversation(conversation.id).goal, null);
+});
+
 test('任务状态和 session 上下文指纹会持久化', () => {
   const conversation = store.createConversation('上下文状态');
   store.setActiveTask(conversation.id, { version: 1, id: 'task-1', originalRequest: '保留原始需求' });

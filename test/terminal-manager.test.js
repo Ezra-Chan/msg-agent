@@ -39,6 +39,48 @@ function terminalOutput(messages, id) {
     .join('');
 }
 
+test('终端分离后继续运行并在重新挂载时回放输出', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-terminal-'));
+  const messages = [];
+  const sender = {
+    id: 10,
+    isDestroyed: () => false,
+    send: (channel, payload) => messages.push({ channel, payload }),
+  };
+  let dataHandler;
+  let exitHandler;
+  const terminal = {
+    write: (data) => dataHandler?.(data),
+    resize: () => {},
+    kill: () => exitHandler?.({ exitCode: 0, signal: 0 }),
+    onData: (handler) => { dataHandler = handler; },
+    onExit: (handler) => { exitHandler = handler; },
+  };
+  const manager = createTerminalManager({
+    resolveShell: () => '/bin/sh',
+    spawnTerminal: () => terminal,
+  });
+  t.after(() => {
+    manager.destroy();
+    fs.rmSync(cwd, { recursive: true, force: true });
+  });
+
+  assert.equal(manager.start(sender, 'conversation-detach', cwd).ok, true);
+  assert.equal(manager.write(sender, 'conversation-detach', 'visible').ok, true);
+  assert.match(terminalOutput(messages, 'conversation-detach'), /visible/);
+
+  assert.equal(manager.detach(sender, 'conversation-detach').ok, true);
+  assert.equal(manager.list(sender)[0].attached, false);
+  const messageCount = messages.length;
+  assert.equal(manager.write(sender, 'conversation-detach', 'hidden').ok, true);
+  assert.equal(messages.length, messageCount);
+
+  const resumed = manager.start(sender, 'conversation-detach', cwd);
+  assert.equal(resumed.ok, true);
+  assert.match(resumed.buffer, /visiblehidden/);
+  assert.equal(manager.list(sender)[0].attached, true);
+});
+
 async function startBackgroundProcess(manager, sender, id, cwd, messages) {
   assert.equal(manager.start(sender, id, cwd).ok, true);
   assert.equal(manager.write(

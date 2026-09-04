@@ -281,6 +281,18 @@ export default function App() {
   }, [toggleBuiltInEditor]);
 
   useEffect(() => {
+    const revealTerminal = () => {
+      if (!useStore.getState().currentConvId) return;
+      if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
+      conversationInteractionRef.current = false;
+      setCodeMode(true);
+      requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('code-workspace:open-terminal')));
+    };
+    window.addEventListener('code-workspace:reveal-terminal', revealTerminal);
+    return () => window.removeEventListener('code-workspace:reveal-terminal', revealTerminal);
+  }, [browserDisplayMode]);
+
+  useEffect(() => {
     const updateInteractionArea = (event) => {
       conversationInteractionRef.current = !!event.target?.closest?.('.code-conversation-pane');
     };

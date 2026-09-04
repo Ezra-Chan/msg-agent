@@ -4,6 +4,7 @@ import { BarChartOutlined, GlobalOutlined, SettingOutlined, ThunderboltFilled } 
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 import { fmtTokens } from '../utils/format.js';
+import BackgroundTerminals from './BackgroundTerminals.jsx';
 
 export default function Header({ browserEnabled, browserOpen, onToggleBrowser, onToggleSettings, onOpenMetrics, settingsOpen }) {
   const openSelfDev = useStore((state) => state.openSelfDev);
@@ -83,6 +84,7 @@ export default function Header({ browserEnabled, browserOpen, onToggleBrowser, o
     <Flex className="product-header" align="center" gap={12} style={{ width: '100%' }}>
       {selfDevEnabled ? <Tooltip title="双击进入「开发 msg-agent」">{brand}</Tooltip> : brand}
       <div style={{ flex: 1 }} />
+      <BackgroundTerminals />
       {browserEnabled && <Button className="header-browser-button" type={browserOpen ? 'primary' : 'default'} icon={<GlobalOutlined />} onClick={onToggleBrowser}>浏览器</Button>}
       <Tooltip title="查看今日 Token 明细">
         <Button className="header-token-button" icon={<BarChartOutlined />} onClick={onOpenMetrics}>

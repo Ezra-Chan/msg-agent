@@ -93,7 +93,7 @@ contextBridge.exposeInMainWorld('agent', {
   // 会话管理
   listConversations: (query) => ipcRenderer.invoke('conv:list', query),
   getConversation: (id) => ipcRenderer.invoke('conv:get', id),
-  createConversation: (projectId, workspaceMode) => ipcRenderer.invoke('conv:create', projectId, workspaceMode),
+  createConversation: (projectId, workspaceMode, permissionMode) => ipcRenderer.invoke('conv:create', projectId, workspaceMode, permissionMode),
   branchConversation: (id, throughMessageId) => ipcRenderer.invoke('conv:branch', id, throughMessageId),
   openSelfDev: () => ipcRenderer.invoke('conv:selfdev'),
   getCapabilities: () => ipcRenderer.invoke('app:capabilities'),
@@ -102,6 +102,7 @@ contextBridge.exposeInMainWorld('agent', {
   clearConversation: (id) => ipcRenderer.invoke('conv:clear', id),
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),
   compactConversation: (id) => ipcRenderer.invoke('conv:compact', id),
+  setConversationGoal: (id, objective) => ipcRenderer.invoke('conv:setGoal', id, objective),
   setConvModel: (id, model) => ipcRenderer.invoke('conv:setModel', id, model),
   setConvEngine: (id, engine) => ipcRenderer.invoke('conv:setEngine', id, engine),
   setConvEffort: (id, effort) => ipcRenderer.invoke('conv:setEffort', id, effort),
@@ -162,6 +163,8 @@ contextBridge.exposeInMainWorld('agent', {
   workspaceTerminalResize: (id, cols, rows) => ipcRenderer.invoke('workspace:terminal:resize', id, cols, rows),
   workspaceTerminalInterrupt: (id) => ipcRenderer.invoke('workspace:terminal:interrupt', id),
   workspaceTerminalStop: (id) => ipcRenderer.invoke('workspace:terminal:stop', id),
+  workspaceTerminalDetach: (id) => ipcRenderer.invoke('workspace:terminal:detach', id),
+  workspaceTerminalList: () => ipcRenderer.invoke('workspace:terminal:list'),
   onWorkspaceTerminalData: (callback) => {
     const listener = (event, payload) => callback(payload);
     ipcRenderer.on('workspace:terminal:data', listener);

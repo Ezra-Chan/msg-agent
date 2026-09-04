@@ -51,11 +51,13 @@ export const useStore = create((set, get) => ({
   pendingModel: undefined,
   pendingEffort: undefined,
   pendingMultiAgentMode: undefined,
+  pendingPermissionMode: undefined,
   steeringByConv: {},
   setPendingEngine: (v) => set({ pendingEngine: v }),
   setPendingModel: (v) => set({ pendingModel: v }),
   setPendingEffort: (v) => set({ pendingEffort: v }),
   setPendingMultiAgentMode: (v) => set({ pendingMultiAgentMode: v }),
+  setPendingPermissionMode: (v) => set({ pendingPermissionMode: v }),
   draftByConv: {},           // convId -> 输入框草稿（按会话隔离；未选中会话用 '' 作 key）
   sendTick: 0,
   // 写当前会话的输入草稿。send=true 时同时 +1 sendTick 触发 Chat 发送。
@@ -82,17 +84,17 @@ export const useStore = create((set, get) => ({
   openConv: async (id) => {
     if (!window.agent) return;
     const conv = await window.agent.getConversation(id);
-    if (conv) set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
+    if (conv) set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
   },
 
   // 回到收件箱(不选中任何条目)。清空引擎/模型/推理强度暂存，下一个新会话从全局默认起。
-  backToInbox: () => set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined }),
+  backToInbox: () => set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined }),
 
   newConv: async () => {
     if (!window.agent) return;
     const conv = await window.agent.createConversation();
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
   },
 
   branchConv: async (id, throughMessageId) => {
@@ -100,7 +102,7 @@ export const useStore = create((set, get) => ({
     const conv = await window.agent.branchConversation(id, throughMessageId);
     if (!conv) return null;
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
     get().requestFocus('composer');
     return conv;
   },
@@ -109,13 +111,13 @@ export const useStore = create((set, get) => ({
     if (!window.agent) return;
     const conv = await window.agent.openSelfDev();
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
   },
 
   deleteConv: async (id) => {
     if (!window.agent) return;
     await window.agent.deleteConversation(id);
-    if (get().currentConvId === id) set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
+    if (get().currentConvId === id) set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
     await get().refreshConvs();
   },
 
@@ -124,7 +126,7 @@ export const useStore = create((set, get) => ({
     const conv = await window.agent.openSelfDev();
     await window.agent.clearConversation(conv.id);
     const fresh = await window.agent.getConversation(conv.id);
-    set({ currentConv: fresh, currentConvId: fresh ? fresh.id : null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined });
+    set({ currentConv: fresh, currentConvId: fresh ? fresh.id : null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
     await get().refreshConvs();
   },
 

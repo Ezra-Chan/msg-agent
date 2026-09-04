@@ -244,8 +244,13 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
   ipcMain.handle('workspace:terminal:resize', (event, id, cols, rows) => terminalManager.resize(event.sender, id, cols, rows));
   ipcMain.handle('workspace:terminal:interrupt', (event, id) => terminalManager.interrupt(event.sender, id));
   ipcMain.handle('workspace:terminal:stop', (event, id) => terminalManager.stop(event.sender, id));
+  ipcMain.handle('workspace:terminal:detach', (event, id) => terminalManager.detach(event.sender, id));
+  ipcMain.handle('workspace:terminal:list', (event) => terminalManager.list(event.sender));
 
-  return { destroy: () => terminalManager.destroy() };
+  return {
+    stopTerminal: (sender, id) => terminalManager.stop(sender, id),
+    destroy: () => terminalManager.destroy(),
+  };
 }
 
 module.exports = { registerWorkspaceIpc };

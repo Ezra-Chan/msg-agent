@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Modal } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -10,6 +10,7 @@ import { NewProjectModal } from './ProjectSettings.jsx';
 import { ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
 import { DELIVERY_MODE } from '../constants/deliveryModes.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
+import { SLASH_COMMAND, matchingSlashCommands, parseSlashCommand } from '../utils/slashCommands.mjs';
 
 const DEFAULT_MODEL_OPTION = '__default_model__';
 const EMPTY_QUEUE = Object.freeze([]);
@@ -32,6 +33,12 @@ const PERMISSION_OPTIONS = [
   { value: 'bypassPermissions', label: '完全访问', menuLabel: '完全访问（高风险）', icon: SafetyCertificateOutlined },
 ];
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|svg|ico)$/i;
+const SLASH_COMMAND_ICONS = Object.freeze({
+  [SLASH_COMMAND.GOAL]: AimOutlined,
+  [SLASH_COMMAND.PLAN]: ApartmentOutlined,
+  [SLASH_COMMAND.REVIEW]: SearchOutlined,
+  [SLASH_COMMAND.COMPACT]: CompressOutlined,
+});
 
 function isImageAttachment(attachment) {
   return String(attachment?.type || '').startsWith('image/') || IMAGE_EXTENSIONS.test(String(attachment?.name || attachment?.path || ''));
@@ -109,16 +116,20 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const pendingModel = useStore((s) => s.pendingModel);
   const pendingEffort = useStore((s) => s.pendingEffort);
   const pendingMultiAgentMode = useStore((s) => s.pendingMultiAgentMode);
+  const pendingPermissionMode = useStore((s) => s.pendingPermissionMode);
   const setPendingEngine = useStore((s) => s.setPendingEngine);
   const setPendingModel = useStore((s) => s.setPendingModel);
   const setPendingEffort = useStore((s) => s.setPendingEffort);
   const setPendingMultiAgentMode = useStore((s) => s.setPendingMultiAgentMode);
+  const setPendingPermissionMode = useStore((s) => s.setPendingPermissionMode);
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
   const composerRef = useRef(null);
   const [fileDragging, setFileDragging] = useState(false);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [engineModelOpen, setEngineModelOpen] = useState(false);
+  const [slashCommandIndex, setSlashCommandIndex] = useState(0);
+  const [dismissedSlashValue, setDismissedSlashValue] = useState(null);
   const [editorContext, setEditorContext] = useState(null);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
@@ -295,9 +306,14 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
 
   const currentPermissionMode = conv?.selfDev
     ? 'bypassPermissions'
-    : (conv?.permissionMode || 'acceptEdits');
+    : (currentConvId ? (conv?.permissionMode || 'acceptEdits') : (pendingPermissionMode || cfg?.defaultPermissionMode || 'acceptEdits'));
   const currentPermission = PERMISSION_OPTIONS.find((option) => option.value === currentPermissionMode)
     || PERMISSION_OPTIONS[1];
+  const slashCommands = useMemo(() => matchingSlashCommands(inputValue).map((command) => ({
+    ...command,
+    icon: SLASH_COMMAND_ICONS[command.id],
+  })), [inputValue]);
+  const visibleSlashCommands = dismissedSlashValue === inputValue ? [] : slashCommands;
 
   async function selectEngineModel(key) {
     const selected = engineModelChoices.find((choice) => choice.key === key);
@@ -343,16 +359,21 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     await useStore.getState().reloadCurrent();
   }
 
-  async function selectPermissionMode(permissionMode) {
-    if (!currentConvId || conv?.selfDev || running) return;
+  async function selectPermissionMode(permissionMode, notify = true) {
+    if (conv?.selfDev || running) return false;
+    if (!currentConvId) {
+      setPendingPermissionMode(permissionMode);
+      return true;
+    }
     const result = await window.agent.setConvPermission(currentConvId, permissionMode);
     if (!result?.ok) {
       message.error(result?.error || '权限设置失败');
-      return;
+      return false;
     }
     await useStore.getState().reloadCurrent();
     const permission = PERMISSION_OPTIONS.find((option) => option.value === permissionMode);
-    message.success(`当前会话已设为${permission?.label || '指定权限'}`);
+    if (notify) message.success(`当前会话已设为${permission?.label || '指定权限'}`);
+    return true;
   }
 
   const messages = (conv && conv.messages) || [];
@@ -390,15 +411,89 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
   }
 
+  async function executeSlashCommand(parsed) {
+    const { command, argument } = parsed;
+    if (!currentConvId) {
+      message.warning('请先创建或打开一个会话');
+      return;
+    }
+    if (running && command.id !== SLASH_COMMAND.GOAL) {
+      message.warning('任务运行中暂不能执行该命令');
+      return;
+    }
+
+    if (command.id === SLASH_COMMAND.COMPACT) {
+      const hide = message.loading('正在压缩上下文…', 0);
+      try {
+        const result = await window.agent.compactConversation(currentConvId);
+        if (!result?.ok) throw new Error(result?.error || '压缩失败');
+        await useStore.getState().reloadCurrent();
+        message.success('上下文压缩完成');
+      } catch (error) {
+        message.error(`压缩失败：${error.message}`);
+      } finally {
+        hide();
+      }
+      return;
+    }
+
+    if (command.id === SLASH_COMMAND.PLAN) {
+      if (conv?.selfDev) {
+        message.warning('selfDev 会话固定为完全访问，不能切换规划模式');
+        return;
+      }
+      const defaultMode = cfg?.defaultPermissionMode === 'plan' ? 'acceptEdits' : (cfg?.defaultPermissionMode || 'acceptEdits');
+      const nextMode = currentPermissionMode === 'plan' ? defaultMode : 'plan';
+      if (await selectPermissionMode(nextMode, false)) {
+        message.info(nextMode === 'plan' ? '已进入只读规划模式' : '已退出只读规划模式');
+      }
+      return;
+    }
+
+    if (command.id === SLASH_COMMAND.REVIEW) {
+      const target = [...messages].reverse().find((item) => item.role === 'agent' && item.status === 'executed');
+      if (!target) {
+        message.warning('当前会话没有可验收的已完成任务');
+        return;
+      }
+      const result = await window.agent.runTaskReview(currentConvId, target.id);
+      if (!result?.ok) message.error(result?.error || '代码审查失败');
+      else message.success('代码审查完成');
+      return;
+    }
+
+    if (command.id === SLASH_COMMAND.GOAL) {
+      if (!argument) {
+        setInputValue('/goal ');
+        message.info('请在 /goal 后输入目标内容');
+        return;
+      }
+      const clearGoal = ['clear', '取消', '清除'].includes(argument.toLowerCase());
+      const result = await window.agent.setConversationGoal(currentConvId, clearGoal ? null : argument);
+      if (!result?.ok) {
+        message.error(result?.error || '目标设置失败');
+        return;
+      }
+      await useStore.getState().reloadCurrent();
+      message.success(clearGoal ? '已清除持续目标' : '已设置持续目标');
+    }
+  }
+
   async function doSend(deliveryMode = running ? DELIVERY_MODE.BATCH : DELIVERY_MODE.QUEUE) {
     const msg = inputValue.trim();
     if (!msg && !pendingAttachments.length) return;
+    const slashCommand = pendingAttachments.length ? null : parseSlashCommand(msg);
+    if (slashCommand) {
+      setInputValue('');
+      await executeSlashCommand(slashCommand);
+      return;
+    }
     if (effEngineSel === 'deepseek' && !await ensureRuntime('deepseek', { modal, message })) return;
     scrollToBottom();
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;
     if (!cid) {
-      const c = await window.agent.createConversation(selectedProjectId, selectedWorkspace);
+      const c = await window.agent.createConversation(selectedProjectId, selectedWorkspace, currentPermissionMode);
       cid = c.id;
       // 应用空会话期间暂存的引擎/模型/推理强度(必须在 openConv 前写盘，openConv 读回的 conv 才带上；
       // 且 openConv 会清 pending)。undefined=未暂存则不动，沿用全局默认。
@@ -414,6 +509,43 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
     const effectiveOrchestrate = deliveryMode === DELIVERY_MODE.QUEUE ? orchestrate : false;
     useStore.getState().submitMessage(cid, msg, atts, effectiveOrchestrate, null, deliveryMode);
+  }
+
+  function selectSlashCommand(command) {
+    if (!command) return;
+    const nextValue = `${command.name}${command.acceptsArgument ? ' ' : ''}`;
+    setInputValue(nextValue);
+    setDismissedSlashValue(nextValue);
+    setSlashCommandIndex(0);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }
+
+  function handleComposerKeyDown(event) {
+    if (visibleSlashCommands.length) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const offset = event.key === 'ArrowDown' ? 1 : -1;
+        setSlashCommandIndex((index) => (index + offset + visibleSlashCommands.length) % visibleSlashCommands.length);
+        return;
+      }
+      if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
+        event.preventDefault();
+        selectSlashCommand(visibleSlashCommands[slashCommandIndex] || visibleSlashCommands[0]);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setDismissedSlashValue(inputValue);
+        return;
+      }
+    }
+
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composingRef.current) {
+      event.preventDefault();
+      if (running && event.altKey) doSend(DELIVERY_MODE.SUPPLEMENT);
+      else if (running && (event.metaKey || event.ctrlKey)) doSend(DELIVERY_MODE.QUEUE);
+      else doSend();
+    }
   }
 
   useEffect(() => { if (sendTick > 0) doSend(); /* eslint-disable-next-line */ }, [sendTick]);
@@ -762,31 +894,49 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                 </Tag>
               ) : null}
             </div>
+      ) : null}
+      <div className="composer-card">
+        {visibleSlashCommands.length ? (
+          <div className="slash-command-menu" role="listbox" aria-label="斜杠命令">
+            {visibleSlashCommands.map((command, index) => {
+              const CommandIcon = command.icon;
+              return (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={index === slashCommandIndex}
+                  className={`slash-command-item${index === slashCommandIndex ? ' is-active' : ''}`}
+                  key={command.name}
+                  onMouseEnter={() => setSlashCommandIndex(index)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => selectSlashCommand(command)}
+                >
+                  <CommandIcon />
+                  <strong>{command.name}</strong>
+                  <span>{command.description}</span>
+                </button>
+              );
+            })}
+          </div>
         ) : null}
-        <div className="composer-card">
-            <Input.TextArea
+        <Input.TextArea
               id={`composer-input-${currentConvId}`}
               ref={composerRef}
               className="composer-input"
             value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
+          onChange={(e) => {
+            setInputValue(e.target.value);
+            setDismissedSlashValue(null);
+            setSlashCommandIndex(0);
+          }}
             onPaste={handlePaste}
               autoSize={{ minRows: 2, maxRows: 6 }}
             placeholder={composerPlaceholder}
             style={{ minWidth: 0 }}
             onCompositionStart={() => { composingRef.current = true; }}
             onCompositionEnd={() => { composingRef.current = false; }}
-            onKeyDown={(e) => {
-              // 输入法组合中(拼中文/选候选词/输英文候选)按回车 = 确认，不发送。
-              // isComposing 是浏览器原生标志；composingRef 兜底(极少数输入法时序下 isComposing 已复位但组合刚结束)
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !composingRef.current) {
-                e.preventDefault();
-                if (running && e.altKey) doSend(DELIVERY_MODE.SUPPLEMENT);
-                else if (running && (e.metaKey || e.ctrlKey)) doSend(DELIVERY_MODE.QUEUE);
-                else doSend();
-              }
-            }}
-          />
+          onKeyDown={handleComposerKeyDown}
+        />
           <div className="composer-toolbar">
             <div className="composer-toolbar__left">
               {conv?.selfDev ? (
@@ -818,8 +968,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                 <Button icon={<PaperClipOutlined />} onClick={pickFiles} aria-label="添加附件" />
               </Tooltip>
               <MicButton />
-              {currentConvId ? (
-                <Tooltip title={conv?.selfDev ? 'selfDev 会话固定为完全访问' : (running ? '任务运行中不可切换权限' : `当前会话权限：${currentPermission.label}`)}>
+            <Tooltip title={conv?.selfDev ? 'selfDev 会话固定为完全访问' : (running ? '任务运行中不可切换权限' : `${currentConvId ? '当前会话' : '新会话'}权限：${currentPermission.label}`)}>
                   <span className="composer-action-tooltip-anchor">
                     <Dropdown
                       trigger={['click']}
@@ -838,12 +987,11 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                       <Button
                         icon={React.createElement(currentPermission.icon)}
                         disabled={conv?.selfDev || running}
-                        aria-label={`切换当前会话权限，当前为${currentPermission.label}`}
+                        aria-label={`切换${currentConvId ? '当前会话' : '新会话'}权限，当前为${currentPermission.label}`}
                       />
                     </Dropdown>
                   </span>
-                </Tooltip>
-              ) : null}
+            </Tooltip>
               {!conv?.selfDev ? (
                 <Tooltip title={orchestrate ? '拆分执行已开启：点击关闭；发送时会先拆成子任务，再逐个用全新会话执行' : '拆分执行已关闭：点击开启；适合需要拆成多个子任务的大任务'}>
                   <Button

@@ -10,6 +10,7 @@ const pty = require('node-pty');
 const MAX_INPUT_LENGTH = 64 * 1024;
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
+const MAX_BUFFER_LENGTH = 256 * 1024;
 
 function terminalSize(value, fallback, maximum) {
   const size = Number(value);
@@ -124,8 +125,11 @@ function createTerminalManager(options = {}) {
     const key = sessionKey(sender, id);
     const existing = sessions.get(key);
     if (existing?.terminal && !existing.exited) {
+      existing.sender = sender;
+      existing.attached = true;
       existing.terminal.resize(cols, rows);
-      return { ok: true, cwd: existing.cwd, shell: existing.shell, running: true };
+      trackSender(sender);
+      return { ok: true, cwd: existing.cwd, shell: existing.shell, running: true, buffer: existing.buffer };
     }
 
     const shell = resolveShell();
@@ -147,23 +151,26 @@ function createTerminalManager(options = {}) {
       return { ok: false, error: `终端启动失败：${error.message}` };
     }
 
-    const session = { terminal, cwd, shell, sender, id, exited: false };
+    const session = { terminal, cwd, shell, sender, id, exited: false, attached: true, buffer: '', startedAt: Date.now() };
     sessions.set(key, session);
     trackSender(sender);
 
-    const forward = (data) => send(sender, 'workspace:terminal:data', {
-      id,
-      data,
-    });
+    const forward = (data) => {
+      session.buffer += data;
+      if (session.buffer.length > MAX_BUFFER_LENGTH) {
+        session.buffer = session.buffer.slice(session.buffer.length - MAX_BUFFER_LENGTH);
+      }
+      if (session.attached) send(session.sender, 'workspace:terminal:data', { id, data });
+    };
     terminal.onData(forward);
     terminal.onExit(({ exitCode, signal }) => {
       session.exited = true;
       if (sessions.get(key) === session) sessions.delete(key);
-      untrackIdleSender(sender);
-      send(sender, 'workspace:terminal:exit', { id, code: exitCode, signal });
+      untrackIdleSender(session.sender);
+      if (session.attached) send(session.sender, 'workspace:terminal:exit', { id, code: exitCode, signal });
     });
 
-    return { ok: true, cwd, shell, running: true };
+    return { ok: true, cwd, shell, running: true, buffer: '' };
   }
 
   function write(sender, id, data) {
@@ -202,13 +209,34 @@ function createTerminalManager(options = {}) {
     return { ok: true };
   }
 
+  function detach(sender, id) {
+    const session = sessions.get(sessionKey(sender, id));
+    if (!session) return { ok: true };
+    session.attached = false;
+    return { ok: true };
+  }
+
+  function list(sender) {
+    const result = [];
+    for (const session of sessions.values()) {
+      if (session.sender !== sender || session.exited) continue;
+      result.push({
+        id: session.id,
+        cwd: session.cwd,
+        attached: !!session.attached,
+        startedAt: session.startedAt,
+      });
+    }
+    return result;
+  }
+
   function destroy() {
     for (const session of sessions.values()) killTerminal(session.terminal, 'SIGKILL');
     sessions.clear();
     for (const sender of senderDestroyedHandlers.keys()) untrackSender(sender);
   }
 
-  return { start, write, resize, interrupt, stop, destroy };
+  return { start, write, resize, interrupt, stop, detach, list, destroy };
 }
 
 module.exports = { createTerminalManager };

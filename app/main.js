@@ -361,7 +361,7 @@ function resolvePendingReply(pendingQuestion, replyContext = {}) {
 
 async function handleMessage(message, source, convId, attachmentPaths, execOverride = null, extraOpts = {}) {
   const cfg = loadConfig();
-  const executionMessage = appendEditorContext(message, extraOpts.editorContext);
+  let executionMessage = appendEditorContext(message, extraOpts.editorContext);
   // 所有渠道统一执行并允许写入。
   const execute = true;
   const allowWrite = true;
@@ -381,6 +381,9 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     });
   }
   convId = conv.id;
+  if (conv.goal) {
+    executionMessage = `【当前会话持续目标】\n${conv.goal}\n\n【本次请求】\n${executionMessage}`;
+  }
 
   const isSelfDev = !!conv.selfDev;
   const permissionMode = isSelfDev
@@ -1209,13 +1212,13 @@ const workspaceIpc = registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, 
 ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
 ipcMain.handle('app:capabilities', () => capabilities);
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
-ipcMain.handle('conv:create', (e, projectId, workspaceMode) => {
+ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode) => {
   const cfg = loadConfig();
   const defaults = {
     engine: cfg.defaultEngine,
     model: cfg.defaultModel,
     effort: normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort),
-    permissionMode: normalizePermissionMode(cfg.defaultPermissionMode),
+    permissionMode: normalizePermissionMode(permissionMode, normalizePermissionMode(cfg.defaultPermissionMode)),
   };
   if (!projectId) return store.createConversation(null, defaults);
   const { loadProjects, loadRegistry } = require('../lib/router');
@@ -1240,7 +1243,11 @@ ipcMain.handle('conv:selfdev', () => {
   });
   return c;
 });
-ipcMain.handle('conv:delete', (e, id) => { store.deleteConversation(id); return store.listConversations(); });
+ipcMain.handle('conv:delete', (e, id) => {
+  workspaceIpc.stopTerminal(e.sender, id);
+  store.deleteConversation(id);
+  return store.listConversations();
+});
 ipcMain.handle('conv:setAlias', (e, id, alias) => {
   const savedAlias = store.setAlias(id, alias);
   return savedAlias === null ? { ok: false, error: '会话不存在' } : { ok: true, alias: savedAlias };
@@ -1297,6 +1304,10 @@ ipcMain.handle('conv:setPermission', (e, id, permissionMode) => {
   conv.permissionMode = permissionMode;
   store.saveConversation(conv);
   return { ok: true, permissionMode };
+});
+ipcMain.handle('conv:setGoal', (e, id, objective) => {
+  const conv = store.setConversationGoal(id, objective);
+  return conv ? { ok: true, goal: conv.goal } : { ok: false, error: '会话不存在' };
 });
 
 // 语音播报(TTS)：渲染进程在 agent 出结果时调 voice:speak 念出来；开麦/新播报前调 voice:stop 打断。
