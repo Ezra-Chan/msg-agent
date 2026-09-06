@@ -2141,6 +2141,10 @@ textarea {
   margin: 12px 0 0;
 }
 
+.task-cockpit__content > .task-cockpit__workspace {
+  padding: 0;
+}
+
 .task-cockpit__content .task-cockpit__workspace:not(.task-cockpit__workspace--split) .task-cockpit__activity-panel {
   margin: 12px 0 0;
 }
