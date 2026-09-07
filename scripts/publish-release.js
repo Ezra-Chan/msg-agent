@@ -5,6 +5,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { compareVersions, parseVersion } = require('../lib/updater');
 
 const root = path.join(__dirname, '..');
 const apiRoot = 'https://coding.jd.com/webapi/projects/chenxin559/msg-agent';
@@ -61,6 +62,7 @@ function validateRepository() {
   if (git(['branch', '--show-current']) !== 'main') throw new Error('只能从 main 分支发布');
   if (git(['status', '--porcelain'])) throw new Error('工作区不干净，请先提交版本号和本次发行内容');
   git(['fetch', 'origin', 'main']);
+  git(['fetch', 'origin', '--tags']);
   if (git(['rev-parse', 'HEAD']) !== git(['rev-parse', 'origin/main'])) throw new Error('本地 main 与 origin/main 不一致，请先同步并推送');
 }
 
@@ -78,11 +80,20 @@ function findArtifacts() {
   return files.flatMap((file) => [file, `${file}.sha256`]);
 }
 
+function selectPreviousReleaseTag(tags, currentVersion) {
+  return tags
+    .filter((tag) => {
+      const parsed = parseVersion(tag);
+      return parsed && !parsed.prerelease && compareVersions(parsed.value, currentVersion) < 0;
+    })
+    .sort((left, right) => compareVersions(right, left))[0] || '';
+}
+
 function releaseNotes(notesFile) {
   if (notesFile) return fs.readFileSync(path.resolve(notesFile), 'utf8').trim();
   let previousTag = '';
   try {
-    previousTag = git(['tag', '--list', 'v[0-9]*.[0-9]*.[0-9]*', '--sort=-version:refname']).split('\n').find(Boolean) || '';
+    previousTag = selectPreviousReleaseTag(git(['tag', '--list', 'v*']).split('\n').filter(Boolean), version);
   } catch (_) {}
   const range = previousTag ? `${previousTag}..HEAD` : 'HEAD';
   const commits = git(['log', range, '--pretty=format:- %s']);
@@ -139,7 +150,11 @@ async function main() {
   console.log(`发行完成：${releasePage}`);
 }
 
-main().catch((error) => {
-  console.error(`发行失败：${error.message}`);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(`发行失败：${error.message}`);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { selectPreviousReleaseTag };
