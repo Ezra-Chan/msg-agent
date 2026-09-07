@@ -184,6 +184,87 @@ test('独立轻量验收向 reviewer 透传内置浏览器打开能力', async (
   assert.equal(calls[0].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
 });
 
+test('轻量验收首次接口失败后自动重试并返回通过', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const { runLightReview } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    if (calls.length === 1) {
+      return successfulDispatch(directory, {
+        output: '429 Too Many Requests',
+        isError: true,
+      });
+    }
+    return successfulDispatch(directory, { output: 'VERDICT: PASS' });
+  });
+
+  const review = await runLightReview({
+    message: '验证功能',
+    result: '功能已完成',
+    project: { id: 'project-a', path: directory },
+    projectId: 'project-a',
+    engine: 'claude',
+  });
+
+  assert.equal(review.status, 'passed');
+  assert.equal(review.passed, true);
+  assert.equal(calls.length, 2);
+});
+
+test('轻量验收连续两次无明确结论时标记操作失败', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const { runLightReview } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    return successfulDispatch(directory, { output: '检查结束，但没有输出规范结论' });
+  });
+
+  const review = await runLightReview({
+    message: '验证功能',
+    result: '功能已完成',
+    project: { id: 'project-a', path: directory },
+    projectId: 'project-a',
+    engine: 'claude',
+  });
+
+  assert.equal(review.status, 'error');
+  assert.equal(review.passed, false);
+  assert.match(review.note, /验收操作失败/);
+  assert.equal(calls.length, 2);
+});
+
+test('轻量验收未通过时自动修复并重新验收', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const { runLightReview } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    if (calls.length === 1) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 缺少边界处理' });
+    if (decision.taskType === 'code') {
+      return successfulDispatch(directory, { output: '已补齐边界处理', sessionId: 'repair-session' });
+    }
+    return successfulDispatch(directory, { output: 'VERDICT: PASS' });
+  });
+
+  const review = await runLightReview({
+    message: '修复边界问题',
+    result: '初次实现完成',
+    project: { id: 'project-a', path: directory },
+    projectId: 'project-a',
+    engine: 'claude',
+    autoFix: true,
+    resumeSessionId: 'original-session',
+    lockedWorkdir: directory,
+  });
+
+  assert.equal(review.status, 'passed');
+  assert.equal(review.passed, true);
+  assert.equal(review.repair.status, 'executed');
+  assert.equal(review.repair.result, '已补齐边界处理');
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1].decision.taskType, 'code');
+  assert.equal(calls[1].options.resumeSessionId, 'original-session');
+});
+
 test('编排执行与编排 reviewer 都透传内置浏览器打开能力', async () => {
   const directory = temporaryDirectory();
   const calls = [];
@@ -220,6 +301,75 @@ test('编排执行与编排 reviewer 都透传内置浏览器打开能力', asyn
   assert.equal(calls[1].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
 });
 
+test('编排验收无明确结论时自动重试并继续完成', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const { runOrchestration } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    if (decision.taskType !== 'review') return successfulDispatch(directory, { output: '功能已完成' });
+    const reviewCount = calls.filter(({ decision: callDecision }) => callDecision.taskType === 'review').length;
+    return successfulDispatch(directory, { output: reviewCount === 1 ? '未输出规范结论' : 'VERDICT: PASS' });
+  });
+
+  const result = await runOrchestration({
+    projectId: 'project-a',
+    project: { id: 'project-a', path: directory },
+    background: '完成页面功能',
+    review: true,
+    subtasks: [{
+      id: 'worker-1',
+      title: '完成页面功能',
+      goal: '实现页面交互',
+      isWrite: true,
+      requirements: [],
+      acceptance: ['页面交互正常'],
+    }],
+    workers: [],
+  }, {
+    engine: 'claude',
+    allowWrite: true,
+  });
+
+  assert.equal(result.status, 'done');
+  assert.equal(calls.length, 3);
+});
+
+test('编排验收连续异常时标记验收操作失败并暂停', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const workerPatches = [];
+  const { runOrchestration } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    const output = decision.taskType === 'review' ? '仍未输出规范结论' : '功能已完成';
+    return successfulDispatch(directory, { output });
+  });
+
+  const result = await runOrchestration({
+    projectId: 'project-a',
+    project: { id: 'project-a', path: directory },
+    background: '完成页面功能',
+    review: true,
+    subtasks: [{
+      id: 'worker-1',
+      title: '完成页面功能',
+      goal: '实现页面交互',
+      isWrite: true,
+      requirements: [],
+      acceptance: ['页面交互正常'],
+    }],
+    workers: [],
+  }, {
+    engine: 'claude',
+    allowWrite: true,
+    onWorker: (subtaskId, patch) => workerPatches.push({ subtaskId, patch }),
+  });
+
+  assert.equal(result.status, 'paused');
+  assert.match(result.reason, /验收操作失败/);
+  assert.equal(calls.length, 3);
+  assert.ok(workerPatches.some(({ patch }) => patch.status === 'review_error'));
+});
+
 test('自动轻量验收向 reviewer 透传内置浏览器打开能力', async () => {
   const directory = temporaryDirectory();
   const calls = [];
@@ -247,4 +397,66 @@ test('自动轻量验收向 reviewer 透传内置浏览器打开能力', async (
   assert.equal(result.status, 'executed');
   assert.equal(calls.length, 2);
   assert.equal(calls[1].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
+});
+
+test('自动轻量验收未通过后修复并用修复结果完成任务', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const { processMessage } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    if (calls.length === 1) return successfulDispatch(directory, { output: '初次实现', sessionId: 'initial-session' });
+    if (calls.length === 2) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 交互仍有问题' });
+    if (decision.taskType === 'code') return successfulDispatch(directory, { output: '修复后的实现', sessionId: 'repair-session' });
+    return successfulDispatch(directory, { output: 'VERDICT: PASS' });
+  });
+
+  const result = await processMessage('修复页面交互', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '修复页面交互',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'executed');
+  assert.equal(result.result, '修复后的实现');
+  assert.equal(result.sessionId, 'repair-session');
+  assert.equal(result.review.status, 'passed');
+  assert.equal(calls.length, 4);
+  assert.equal(calls[2].options.resumeSessionId, 'initial-session');
+});
+
+test('自动轻量验收连续异常时保留任务结果并标记验收操作失败', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const { processMessage } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    const output = decision.taskType === 'review' ? '未生成验收结论' : '原任务已完成';
+    return successfulDispatch(directory, { output });
+  });
+
+  const result = await processMessage('完成页面功能', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '完成页面功能',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'executed');
+  assert.equal(result.result, '原任务已完成');
+  assert.equal(result.review.status, 'error');
+  assert.equal(result.review.passed, false);
+  assert.equal(calls.length, 3);
+  assert.equal(calls.filter(({ decision }) => decision.taskType === 'code').length, 1);
 });

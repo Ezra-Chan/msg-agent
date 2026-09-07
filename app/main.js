@@ -1566,7 +1566,10 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
 
   try {
     const engine = conv.engine || loadConfig().defaultEngine || 'claude';
-    const review = await runLightReview({
+    const permissionMode = conv.selfDev
+      ? PERMISSION_MODE.FULL_ACCESS
+      : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
+    const reviewRun = await runLightReview({
       message: originalMessage,
       taskDescription: target.decision?.taskDescription,
       result: target.result || target.text || '',
@@ -1576,8 +1579,15 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       signal: abortController.signal,
       model: conv.model || null,
       effort: normalizeReasoningEffort(engine, conv.effort),
+      multiAgentMode: normalizeMultiAgentMode(engine, conv.multiAgentMode),
       engine,
       ensureBuiltInBrowser: () => browserController.openWindow(),
+      autoFix: true,
+      allowWrite: true,
+      permissionMode,
+      resumeSessionId: target.sessionId || conv.sessionId || null,
+      lockedWorkdir: target.workdir || conv.workdir || null,
+      sessionContext: conv.sessionContextState || null,
       onStage: (stage, detail) => {
         // 验收 subAgent 的说话/工具动作实时转发到前端，让验收过程可见、进度不再是 0 段 0 项。
         // 只转瞬时进度事件(activity/text/warn/todos)，reviewing/reviewed 阶段由外层落库并单独推送。
@@ -1585,16 +1595,71 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
         send('task:stage', { id: taskId, convId, msgId, stage, detail });
       },
     });
+    const { repair, ...review } = reviewRun;
     const reviewDurationMs = Date.now() - reviewStartedAt;
     const reviewed = { ...review, durationMs: reviewDurationMs };
     const durationMs = (target.durationMs || 0) + reviewDurationMs;
-    store.updateMessage(convId, msgId, { review: reviewed, reviewDurationMs, durationMs });
+    const repaired = repair?.status === 'executed';
+    const messagePatch = {
+      review: reviewed,
+      reviewDurationMs,
+      durationMs,
+      ...(repaired ? {
+        result: repair.result || target.result,
+        sessionId: repair.sessionId || target.sessionId || null,
+        workdir: repair.workdir || target.workdir || null,
+        tokensUsed: (target.tokensUsed || 0) + (repair.tokensUsed || 0),
+        tokenBreakdown: repair.tokenBreakdown || target.tokenBreakdown || null,
+      } : {}),
+    };
+    store.updateMessage(convId, msgId, messagePatch);
+    if (repaired && repair.sessionId) {
+      conv.sessionId = repair.sessionId;
+      conv.sessionEngine = engine;
+      conv.sessionContextState = repair.contextState || conv.sessionContextState || null;
+      if (repair.workdir) conv.workdir = repair.workdir;
+      store.saveConversation(conv);
+      store.updateProjectSession(
+        convId,
+        projectId,
+        repair.sessionId,
+        repair.workdir || null,
+        engine,
+        engine === 'codex' ? codexPermissionOptions(permissionMode).sandbox : null,
+        engine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+        repair.contextState || null,
+      );
+    }
     store.appendStage(convId, msgId, 'reviewed', reviewed);
     send('task:stage', { id: taskId, convId, msgId, stage: 'reviewed', detail: reviewed });
-    send('task:done', { id: taskId, convId, msgId, status: target.status, review: reviewed, durationMs, reviewDurationMs });
+    send('task:done', {
+      id: taskId,
+      convId,
+      msgId,
+      status: target.status,
+      review: reviewed,
+      result: repaired ? repair.result : target.result,
+      durationMs,
+      reviewDurationMs,
+    });
     return { ok: true, review: reviewed };
   } catch (error) {
     const reason = error?.message || '轻量验收失败';
+    if (!abortController.signal.aborted) {
+      const reviewDurationMs = Date.now() - reviewStartedAt;
+      const reviewed = {
+        status: 'error',
+        passed: false,
+        note: `验收操作失败：${reason}`,
+        durationMs: reviewDurationMs,
+      };
+      const durationMs = (target.durationMs || 0) + reviewDurationMs;
+      store.updateMessage(convId, msgId, { review: reviewed, reviewDurationMs, durationMs });
+      store.appendStage(convId, msgId, 'reviewed', reviewed);
+      send('task:stage', { id: taskId, convId, msgId, stage: 'reviewed', detail: reviewed });
+      send('task:done', { id: taskId, convId, msgId, status: target.status, review: reviewed, durationMs, reviewDurationMs });
+      return { ok: true, review: reviewed };
+    }
     send('task:done', { id: taskId, convId, msgId, status: target.status, reason });
     return { ok: false, error: reason };
   } finally {

@@ -16,11 +16,18 @@ import { useStore } from '../store.js';
 
 const STAGE_LABEL = {
   routing: '路由中：判断该交给哪个项目', routed: '已路由', queued: '排队等待工作区',
-  preparing: '准备工作区', dispatching: '调度到工作目录', context: '上下文准备', subagent_start: 'subAgent 执行中', reviewing: '轻量 reviewer 验收中', reviewed: '验收完成',
+  preparing: '准备工作区', dispatching: '调度到工作目录', context: '上下文准备', subagent_start: 'subAgent 执行中', reviewing: '轻量 reviewer 验收中', review_fixing: '验收未通过，自动修复中', reviewed: '验收完成',
   executed: '完成', needs_input: '需要拍板', aborted: '已打断', error: '出错',
   memory_saved: '已记入记忆', chat: '闲聊回复', stopping: '正在停止任务…',
 };
 const STOPPING_STAGE = 'stopping';
+const REVIEW_STATUS = Object.freeze({ PASSED: 'passed', FAILED: 'failed', ERROR: 'error' });
+
+function getReviewStatus(review) {
+  if (!review) return '';
+  if (Object.values(REVIEW_STATUS).includes(review.status)) return review.status;
+  return review.passed ? REVIEW_STATUS.PASSED : REVIEW_STATUS.FAILED;
+}
 const STATUS_LABEL = {
   routed_only: '已路由（未执行）', no_match: '未匹配到项目', low_confidence: '置信度过低，已停止',
   scaffold: '识别为新建应用', skipped_write: '写操作已跳过（交人工确认）', needs_input: '🙋 需要你拍板',
@@ -176,6 +183,7 @@ const WORKER_LABEL = {
   dispatch_error: '启动失败',
   aborted: '已中断',
   review_failed: '验收未过',
+  review_error: '验收操作失败',
   paused: '已暂停',
 };
 
@@ -280,12 +288,20 @@ function ResultBody({ msg, convId, onFixReview }) {
   if (msg.isBackup) badges.push(<Tag key="b">backup 副本</Tag>);
   if (msg.file) badges.push(<Tag key="f" color="geekblue" style={{ cursor: 'pointer' }} onClick={() => window.agent.openFile(msg.file)}>📄 打开归档</Tag>);
   if (msg.docLink) badges.push(<Tag key="doc" color="purple" style={{ cursor: 'pointer' }} onClick={() => window.agent.openExternal(msg.docLink)}>🖼 效果文档</Tag>);
-  if (msg.review) badges.push(
-    <Tooltip key="review" title={msg.review.note || (msg.review.passed ? 'reviewer 验收通过' : 'reviewer 对结果存疑')}>
-      <Tag color={msg.review.passed ? 'green' : 'gold'}>{msg.review.passed ? '✓ 验收通过' : '？验收存疑'}</Tag>
-    </Tooltip>,
-  );
-  if (msg.review && !msg.review.passed) badges.push(
+  const reviewStatus = getReviewStatus(msg.review);
+  if (msg.review) {
+    const reviewMeta = reviewStatus === REVIEW_STATUS.PASSED
+      ? { color: 'green', label: '✓ 验收通过', fallback: 'reviewer 验收通过' }
+      : reviewStatus === REVIEW_STATUS.ERROR
+        ? { color: 'red', label: '验收操作失败', fallback: '验收服务未返回有效结果' }
+        : { color: 'gold', label: '验收未通过', fallback: 'reviewer 验收未通过' };
+    badges.push(
+      <Tooltip key="review" title={msg.review.note || reviewMeta.fallback}>
+        <Tag color={reviewMeta.color}>{reviewMeta.label}</Tag>
+      </Tooltip>,
+    );
+  }
+  if (reviewStatus === REVIEW_STATUS.FAILED) badges.push(
     <Button key="fix-review" type="primary" size="small" onClick={onFixReview}>一键修复</Button>,
   );
   if (msg.durationMs) badges.push(<Tag key="dur" bordered={false} style={{ background: 'var(--ant-color-fill-tertiary)' }}>⏱ {fmtDuration(msg.durationMs)}</Tag>);
@@ -485,7 +501,7 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
   };
 
   const completedCount = workers.filter((worker) => worker.status === 'done').length;
-  const pausedAt = workers.findIndex((worker) => ['needs_input', 'paused', 'error', 'review_failed', 'dispatch_error'].includes(worker.status));
+  const pausedAt = workers.findIndex((worker) => ['needs_input', 'paused', 'error', 'review_failed', 'review_error', 'dispatch_error'].includes(worker.status));
   const pendingWorker = pausedAt >= 0 && workers[pausedAt] && workers[pausedAt].status === 'needs_input'
     ? workers[pausedAt]
     : null;
@@ -537,7 +553,7 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
           const workerStatus = worker ? worker.status : 'pending';
           const statusLabel = WORKER_LABEL[workerStatus] || workerStatus;
           const isActive = ['running', 'reviewing'].includes(workerStatus);
-          const isAttention = ['needs_input', 'paused', 'error', 'review_failed', 'dispatch_error'].includes(workerStatus);
+          const isAttention = ['needs_input', 'paused', 'error', 'review_failed', 'review_error', 'dispatch_error'].includes(workerStatus);
           const metadata = [
             worker && worker.durationMs ? fmtDuration(worker.durationMs) : '',
             worker && worker.tokensUsed ? `${fmtTokens(worker.tokensUsed)} Token` : '',
@@ -550,6 +566,8 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
             ? (questions || '需要你补充信息后才能继续')
             : workerStatus === 'review_failed'
               ? (worker && worker.lastReview) || '验收未通过，等待处理'
+              : workerStatus === 'review_error'
+                ? (worker && (worker.error || worker.lastReview)) || '验收操作失败，请重新执行'
               : isAttention
                 ? (worker && worker.error) || '执行暂停，等待处理'
                 : '';
@@ -587,7 +605,7 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
                 ) : null}
                 {alertText ? (
                   <div className={`orchestration-worker__alert orchestration-worker__alert--${workerStatus}`}>
-                    <strong>{workerStatus === 'needs_input' ? '需要你拍板' : workerStatus === 'review_failed' ? '验收未过' : '执行受阻'}</strong>
+                  <strong>{workerStatus === 'needs_input' ? '需要你拍板' : workerStatus === 'review_failed' ? '验收未过' : workerStatus === 'review_error' ? '验收操作失败' : '执行受阻'}</strong>
                     <span>{alertText}</span>
                   </div>
                 ) : null}
@@ -759,11 +777,12 @@ function TaskCard({ live, msg, taskId }) {
   const conversationActivityCount = source.filter(({ stage }) => stage === 'activity').length;
   const reviewLocked = visibleStages.some((stage) => stage.key === 'reviewing' || stage.key === 'reviewed');
   const reviewProjectId = msg?.decision?.projectId || msg?.projectId;
+  const reviewStatus = getReviewStatus(msg?.review);
   const canRunReview = done
     && msg?.status === 'executed'
     && reviewProjectId
     && reviewProjectId !== '__general__'
-    && !msg?.review;
+    && (!reviewStatus || reviewStatus === REVIEW_STATUS.ERROR);
 
   const toggleAutoReview = async () => {
     if (!taskId || reviewLocked || !window.agent?.setTaskAutoReview) return;
@@ -803,7 +822,7 @@ function TaskCard({ live, msg, taskId }) {
   };
 
   const fixReview = () => {
-    if (!currentConvId || !msg?.review || msg.review.passed) return;
+    if (!currentConvId || getReviewStatus(msg?.review) !== REVIEW_STATUS.FAILED) return;
     const task = msg.decision?.taskDescription || '当前任务';
     const note = msg.review.note || 'reviewer 对验收结果存疑';
     useStore.getState().submitMessage(

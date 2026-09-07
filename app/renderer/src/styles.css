@@ -2527,6 +2527,7 @@ textarea {
 .orchestration-worker__status--error,
 .orchestration-worker__status--dispatch_error,
 .orchestration-worker__status--review_failed,
+.orchestration-worker__status--review_error,
 .orchestration-worker__status--aborted { color: var(--ant-color-error); }
 
 .orchestration-worker--done .orchestration-worker__index {
@@ -2598,14 +2599,16 @@ textarea {
 
 .orchestration-worker__alert--error,
 .orchestration-worker__alert--dispatch_error,
-.orchestration-worker__alert--review_failed {
+.orchestration-worker__alert--review_failed,
+.orchestration-worker__alert--review_error {
   border-color: color-mix(in srgb, var(--ant-color-error) 24%, transparent);
   background: color-mix(in srgb, var(--ant-color-error) 7%, transparent);
 }
 
 .orchestration-worker__alert--error strong,
 .orchestration-worker__alert--dispatch_error strong,
-.orchestration-worker__alert--review_failed strong {
+.orchestration-worker__alert--review_failed strong,
+.orchestration-worker__alert--review_error strong {
   color: var(--ant-color-error);
 }
 
