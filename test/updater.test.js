@@ -7,7 +7,9 @@ const {
   compareVersions,
   parseVersion,
   releaseAssetName,
+  resolveMacInstallTarget,
   selectReleaseUpdate,
+  windowsInstallScript,
 } = require('../lib/updater');
 
 function release(version, options = {}) {
@@ -46,6 +48,22 @@ test('公开版只选择更高版本且包含当前平台完整产物的正式�
 test('当前版本不低于发行版时不提示更新', () => {
   assert.equal(selectReleaseUpdate([release('1.2.0')], '1.2.0', 'darwin', 'arm64'), null);
   assert.equal(selectReleaseUpdate([release('1.2.0')], '1.3.0', 'darwin', 'arm64'), null);
+});
+
+test('App Translocation 下更新安装到 Applications', () => {
+  const executable = '/private/var/folders/example/AppTranslocation/session/d/msg-agent.app/Contents/MacOS/msg-agent';
+  assert.equal(resolveMacInstallTarget(executable), '/Applications/msg-agent.app');
+  assert.equal(
+    resolveMacInstallTarget('/Applications/msg-agent.app/Contents/MacOS/msg-agent'),
+    '/Applications/msg-agent.app',
+  );
+});
+
+test('Windows 更新选择对应安装包并校验静默安装结果', () => {
+  const selected = selectReleaseUpdate([release('1.2.0', { platform: 'win32', arch: 'x64' })], '1.1.0', 'win32', 'x64');
+  assert.equal(selected.asset.name, 'msg-agent-1.2.0-windows-x64.exe');
+  assert.match(windowsInstallScript(), /ArgumentList "\/S" -PassThru -Wait/);
+  assert.match(windowsInstallScript(), /ExitCode -ne 0/);
 });
 
 test('公开版检查更新复用注入的登录态请求', async () => {

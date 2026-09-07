@@ -1764,13 +1764,6 @@ app.whenReady().then(async () => {
       if (n > 0) console.log(`[cleanup] 清理了 ${n} 个旧归档`);
     } catch (e) {}
   }, 5000);
-  // 启动后延迟自动检测更新（非阻塞，失败静默）
-  setTimeout(async () => {
-    try {
-      const info = await updater.checkUpdate(loadConfig(), getUpdateOptions());
-      if (info && info.hasUpdate) send('update:available', info);
-    } catch (e) {}
-  }, 3000);
   // 邮件桥接：按 mode(off/on/auto)+ 锁屏态自动启停。auto=锁屏(离开)开、解锁(回来)关。
   try {
     const { startMailBridge } = require('../lib/mail-bridge');

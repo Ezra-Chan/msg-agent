@@ -48,6 +48,11 @@ textarea {
   border-color: var(--ant-color-primary-border);
 }
 
+.header-update-button {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
 .product-mark,
 .settings-panel-icon {
   display: inline-flex;
