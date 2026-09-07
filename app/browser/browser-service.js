@@ -49,6 +49,7 @@ class BrowserService {
 
   setStateListener(listener) { this.onStateChange = typeof listener === 'function' ? listener : () => {}; }
   setDebugListener(listener) { this.onDebugChange = typeof listener === 'function' ? listener : () => {}; }
+  setAgentVisibilityHandler(handler) { this.ensureAgentVisible = typeof handler === 'function' ? handler : null; }
   setMainWindow(mainWindow) { this.adapter.setMainWindow(mainWindow); }
 
   async open(input) {
@@ -102,6 +103,7 @@ class BrowserService {
 
   async invokeAgent(method, args = []) {
     if (!AGENT_METHODS.has(method) || typeof this[method] !== 'function') throw new Error('不支持的浏览器工具');
+    if (!this.getState().visible && this.ensureAgentVisible) await this.ensureAgentVisible();
     if (!this.getState().visible) throw new Error('请先打开内置浏览器');
     const result = await this[method](...args);
     return method === 'getResponseBody' ? sanitizeAgentResponseBody(result) : result;

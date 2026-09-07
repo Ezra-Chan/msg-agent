@@ -7,7 +7,7 @@ import { useStore } from './store.js';
 import { useResizable } from './utils/useResizable.js';
 import { useTaskEvents } from './utils/useTaskEvents.js';
 import { useScrollbarAutoHide } from './utils/useScrollbarAutoHide.js';
-import { downloadDetail, installPercent } from './utils/installProgress.js';
+import { initializeRuntimeStatus } from './utils/runtimeInstall.jsx';
 import { createShortcutEventTracker, DEFAULT_SHORTCUTS, matchesShortcut } from './utils/shortcuts.js';
 import Header from './components/Header.jsx';
 import Sidebar from './components/Sidebar.jsx';
@@ -19,19 +19,6 @@ import Settings from './components/Settings.jsx';
 const { Header: AntHeader, Sider, Content } = Layout;
 const { Text } = Typography;
 const BROWSER_DISPLAY_MODE = window.agent.browser.displayModes;
-
-function RuntimeInstallProgress({ labels, progress }) {
-  const percent = installPercent(progress);
-  const detail = downloadDetail(progress);
-  return (
-    <div>
-      <div style={{ marginBottom: 14 }}>正在准备：{labels.join('、')}</div>
-      <Progress percent={percent} status={progress?.status === 'failed' ? 'exception' : 'active'} />
-      <Text type="secondary">{progress?.step || '准备安装…'}</Text>
-      {detail ? <div><Text type="secondary">{detail}</Text></div> : null}
-    </div>
-  );
-}
 
 // 拖拽改宽的手柄：贴在 Sider 边缘的竖条，hover/拖拽时高亮
 function ResizeHandle({ side, dragging, ...rest }) {
@@ -49,59 +36,10 @@ function ResizeHandle({ side, dragging, ...rest }) {
 }
 
 // 应用外壳：全 antd Layout —— Header(顶栏) + Sider(会话列表) + Content(对话)。
-function RuntimeSetup() {
-  const { modal, message } = AntApp.useApp();
-
+function RuntimeStatusInitializer() {
   useEffect(() => {
-    if (!window.agent?.runtimeStatus) return undefined;
-    let active = true;
-    let prompt;
-    let labels = [];
-    const removeProgress = window.agent.onRuntimeInstallProgress?.((progress) => {
-      if (!active || !prompt) return;
-      prompt.update({ content: <RuntimeInstallProgress labels={labels} progress={progress} /> });
-    });
-    window.agent.runtimeStatus().then((status) => {
-      if (!active || !status?.missing?.length) return;
-      labels = status.runtimes
-        .filter((runtime) => status.missing.includes(runtime.id))
-        .map((runtime) => runtime.label);
-      prompt = modal.confirm({
-        title: '需要安装 AI 命令行工具',
-        content: `未检测到${labels.join('、')}。确认后将自动下载安装，安装过程可能需要几分钟。`,
-        okText: '立即安装',
-        cancelText: '暂不安装',
-        centered: true,
-        onOk: async () => {
-          prompt?.update({
-            content: <RuntimeInstallProgress labels={labels} progress={{ percent: 0, step: '准备安装…' }} />,
-            okButtonProps: { loading: true, disabled: true },
-            cancelButtonProps: { disabled: true },
-          });
-          try {
-            const result = await window.agent.installRuntimes(status.missing);
-            if (!result?.ok) {
-              modal.error({ title: '安装失败', content: result?.error || '安装失败，请稍后重试。', centered: true });
-              return;
-            }
-            const latest = await window.agent.runtimeStatus(status.missing);
-            if (latest?.missing?.length) {
-              modal.error({ title: '安装未完成', content: '部分 AI 运行时仍不可用，请检查网络与本机运行环境后重试。', centered: true });
-              return;
-            }
-            message.success(`${labels.join('、')}已准备就绪`);
-          } catch (error) {
-            modal.error({ title: '安装失败', content: error?.message || '安装失败，请稍后重试。', centered: true });
-          }
-        },
-      });
-    }).catch(() => {});
-    return () => {
-      active = false;
-      removeProgress?.();
-      prompt?.destroy();
-    };
-  }, [message, modal]);
+    initializeRuntimeStatus();
+  }, []);
 
   return null;
 }
@@ -433,7 +371,7 @@ export default function App() {
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT), cssVar: true, hashed: false }}>
       <AntApp>
-        <RuntimeSetup />
+        <RuntimeStatusInitializer />
         <UpdateNotice />
         <style>{`
           @keyframes msgPulse{0%,100%{opacity:1}50%{opacity:.3}}

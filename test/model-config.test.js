@@ -36,6 +36,7 @@ test('Codex 自定义模型直接解析为配置的模型 ID', () => {
     defaultModel: 'gpt-5.2-codex',
     modelCatalog: {
       codex: {
+        replaceDefaults: true,
         models: [
           { value: 'gpt-5.2-codex', label: 'Codex 5.2', target: 'gpt-5.2-codex', provider: 'custom' },
         ],
@@ -195,6 +196,24 @@ test('任意协议模型都可分配给 Claude、Codex 和 DSH', () => {
   assert.equal(resolveModelRuntime(normalized, 'claude', 'sonnet').provider.protocol, 'openai-chat');
   assert.deepEqual(normalized.modelCatalog.codex.models.slice(1).map((model) => model.protocol), ['anthropic', 'openai-chat']);
   assert.deepEqual(normalized.modelCatalog.deepseek.models.map((model) => model.protocol), ['anthropic', 'openai-responses']);
+});
+
+test('历史会话模型已不存在时降级为当前引擎第一个模型', () => {
+  const config = {
+    defaultEngine: 'codex',
+    defaultModel: 'current-first',
+    modelCatalog: {
+      codex: {
+        replaceDefaults: true,
+        models: [
+          { value: 'current-first', label: 'Current First', target: 'current-first-target' },
+          { value: 'current-second', label: 'Current Second', target: 'current-second-target' },
+        ],
+      },
+    },
+  };
+
+  assert.equal(resolveConfiguredModel(config, 'codex', 'removed-history-model'), 'current-first-target');
 });
 
 test('已迁移配置会移除误归类的京东授权自定义模型并保留选择', () => {

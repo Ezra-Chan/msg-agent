@@ -195,7 +195,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const effEngineSel = normalizeEngine(curEngineSel || cfg?.defaultEngine || 'claude');
   const availableEngineModels = engineModelCatalog(cfg?.modelCatalog);
   const effectiveModelSel = curEngineSel
-    ? curModelSel
+    ? modelForEngine(effEngineSel, curModelSel, cfg?.modelCatalog)
     : modelForEngine(effEngineSel, cfg?.defaultModel || '', cfg?.modelCatalog);
   const availableEfforts = effortsForEngine(effEngineSel);
   const currentEffort = currentConvId ? conv?.effort : pendingEffort;
@@ -334,7 +334,6 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       await useStore.getState().reloadCurrent();
     }
 
-    if (effectiveEngine === 'deepseek') await ensureRuntime('deepseek', { modal, message });
   }
 
   async function selectReasoningEffort(key) {
@@ -488,7 +487,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       await executeSlashCommand(slashCommand);
       return;
     }
-    if (effEngineSel === 'deepseek' && !await ensureRuntime('deepseek', { modal, message })) return;
+    if (!await ensureRuntime(effEngineSel, { modal, message })) return;
     scrollToBottom();
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;

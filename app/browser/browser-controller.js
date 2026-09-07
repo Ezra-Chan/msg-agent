@@ -141,6 +141,8 @@ function createBrowserController({ ipcMain }) {
     return getBrowserState(await service.open(url));
   };
 
+  service.setAgentVisibilityHandler(() => openBrowserWindow());
+
   const embedBrowser = async () => {
     if (!mainWindow || mainWindow.isDestroyed()) throw new Error('应用窗口尚未就绪');
     displayMode = BROWSER_DISPLAY_MODE.EMBEDDED;

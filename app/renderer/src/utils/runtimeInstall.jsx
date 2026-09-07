@@ -3,7 +3,31 @@ import { Progress, Typography } from 'antd';
 import { downloadDetail, installPercent } from './installProgress.js';
 
 const { Text } = Typography;
-const readyRuntimeIds = new Set();
+const RUNTIME_IDS = Object.freeze(['claude', 'codex', 'deepseek']);
+const runtimeState = new Map();
+let initializationPromise = null;
+let initializationError = null;
+
+function cacheRuntimeStatus(status) {
+  for (const runtime of status?.runtimes || []) {
+    runtimeState.set(runtime.id, runtime);
+  }
+}
+
+export function initializeRuntimeStatus() {
+  if (initializationPromise) return initializationPromise;
+  initializationPromise = window.agent.runtimeStatus(RUNTIME_IDS)
+    .then((status) => {
+      cacheRuntimeStatus(status);
+      initializationError = null;
+      return status;
+    })
+    .catch((error) => {
+      initializationError = error;
+      return null;
+    });
+  return initializationPromise;
+}
 
 function RuntimeInstallProgress({ label, progress }) {
   const percent = installPercent(progress);
@@ -19,20 +43,15 @@ function RuntimeInstallProgress({ label, progress }) {
 }
 
 export async function ensureRuntime(runtimeId, { modal, message }) {
-  if (readyRuntimeIds.has(runtimeId)) return true;
-  let status;
-  try {
-    status = await window.agent.runtimeStatus([runtimeId]);
-  } catch (error) {
-    message.error(`运行时检测失败：${error?.message || '未知错误'}`);
+  await initializeRuntimeStatus();
+  const cached = runtimeState.get(runtimeId);
+  if (cached?.installed) return true;
+  if (!cached) {
+    message.error(`运行时检测失败：${initializationError?.message || '未知错误'}`);
     return false;
   }
-  if (!status?.missing?.includes(runtimeId)) {
-    readyRuntimeIds.add(runtimeId);
-    return true;
-  }
 
-  const label = status.runtimes?.find((runtime) => runtime.id === runtimeId)?.label || runtimeId;
+  const label = cached.label || runtimeId;
   return new Promise((resolve) => {
     let settled = false;
     let prompt;
@@ -62,15 +81,23 @@ export async function ensureRuntime(runtimeId, { modal, message }) {
           const result = await window.agent.installRuntimes([runtimeId]);
           const latest = result?.ok ? await window.agent.runtimeStatus([runtimeId]) : null;
           if (!result?.ok || latest?.missing?.includes(runtimeId)) {
-            modal.error({ title: '安装失败', content: result?.error || `${label} 仍不可用，请检查网络与本机运行环境后重试。`, centered: true });
+            modal.error({
+              title: '安装失败',
+              content: result?.error || `${label} 仍不可用，请检查网络与本机运行环境后重试。`,
+              centered: true,
+            });
             finish(false);
             return;
           }
-          readyRuntimeIds.add(runtimeId);
-          message.success(`${label} 已准备就绪`);
+          cacheRuntimeStatus(latest);
+          message.success(`${label} 已安装`);
           finish(true);
         } catch (error) {
-          modal.error({ title: '安装失败', content: error?.message || '安装失败，请稍后重试。', centered: true });
+          modal.error({
+            title: '安装失败',
+            content: error?.message || `${label} 安装失败，请稍后重试。`,
+            centered: true,
+          });
           finish(false);
         } finally {
           removeProgress?.();

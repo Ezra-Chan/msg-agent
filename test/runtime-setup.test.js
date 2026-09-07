@@ -4,11 +4,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   codexInstallCommand,
-  STARTUP_RUNTIME_IDS,
+  checkRuntimes,
 } = require('../lib/runtime-setup');
 
-test('启动时只检查基础运行时，不检查 DeepSeek', () => {
-  assert.deepEqual(STARTUP_RUNTIME_IDS, ['claude', 'codex']);
+test('未指定引擎时不主动检查或提示安装运行时', async () => {
+  assert.deepEqual(await checkRuntimes(), { ok: true, runtimes: [], missing: [] });
 });
 
 test('macOS 使用 Codex 官方安装脚本', () => {

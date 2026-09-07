@@ -1305,6 +1305,10 @@ textarea {
   overscroll-behavior: contain;
 }
 
+.settings-execution-section {
+  margin-top: 18px;
+}
+
 @media (max-width: 767px) {
   .settings-primary-nav {
     gap: 6px;

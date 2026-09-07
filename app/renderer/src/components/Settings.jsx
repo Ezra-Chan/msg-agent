@@ -37,10 +37,10 @@ function InfoTip({ text, risk }) {
 }
 
 // 一个设置区块：标题(带 info tooltip) + 内容。说明默认收进 info 图标,不再平铺占行。
-function Field({ label, hint, hintRisk, info, children }) {
+function Field({ className = '', label, hint, hintRisk, info, children }) {
   const tip = info || hint;   // info 优先；兼容旧 hint
   return (
-    <div>
+    <div className={className}>
       {label ? (
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <Text style={{ fontSize: 13, fontWeight: 500 }}>{label}</Text>
@@ -513,15 +513,11 @@ function EngineModelConfiguration({ cfg, onChange }) {
   return (
     <>
       <ProviderConfiguration cfg={cfg} onChange={onChange} />
-      <Field label="授权模型" info="从京东模型网关重新同步当前账号已授权的模型与 API Key。">
+      <Field className="settings-execution-section" label="授权模型" info="从京东模型网关重新同步当前账号已授权的模型与 API Key。">
         <Button icon={<SyncOutlined />} loading={syncingModels} onClick={syncAuthorizedModels}>刷新授权</Button>
       </Field>
       <Field label="自定义模型" info="这里只管理可增删改的自定义模型；京东授权模型无需重复展示，配置引擎时可直接从下拉框选择。">
         <Flex vertical gap={6} style={{ width: '100%' }}>
-            <Flex justify="space-between" align="center">
-              <Text strong style={{ fontSize: 12 }}>自定义模型</Text>
-              <Tag>{customModels.length}</Tag>
-            </Flex>
             {customModels.map((model) => (
               <div key={model.id} style={{ display: 'grid', gridTemplateColumns: '120px minmax(150px, 1fr) 145px 145px 28px', gap: 8, alignItems: 'center' }}>
                 <Input
@@ -592,7 +588,7 @@ function EngineModelConfiguration({ cfg, onChange }) {
         </Flex>
       </Field>
 
-      <Field label="Claude 模型配置" info="配置 Claude 可用的默认模型和三个别名映射。可选择任意协议模型，运行时会自动转换为 Claude Code 使用的 Anthropic Messages。">
+      <Field className="settings-execution-section" label="Claude 模型配置" info="配置 Claude 可用的默认模型和三个别名映射。可选择任意协议模型，运行时会自动转换为 Claude Code 使用的 Anthropic Messages。">
         <Flex vertical gap={8} style={{ width: '100%' }}>
           {claudeSlots.map((slot) => (
             <Flex key={slot.key} align="center" gap={8}>
@@ -678,7 +674,7 @@ function ModelConfiguration({ cfg, onChange }) {
                       model.modelRef === firstReference || model.id === firstReference || model.value === firstReference
                     ));
                     await onChange({ defaultEngine: engine, defaultModel: profile?.value ?? firstReference });
-                    if (engine === 'deepseek') await ensureRuntime('deepseek', { modal, message });
+                    await ensureRuntime(engine, { modal, message });
                   }}
                   options={['claude', 'codex', 'deepseek'].map((engine) => ({
                     label: ENGINE_LABEL[engine],

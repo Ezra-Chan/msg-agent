@@ -86,7 +86,7 @@ export function modelForEngine(engine, model, modelCatalog) {
   const normalizedEngine = normalizeEngine(engine);
   return isModelValidFor(normalizedEngine, model, modelCatalog)
     ? (model || '')
-    : (ENGINE_DEFAULT_MODEL[normalizedEngine] || '');
+    : (modelsForEngine(normalizedEngine, modelCatalog)[0]?.value ?? ENGINE_DEFAULT_MODEL[normalizedEngine] ?? '');
 }
 
 export function modelLabel(engine, model, modelCatalog) {

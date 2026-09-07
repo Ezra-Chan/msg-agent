@@ -98,6 +98,22 @@ test('Agent 默认可操作已打开的内置浏览器', async () => {
   await assert.rejects(() => service.invokeAgent('destroy'), /不支持的浏览器工具/);
 });
 
+test('Agent 首次调用浏览器工具时才自动显示内置浏览器', async () => {
+  const adapter = new FakeBrowserAdapter();
+  const service = new BrowserService(adapter);
+  let opened = 0;
+  service.setAgentVisibilityHandler(async () => {
+    opened += 1;
+    await service.open();
+  });
+
+  assert.equal(service.getState().visible, false);
+  await service.invokeAgent('navigate', ['example.com']);
+  assert.equal(opened, 1);
+  assert.equal(service.getState().visible, true);
+  assert.equal(service.getState().url, 'https://example.com/');
+});
+
 test('调试请求头会脱敏敏感凭证', () => {
   assert.deepEqual(sanitizeHeaders({
     Authorization: 'Bearer secret',
