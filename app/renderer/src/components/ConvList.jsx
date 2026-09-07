@@ -121,11 +121,21 @@ export default function ConvList() {
       items: menuItems,
       onClick: async ({ key, domEvent }) => {
         domEvent.stopPropagation();
-        if (key === 'alias') {
-          let alias = conversation.alias || '';
-          const aliasInputRef = React.createRef();
-          modal.confirm({
-            title: '设置会话别名',
+      if (key === 'alias') {
+        let alias = conversation.alias || '';
+        const aliasInputRef = React.createRef();
+        const saveAlias = async () => {
+          const result = await window.agent.setConversationAlias(conversation.id, alias);
+          if (!result?.ok) {
+            message.error(result?.error || '保存失败');
+            throw new Error(result?.error || '保存失败');
+          }
+          await refreshConvs();
+          message.success(result.alias ? '别名已保存' : '别名已清除');
+        };
+        let aliasModal;
+        aliasModal = modal.confirm({
+          title: '设置会话别名',
             afterOpenChange: (open) => {
               if (open) aliasInputRef.current?.focus();
             },
@@ -134,23 +144,23 @@ export default function ConvList() {
                 ref={aliasInputRef}
                 allowClear
                 defaultValue={alias}
-                maxLength={MAX_ALIAS_LENGTH}
-                placeholder="例如：修复登录页白屏"
-                onChange={(event) => { alias = event.target.value; }}
-              />
-            ),
-            okText: '保存',
-            cancelText: '取消',
-            onOk: async () => {
-              const result = await window.agent.setConversationAlias(conversation.id, alias);
-              if (!result?.ok) {
-                message.error(result?.error || '保存失败');
-                throw new Error(result?.error || '保存失败');
-              }
-              await refreshConvs();
-              message.success(result.alias ? '别名已保存' : '别名已清除');
-            },
-          });
+              maxLength={MAX_ALIAS_LENGTH}
+              placeholder="例如：修复登录页白屏"
+              onChange={(event) => { alias = event.target.value; }}
+              onPressEnter={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                aliasModal?.update({ okButtonProps: { loading: true } });
+                saveAlias()
+                  .then(() => aliasModal?.destroy())
+                  .catch(() => aliasModal?.update({ okButtonProps: { loading: false } }));
+              }}
+            />
+          ),
+          okText: '保存',
+          cancelText: '取消',
+          onOk: saveAlias,
+        });
         } else if (key === 'markDone' || key === 'undoDone') {
           const done = key === 'markDone';
           try {

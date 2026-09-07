@@ -8,6 +8,9 @@ import {
   EditOutlined,
   FileOutlined,
   FolderOutlined,
+  HistoryOutlined,
+  MinusOutlined,
+  PlusOutlined,
   ReloadOutlined,
   SaveOutlined,
   SearchOutlined,
@@ -31,6 +34,26 @@ const FILE_STATUS_META = Object.freeze({
   [FILE_STATUS.DELETED]: { label: '删除', className: 'is-deleted' },
   [FILE_STATUS.RENAMED]: { label: '重命名', className: 'is-renamed' },
 });
+
+const GIT_STAGE_ACTION = Object.freeze({
+  STAGE_FILE: 'stage-file',
+  UNSTAGE_FILE: 'unstage-file',
+  STAGE_ALL: 'stage-all',
+  UNSTAGE_ALL: 'unstage-all',
+});
+
+function formatCommitTime(value) {
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return '';
+  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes}分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}天前`;
+  return new Date(value).toLocaleDateString('zh-CN');
+}
 
 const MAX_UNDO_STEPS = 100;
 const UNDO_GROUP_INTERVAL_MS = 750;
@@ -328,6 +351,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const undoStackRef = useRef([]);
   const lastEditAtRef = useRef(0);
   const [workspace, setWorkspace] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [historyOpen, setHistoryOpen] = useState(true);
+  const [stageBusy, setStageBusy] = useState('');
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [treeData, setTreeData] = useState([]);
   const [expandedKeys, setExpandedKeys] = useState([]);
@@ -379,6 +405,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     refreshSeqRef.current += 1;
     searchSeqRef.current += 1;
     setTreeData([]);
+    setHistory([]);
     setExpandedKeys([]);
     setLoadedKeys([]);
     setTreeQuery('');
@@ -448,12 +475,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     if (!convId) return;
     const refreshSeq = ++refreshSeqRef.current;
     setLoadingTree(true);
-    const [workspaceResult, rootResult] = await Promise.all([
+    const [workspaceResult, rootResult, historyResult] = await Promise.all([
       window.agent.workspaceInfo(convId),
       window.agent.workspaceListDirectory(convId, ''),
+      window.agent.workspaceGitHistory(convId, 50),
     ]);
     if (refreshSeq !== refreshSeqRef.current) return;
     setWorkspace(workspaceResult);
+    setHistory(Array.isArray(historyResult) ? historyResult : []);
     if (!rootResult?.ok) {
       setLoadingTree(false);
       message.error(rootResult?.error || '仓库目录读取失败');
@@ -554,6 +583,24 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setDiffText(result || '');
     setLoadingDiff(false);
   }, [convId, workspace?.files]);
+
+  const changeStage = useCallback(async (action, file = null) => {
+    if (!convId || stageBusy) return;
+    const busyKey = file ? `${action}:${file.path}` : action;
+    setStageBusy(busyKey);
+    try {
+      const result = await window.agent.workspaceGitStage(convId, action, file?.path, file?.oldPath);
+      if (!result?.ok) {
+        message.error(result?.error || '暂存操作失败');
+        return;
+      }
+      const nextWorkspace = await window.agent.workspaceInfo(convId);
+      setWorkspace(nextWorkspace);
+      if (diffFile) openDiff(diffFile);
+    } finally {
+      setStageBusy('');
+    }
+  }, [convId, diffFile, message, openDiff, stageBusy]);
 
   const publishEditorSelection = useCallback((value, start, end) => {
     if (!selectedFile && !value) return;
@@ -847,6 +894,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const visibleTreeData = treeData;
   const visibleExpandedKeys = expandedKeys;
   const treeBusy = loadingTree;
+  const stagedFiles = workspace?.stagedFiles || [];
+  const unstagedFiles = workspace?.unstagedFiles || workspace?.files || [];
+  const changeCount = stagedFiles.length + unstagedFiles.length;
 
   if (!convId) return <div className="code-workspace-empty"><Empty description="请先打开一个会话" /></div>;
 
@@ -883,29 +933,57 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
           <section className="code-changes">
             <div className="code-explorer-section-title">
               <span><DiffOutlined /> 更改</span>
-              <span>{workspace.files?.length || 0}</span>
+              <span>{changeCount}</span>
             </div>
-            {workspace.files?.length ? (
-              <div className="code-changes-list">
-                {workspace.files.map((file) => {
+            {[
+              { key: 'staged', title: '暂存的更改', files: stagedFiles, action: GIT_STAGE_ACTION.UNSTAGE_FILE, allAction: GIT_STAGE_ACTION.UNSTAGE_ALL, actionTitle: '取消暂存', icon: <MinusOutlined /> },
+              { key: 'unstaged', title: '更改', files: unstagedFiles, action: GIT_STAGE_ACTION.STAGE_FILE, allAction: GIT_STAGE_ACTION.STAGE_ALL, actionTitle: '暂存', icon: <PlusOutlined /> },
+            ].map((group) => (
+              <div className="code-change-group" key={group.key}>
+                <div className="code-change-group-title">
+                  <span>{group.title}</span>
+                  <span className="code-change-group-tools">
+                    <span>{group.files.length}</span>
+                    <Tooltip title={`${group.actionTitle}全部更改`}>
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={group.icon}
+                        disabled={!group.files.length || !!stageBusy}
+                        loading={stageBusy === group.allAction}
+                        onClick={() => changeStage(group.allAction)}
+                      />
+                    </Tooltip>
+                  </span>
+                </div>
+                {group.files.map((file) => {
                   const status = FILE_STATUS_META[file.status] || FILE_STATUS_META[FILE_STATUS.MODIFIED];
+                  const busyKey = `${group.action}:${file.path}`;
                   return (
-                    <button
-                      type="button"
-                      className={`code-change-file ${status.className}${diffFile === file.path ? ' is-active' : ''}`}
-                      key={file.path}
-                      title={`${status.label}：${file.path}`}
-                      onClick={() => openDiff(file)}
-                    >
-                      <span className="code-change-status">{file.status}</span>
-                      <span className="code-change-path">{file.path}</span>
-                      {file.added ? <span className="code-change-added">+{file.added}</span> : null}
-                      {file.deleted ? <span className="code-change-deleted">-{file.deleted}</span> : null}
-                    </button>
+                    <div className={`code-change-file ${status.className}${diffFile === file.path ? ' is-active' : ''}`} key={`${group.key}:${file.path}`}>
+                      <button type="button" className="code-change-file-main" title={`${status.label}：${file.path}`} onClick={() => openDiff(file)}>
+                        <span className="code-change-status">{file.status}</span>
+                        <span className="code-change-path">{file.path}</span>
+                        {file.added ? <span className="code-change-added">+{file.added}</span> : null}
+                        {file.deleted ? <span className="code-change-deleted">-{file.deleted}</span> : null}
+                      </button>
+                      <Tooltip title={`${group.actionTitle}此文件`}>
+                        <Button
+                          className="code-change-stage-button"
+                          type="text"
+                          size="small"
+                          icon={group.icon}
+                          disabled={!!stageBusy && stageBusy !== busyKey}
+                          loading={stageBusy === busyKey}
+                          onClick={() => changeStage(group.action, file)}
+                        />
+                      </Tooltip>
+                    </div>
                   );
                 })}
               </div>
-            ) : <div className="code-changes-empty">暂无改动</div>}
+            ))}
+            {!changeCount ? <div className="code-changes-empty">暂无改动</div> : null}
           </section>
         ) : null}
         <div className="code-explorer-section-title code-files-title"><span>文件</span></div>
@@ -964,6 +1042,29 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             ) : !treeBusy && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无文件" />}
           </Spin>
         </div>
+        {workspace?.isRepo ? (
+          <section className={`code-history${historyOpen ? ' is-open' : ''}`}>
+            <button type="button" className="code-history-title" onClick={() => setHistoryOpen((value) => !value)}>
+              <span><DownOutlined /><HistoryOutlined /> 提交记录</span>
+              <span>{history.length}</span>
+            </button>
+            {historyOpen ? (
+              <div className="code-history-list">
+                {history.map((commit) => (
+                  <div className="code-history-item" key={commit.hash} title={`${commit.hash}\n${commit.author} <${commit.email}>\n${commit.date}`}>
+                    <span className="code-history-graph" />
+                    <span className="code-history-content">
+                      <strong>{commit.subject}</strong>
+                      <span><code>{commit.shortHash}</code> · {commit.author} · {formatCommitTime(commit.date)}</span>
+                    </span>
+                    {commit.refs ? <span className="code-history-ref">{commit.refs.split(',')[0].replace('HEAD -> ', '')}</span> : null}
+                  </div>
+                ))}
+                {!history.length ? <div className="code-history-empty">暂无提交记录</div> : null}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
         <ResizeHandle dragging={explorer.dragging} {...explorer.handleProps} />
       </aside>
 

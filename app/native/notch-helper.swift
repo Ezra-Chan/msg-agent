@@ -232,7 +232,7 @@ private final class NotchController {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
-        panel.collectionBehavior = [.fullScreenAuxiliary, .stationary, .canJoinAllSpaces, .ignoresCycle]
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.ignoresMouseEvents = false
 
         islandView.onOpen = {
@@ -243,6 +243,12 @@ private final class NotchController {
             self,
             selector: #selector(screenParametersChanged),
             name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(activeSpaceChanged),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil
         )
         positionPanel()
@@ -257,6 +263,8 @@ private final class NotchController {
     }
 
     deinit {
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
     }
@@ -281,6 +289,12 @@ private final class NotchController {
     @objc private func screenParametersChanged() {
         positionPanel()
         islandView.update(payload: payload, notchSize: notchMetrics(for: targetScreen()))
+    }
+
+    @objc private func activeSpaceChanged() {
+        guard payload.visible == true else { return }
+        positionPanel()
+        panel.orderFrontRegardless()
     }
 
     private func positionPanel() {

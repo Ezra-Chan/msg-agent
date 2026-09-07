@@ -181,7 +181,7 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
       const info = await gitInfo.gitInfo(cwd);
       return { cwd, label, projectId, ...info };
     } catch (error) {
-      return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], ahead: 0, behind: 0, error: error.message };
+      return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], stagedFiles: [], unstagedFiles: [], ahead: 0, behind: 0, error: error.message };
     }
   });
   ipcMain.handle('workspace:projectInfo', async (event, projectId, workspaceMode) => {
@@ -190,7 +190,7 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
       const info = await gitInfo.gitInfo(resolved.cwd);
       return { ...resolved, ...info };
     } catch (error) {
-      return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], ahead: 0, behind: 0, error: error.message };
+      return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], stagedFiles: [], unstagedFiles: [], ahead: 0, behind: 0, error: error.message };
     }
   });
   ipcMain.handle('workspace:switchBranch', async (event, id, branch) => {
@@ -200,6 +200,14 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
   ipcMain.handle('workspace:gitAction', async (event, id, action) => {
     const { cwd } = resolveConvWorkdir(id);
     return gitInfo.gitAction(cwd, action);
+  });
+  ipcMain.handle('workspace:gitStage', async (event, id, action, file, oldPath) => {
+    const { cwd } = resolveConvWorkdir(id);
+    return gitInfo.gitStage(cwd, action, file, oldPath);
+  });
+  ipcMain.handle('workspace:gitHistory', async (event, id, limit) => {
+    const { cwd } = resolveConvWorkdir(id);
+    return gitInfo.gitHistory(cwd, limit);
   });
   ipcMain.handle('workspace:fileDiff', async (event, id, file, oldPath) => {
     try {

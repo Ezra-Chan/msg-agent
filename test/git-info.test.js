@@ -6,7 +6,15 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
-const { GIT_ACTION, gitAction, gitFileDiff, gitInfo } = require('../lib/git-info');
+const {
+  GIT_ACTION,
+  GIT_STAGE_ACTION,
+  gitAction,
+  gitFileDiff,
+  gitHistory,
+  gitInfo,
+  gitStage,
+} = require('../lib/git-info');
 
 function git(cwd, ...args) {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -39,12 +47,60 @@ test('文件差异合并展示暂存区和工作区的最终结果', async (t) =
   fs.writeFileSync(path.join(root, 'sample.txt'), 'first staged\nsecond working\n');
 
   const diff = await gitFileDiff(root, 'sample.txt');
+  const info = await gitInfo(root);
   assert.match(diff, /^@@/m);
   assert.match(diff, /-first/);
   assert.match(diff, /\+first staged/);
   assert.match(diff, /-second/);
   assert.match(diff, /\+second working/);
   assert.equal((diff.match(/^diff --git/gm) || []).length, 1);
+  assert.deepEqual(info.stagedFiles.map((file) => file.path), ['sample.txt']);
+  assert.deepEqual(info.unstagedFiles.map((file) => file.path), ['sample.txt']);
+});
+
+test('改动文件区分暂存和未暂存并支持单个及批量切换', async (t) => {
+  const root = createRepository();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'first changed\nsecond\n');
+  fs.writeFileSync(path.join(root, 'new.txt'), 'new\n');
+
+  let info = await gitInfo(root);
+  assert.deepEqual(info.stagedFiles, []);
+  assert.deepEqual(info.unstagedFiles.map((file) => file.path).sort(), ['new.txt', 'sample.txt']);
+
+  assert.equal((await gitStage(root, GIT_STAGE_ACTION.STAGE_FILE, 'sample.txt')).ok, true);
+  info = await gitInfo(root);
+  assert.deepEqual(info.stagedFiles.map((file) => file.path), ['sample.txt']);
+  assert.deepEqual(info.unstagedFiles.map((file) => file.path), ['new.txt']);
+
+  assert.equal((await gitStage(root, GIT_STAGE_ACTION.UNSTAGE_FILE, 'sample.txt')).ok, true);
+  info = await gitInfo(root);
+  assert.deepEqual(info.stagedFiles, []);
+  assert.deepEqual(info.unstagedFiles.map((file) => file.path).sort(), ['new.txt', 'sample.txt']);
+
+  assert.equal((await gitStage(root, GIT_STAGE_ACTION.STAGE_ALL)).ok, true);
+  info = await gitInfo(root);
+  assert.equal(info.stagedFiles.length, 2);
+  assert.equal(info.unstagedFiles.length, 0);
+
+  assert.equal((await gitStage(root, GIT_STAGE_ACTION.UNSTAGE_ALL)).ok, true);
+  info = await gitInfo(root);
+  assert.equal(info.stagedFiles.length, 0);
+  assert.equal(info.unstagedFiles.length, 2);
+});
+
+test('读取历史提交记录', async (t) => {
+  const root = createRepository();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.appendFileSync(path.join(root, 'sample.txt'), 'third\n');
+  git(root, 'add', 'sample.txt');
+  git(root, 'commit', '-qm', 'second commit');
+
+  const history = await gitHistory(root, 10);
+  assert.equal(history.length, 2);
+  assert.equal(history[0].subject, 'second commit');
+  assert.equal(history[0].author, 'Msg Agent Test');
+  assert.match(history[0].shortHash, /^[a-f\d]+$/);
 });
 
 test('改动列表包含未跟踪文件且差异展示为新增', async (t) => {
