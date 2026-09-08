@@ -178,6 +178,10 @@ test('自动验收和返工依次复用固定目录且不会被原任务占用�
   assert.equal(result.status, 'executed');
   assert.equal(result.review.status, 'passed');
   assert.equal(result.result, '修复完成');
+  assert.equal(result.originalResult, '初次实现');
+  assert.equal(result.repairResult, '修复完成');
+  assert.equal(result.review.initialReview.status, 'failed');
+  assert.match(result.review.initialReview.note, /仍需修复/);
   assert.equal(acquireCount, 4);
   assert.equal(workspaceBusy, false);
   assert.ok(calls.every(({ options }) => options.workdir === path.resolve(fixedDirectory)));
@@ -556,6 +560,9 @@ test('自动轻量验收未通过后修复并用修复结果完成任务', async
 
   assert.equal(result.status, 'executed');
   assert.equal(result.result, '修复后的实现');
+  assert.equal(result.originalResult, '初次实现');
+  assert.equal(result.repairResult, '修复后的实现');
+  assert.equal(result.review.initialReview.status, 'failed');
   assert.equal(result.sessionId, 'repair-session');
   assert.equal(result.review.status, 'passed');
   assert.equal(calls.length, 4);

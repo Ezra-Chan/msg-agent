@@ -56,6 +56,7 @@ const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 const { normalizeMultiAgentMode, codexReasoningEffort, codexMultiAgentArgs } = require('../lib/multi-agent-mode');
 const { readCliDefaults } = require('../lib/cli-defaults');
 const {
+  collectAttachedSessionKeys,
   findExternalSession,
   listExternalSessions,
   parseResumeInput,
@@ -830,6 +831,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     status: r.status,
     autoReview: control.autoReview,
     result: r.result || null,
+    originalResult: r.originalResult || null,
+    repairResult: r.repairResult || null,
     reason: r.reason || null,
     questions: questions.length ? questions : null,
     file: r.file || null,
@@ -899,7 +902,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   }
 
   const ctxConv = store.getConversation(convId);
-  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null, review: r.review || null, docLink: r.docLink || null,
+  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, originalResult: r.originalResult || null, repairResult: r.repairResult || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null, review: r.review || null, docLink: r.docLink || null,
     contextTokens: ctxConv ? (ctxConv.contextTokens || 0) : 0,
     contextWindow: ctxConv ? (ctxConv.contextWindow || 200000) : 200000,
   });
@@ -1019,6 +1022,10 @@ function externalSessionView(session) {
       ? '原会话工作目录不存在'
       : matched ? null : '该目录尚未添加到项目列表',
   };
+}
+
+function attachedAgentSessionKeys() {
+  return collectAttachedSessionKeys(store.listConversations().map((item) => store.getConversation(item.id)));
 }
 
 
@@ -1289,7 +1296,7 @@ ipcMain.handle('app:capabilities', () => capabilities);
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
 ipcMain.handle('externalSessions:list', () => {
   try {
-    return { ok: true, sessions: listExternalSessions().map(externalSessionView) };
+    return { ok: true, sessions: listExternalSessions({ excludedSessionKeys: attachedAgentSessionKeys() }).map(externalSessionView) };
   } catch (error) {
     return { ok: false, error: `读取本机会话失败：${error.message}`, sessions: [] };
   }
@@ -1789,6 +1796,8 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       reviewDurationMs,
       durationMs,
       ...(repaired ? {
+        originalResult: target.originalResult || target.result || null,
+        repairResult: repair.result || target.result || null,
         result: repair.result || target.result,
         sessionId: repair.sessionId || target.sessionId || null,
         workdir: repair.workdir || target.workdir || null,
@@ -1823,6 +1832,8 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       status: target.status,
       review: reviewed,
       result: repaired ? repair.result : target.result,
+      originalResult: repaired ? (target.originalResult || target.result || null) : (target.originalResult || null),
+      repairResult: repaired ? (repair.result || target.result || null) : (target.repairResult || null),
       durationMs,
       reviewDurationMs,
     });

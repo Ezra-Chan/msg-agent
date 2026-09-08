@@ -6,10 +6,38 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
+  collectAttachedSessionKeys,
   findExternalSession,
   listExternalSessions,
   parseResumeInput,
 } = require('../lib/external-sessions');
+
+test('收集产品绑定的顶层、项目和导入 Session', () => {
+  const keys = collectAttachedSessionKeys([
+    { sessionId: 'self-claude', sessionEngine: 'claude' },
+    { sessionId: 'legacy-codex', engine: 'codex' },
+    { projectSessions: { project: { sessionId: 'project-codex', engine: 'codex' } } },
+    { importedSession: { sessionId: 'imported-claude', engine: 'claude' } },
+  ]);
+
+  assert.deepEqual([...keys], [
+    'claude:self-claude',
+    'codex:legacy-codex',
+    'codex:project-codex',
+    'claude:imported-claude',
+  ]);
+});
+
+test('外部会话导入仅保留在新任务的低频下拉入口', () => {
+  const chatSource = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+  const sidebarSource = fs.readFileSync('app/renderer/src/components/Sidebar.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.doesNotMatch(chatSource, />续接外部会话<\/Button>/);
+  assert.match(sidebarSource, /label: '续接外部会话'/);
+  assert.match(styles, /\.new-message-button > \.ant-btn:last-child[\s\S]*width: 28px/);
+  assert.match(styles, /color: rgb\(255 255 255 \/ 55%\)/);
+});
 
 function writeJsonl(filePath, rows) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -38,6 +66,14 @@ test('扫描 Claude 与 Codex 最近会话并忽略 Claude subagent', (t) => {
     { timestamp: '2026-01-02T00:00:01.000Z', type: 'turn_context', payload: { cwd: codexWorkdir, model: 'gpt-test', effort: 'high', sandbox_policy: { type: 'danger-full-access' } } },
     { timestamp: '2026-01-02T00:00:02.000Z', type: 'event_msg', payload: { type: 'user_message', message: '修复订单页面' } },
   ]);
+  writeJsonl(path.join(codexRoot, 'rollout-product-session.jsonl'), [
+    { timestamp: '2026-01-03T00:00:00.000Z', type: 'session_meta', payload: { id: 'product-session', cwd: codexWorkdir, source: 'vscode', originator: 'msg-agent' } },
+    { timestamp: '2026-01-03T00:00:01.000Z', type: 'event_msg', payload: { type: 'user_message', message: '产品内部任务' } },
+  ]);
+  writeJsonl(path.join(codexRoot, 'rollout-exec-session.jsonl'), [
+    { timestamp: '2026-01-04T00:00:00.000Z', type: 'session_meta', payload: { id: 'exec-session', cwd: codexWorkdir, source: 'exec', originator: 'codex_exec' } },
+    { timestamp: '2026-01-04T00:00:01.000Z', type: 'event_msg', payload: { type: 'user_message', message: '非交互执行任务' } },
+  ]);
 
   const sessions = listExternalSessions({ claudeRoots: [claudeRoot], codexRoots: [codexRoot] });
 
@@ -47,6 +83,27 @@ test('扫描 Claude 与 Codex 最近会话并忽略 Claude subagent', (t) => {
   assert.equal(sessions[0].permissionMode, 'bypassPermissions');
   assert.equal(sessions[1].title, '登录功能');
   assert.equal(findExternalSession('claude', 'child-session', { claudeRoots: [claudeRoot], codexRoots: [codexRoot] }), null);
+  assert.ok(findExternalSession('codex', 'product-session', { claudeRoots: [claudeRoot], codexRoots: [codexRoot] }));
+
+  const withoutAttached = listExternalSessions({
+    claudeRoots: [claudeRoot],
+    codexRoots: [codexRoot],
+    excludedSessionKeys: ['claude:claude-session'],
+  });
+  assert.deepEqual(withoutAttached.map((session) => session.id), ['codex:codex-session']);
+
+  const limited = listExternalSessions({ claudeRoots: [claudeRoot], codexRoots: [codexRoot], limit: 1 });
+  assert.equal(limited.length, 1);
+  assert.equal(limited[0].id, 'codex:codex-session');
+});
+
+test('导入弹窗按目录折叠分组并支持多选，页签提示相互隔离', () => {
+  const source = fs.readFileSync('app/renderer/src/components/ExternalSessionImportModal.jsx', 'utf8');
+  assert.match(source, /const \[selectedIds, setSelectedIds\] = useState\(\[\]\)/);
+  assert.match(source, /<Collapse/);
+  assert.match(source, /activeTab === 'recent' && selectedSessions\.length/);
+  assert.match(source, /activeTab === 'paste' && inspectedSession/);
+  assert.match(source, /for \(const session of targets\)/);
 });
 
 test('解析复制出的 Claude 和 Codex 续接命令', () => {

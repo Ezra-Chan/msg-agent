@@ -299,6 +299,14 @@ function ResultBody({ msg, convId, onFixReview }) {
   const d = msg.decision || {};
   const status = msg.status;
   const result = msg.result || msg.liveText || '';
+  const originalResult = msg.originalResult || '';
+  const repairResult = msg.repairResult || '';
+  const initialReview = msg.review?.initialReview || null;
+  const hasRepairSummary = Boolean(originalResult && repairResult);
+  const renderResult = (value) => {
+    const body = stripMarkers(value);
+    return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} onClick={onMdClick} /> : null;
+  };
   const badges = [];
   if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
   if (d.projectId && !d.scaffold && status !== 'low_confidence') badges.push(<RerouteButton key="rr" message={d.taskDescription || ''} current={d.projectId} />);
@@ -354,7 +362,20 @@ function ResultBody({ msg, convId, onFixReview }) {
       {d.relatedNote ? <div style={{ color: 'var(--ant-color-warning)', fontSize: 12 }}>🔗 <span dangerouslySetInnerHTML={{ __html: mdInline(d.relatedNote) }} /></div> : null}
       {d.reason && (status === 'routed_only' || status === 'no_match' || status === 'low_confidence') ? <div style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 12, marginTop: 4 }} dangerouslySetInnerHTML={{ __html: mdInline(d.reason) }} /> : null}
       {status === 'low_confidence' && d.projectId ? <RouteConfirmation decision={d} messageId={msg.id} /> : null}
-      {result ? (() => { const body = stripMarkers(result); return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} onClick={onMdClick} /> : null; })() : null}
+      {hasRepairSummary ? (
+        <>
+          <strong style={{ display: 'block', marginTop: 10 }}>原任务执行结果</strong>
+          {renderResult(originalResult)}
+          {initialReview ? (
+            <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, color: 'var(--ant-color-warning-text)', background: 'var(--ant-color-warning-bg)', border: '1px solid var(--ant-color-warning-border)' }}>
+              <strong style={{ display: 'block', marginBottom: 4 }}>首次验收未通过</strong>
+              <div dangerouslySetInnerHTML={{ __html: mdInline(initialReview.note || 'reviewer 验收未通过') }} />
+            </div>
+          ) : null}
+          <strong style={{ display: 'block', marginTop: 14 }}>自动修复结果</strong>
+          {renderResult(repairResult)}
+        </>
+      ) : (result ? renderResult(result) : null)}
       {msg.reason && (status === 'route_error' || status === 'dispatch_error' || status === 'aborted') ? <div style={{ color: 'var(--ant-color-warning)', marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdInline(msg.reason) }} /> : null}
       {questions ? <NeedsInput questions={questions} convId={convId} messageId={msg.id} /> : null}
     </div>

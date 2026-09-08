@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Modal } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined, ImportOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
@@ -124,7 +124,6 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const setPendingMultiAgentMode = useStore((s) => s.setPendingMultiAgentMode);
   const setPendingPermissionMode = useStore((s) => s.setPendingPermissionMode);
   const externalSessionOpen = useStore((s) => s.externalSessionImportOpen);
-  const openExternalSessionImport = useStore((s) => s.openExternalSessionImport);
   const closeExternalSessionImport = useStore((s) => s.closeExternalSessionImport);
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
@@ -772,7 +771,6 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               ))}
             </div>
             <span className="empty-hint">支持文件拖入 · 自动匹配项目 · 全程可打断</span>
-            <Button icon={<ImportOutlined />} onClick={openExternalSessionImport}>续接外部会话</Button>
           </div>
         ) : null}
 
@@ -1133,11 +1131,14 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       <ExternalSessionImportModal
         open={externalSessionOpen}
         onCancel={closeExternalSessionImport}
-        onImported={async (conversation, reused) => {
+        onImported={async (imports, failures = []) => {
           closeExternalSessionImport();
-          await useStore.getState().openConv(conversation.id);
+          const first = imports[0];
+          await useStore.getState().openConv(first.conversation.id);
           await useStore.getState().refreshConvs();
-          message.success(reused ? '已打开导入过的会话' : '外部会话已导入，可以继续发送消息');
+          if (failures.length) message.warning(`已导入 ${imports.length} 个会话，${failures.length} 个失败`);
+          else if (imports.length > 1) message.success(`已导入 ${imports.length} 个外部会话`);
+          else message.success(first.reused ? '已打开导入过的会话' : '外部会话已导入，可以继续发送消息');
         }}
       />
     </Flex>

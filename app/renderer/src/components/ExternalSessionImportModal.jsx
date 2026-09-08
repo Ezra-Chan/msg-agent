@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Empty, Input, List, Modal, Select, Space, Spin, Tabs, Tag, Typography } from 'antd';
-import { ImportOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Checkbox, Collapse, Empty, Input, List, Modal, Select, Space, Spin, Tabs, Tag, Typography } from 'antd';
+import { FolderOpenOutlined, ImportOutlined, ReloadOutlined } from '@ant-design/icons';
 
 const ENGINE_OPTIONS = [
   { value: 'claude', label: 'Claude Code' },
@@ -19,11 +19,22 @@ function sourceLabel(source) {
   return source || '本机会话';
 }
 
-function SessionItem({ session, selected, onSelect }) {
+function directoryName(cwd) {
+  return String(cwd || '').split(/[\\/]+/).filter(Boolean).pop() || cwd || '未知目录';
+}
+
+function SessionItem({ session, selected, onToggle }) {
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(session)}
+    <div
+      role="checkbox"
+      tabIndex={0}
+      aria-checked={selected}
+      onClick={() => onToggle(session)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        onToggle(session);
+      }}
       style={{
         width: '100%',
         padding: '10px 12px',
@@ -35,7 +46,8 @@ function SessionItem({ session, selected, onSelect }) {
         cursor: 'pointer',
       }}
     >
-      <Space size={6} wrap>
+      <Space size={8} wrap>
+        <Checkbox checked={selected} style={{ pointerEvents: 'none' }} />
         <Tag color={session.engine === 'codex' ? 'blue' : 'purple'}>{ENGINE_LABEL[session.engine] || session.engine}</Tag>
         <Typography.Text strong>{session.title || '未命名会话'}</Typography.Text>
       </Space>
@@ -46,7 +58,7 @@ function SessionItem({ session, selected, onSelect }) {
         {sourceLabel(session.source)} · {new Date(session.updatedAt).toLocaleString()}
         {session.projectName ? ` · ${session.projectName}` : ''}
       </Typography.Text>
-    </button>
+    </div>
   );
 }
 
@@ -55,7 +67,9 @@ export default function ExternalSessionImportModal({ open, onCancel, onImported 
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [inspecting, setInspecting] = useState(false);
-  const [selected, setSelected] = useState(null);
+  const [activeTab, setActiveTab] = useState('recent');
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [inspectedSession, setInspectedSession] = useState(null);
   const [keyword, setKeyword] = useState('');
   const [input, setInput] = useState('');
   const [engine, setEngine] = useState('claude');
@@ -68,6 +82,7 @@ export default function ExternalSessionImportModal({ open, onCancel, onImported 
       const result = await window.agent.listExternalSessions();
       if (!result?.ok) throw new Error(result?.error || '读取本机会话失败');
       setSessions(result.sessions || []);
+      setSelectedIds((ids) => ids.filter((id) => result.sessions?.some((session) => session.id === id)));
     } catch (loadError) {
       setError(loadError.message || '读取本机会话失败');
       setSessions([]);
@@ -78,7 +93,9 @@ export default function ExternalSessionImportModal({ open, onCancel, onImported 
 
   useEffect(() => {
     if (!open) return;
-    setSelected(null);
+    setActiveTab('recent');
+    setSelectedIds([]);
+    setInspectedSession(null);
     setKeyword('');
     setInput('');
     setError('');
@@ -91,14 +108,38 @@ export default function ExternalSessionImportModal({ open, onCancel, onImported 
     return sessions.filter((session) => `${session.title} ${session.cwd} ${session.engine} ${session.projectName || ''}`.toLowerCase().includes(query));
   }, [sessions, keyword]);
 
+  const groupedSessions = useMemo(() => {
+    const groups = new Map();
+    for (const session of filteredSessions) {
+      const key = session.cwd || 'unknown';
+      if (!groups.has(key)) groups.set(key, { key, cwd: session.cwd, projectName: session.projectName, sessions: [] });
+      groups.get(key).sessions.push(session);
+    }
+    return [...groups.values()].sort((left, right) => (
+      (right.sessions[0]?.updatedAt || 0) - (left.sessions[0]?.updatedAt || 0)
+    ));
+  }, [filteredSessions]);
+
+  const selectedSessions = useMemo(() => {
+    const selected = new Set(selectedIds);
+    return sessions.filter((session) => selected.has(session.id));
+  }, [sessions, selectedIds]);
+
+  const toggleSession = (session) => {
+    setSelectedIds((ids) => ids.includes(session.id)
+      ? ids.filter((id) => id !== session.id)
+      : [...ids, session.id]);
+    setError('');
+  };
+
   const inspect = async () => {
     setInspecting(true);
     setError('');
-    setSelected(null);
+    setInspectedSession(null);
     try {
       const result = await window.agent.inspectExternalSession({ input, engine });
       if (!result?.ok) throw new Error(result?.error || '无法识别会话');
-      setSelected(result.session);
+      setInspectedSession(result.session);
     } catch (inspectError) {
       setError(inspectError.message || '无法识别会话');
     } finally {
@@ -107,17 +148,27 @@ export default function ExternalSessionImportModal({ open, onCancel, onImported 
   };
 
   const importSession = async () => {
-    if (!selected?.canImport) return;
+    const targets = activeTab === 'recent' ? selectedSessions : (inspectedSession ? [inspectedSession] : []);
+    if (!targets.length || targets.some((session) => !session.canImport)) return;
     setImporting(true);
     setError('');
+    const imported = [];
+    const failures = [];
     try {
-      const result = await window.agent.importExternalSession({
-        engine: selected.engine,
-        sessionId: selected.sessionId,
-        projectId: selected.projectId,
-      });
-      if (!result?.ok) throw new Error(result?.error || '导入失败');
-      await onImported(result.conversation, result.reused === true);
+      for (const session of targets) {
+        const result = await window.agent.importExternalSession({
+          engine: session.engine,
+          sessionId: session.sessionId,
+          projectId: session.projectId,
+        });
+        if (result?.ok) imported.push({ conversation: result.conversation, reused: result.reused === true });
+        else failures.push({ session, error: result?.error || '导入失败' });
+      }
+      if (!imported.length) {
+        setError(failures.map((item) => `${item.session.title}：${item.error}`).join('；'));
+        return;
+      }
+      await onImported(imported, failures);
     } catch (importError) {
       setError(importError.message || '导入失败');
     } finally {
@@ -137,15 +188,33 @@ export default function ExternalSessionImportModal({ open, onCancel, onImported 
         suffix={<Button type="text" size="small" icon={<ReloadOutlined />} onClick={loadSessions} />}
       />
       {filteredSessions.length ? (
-        <List
-          dataSource={filteredSessions}
-          style={{ maxHeight: 330, overflowY: 'auto' }}
-          renderItem={(session) => (
-            <List.Item style={{ padding: '4px 0', border: 0 }}>
-              <SessionItem session={session} selected={selected?.id === session.id} onSelect={(value) => { setSelected(value); setError(''); }} />
-            </List.Item>
-          )}
-        />
+        <div style={{ maxHeight: 360, overflowY: 'auto' }}>
+          <Collapse
+            size="small"
+            defaultActiveKey={groupedSessions[0]?.key ? [groupedSessions[0].key] : []}
+            items={groupedSessions.map((group) => ({
+              key: group.key,
+              label: (
+                <Space size={7}>
+                  <FolderOpenOutlined />
+                  <Typography.Text strong>{group.projectName || directoryName(group.cwd)}</Typography.Text>
+                  <Typography.Text type="secondary">{group.sessions.length} 个</Typography.Text>
+                </Space>
+              ),
+              extra: <Typography.Text type="secondary" ellipsis style={{ maxWidth: 330, fontSize: 12 }}>{group.cwd}</Typography.Text>,
+              children: (
+                <List
+                  dataSource={group.sessions}
+                  renderItem={(session) => (
+                    <List.Item style={{ padding: '4px 0', border: 0 }}>
+                      <SessionItem session={session} selected={selectedIds.includes(session.id)} onToggle={toggleSession} />
+                    </List.Item>
+                  )}
+                />
+              ),
+            }))}
+          />
+        </div>
       ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有找到本机可识别的会话" />}
     </Space>
   );
@@ -155,11 +224,11 @@ export default function ExternalSessionImportModal({ open, onCancel, onImported 
       <Typography.Text type="secondary">
         粘贴完整续接命令，或选择类型后输入 Session ID。
       </Typography.Text>
-      <Select value={engine} options={ENGINE_OPTIONS} onChange={setEngine} style={{ width: 160 }} />
+      <Select value={engine} options={ENGINE_OPTIONS} onChange={(value) => { setEngine(value); setInspectedSession(null); setError(''); }} style={{ width: 160 }} />
       <Input.TextArea
         autoSize={{ minRows: 4, maxRows: 8 }}
         value={input}
-        onChange={(event) => setInput(event.target.value)}
+        onChange={(event) => { setInput(event.target.value); setInspectedSession(null); setError(''); }}
         placeholder={'例如：\ncd /path/to/project && claude --resume <session-id>\ncd /path/to/project && codex exec resume <session-id>'}
       />
       <Button type="primary" loading={inspecting} disabled={!input.trim()} onClick={inspect}>识别会话</Button>
@@ -173,27 +242,48 @@ export default function ExternalSessionImportModal({ open, onCancel, onImported 
       width={720}
       centered
       destroyOnHidden
-      okText="导入并继续"
+      okText={activeTab === 'recent' && selectedSessions.length > 1 ? `导入 ${selectedSessions.length} 个会话` : '导入并继续'}
       cancelText="取消"
       confirmLoading={importing}
-      okButtonProps={{ disabled: !selected?.canImport }}
+      okButtonProps={{
+        disabled: activeTab === 'recent'
+          ? !selectedSessions.length || selectedSessions.some((session) => !session.canImport)
+          : !inspectedSession?.canImport,
+      }}
       onOk={importSession}
       onCancel={onCancel}
     >
       <Tabs
+        activeKey={activeTab}
+        onChange={(key) => { setActiveTab(key); setError(''); }}
         items={[
           { key: 'recent', label: '本机最近会话', children: recentContent },
           { key: 'paste', label: '粘贴命令 / Session ID', children: pasteContent },
         ]}
       />
       {error ? <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} /> : null}
-      {selected ? (
+      {activeTab === 'recent' && selectedSessions.length ? (
         <Alert
-          type={selected.canImport ? 'success' : 'warning'}
+          type={selectedSessions.every((session) => session.canImport) ? 'success' : 'warning'}
           showIcon
           style={{ marginTop: 12 }}
-          message={selected.canImport ? `将在「${selected.projectName}」中续接` : selected.unavailableReason}
-          description={`${ENGINE_LABEL[selected.engine]} · ${selected.cwd}`}
+          message={selectedSessions.length === 1
+            ? (selectedSessions[0].canImport ? `将在「${selectedSessions[0].projectName}」中续接` : selectedSessions[0].unavailableReason)
+            : `已选择 ${selectedSessions.length} 个会话`}
+          description={selectedSessions.length === 1
+            ? `${ENGINE_LABEL[selectedSessions[0].engine]} · ${selectedSessions[0].cwd}`
+            : (selectedSessions.every((session) => session.canImport)
+              ? '将分别在各自原工作目录中创建产品会话'
+              : '选择中包含当前不可导入的会话，请取消后再继续')}
+        />
+      ) : null}
+      {activeTab === 'paste' && inspectedSession ? (
+        <Alert
+          type={inspectedSession.canImport ? 'success' : 'warning'}
+          showIcon
+          style={{ marginTop: 12 }}
+          message={inspectedSession.canImport ? `将在「${inspectedSession.projectName}」中续接` : inspectedSession.unavailableReason}
+          description={`${ENGINE_LABEL[inspectedSession.engine]} · ${inspectedSession.cwd}`}
         />
       ) : null}
       <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: '12px 0 0' }}>
