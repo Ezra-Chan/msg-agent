@@ -8,9 +8,11 @@
 
 ## 1. 一句话结论
 
-可以集成，但不能只把全局 Hook 打开就算完成。
+可以集成，而且不需要修改 JoyAnywhere 移动端或 `@jd/joyanywhere-hook` 包，但不能只把全局 Hook 打开就算完成。
 
-完整方案应在 `msg-agent` 的 Electron 主进程中增加一个长期运行的 **JoyAnywhere Bridge**：移动端消息先进入 Bridge，再由 Bridge 交给产品已有的消息入口；产品的任务进度、提问和最终结果也统一由 Bridge 上报。这样移动端和桌面端看到的是同一条产品会话，而不是两个互不知情的 Claude 进程。
+当前安装的 `@jd/joyanywhere-hook@0.1.4` 已从包入口公开 `sessionStart`、`reportMessage`、`pullMessages`、`ackMessage`、`sessionEnd` 和 `DEVICE_ID`。因此，`msg-agent` 可以只修改自身，在 Electron 主进程中增加长期运行的 **JoyAnywhere Bridge**，直接使用这些公开 API 建立远程会话、短轮询接收移动端消息并回传任务状态。移动端和 Hook 包均无需改动。
+
+移动端消息进入 Bridge 后，仍交给产品已有的消息入口；产品的任务进度、提问和最终结果也统一由 Bridge 上报。这样移动端和桌面端看到的是同一条产品会话，而不是两个互不知情的 Claude 进程。
 
 ## 2. 为什么不能直接使用现有 Hook
 
@@ -173,42 +175,9 @@ Bridge 不直接引用 UI，也不直接启动 Claude。
 
 ## 6. 与 Hook 包的接口边界
 
-### 6.1 推荐的包侧能力
+### 6.1 当前可直接落地的方式
 
-为了避免 `msg-agent` 引用 `dist/daemon/*` 等内部文件，建议 `@jd/joyanywhere-hook` 正式公开一个宿主模式 API：
-
-```javascript
-const bridge = createHostBridge({
-  agentType: 'msg_agent',
-  sessionId,
-  cwd,
-  onDeliver,
-  onStatusChange,
-});
-
-await bridge.start();
-await bridge.report(event);
-await bridge.ack(clientMsgId, status, reason);
-await bridge.close();
-```
-
-同时增加子进程环境变量：
-
-```text
-JOYANYWHERE_HOSTED=1
-```
-
-当 `msg-agent` 启用应用层 Bridge 后，传给 Claude 子进程的这个变量应让 JoyAnywhere Hook 跳过自己的 daemon 和消息上报，避免：
-
-- 同一条回复上报两次；
-- Hook daemon 与产品 Bridge 同时抢一条移动端消息；
-- SDK 注入启动产品无法管理的 Claude 进程。
-
-该变量只影响 `msg-agent` 启动的子进程，不影响用户在终端里正常使用 JoyAnywhere Hook。
-
-### 6.2 如果包侧暂时不能改
-
-可先使用 Hook 包已经公开的 HTTP API 完成第一版：
+当前安装的 `@jd/joyanywhere-hook@0.1.4` 已从包入口公开以下 API，`msg-agent` 可以直接调用它们完成第一版，无需修改 Hook 包：
 
 - `sessionStart`
 - `reportMessage`
@@ -216,7 +185,9 @@ JOYANYWHERE_HOSTED=1
 - `ackMessage`
 - `sessionEnd`
 
-第一版采用短轮询，Bridge 每 2 秒拉取一次待处理消息。后续包侧公开 WebSocket Host Bridge 后，只替换 `transport.js`，上层路由逻辑不变。
+第一版采用短轮询，Bridge 每 2 秒拉取一次待处理消息。全局包通过安装探测得到绝对路径，再由独立 Node 子进程加载；配置变化时重启子进程，即可重新读取 `~/.joyanywhere/config.json`。后续如果包侧公开 WebSocket Host Bridge，只替换 `transport.js`，上层路由逻辑不变。
+
+产品启动 Claude 时使用 Claude CLI 已支持的 `--setting-sources ''`，不加载用户、项目和本地 settings，因此不会执行全局安装的 JoyAnywhere Hooks。产品所需的模型、权限、MCP 和附加目录继续通过现有 CLI 参数显式传入；认证、会话文件和 `--resume` 不依赖 settings source，仍使用原有能力。这样无需不存在的环境变量，也不会让 Hook daemon 与产品 Bridge 重复收发。
 
 不建议直接复制或引用以下内部实现：
 
@@ -226,10 +197,15 @@ JOYANYWHERE_HOSTED=1
 
 这些路径不属于稳定公共 API，包升级后容易失效。
 
-包侧正式接口还应满足两个要求：
+当前公共 API 在模块加载时读取一次配置，所以 Bridge 运行在独立 Node 子进程中；配置变化时重启该进程即可热重连。连接检测也由该子进程执行最小 API 探测，不依赖 `joyanywhere verify` 的旧验证脚本。
 
-1. `server`、`token` 由创建 Bridge 时显式传入或支持运行时刷新。当前公共 API 在模块加载时读取一次配置，不适合应用内重新配置后热重连。
-2. 提供独立健康检查。当前 `joyanywhere verify` 脚本仍读取旧环境变量并调用旧接口，不能直接作为设置页的连接检测依据。
+在不修改移动端和 Hook 包的前提下，正式开发前只需联调确认以下服务端约束：
+
+1. `sessionStart` 是否接受 `agentType: 'msg_agent'`，以及移动端是否能展示该类型。
+2. `pullMessages` 的投递顺序和重复投递行为是否与包内 daemon 一致。
+3. `reportMessage` 支持的事件类型是否足以表达任务进度、待拍板问题和最终结果。
+
+如果移动端只识别现有 `agentType`，首版可使用服务端支持的类型值建立远程会话，但产品界面不展示底层引擎名称。若服务端或移动端拒绝产品创建的远程会话，产品侧无法单方面改变该限制，此时改用第 20 节的京ME机器人通道。
 
 ## 7. 会话模型
 
@@ -792,19 +768,14 @@ Bridge 面向产品消息管线，不面向 Claude Hook，因此：
 
 ## 15. 建议开发顺序
 
-### 阶段一：包侧宿主模式
+### 阶段一：产品基础接入
 
-1. 公布稳定的 Host Bridge API 或 stdio sidecar 协议。
-2. 增加 `JOYANYWHERE_HOSTED=1`，防止子进程重复启动 daemon 和重复上报。
-3. 补齐连接状态、deliver、ACK 的接口说明。
+1. 增加全局包与配置探测，通过包入口加载公开 API。
+2. 用独立 Node 子进程承载短轮询 Transport，配置变化时重启进程。
+3. 产品启动 Claude 时传入 `--setting-sources ''`，隔离全局和项目 Hooks。
+4. 增加设置页、安装进度、连接状态、Bridge 生命周期与持久化 session 映射。
 
-### 阶段二：产品基础接入
-
-1. 增加配置归一化和运行时检测。
-2. 增加设置页、安装进度和连接状态。
-3. 增加 Bridge 生命周期与持久化 session 映射。
-
-### 阶段三：双向消息
+### 阶段二：双向消息
 
 1. 抽取通用 `steerConversation`。
 2. 在公共消息入口实现 `PROJECT_BINDING_MODE.PINNED` 校验和 `pinnedWorkdir` 锁定。
@@ -813,7 +784,7 @@ Bridge 面向产品消息管线，不面向 Claude Hook，因此：
 5. 为产品消息、`activeTask`、Agent 结果写入 `remoteDeliveryId`。
 6. 同步阶段事件、待拍板问题和最终结果。
 
-### 阶段四：稳定性
+### 阶段三：稳定性
 
 1. 增加启动对账、崩溃恢复、安全重放和人工恢复入口。
 2. 增加断网重连、退避重试和坏 JSONL 尾部修复。
@@ -889,8 +860,8 @@ Bridge 面向产品消息管线，不面向 Claude Hook，因此：
 
 | 风险 | 对策 |
 | --- | --- |
-| Hook 包内部 API 变更 | 只依赖正式公开 Host API；Transport 单独封装 |
-| 全局 Hook 重复上报 | Hosted 环境变量让产品子进程跳过 Hook daemon/上报 |
+| Hook 包升级 | 只依赖包入口当前已公开的五个函数；Transport 单独封装并做版本兼容检查 |
+| 全局 Hook 重复上报 | 产品 Claude 子进程使用官方 `--setting-sources ''` 隔离所有 settings Hooks |
 | 移动端消息重复执行 | 持久化 `clientMsgId` 去重 |
 | ACK 成功后进程崩溃 | ACK 前持久化完整 `PENDING` 任务；重启时恢复队列并重放 |
 | `PROCESSING` 重放造成重复写操作 | 用 `remoteDeliveryId` 对账 Store，优先续接原 session；不明确时进入 `RECOVERY_REQUIRED` |
@@ -919,6 +890,35 @@ Bridge 面向产品消息管线，不面向 Claude Hook，因此：
 
 ## 19. 推荐决策
 
-推荐采用“**包侧 Host Bridge + 产品应用层路由**”方案，不采用“直接复用 Hook daemon 的 SDK 注入”方案。
+推荐采用“**Hook 包公开 API + 产品应用层 Bridge**”方案，不等待移动端或 Hook 包改造，也不采用“直接复用 Hook daemon 的 SDK 注入”方案。
 
 原因很简单：`msg-agent` 已经具备完整的消息入口、实时 steering、任务状态、会话持久化和多引擎适配。JoyAnywhere 只需要负责可靠传输，执行权仍由产品掌握，改动最清晰，也最不容易出现重复任务和状态分裂。
+
+## 20. JoyAnywhere 不兼容时的移动端替代方案
+
+备选方案是创建京ME机器人，把京ME作为移动端入口。该方案同样不需要修改移动端，但不能只靠桌面应用完成，必须增加一个可被京ME访问的服务端中继：
+
+```mermaid
+flowchart LR
+  ME[京ME机器人] -->|HTTP 事件回调| Relay[云端中继]
+  Relay -->|长轮询或 WebSocket| Desktop[msg-agent]
+  Desktop -->|任务状态与结果| Relay
+  Relay -->|sendRobotMsg| ME
+```
+
+落地要求：
+
+1. 在京ME开放平台创建应用并开启机器人能力，申请消息事件和发送消息权限。
+2. 云端中继接收 `chat_message` 回调，在 5 秒内返回 HTTP 200；使用 `eventId` 去重，并校验 Verification Token。配置 Encrypt Key 时还要先解密。
+3. 桌面端主动连接中继拉取任务，避免要求用户电脑暴露公网端口。
+4. 中继通过 `team_access_token` 调用 `sendRobotMsg`，把待拍板问题、进度和最终结果发送给个人或群聊。
+5. AppSecret、Encrypt Key 和发送凭证只保存在服务端，不下发到桌面 Renderer。
+
+该方案的优势是入口完全在京ME，组织内发布、权限和可用范围都有正式流程；代价是必须维护云端中继和京ME应用审批。若 JoyAnywhere 的公开 API 联调通过，优先使用 JoyAnywhere；只有在移动端不接受产品创建的远程会话时，再切换到京ME机器人方案。
+
+参考资料：
+
+- [京ME机器人概述](https://joyspace.jd.com/pages/t0d6wcBBpJXKLesNorQR)
+- [机器人消息事件](https://joyspace.jd.com/pages/G5inDyIFVEcJ4BJUowVa)
+- [事件订阅流程](https://joyspace.jd.com/pages/XWrW32zwKJBYwwDCcfdW)
+- [通过机器人发送消息](https://joyspace.jd.com/pages/DHQgGtDpQbfBrIf5mvmC)

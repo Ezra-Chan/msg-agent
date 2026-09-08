@@ -28,15 +28,16 @@ test('收集产品绑定的顶层、项目和导入 Session', () => {
   ]);
 });
 
-test('外部会话导入仅保留在新任务的低频下拉入口', () => {
+test('外部会话导入仅保留在新任务的右键菜单', () => {
   const chatSource = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
   const sidebarSource = fs.readFileSync('app/renderer/src/components/Sidebar.jsx', 'utf8');
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
 
   assert.doesNotMatch(chatSource, />续接外部会话<\/Button>/);
   assert.match(sidebarSource, /label: '续接外部会话'/);
-  assert.match(styles, /\.new-message-button > \.ant-btn:last-child[\s\S]*width: 28px/);
-  assert.match(styles, /color: rgb\(255 255 255 \/ 55%\)/);
+  assert.match(sidebarSource, /trigger=\{\['contextMenu'\]\}/);
+  assert.doesNotMatch(sidebarSource, /<Dropdown\.Button/);
+  assert.match(styles, /\.new-message-button \{[\s\S]*background: linear-gradient/);
 });
 
 function writeJsonl(filePath, rows) {

@@ -159,6 +159,7 @@ function reduceEvents(events) {
       continue;
     }
     if (stage === 'review_fixing') {
+      warn = null;
       markPrevDone('review_fixing');
       upsert('review_fixing', STAGE_LABEL.review_fixing, detail.text || '', 'active');
       activeReviewStage = 'review_fixing';
@@ -171,6 +172,7 @@ function reduceEvents(events) {
       continue;
     }
     if (stage === 'reviewed') {
+      warn = null;
       markPrevDone('reviewing');
       const duration = detail.durationMs ? fmtDuration(detail.durationMs) : '';
       upsert('reviewing', '验收完成', duration ? `轻量验收 ${duration}` : '', 'done');

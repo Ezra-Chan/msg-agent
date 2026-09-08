@@ -160,36 +160,12 @@ textarea {
 }
 
 .new-message-button {
-  display: flex !important;
-  width: 100%;
-  height: 38px;
-  border-radius: 11px;
-  box-shadow: 0 8px 18px rgb(81 82 220 / 20%);
-  overflow: hidden;
-}
-
-.new-message-button > .ant-btn {
   height: 38px;
   border: 0 !important;
-  border-radius: 0 !important;
+  border-radius: 11px;
   background: linear-gradient(135deg, #6667f2, #5152dc) !important;
-  box-shadow: none !important;
-}
-
-.new-message-button > .ant-btn:first-child {
-  flex: 1;
+  box-shadow: 0 8px 18px rgb(81 82 220 / 20%);
   font-weight: 650;
-}
-
-.new-message-button > .ant-btn:last-child {
-  width: 28px;
-  padding-inline: 0;
-  border-inline-start: 1px solid rgb(255 255 255 / 10%) !important;
-}
-
-.new-message-button > .ant-btn:last-child .anticon {
-  color: rgb(255 255 255 / 55%);
-  font-size: 9px;
 }
 
 .conversation-search {
@@ -1678,7 +1654,7 @@ textarea {
   display: flex;
   gap: 8px;
   align-items: center;
-  margin: 0 20px 14px;
+  margin: 0 0 14px;
   padding: 9px 11px;
   color: var(--ant-color-warning-text);
   font-size: 11px;
@@ -1827,7 +1803,7 @@ textarea {
   gap: 9px;
   align-items: flex-start;
   padding: 7px 8px;
-  color: var(--ant-color-text-secondary);
+  color: var(--ant-color-text);
   font-size: 11px;
   line-height: 1.45;
   border-radius: 7px;
@@ -1838,7 +1814,7 @@ textarea {
   background: color-mix(in srgb, var(--ant-color-primary) 8%, transparent);
 }
 
-.task-todo--completed { color: var(--ant-color-text-tertiary); }
+.task-todo--completed { color: var(--ant-color-text-secondary); }
 
 .task-todo__icon {
   display: grid;

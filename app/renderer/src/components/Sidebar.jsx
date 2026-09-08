@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Avatar, Flex, Button, Dropdown, Segmented, Input } from 'antd';
-import { DownOutlined, EditOutlined, ImportOutlined, SearchOutlined } from '@ant-design/icons';
+import { EditOutlined, ImportOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ConvList from './ConvList.jsx';
 
@@ -81,18 +81,22 @@ export default function Sidebar() {
         <span>工作收件箱</span>
         <span className="sidebar-count">{convs.filter((conv) => !conv.selfDev).length}</span>
       </div>
-      <Dropdown.Button
-        className="new-message-button"
-        type="primary"
-        icon={<EditOutlined />}
-        block
+      <Dropdown
+        trigger={['contextMenu']}
         menu={{
           items: [{ key: 'import', icon: <ImportOutlined />, label: '续接外部会话' }],
           onClick: ({ key }) => { if (key === 'import') openExternalSessionImport(); },
         }}
-        buttonsRender={([leftButton, rightButton]) => [leftButton, React.cloneElement(rightButton, { icon: <DownOutlined /> })]}
-        onClick={() => { backToInbox(); requestFocus('composer'); }}
-      >发起新任务</Dropdown.Button>
+      >
+        <Button
+          className="new-message-button"
+          type="primary"
+          icon={<EditOutlined />}
+          block
+          title="点击发起新任务；右键可续接外部会话"
+          onClick={() => { backToInbox(); requestFocus('composer'); }}
+        >发起新任务</Button>
+      </Dropdown>
       <Input
         ref={searchRef}
         className="conversation-search" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
