@@ -1163,7 +1163,11 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         </Flex>
       </Field>
 
-        <Field label="版本与更新" info={`当前版本 ${ver}`}>
+        <Field label="版本与更新" info="检查并安装 msg-agent 的最新正式版本">
+          <Flex gap={20} wrap style={{ marginBottom: 8 }}>
+            <Text style={{ fontSize: 13 }}>当前版本：{ver === '—' || ver.startsWith('v') ? ver : `v${ver}`}</Text>
+            <Text style={{ fontSize: 13 }}>最新版本：{upd?.latestVersion ? (upd.latestVersion.startsWith('v') ? upd.latestVersion : `v${upd.latestVersion}`) : '尚未检查'}</Text>
+          </Flex>
           <Flex gap={8} wrap>
             <Button size="small" loading={checking} onClick={checkUpdate}>检查更新</Button>
             {upd && upd.hasUpdate ? <Button size="small" type="primary" loading={!!updating} onClick={doUpdate}>⬆️ 立即更新</Button> : null}

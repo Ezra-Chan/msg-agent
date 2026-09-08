@@ -22,3 +22,11 @@ test('斜杠命令在普通消息提交前分发到功能接口', () => {
   assert.match(source, /runTaskReview\(currentConvId, target\.id\)/);
   assert.match(source, /setConversationGoal\(currentConvId,/);
 });
+
+test('斜杠命令菜单点击输入区外部后关闭', () => {
+  const source = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+  assert.match(source, /document\.addEventListener\('pointerdown', handlePointerDown, true\)/);
+  assert.match(source, /composerElement\?\.contains\(event\.target\)/);
+  assert.match(source, /slashMenuRef\.current\?\.contains\(event\.target\)/);
+  assert.match(source, /setDismissedSlashValue\(inputValue\)/);
+});

@@ -129,6 +129,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
   const composerRef = useRef(null);
+  const slashMenuRef = useRef(null);
   const [fileDragging, setFileDragging] = useState(false);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [engineModelOpen, setEngineModelOpen] = useState(false);
@@ -318,6 +319,17 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     icon: SLASH_COMMAND_ICONS[command.id],
   })), [inputValue]);
   const visibleSlashCommands = dismissedSlashValue === inputValue ? [] : slashCommands;
+
+  useEffect(() => {
+    if (!visibleSlashCommands.length) return undefined;
+    const handlePointerDown = (event) => {
+      const composerElement = composerRef.current?.nativeElement || composerRef.current?.resizableTextArea?.textArea;
+      if (composerElement?.contains(event.target) || slashMenuRef.current?.contains(event.target)) return;
+      setDismissedSlashValue(inputValue);
+    };
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    return () => document.removeEventListener('pointerdown', handlePointerDown, true);
+  }, [inputValue, visibleSlashCommands.length]);
 
   async function selectEngineModel(key) {
     const selected = engineModelChoices.find((choice) => choice.key === key);
@@ -903,7 +915,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       ) : null}
       <div className="composer-card">
         {visibleSlashCommands.length ? (
-          <div className="slash-command-menu" role="listbox" aria-label="斜杠命令">
+          <div ref={slashMenuRef} className="slash-command-menu" role="listbox" aria-label="斜杠命令">
             {visibleSlashCommands.map((command, index) => {
               const CommandIcon = command.icon;
               return (
