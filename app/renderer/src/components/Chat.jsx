@@ -149,6 +149,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [selectedProjectId, setSelectedProjectId] = useState();
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
   const [selectedWorkspaceInfo, setSelectedWorkspaceInfo] = useState(null);
+  const selectableProjects = projects.filter((project) => !project.selfDev);
 
   useEffect(() => {
     setEditorContext(window.__msgAgentEditorContexts?.[currentConvId] || null);
@@ -862,7 +863,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                 setSelectedProjectId(projectId);
                 setSelectedWorkspace(WORKSPACE_MODE.AUTO);
               }}
-              options={projects.map((project) => ({
+              options={selectableProjects.map((project) => ({
                 value: project.id,
                 label: project.name || project.id,
                 title: project.path,

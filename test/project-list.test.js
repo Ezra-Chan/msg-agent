@@ -35,3 +35,14 @@ test('项目管理列表展示本产品项目', (t) => {
   assert.deepEqual(listProjects().projects.map(({ id }) => id), ['msg-agent', 'other-project']);
   assert.equal(listProjects().projects[0].selfDev, true);
 });
+
+test('业务项目入口过滤本产品项目但新建项目仍能识别重复 ID', () => {
+  const chatSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'renderer', 'src', 'components', 'Chat.jsx'), 'utf8');
+  const taskCardSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'renderer', 'src', 'components', 'TaskCard.jsx'), 'utf8');
+
+  assert.match(chatSource, /const selectableProjects = projects\.filter\(\(project\) => !project\.selfDev\)/);
+  assert.match(chatSource, /options=\{selectableProjects\.map\(\(project\) => \(\{/);
+  assert.match(chatSource, /existingIds=\{projects\.map\(\(project\) => project\.id\)\}/);
+  assert.match(taskCardSource, /\.filter\(\(p\) => p\.id !== current && !p\.selfDev\)/);
+  assert.match(taskCardSource, /\.filter\(\(project\) => project\.id !== decision\.projectId && !project\.selfDev\)/);
+});

@@ -213,7 +213,7 @@ function RerouteButton({ message, current }) {
   const [projects, setProjects] = useState(null);
   const { message: msg } = App.useApp();
   const items = (projects || [])
-    .filter((p) => p.id !== current)
+    .filter((p) => p.id !== current && !p.selfDev)
     .map((p) => ({ key: p.id, label: `${p.name || p.id}` }));
   return (
     <Dropdown
