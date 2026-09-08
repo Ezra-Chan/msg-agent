@@ -22,6 +22,15 @@ const STAGE_LABEL = {
 };
 const STOPPING_STAGE = 'stopping';
 const REVIEW_STATUS = Object.freeze({ PASSED: 'passed', FAILED: 'failed', ERROR: 'error' });
+const REVIEW_CHILD_STAGES = new Set([
+  'routing',
+  'routed',
+  'queued',
+  'preparing',
+  'dispatching',
+  'context',
+  'subagent_start',
+]);
 
 function getReviewStatus(review) {
   if (!review) return '';
@@ -107,6 +116,7 @@ function reduceEvents(events) {
   let liveTokenBreakdown = null;
   let liveTokens = 0;  // 实时累计 token
   let workers = null;  // 编排 worker 快照(最新一次 worker 事件的整表)
+  let activeReviewStage = null;
   const upsert = (key, label, sub, state) => {
     if (stageIndex[key] == null) { stageIndex[key] = stages.length; stages.push({ key, label, sub, state }); }
     else { const r = stages[stageIndex[key]]; r.label = label; if (sub) r.sub = sub; r.state = state; }
@@ -148,17 +158,26 @@ function reduceEvents(events) {
       if (items.length) todos = { items, done: items.filter((i) => i.status === 'completed').length };
       continue;
     }
+    if (stage === 'review_fixing') {
+      markPrevDone('review_fixing');
+      upsert('review_fixing', STAGE_LABEL.review_fixing, detail.text || '', 'active');
+      activeReviewStage = 'review_fixing';
+      continue;
+    }
     if (stage === 'reviewing') {
       markPrevDone('reviewing');
       upsert('reviewing', '验收中', '', 'active');
+      activeReviewStage = 'reviewing';
       continue;
     }
     if (stage === 'reviewed') {
       markPrevDone('reviewing');
       const duration = detail.durationMs ? fmtDuration(detail.durationMs) : '';
       upsert('reviewing', '验收完成', duration ? `轻量验收 ${duration}` : '', 'done');
+      activeReviewStage = null;
       continue;
     }
+    if (activeReviewStage && REVIEW_CHILD_STAGES.has(stage)) continue;
     if (stage === 'preparing') { markPrevDone('preparing'); upsert('preparing', STAGE_LABEL.preparing, detail.step || '', 'active'); continue; }
     if (stage === 'error') {
       const reason = String(detail.reason || '').trim();
