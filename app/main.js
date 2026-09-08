@@ -55,7 +55,14 @@ const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normal
 const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 const { normalizeMultiAgentMode, codexReasoningEffort, codexMultiAgentArgs } = require('../lib/multi-agent-mode');
 const { readCliDefaults } = require('../lib/cli-defaults');
-const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
+const {
+  PROJECT_BINDING_MODE,
+  WORKSPACE_MODE,
+  normalizeWorkspaceMode,
+  pinnedWorkspaceMode,
+  projectBindingMode,
+  resolvePinnedWorkdir,
+} = require('../lib/conversation-project-binding');
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig, DEFAULTS } = require('./config');
 const { electronAccelerator, isModifierShortcut } = require('../lib/modifier-shortcuts');
@@ -403,6 +410,9 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   const { selectedQuestion, answeredQuestionIds } = resolvePendingReply(pendingQuestion, replyContext);
   const answeringQuestion = !!pendingQuestion;
   const followUpAgent = pendingQuestion ? pendingQuestion.message : lastAgent;
+  const bindingMode = projectBindingMode(conv);
+  const pinnedProjectId = bindingMode === PROJECT_BINDING_MODE.PINNED ? conv.initialProjectId : null;
+  let pinnedWorkdir = null;
   let directDispatch = null;
 
   // 元条目(开发 agent 自身)：跳过路由，直连 msg-agent，默认可写
@@ -411,6 +421,24 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     let project = loadProjects().find((p) => p.id === 'msg-agent') || null;
     if (!project) project = { id: 'msg-agent', path: CODE_ROOT, selfDev: true, capabilities: ['code', 'query'] };
     directDispatch = { project, projectId: 'msg-agent', taskType: 'code', isWrite: true };
+  } else if (pinnedProjectId) {
+    const { loadProjects } = require('../lib/router');
+    const project = loadProjects().find((item) => item.id === pinnedProjectId && !item.selfDev);
+    if (!project) throw new Error(`已选项目不存在：${pinnedProjectId}`);
+    pinnedWorkdir = resolvePinnedWorkdir(conv, resolveProjectWorkdir);
+    if (!pinnedWorkdir || !fs.existsSync(pinnedWorkdir)) throw new Error(`已选项目目录不存在：${pinnedWorkdir || pinnedProjectId}`);
+    if (conv.initialWorkdir !== pinnedWorkdir) {
+      conv.initialWorkdir = pinnedWorkdir;
+      store.saveConversation(conv);
+    }
+    directDispatch = {
+      project,
+      projectId: project.id,
+      taskType: resolveFollowUpTaskType(followUpAgent),
+      taskDescription: message,
+      isWrite: true,
+      confidence: 1,
+    };
   } else if (extraOpts && extraOpts.confirmedProjectId) {
     const { loadProjects } = require('../lib/router');
     const project = loadProjects().find((item) => item.id === extraOpts.confirmedProjectId);
@@ -426,7 +454,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   }
 
   // 粘性续接：本条目上一轮已路由到某项目，且本条消息没命中"别的项目"关键词 → 直连该项目、续接其 session。
-  let followProjectId = null;
+  let followProjectId = pinnedProjectId;
   let routedProject = null;
   if (!isSelfDev && !directDispatch) {
     routedProject = lastRoutedOf(conv);
@@ -633,13 +661,19 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
 
   // 用户显式指定用主目录/主副本、不走 backup → 强制调度器只认项目主目录(忙则排队等它，不分流 backup)。
   // selfDev(msg-agent 自身)无 backup 概念，不适用。
-  const initialWorkspace = routedProject ? WORKSPACE_MODE.AUTO : (conv.initialWorkspace || WORKSPACE_MODE.AUTO);
+  const initialWorkspace = bindingMode === PROJECT_BINDING_MODE.PINNED
+    ? pinnedWorkspaceMode(conv)
+    : routedProject ? WORKSPACE_MODE.AUTO : normalizeWorkspaceMode(conv.initialWorkspace);
   const forceMain = !isSelfDev && (initialWorkspace === WORKSPACE_MODE.MAIN
-    || (initialWorkspace === WORKSPACE_MODE.AUTO && /主(目录|副本|仓库|工作区)|不[用要走经想]{1,3}\s*backup|别用?\s*backup|backup.{0,3}(不用|不要|别用)/i.test(message || '')));
+    || (bindingMode !== PROJECT_BINDING_MODE.PINNED
+      && initialWorkspace === WORKSPACE_MODE.AUTO
+      && /主(目录|副本|仓库|工作区)|不[用要走经想]{1,3}\s*backup|别用?\s*backup|backup.{0,3}(不用|不要|别用)/i.test(message || '')));
   // 对称：用户显式指定用 backup 副本 → 强制调度器只认 backup(忙则排队等它，不回退主目录)。
   // forceMain 优先(同时命中时按主目录)，故这里用 !forceMain 兜底互斥。
   const forceBackup = !isSelfDev && !forceMain && (initialWorkspace === WORKSPACE_MODE.BACKUP
-    || (initialWorkspace === WORKSPACE_MODE.AUTO && /(用|去|在|走|到|切到?|放到?|使用)\s*(backup|备份|副本)|backup\s*(目录|副本|仓库|工作区|文件夹|里|下|环境)|(备份|副本)\s*(目录|仓库|工作区|文件夹)/i.test(message || '')));
+    || (bindingMode !== PROJECT_BINDING_MODE.PINNED
+      && initialWorkspace === WORKSPACE_MODE.AUTO
+      && /(用|去|在|走|到|切到?|放到?|使用)\s*(backup|备份|副本)|backup\s*(目录|副本|仓库|工作区|文件夹|里|下|环境)|(备份|副本)\s*(目录|仓库|工作区|文件夹)/i.test(message || '')));
 
   let activeProjectId = null;
   let activeWorkdir = null;
@@ -654,34 +688,35 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   let r;
   try {
     r = await processMessage(executionMessage, {
-    execute,
-    allowWrite,
-    source,
-    attachments,
-    signal: ac.signal,
+      execute,
+      allowWrite,
+      source,
+      attachments,
+      signal: ac.signal,
       conversationContext: recentConversation,
       recoveryContext,
       taskContext,
       forceConversationContext: false,
-    allowMerge,
-    ...(allowMerge && !isSelfDev ? { permissionMode } : {}),
-    ...(isSelfDev ? {
-      directDispatch,
-      permissionMode: PERMISSION_MODE.FULL_ACCESS,
+      allowMerge,
+      ...(allowMerge && !isSelfDev ? { permissionMode } : {}),
+      ...(isSelfDev ? {
+        directDispatch,
+        permissionMode: PERMISSION_MODE.FULL_ACCESS,
         ...selfResumeOptions,
-    } : followProjectId ? {
-      directDispatch,
+      } : followProjectId ? {
+        directDispatch,
         ...followResumeOptions,
-      forceMainWorkspace: forceMain,
-      forceBackupWorkspace: forceBackup,
-      // 粘性续接默认无调度器(靠 lockedWorkdir 复用上次目录)。但用户指定主目录/backup、而上次恰好锁在另一侧时，
-      // 需补上调度器让 pipeline 能重抢指定侧目录(pipeline 会因此放弃续接、新起 session)。
-      ...(forceMain || forceBackup ? { scheduler: getScheduler() } : {}),
-    } : {
-      scheduler: getScheduler(),
-      // 跨引擎不续接：只有产生 sessionId 的引擎与本次一致才透出 sessionId(否则 pipeline 新起会话)。
-      resolveResume: (projectId) => {
-        const ps = store.getProjectSession(convId, projectId);
+        fixedWorkdir: pinnedWorkdir,
+        forceMainWorkspace: forceMain,
+        forceBackupWorkspace: forceBackup,
+        // 粘性续接默认无调度器(靠 lockedWorkdir 复用上次目录)。但用户指定主目录/backup、而上次恰好锁在另一侧时，
+        // 需补上调度器让 pipeline 能重抢指定侧目录(pipeline 会因此放弃续接、新起 session)。
+        ...(pinnedWorkdir || forceMain || forceBackup ? { scheduler: getScheduler() } : {}),
+      } : {
+        scheduler: getScheduler(),
+        // 跨引擎不续接：只有产生 sessionId 的引擎与本次一致才透出 sessionId(否则 pipeline 新起会话)。
+        resolveResume: (projectId) => {
+          const ps = store.getProjectSession(convId, projectId);
           if (!ps) return null;
           const resolved = resumeOptions(ps);
           return {
@@ -690,12 +725,13 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
             previousSessionId: ps.sessionId || null,
             sessionId: resolved.resumeSessionId,
           };
-      },
-      forceMainWorkspace: forceMain,
-      forceBackupWorkspace: forceBackup,
-    }),
-    ...(!isSelfDev ? { permissionMode } : {}),
-    // model 回落按引擎区分：cfg.defaultModel 是 claude 系模型名(opus/sonnet/…)，不能给 codex 用
+        },
+        forceMainWorkspace: forceMain,
+        forceBackupWorkspace: forceBackup,
+        fixedWorkdir: pinnedWorkdir,
+      }),
+      ...(!isSelfDev ? { permissionMode } : {}),
+      // model 回落按引擎区分：cfg.defaultModel 是 claude 系模型名(opus/sonnet/…)，不能给 codex 用
     // (codex 会静默忽略非法 -m、用自身 config.toml 默认，语义错且未来可能报错)。
     // 会话显式选过 model 就用它(切引擎时已归一化成本引擎合法值)；没选则只有 claude 回落全局默认，codex 交给其 CLI 默认。
     ...((conv.model || (effEngine === 'claude' ? cfg.defaultModel : '')) ? { model: conv.model || cfg.defaultModel } : {}),
@@ -891,6 +927,7 @@ async function maybeMailNotify(r, source, message) {
 
 // 条目最近一轮路由到的项目(粘性续接用)
 function lastRoutedOf(conv) {
+  if (conv && conv.initialProjectId) return conv.initialProjectId;
   const msgs = (conv && conv.messages) || [];
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
@@ -912,12 +949,15 @@ function resolveConvWorkdir(id) {
   const activeTask = [...running.values()].find((task) => (
     task.convId === id && task.activeProjectId && task.activeProjectId !== '__general__'
   ));
-  const projectId = activeTask?.activeProjectId || lastRoutedOf(conv) || conv.initialProjectId;
-  let cwd = activeTask?.activeWorkdir || conv.workdir || CODE_ROOT;
+  const projectId = conv.initialProjectId || activeTask?.activeProjectId || lastRoutedOf(conv);
+  let cwd = conv.initialProjectId && conv.initialWorkdir
+    ? conv.initialWorkdir
+    : activeTask?.activeWorkdir || conv.workdir || CODE_ROOT;
   let sessionId = null;
   if (projectId) {
     const ps = store.getProjectSession(id, projectId);
-    if (ps && ps.workdir) cwd = ps.workdir;
+    if (conv.initialProjectId && conv.initialWorkdir) cwd = conv.initialWorkdir;
+    else if (ps && ps.workdir) cwd = ps.workdir;
     else {
       try {
         const { loadProjects, loadRegistry } = require('../lib/router');
@@ -1225,11 +1265,12 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode) => {
   const { loadProjects, loadRegistry } = require('../lib/router');
   const project = loadProjects().find((item) => item.id === projectId && !item.selfDev);
   if (!project) throw new Error(`项目不存在：${projectId}`);
-  const initialWorkspace = Object.values(WORKSPACE_MODE).includes(workspaceMode) ? workspaceMode : WORKSPACE_MODE.AUTO;
+  const initialWorkspace = normalizeWorkspaceMode(workspaceMode);
   const registry = loadRegistry();
   const backupPath = registry.backupWorkspaces && registry.backupWorkspaces[project.id];
   if (initialWorkspace === WORKSPACE_MODE.BACKUP && !backupPath) throw new Error(`项目未配置副本：${projectId}`);
-  return store.createConversation(null, { ...defaults, initialProjectId: project.id, initialWorkspace });
+  const initialWorkdir = resolveProjectWorkdir(project.id, pinnedWorkspaceMode({ initialWorkspace })).cwd;
+  return store.createConversation(null, { ...defaults, initialProjectId: project.id, initialWorkspace, initialWorkdir });
 });
 // 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
 ipcMain.handle('conv:branch', (e, id, throughMessageId) => store.branchConversation(id, throughMessageId));
@@ -1361,7 +1402,19 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
   } else {
     const proj = lastRoutedOf(conv);
     const ps = proj ? store.getProjectSession(id, proj) : null;
-    if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; sessEngine = ps.engine || 'claude'; }
+    if (ps && ps.sessionId) {
+      sess = ps.sessionId;
+      cwd = ps.workdir || cwd;
+      sessEngine = ps.engine || 'claude';
+      const pinnedWorkdir = resolvePinnedWorkdir(conv, resolveProjectWorkdir);
+      if (pinnedWorkdir) {
+        if (!fs.existsSync(pinnedWorkdir)) return { ok: false, error: `已选项目目录不存在：${pinnedWorkdir}` };
+        if (ps.workdir && path.resolve(ps.workdir) !== pinnedWorkdir) {
+          return { ok: false, error: '历史终端会话不属于当前锁定目录，请先在当前项目中发起一次新任务' };
+        }
+        cwd = pinnedWorkdir;
+      }
+    }
   }
   if (!sess) return { ok: false, error: '该会话还没跑过任务，没有可续接的终端会话' };
   model = resolveConfiguredModel(loadConfig(), sessEngine, model);
@@ -1395,7 +1448,19 @@ ipcMain.handle('conv:compact', async (e, id) => {
   } else {
     const proj = lastRoutedOf(conv);
     const ps = proj ? store.getProjectSession(id, proj) : null;
-    if (ps && ps.sessionId) { sess = ps.sessionId; cwd = ps.workdir || cwd; sessEngine = ps.engine || 'claude'; }
+    if (ps && ps.sessionId) {
+      sess = ps.sessionId;
+      cwd = ps.workdir || cwd;
+      sessEngine = ps.engine || 'claude';
+      const pinnedWorkdir = resolvePinnedWorkdir(conv, resolveProjectWorkdir);
+      if (pinnedWorkdir) {
+        if (!fs.existsSync(pinnedWorkdir)) return { ok: false, error: `已选项目目录不存在：${pinnedWorkdir}` };
+        if (ps.workdir && path.resolve(ps.workdir) !== pinnedWorkdir) {
+          return { ok: false, error: '历史会话不属于当前锁定目录，不能在其他目录压缩' };
+        }
+        cwd = pinnedWorkdir;
+      }
+    }
   }
   if (!sess) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
   const { callEngine } = require('../lib/dispatcher');
@@ -1569,6 +1634,15 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
     const permissionMode = conv.selfDev
       ? PERMISSION_MODE.FULL_ACCESS
       : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
+    const fixedWorkdir = projectBindingMode(conv) === PROJECT_BINDING_MODE.PINNED
+      ? resolvePinnedWorkdir(conv, resolveProjectWorkdir)
+      : target.workdir || conv.workdir || null;
+    if (fixedWorkdir && !fs.existsSync(fixedWorkdir)) {
+      throw new Error(`任务工作目录不存在：${fixedWorkdir}`);
+    }
+    if (conv.initialProjectId && target.workdir && path.resolve(target.workdir) !== fixedWorkdir) {
+      throw new Error('历史任务不属于当前锁定目录，不能在其他目录执行验收');
+    }
     const reviewRun = await runLightReview({
       message: originalMessage,
       taskDescription: target.decision?.taskDescription,
@@ -1587,6 +1661,7 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       permissionMode,
       resumeSessionId: target.sessionId || conv.sessionId || null,
       lockedWorkdir: target.workdir || conv.workdir || null,
+      fixedWorkdir,
       sessionContext: conv.sessionContextState || null,
       onStage: (stage, detail) => {
         // 验收 subAgent 的说话/工具动作实时转发到前端，让验收过程可见、进度不再是 0 段 0 项。
@@ -1691,6 +1766,14 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
   const m = (conv.messages || []).find((x) => x.id === msgId);
   if (!m || !m.orchestration) return { ok: false, error: '找不到编排计划' };
   const orch = m.orchestration;
+  const bindingMode = projectBindingMode(conv);
+  if (bindingMode === PROJECT_BINDING_MODE.PINNED && orch.projectId !== conv.initialProjectId) {
+    return { ok: false, error: '编排计划目标与用户选定项目不一致，请重新生成计划' };
+  }
+  const fixedWorkdir = bindingMode === PROJECT_BINDING_MODE.PINNED
+    ? resolvePinnedWorkdir(conv, resolveProjectWorkdir)
+    : null;
+  if (fixedWorkdir && !fs.existsSync(fixedWorkdir)) return { ok: false, error: `已选项目目录不存在：${fixedWorkdir}` };
   const taskId = `orch-${msgId}`;
   if (running.has(taskId)) return { ok: false, error: '编排任务正在执行' };
   if (editedPlan && Array.isArray(editedPlan.subtasks)) { orch.plan = editedPlan.subtasks; if (editedPlan.background != null) orch.background = editedPlan.background; }
@@ -1750,6 +1833,7 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
       { projectId: orch.projectId, project, background: orch.background, subtasks: orch.plan, workers: orch.workers || [], review: orch.review !== false },
       {
         scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, effort: normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort), multiAgentMode: normalizeMultiAgentMode(conv.engine || loadConfig().defaultEngine || 'claude', conv.multiAgentMode), engine: conv.engine || loadConfig().defaultEngine || 'claude', resumeFrom: startFrom,
+        fixedWorkdir,
         resumeAnswer: answerText || null,
         taskContext: buildTaskAnchor((store.getConversation(convId) || {}).activeTask, { compact: true }),
         ensureBuiltInBrowser: () => browserController.openWindow(),

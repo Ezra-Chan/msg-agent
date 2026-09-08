@@ -55,6 +55,134 @@ test.afterEach(() => {
   while (temporaryDirectories.length) fs.rmSync(temporaryDirectories.pop(), { recursive: true, force: true });
 });
 
+test('固定目录通过调度器串行获取并保留同目录 session', async () => {
+  const mainDirectory = temporaryDirectory();
+  const fixedDirectory = temporaryDirectory();
+  const calls = [];
+  let released = false;
+  const scheduler = {
+    acquire: async (_project, options) => {
+      assert.equal(options.exactDir, path.resolve(fixedDirectory));
+      return {
+        dir: path.resolve(fixedDirectory),
+        isBackup: true,
+        release: () => { released = true; },
+      };
+    },
+  };
+  const { processMessage } = loadPipeline(async (_decision, options) => {
+    calls.push(options);
+    return successfulDispatch(options.workdir);
+  });
+
+  const result = await processMessage('继续完成任务', {
+    execute: true,
+    allowWrite: true,
+    scheduler,
+    fixedWorkdir: fixedDirectory,
+    resumeSessionId: 'session-old',
+    lockedWorkdir: fixedDirectory,
+    directDispatch: {
+      project: { id: 'project-a', path: mainDirectory },
+      projectId: 'project-a',
+      taskType: 'code',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'executed');
+  assert.equal(calls[0].workdir, path.resolve(fixedDirectory));
+  assert.equal(calls[0].resumeSessionId, 'session-old');
+  assert.equal(released, true);
+});
+
+test('历史 session 不属于固定目录时不在旧目录恢复', async () => {
+  const oldDirectory = temporaryDirectory();
+  const fixedDirectory = temporaryDirectory();
+  const calls = [];
+  const scheduler = {
+    acquire: async (_project, options) => ({
+      dir: options.exactDir,
+      isBackup: false,
+      release: () => {},
+    }),
+  };
+  const { processMessage } = loadPipeline(async (_decision, options) => {
+    calls.push(options);
+    return successfulDispatch(options.workdir);
+  });
+
+  const result = await processMessage('继续完成任务', {
+    execute: true,
+    allowWrite: true,
+    scheduler,
+    fixedWorkdir: fixedDirectory,
+    resumeSessionId: 'session-old',
+    lockedWorkdir: oldDirectory,
+    conversationContext: '保留已有上下文',
+    directDispatch: {
+      project: { id: 'project-a', path: oldDirectory },
+      projectId: 'project-a',
+      taskType: 'code',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'executed');
+  assert.equal(calls[0].workdir, path.resolve(fixedDirectory));
+  assert.equal(calls[0].resumeSessionId, null);
+  assert.equal(calls[0].contextMode, CONTEXT_MODE.REHYDRATE);
+});
+
+test('自动验收和返工依次复用固定目录且不会被原任务占用阻塞', async () => {
+  const fixedDirectory = temporaryDirectory();
+  const calls = [];
+  let workspaceBusy = false;
+  let acquireCount = 0;
+  const scheduler = {
+    acquire: async (_project, options) => {
+      assert.equal(options.exactDir, path.resolve(fixedDirectory));
+      assert.equal(workspaceBusy, false);
+      workspaceBusy = true;
+      acquireCount += 1;
+      return {
+        dir: path.resolve(fixedDirectory),
+        isBackup: false,
+        release: () => { workspaceBusy = false; },
+      };
+    },
+  };
+  const { processMessage } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    if (calls.length === 1) return successfulDispatch(options.workdir, { output: '初次实现', sessionId: 'initial-session' });
+    if (calls.length === 2) return successfulDispatch(options.workdir, { output: 'VERDICT: FAIL - 仍需修复' });
+    if (decision.taskType === 'code') return successfulDispatch(options.workdir, { output: '修复完成', sessionId: 'repair-session' });
+    return successfulDispatch(options.workdir, { output: 'VERDICT: PASS' });
+  });
+
+  const result = await processMessage('修复并验证功能', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    scheduler,
+    fixedWorkdir: fixedDirectory,
+    directDispatch: {
+      project: { id: 'project-a', path: fixedDirectory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '修复并验证功能',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'executed');
+  assert.equal(result.review.status, 'passed');
+  assert.equal(result.result, '修复完成');
+  assert.equal(acquireCount, 4);
+  assert.equal(workspaceBusy, false);
+  assert.ok(calls.every(({ options }) => options.workdir === path.resolve(fixedDirectory)));
+});
+
 test('resume 返回失效错误时自动新建 session 并注入 Recovery 上下文', async () => {
   const directory = temporaryDirectory();
   const calls = [];
@@ -162,11 +290,12 @@ test('编排 worker 拍板后续接原 session 并只把答案作为本轮消息
 
 test('独立轻量验收向 reviewer 透传内置浏览器打开能力', async () => {
   const directory = temporaryDirectory();
+  const fixedDirectory = temporaryDirectory();
   const calls = [];
   const ensureBuiltInBrowser = () => {};
   const { runLightReview } = loadPipeline(async (decision, options) => {
     calls.push({ decision, options });
-    return successfulDispatch(directory, { output: 'VERDICT: PASS' });
+    return successfulDispatch(options.workdir, { output: 'VERDICT: PASS' });
   });
 
   const review = await runLightReview({
@@ -176,11 +305,13 @@ test('独立轻量验收向 reviewer 透传内置浏览器打开能力', async (
     project: { id: 'project-a', path: directory },
     projectId: 'project-a',
     engine: 'claude',
+    fixedWorkdir: fixedDirectory,
     ensureBuiltInBrowser,
   });
 
   assert.equal(review.passed, true);
   assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.workdir, path.resolve(fixedDirectory));
   assert.equal(calls[0].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
 });
 

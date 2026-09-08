@@ -217,6 +217,20 @@ test('新会话保存默认引擎和自定义模型', () => {
   assert.equal(branch.multiAgentMode, 'ultra');
 });
 
+test('分支会话继承用户选定的项目和固定目录', () => {
+  const conversation = store.createConversation('固定项目测试', {
+    initialProjectId: 'project-a',
+    initialWorkspace: 'backup',
+    initialWorkdir: '/tmp/project-a-backup',
+  });
+
+  const branch = store.branchConversation(conversation.id);
+
+  assert.equal(branch.initialProjectId, 'project-a');
+  assert.equal(branch.initialWorkspace, 'backup');
+  assert.equal(branch.initialWorkdir, '/tmp/project-a-backup');
+});
+
 test('会话别名写入会话和索引，空值可清除', () => {
   const conversation = store.createConversation('自动生成标题');
 
