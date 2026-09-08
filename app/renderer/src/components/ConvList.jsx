@@ -114,7 +114,7 @@ export default function ConvList() {
     else if (conversation.manuallyDone) menuItems.push({ key: 'undoDone', label: '撤销「已完成」' });
     menuItems.push(
       { key: 'alias', label: '别名' },
-      { key: 'resume', label: '复制续接命令' },
+      { key: 'resume', label: '复制到终端续接' },
       { key: 'del', label: '删除', danger: true },
     );
     return {

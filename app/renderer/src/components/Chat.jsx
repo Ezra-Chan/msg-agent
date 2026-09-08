@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Modal } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined, ImportOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
+import ExternalSessionImportModal from './ExternalSessionImportModal.jsx';
 import { ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
 import { DELIVERY_MODE } from '../constants/deliveryModes.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
@@ -122,6 +123,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const setPendingEffort = useStore((s) => s.setPendingEffort);
   const setPendingMultiAgentMode = useStore((s) => s.setPendingMultiAgentMode);
   const setPendingPermissionMode = useStore((s) => s.setPendingPermissionMode);
+  const externalSessionOpen = useStore((s) => s.externalSessionImportOpen);
+  const openExternalSessionImport = useStore((s) => s.openExternalSessionImport);
+  const closeExternalSessionImport = useStore((s) => s.closeExternalSessionImport);
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
   const composerRef = useRef(null);
@@ -739,8 +743,10 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               <span className="empty-core"><ThunderboltFilled /></span>
             </div>
             <div className="empty-eyebrow"><SafetyCertificateOutlined /> 多项目任务智能路由</div>
-            <h1>今天想推进什么？</h1>
-            <p>描述目标或直接拖入文件，我会识别项目、规划步骤，并启动合适的 Agent 执行。</p>
+            <h1>{conv?.importedSession ? '继续这个外部会话' : '今天想推进什么？'}</h1>
+            <p>{conv?.importedSession
+              ? `已关联 ${conv.importedSession.engine === 'codex' ? 'Codex' : 'Claude Code'} Session，发送下一条消息即可从原上下文继续。`
+              : '描述目标或直接拖入文件，我会识别项目、规划步骤，并启动合适的 Agent 执行。'}</p>
             <div className="prompt-grid">
               {[
                 ['排查线上问题', '分析报错与日志，定位根因'],
@@ -754,6 +760,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               ))}
             </div>
             <span className="empty-hint">支持文件拖入 · 自动匹配项目 · 全程可打断</span>
+            <Button icon={<ImportOutlined />} onClick={openExternalSessionImport}>续接外部会话</Button>
           </div>
         ) : null}
 
@@ -1109,6 +1116,16 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           setSelectedProjectId(projectId);
           setSelectedWorkspace(WORKSPACE_MODE.AUTO);
           onProjectsChange?.();
+        }}
+      />
+      <ExternalSessionImportModal
+        open={externalSessionOpen}
+        onCancel={closeExternalSessionImport}
+        onImported={async (conversation, reused) => {
+          closeExternalSessionImport();
+          await useStore.getState().openConv(conversation.id);
+          await useStore.getState().refreshConvs();
+          message.success(reused ? '已打开导入过的会话' : '外部会话已导入，可以继续发送消息');
         }}
       />
     </Flex>

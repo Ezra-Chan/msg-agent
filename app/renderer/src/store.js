@@ -15,6 +15,9 @@ const steerTimers = new Map();
 export const useStore = create((set, get) => ({
   cfg: null,
   setCfg: (cfg) => set({ cfg }),
+  externalSessionImportOpen: false,
+  openExternalSessionImport: () => set({ externalSessionImportOpen: true }),
+  closeExternalSessionImport: () => set({ externalSessionImportOpen: false }),
 
   // Claude/Codex CLI 当前模型与推理强度。
   codexCurrentModel: '',

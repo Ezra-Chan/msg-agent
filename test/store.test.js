@@ -231,6 +231,21 @@ test('分支会话继承用户选定的项目和固定目录', () => {
   assert.equal(branch.initialWorkdir, '/tmp/project-a-backup');
 });
 
+test('导入的外部 Session 元数据随会话持久化', () => {
+  const importedSession = {
+    engine: 'codex',
+    sessionId: 'external-session',
+    source: 'cli',
+    importedAt: 123,
+  };
+  const conversation = store.createConversation('外部会话', { importedSession });
+
+  assert.deepEqual(store.getConversation(conversation.id).importedSession, importedSession);
+
+  store.clearConversation(conversation.id);
+  assert.equal(store.getConversation(conversation.id).importedSession, null);
+});
+
 test('会话别名写入会话和索引，空值可清除', () => {
   const conversation = store.createConversation('自动生成标题');
 

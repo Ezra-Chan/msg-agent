@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Avatar, Flex, Button, Segmented, Input } from 'antd';
-import { EditOutlined, SearchOutlined } from '@ant-design/icons';
+import { Avatar, Flex, Button, Dropdown, Segmented, Input } from 'antd';
+import { DownOutlined, EditOutlined, ImportOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ConvList from './ConvList.jsx';
 
@@ -26,6 +26,7 @@ function FilterLabel({ text, count, color }) {
 // 「开发 msg-agent」入口移到顶部 logo 双击。
 export default function Sidebar() {
   const backToInbox = useStore((s) => s.backToInbox);
+  const openExternalSessionImport = useStore((s) => s.openExternalSessionImport);
   const refreshConvs = useStore((s) => s.refreshConvs);
   const statusFilter = useStore((s) => s.statusFilter);
   const setStatusFilter = useStore((s) => s.setStatusFilter);
@@ -80,13 +81,18 @@ export default function Sidebar() {
         <span>工作收件箱</span>
         <span className="sidebar-count">{convs.filter((conv) => !conv.selfDev).length}</span>
       </div>
-      <Button
+      <Dropdown.Button
         className="new-message-button"
         type="primary"
         icon={<EditOutlined />}
         block
+        menu={{
+          items: [{ key: 'import', icon: <ImportOutlined />, label: '续接外部会话' }],
+          onClick: ({ key }) => { if (key === 'import') openExternalSessionImport(); },
+        }}
+        buttonsRender={([leftButton, rightButton]) => [leftButton, React.cloneElement(rightButton, { icon: <DownOutlined /> })]}
         onClick={() => { backToInbox(); requestFocus('composer'); }}
-      >发起新任务</Button>
+      >发起新任务</Dropdown.Button>
       <Input
         ref={searchRef}
         className="conversation-search" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}

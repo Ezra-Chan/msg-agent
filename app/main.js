@@ -56,6 +56,11 @@ const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 const { normalizeMultiAgentMode, codexReasoningEffort, codexMultiAgentArgs } = require('../lib/multi-agent-mode');
 const { readCliDefaults } = require('../lib/cli-defaults');
 const {
+  findExternalSession,
+  listExternalSessions,
+  parseResumeInput,
+} = require('../lib/external-sessions');
+const {
   PROJECT_BINDING_MODE,
   WORKSPACE_MODE,
   normalizeWorkspaceMode,
@@ -987,6 +992,35 @@ function resolveProjectWorkdir(projectId, workspaceMode = WORKSPACE_MODE.AUTO) {
   };
 }
 
+function matchExternalSessionProject(workdir) {
+  const normalizedWorkdir = path.resolve(workdir);
+  const { projects } = require('../lib/projects-store').listProjects();
+  for (const project of projects) {
+    if (project.path && path.resolve(project.path) === normalizedWorkdir) {
+      return { project, workspaceMode: WORKSPACE_MODE.MAIN };
+    }
+    if (project.backupPath && path.resolve(project.backupPath) === normalizedWorkdir) {
+      return { project, workspaceMode: WORKSPACE_MODE.BACKUP };
+    }
+  }
+  return null;
+}
+
+function externalSessionView(session) {
+  const matched = session && session.cwd ? matchExternalSessionProject(session.cwd) : null;
+  return {
+    ...session,
+    filePath: undefined,
+    projectId: matched?.project.id || null,
+    projectName: matched?.project.name || null,
+    workspaceMode: matched?.workspaceMode || null,
+    canImport: !!(session?.available && matched),
+    unavailableReason: !session?.available
+      ? '原会话工作目录不存在'
+      : matched ? null : '该目录尚未添加到项目列表',
+  };
+}
+
 
 // ---- inbox 内置监听 ----
 function moveToProcessed(fname, status) {
@@ -1253,6 +1287,81 @@ const workspaceIpc = registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, 
 ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
 ipcMain.handle('app:capabilities', () => capabilities);
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
+ipcMain.handle('externalSessions:list', () => {
+  try {
+    return { ok: true, sessions: listExternalSessions().map(externalSessionView) };
+  } catch (error) {
+    return { ok: false, error: `读取本机会话失败：${error.message}`, sessions: [] };
+  }
+});
+ipcMain.handle('externalSessions:inspect', (e, payload) => {
+  const parsed = parseResumeInput(payload?.input, {
+    engine: payload?.engine,
+    cwd: payload?.cwd,
+  });
+  if (!parsed.ok) return parsed;
+  const session = findExternalSession(parsed.engine, parsed.sessionId);
+  if (!session) return { ok: false, error: '本机未找到对应 Session，请确认使用的是本机 Codex 或 Claude Code 会话' };
+  if (parsed.cwd && path.resolve(parsed.cwd) !== path.resolve(session.cwd)) {
+    return { ok: false, error: `命令目录与 Session 原目录不一致：${session.cwd}` };
+  }
+  return { ok: true, session: externalSessionView(session) };
+});
+ipcMain.handle('externalSessions:import', (e, payload) => {
+  const engine = payload?.engine;
+  const sessionId = String(payload?.sessionId || '').trim();
+  const session = findExternalSession(engine, sessionId);
+  if (!session) return { ok: false, error: '本机未找到对应 Session' };
+  if (!session.available) return { ok: false, error: `原会话工作目录不存在：${session.cwd}` };
+  const matched = matchExternalSessionProject(session.cwd);
+  if (!matched) return { ok: false, error: '原会话目录尚未添加到项目列表，请先添加项目' };
+  if (payload?.projectId && payload.projectId !== matched.project.id) {
+    return { ok: false, error: '所选项目与 Session 原工作目录不一致' };
+  }
+
+  for (const item of store.listConversations()) {
+    const existing = store.getConversation(item.id);
+    const alreadyAttached = Object.values(existing?.projectSessions || {}).some((projectSession) => (
+      projectSession?.sessionId === sessionId && (projectSession.engine || 'claude') === engine
+    ));
+    if (alreadyAttached || (existing?.importedSession?.engine === engine && existing.importedSession.sessionId === sessionId)) {
+      return { ok: true, conversation: existing, reused: true };
+    }
+  }
+
+  const cfg = loadConfig();
+  const permissionMode = normalizePermissionMode(
+    session.permissionMode,
+    normalizePermissionMode(cfg.defaultPermissionMode),
+  );
+  const conversation = store.createConversation(session.title, {
+    engine,
+    model: session.model || (engine === 'claude' ? cfg.defaultModel : null),
+    effort: normalizeReasoningEffort(engine, session.effort || cfg.defaultEffort),
+    permissionMode,
+    initialProjectId: matched.project.id,
+    initialWorkspace: matched.workspaceMode,
+    initialWorkdir: session.cwd,
+    importedSession: {
+      engine,
+      sessionId,
+      source: session.source || engine,
+      importedAt: Date.now(),
+      originalUpdatedAt: session.updatedAt || null,
+    },
+  });
+  store.updateProjectSession(
+    conversation.id,
+    matched.project.id,
+    sessionId,
+    session.cwd,
+    engine,
+    engine === 'codex' ? session.sandbox : null,
+    engine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+    null,
+  );
+  return { ok: true, conversation: store.getConversation(conversation.id), reused: false };
+});
 ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode) => {
   const cfg = loadConfig();
   const defaults = {
