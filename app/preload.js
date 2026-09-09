@@ -11,6 +11,9 @@ const BROWSER_DISPLAY_MODE = Object.freeze({
 contextBridge.exposeInMainWorld('agent', {
   auth: {
     getUserInfo: () => ipcRenderer.invoke('auth:getUserInfo'),
+    getStatus: () => ipcRenderer.invoke('auth:getStatus'),
+    login: () => ipcRenderer.invoke('auth:login'),
+    logout: () => ipcRenderer.invoke('auth:logout'),
   },
   browser: {
     displayModes: BROWSER_DISPLAY_MODE,

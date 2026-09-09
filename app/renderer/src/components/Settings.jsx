@@ -723,6 +723,8 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const [whisperProgress, setWhisperProgress] = useState(null);
   const [headroomStatus, setHeadroomStatus] = useState(null);
   const [headroomBusy, setHeadroomBusy] = useState(false);
+  const [authState, setAuthState] = useState({ loading: true, loggedIn: false, userInfo: null });
+  const [authBusy, setAuthBusy] = useState(false);
   const [headroomProgress, setHeadroomProgress] = useState(null);
   const [workspaceOpeners, setWorkspaceOpeners] = useState([]);
 
@@ -757,6 +759,12 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       step: progress?.step || '正在安装 Headroom…',
       percent: Number.isFinite(progress?.percent) ? Math.max(0, Math.min(100, progress.percent)) : 0,
     }));
+  }, []);
+
+  useEffect(() => {
+    window.agent?.auth?.getStatus()
+      .then((result) => setAuthState({ loading: false, loggedIn: !!result?.loggedIn, userInfo: result?.userInfo || null }))
+      .catch(() => setAuthState({ loading: false, loggedIn: false, userInfo: null }));
   }, []);
 
   useEffect(() => {
@@ -837,6 +845,56 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     if (r && r.ok) { setMailReady(true); message.success('邮箱已重新登录'); }
     else { message.error('登录失败：' + ((r && r.error) || '请确认已在 Chrome 登录 mail.jd.com')); }
   }
+
+  async function loginJdAccount() {
+    setAuthBusy(true);
+    try {
+      const result = await window.agent.auth.login();
+      if (!result?.ok) {
+        message.error(result?.error || '登录未完成');
+        return;
+      }
+      const nextState = { loading: false, loggedIn: true, userInfo: result.userInfo || null };
+      setAuthState(nextState);
+      window.dispatchEvent(new CustomEvent('msg-agent:auth-changed', { detail: nextState }));
+      message.success('登录成功');
+    } catch (error) {
+      message.error(error?.message || '登录失败');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function logoutJdAccount() {
+    const confirmed = await new Promise((resolve) => {
+      modal.confirm({
+        title: '退出京东账号？',
+        content: '仅退出本产品账号，不会清除内置浏览器中的登录状态。',
+        okText: '退出登录',
+        okButtonProps: { danger: true },
+        cancelText: '取消',
+        onOk: () => resolve(true),
+        onCancel: () => resolve(false),
+      });
+    });
+    if (!confirmed) return;
+    setAuthBusy(true);
+    try {
+      const result = await window.agent.auth.logout();
+      if (!result?.ok) {
+        message.error(result?.error || '退出登录失败');
+        return;
+      }
+      const nextState = { loading: false, loggedIn: false, userInfo: null };
+      setAuthState(nextState);
+      window.dispatchEvent(new CustomEvent('msg-agent:auth-changed', { detail: nextState }));
+      message.success('已退出登录');
+    } catch (error) {
+      message.error(error?.message || '退出登录失败');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
   // 语音交互(嵌套对象)
   const voice = cfg.voice || {};
   const shortcuts = { ...DEFAULT_SHORTCUTS, ...(cfg.shortcuts || {}) };
@@ -878,6 +936,24 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
 
   return (
     <Flex vertical gap={22} style={{ paddingTop: 4 }}>
+      <Section title="京东账号" hidden={activeSection !== 'account'}>
+        <Flex justify="space-between" align="center" gap={16}>
+          <Flex vertical gap={4} style={{ minWidth: 0 }}>
+            <Flex align="center" gap={8}>
+              <Text strong>{authState.userInfo?.name || (authState.loggedIn ? '已登录' : '未登录')}</Text>
+              {authState.loading ? <Tag>检测中…</Tag> : authState.loggedIn ? <Tag color="green">已登录</Tag> : <Tag>未登录</Tag>}
+            </Flex>
+            {authState.userInfo?.department ? <Text type="secondary">{authState.userInfo.department}</Text> : null}
+            <Text type="secondary" style={{ fontSize: 12 }}>用于获取京东用户信息和访问需要产品登录态的内部服务；内置浏览器登录态独立管理。</Text>
+          </Flex>
+          {authState.loggedIn ? (
+            <Button danger loading={authBusy} onClick={logoutJdAccount}>退出登录</Button>
+          ) : (
+            <Button type="primary" loading={authBusy} onClick={loginJdAccount}>登录</Button>
+          )}
+        </Flex>
+      </Section>
+
       <Section title="外观" hidden={activeSection !== 'appearance'}>
         <Field label="主题">
           <Segmented block value={themeMode} onChange={onThemeChange} options={THEME_OPTIONS} />
@@ -1199,6 +1275,7 @@ const Settings = React.forwardRef(function Settings({ initialSection = 'general'
     { key: 'metrics', label: '数据', icon: <BarChartOutlined />, content: <MetricsPanel /> },
   ];
   const generalSections = [
+    { key: 'account', label: '账号' },
     { key: 'appearance', label: '外观' },
     { key: 'browser', label: '内置浏览器' },
     { key: 'shortcuts', label: '快捷键' },

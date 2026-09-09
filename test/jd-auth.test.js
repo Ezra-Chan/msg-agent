@@ -273,6 +273,60 @@ test('清理浏览器失效 token 不影响产品登录态', async (t) => {
   manager.destroy();
 });
 
+test('退出产品账号不清理内置浏览器登录态', async (t) => {
+  const storePath = createStore(t);
+  const authCookies = new FakeCookies();
+  const browserCookies = new FakeCookies([createToken('browser-token')]);
+  const manager = createManager(authCookies, browserCookies, storePath, {
+    async fetch(url) {
+      return {
+        ok: true,
+        status: 200,
+        url,
+        async json() {
+          return { code: 200, data: { name: '张三', organizationName: '京东集团-前端研发部' } };
+        },
+      };
+    },
+  });
+  await manager.start();
+  await authCookies.set({ url: 'https://jd.com/', ...createToken('product-token') });
+
+  assert.equal((await manager.getStatus()).loggedIn, true);
+  await manager.logout();
+
+  assert.equal((await manager.getStatus()).loggedIn, false);
+  assert.equal(await manager.getTokenCookie(), null);
+  assert.equal((await manager.getTokenCookie(manager.browserSession)).value, 'browser-token');
+  assert.equal(fs.existsSync(storePath), false);
+  manager.destroy();
+});
+
+test('状态检查发现产品 Token 失效时不弹登录窗并返回未登录', async (t) => {
+  const storePath = createStore(t);
+  const authCookies = new FakeCookies();
+  const browserCookies = new FakeCookies([createToken('browser-token')]);
+  const manager = createManager(authCookies, browserCookies, storePath, {
+    async fetch(url) {
+      return {
+        ok: true,
+        status: 200,
+        url,
+        async json() { return { code: 401, message: '请先登录' }; },
+      };
+    },
+  });
+  await manager.start();
+  await authCookies.set({ url: 'https://jd.com/', ...createToken('expired-product-token') });
+
+  assert.deepEqual(await manager.getStatus(), { loggedIn: false, userInfo: null });
+  assert.equal(FakeBrowserWindow.instances.length, 0);
+  assert.equal(await manager.getTokenCookie(), null);
+  assert.equal((await manager.getTokenCookie(manager.browserSession)).value, 'browser-token');
+  assert.equal(fs.existsSync(storePath), false);
+  manager.destroy();
+});
+
 test('从用户资料提取姓名与末级部门', () => {
   assert.deepEqual(normalizeUserInfo({
     data: {

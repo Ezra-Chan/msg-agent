@@ -1840,23 +1840,32 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
     return { ok: true, review: reviewed };
   } catch (error) {
     const reason = error?.message || '轻量验收失败';
-    if (!abortController.signal.aborted) {
-      const reviewDurationMs = Date.now() - reviewStartedAt;
-      const reviewed = {
-        status: 'error',
-        passed: false,
-        note: `验收操作失败：${reason}`,
-        durationMs: reviewDurationMs,
-      };
-      const durationMs = (target.durationMs || 0) + reviewDurationMs;
-      store.updateMessage(convId, msgId, { review: reviewed, reviewDurationMs, durationMs });
-      store.appendStage(convId, msgId, 'reviewed', reviewed);
-      send('task:stage', { id: taskId, convId, msgId, stage: 'reviewed', detail: reviewed });
-      send('task:done', { id: taskId, convId, msgId, status: target.status, review: reviewed, durationMs, reviewDurationMs });
-      return { ok: true, review: reviewed };
-    }
-    send('task:done', { id: taskId, convId, msgId, status: target.status, reason });
-    return { ok: false, error: reason };
+    const aborted = abortController.signal.aborted;
+    const reviewDurationMs = Date.now() - reviewStartedAt;
+    const reviewed = {
+      status: 'error',
+      passed: false,
+      note: aborted ? '验收已由用户停止，可重新执行轻量验收' : `验收操作失败：${reason}`,
+      ...(aborted ? { aborted: true } : {}),
+      durationMs: reviewDurationMs,
+    };
+    const durationMs = (target.durationMs || 0) + reviewDurationMs;
+    store.updateMessage(convId, msgId, { review: reviewed, reviewDurationMs, durationMs });
+    store.appendStage(convId, msgId, 'reviewed', reviewed);
+    send('task:stage', { id: taskId, convId, msgId, stage: 'reviewed', detail: reviewed });
+    send('task:done', {
+      id: taskId,
+      convId,
+      msgId,
+      status: target.status,
+      review: reviewed,
+      result: target.result,
+      originalResult: target.originalResult || null,
+      repairResult: target.repairResult || null,
+      durationMs,
+      reviewDurationMs,
+    });
+    return { ok: true, review: reviewed };
   } finally {
     running.delete(taskId);
   }

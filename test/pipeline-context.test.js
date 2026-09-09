@@ -598,3 +598,38 @@ test('自动轻量验收连续异常时保留任务结果并标记验收操作�
   assert.equal(calls.length, 3);
   assert.equal(calls.filter(({ decision }) => decision.taskType === 'code').length, 1);
 });
+
+test('自动轻量验收被停止时保留原执行结果并允许重新验收', async () => {
+  const directory = temporaryDirectory();
+  const controller = new AbortController();
+  let callCount = 0;
+  const { processMessage } = loadPipeline(async (decision) => {
+    callCount += 1;
+    if (decision.taskType !== 'review') {
+      return successfulDispatch(directory, { output: '原任务已完成' });
+    }
+    controller.abort();
+    return successfulDispatch(directory, { output: '429 请求过多' });
+  });
+
+  const result = await processMessage('完成页面功能', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    signal: controller.signal,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '完成页面功能',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'executed');
+  assert.equal(result.result, '原任务已完成');
+  assert.equal(result.review.status, 'error');
+  assert.equal(result.review.aborted, true);
+  assert.match(result.review.note, /验收已由用户停止/);
+  assert.equal(callCount, 2);
+});

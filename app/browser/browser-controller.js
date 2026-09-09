@@ -44,6 +44,9 @@ const WINDOW_IPC_METHODS = Object.freeze({
 
 const AUTH_IPC_METHODS = Object.freeze({
   GET_USER_INFO: 'auth:getUserInfo',
+  GET_STATUS: 'auth:getStatus',
+  LOGIN: 'auth:login',
+  LOGOUT: 'auth:logout',
 });
 
 const STATE_METHODS = new Set([
@@ -178,6 +181,35 @@ function createBrowserController({ ipcMain }) {
     if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的登录信息调用' };
     try {
       return { ok: true, userInfo: await jdAuth.getUserInfo() };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+
+  ipcMain.handle(AUTH_IPC_METHODS.GET_STATUS, async (event) => {
+    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的登录状态调用' };
+    try {
+      return { ok: true, ...await jdAuth.getStatus() };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+
+  ipcMain.handle(AUTH_IPC_METHODS.LOGIN, async (event) => {
+    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的登录调用' };
+    try {
+      const loggedIn = await jdAuth.login();
+      return { ok: loggedIn, loggedIn, userInfo: loggedIn ? await jdAuth.getUserInfo() : null };
+    } catch (error) {
+      return { ok: false, loggedIn: false, error: error.message };
+    }
+  });
+
+  ipcMain.handle(AUTH_IPC_METHODS.LOGOUT, async (event) => {
+    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的退出登录调用' };
+    try {
+      await jdAuth.logout();
+      return { ok: true, loggedIn: false, userInfo: null };
     } catch (error) {
       return { ok: false, error: error.message };
     }

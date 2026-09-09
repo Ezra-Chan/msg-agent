@@ -149,6 +149,40 @@ class JdAuthManager {
     return !!(await this.getTokenCookie());
   }
 
+  async getStatus() {
+    await this.start();
+    if (!await this.hasLogin()) return { loggedIn: false, userInfo: null };
+    try {
+      const response = await this.authSession.fetch(USER_PROFILE_API_URL, {
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+      });
+      if (isJdAuthFailureStatus(response.status) || isJdSsoUrl(response.url)) {
+        await this.clearToken();
+        return { loggedIn: false, userInfo: null };
+      }
+      if (!response.ok) return { loggedIn: false, userInfo: null };
+      const payload = await response.json();
+      if (isJdAuthFailureStatus(payload?.code)) {
+        await this.clearToken();
+        return { loggedIn: false, userInfo: null };
+      }
+      const userInfo = Number(payload?.code) === USER_PROFILE_SUCCESS_CODE ? normalizeUserInfo(payload) : null;
+      if (!userInfo) return { loggedIn: false, userInfo: null };
+      this.userInfo = userInfo;
+      return { loggedIn: true, userInfo };
+    } catch (_) {
+      return { loggedIn: false, userInfo: null };
+    }
+  }
+
+  async logout() {
+    await this.start();
+    this.completeLogin(false);
+    await this.clearToken();
+    return true;
+  }
+
   async clearToken() {
     const cookies = await this.authSession.cookies.get({ name: JD_AUTH_COOKIE_NAME });
     await Promise.all(cookies.filter(isJdCookie).map((cookie) => this.authSession.cookies.remove(

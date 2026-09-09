@@ -19,3 +19,13 @@ test('待办清单在浅色模式使用可读的正文颜色', () => {
   assert.match(styles, /\.task-todo \{[\s\S]*?color: var\(--ant-color-text\)/);
   assert.match(styles, /\.task-todo--completed \{ color: var\(--ant-color-text-secondary\); \}/);
 });
+
+test('验收停止后保留执行结果并恢复轻量验收入口', () => {
+  const taskCard = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  const main = fs.readFileSync('app/main.js', 'utf8');
+
+  assert.match(taskCard, /msg\?\.status === 'executed'[\s\S]*?reviewStatus === REVIEW_STATUS\.ERROR/);
+  assert.match(taskCard, /const result = msg\.result \|\| msg\.liveText \|\| ''/);
+  assert.match(main, /note: aborted \? '验收已由用户停止，可重新执行轻量验收'/);
+  assert.match(main, /send\('task:done',[\s\S]*?result: target\.result,[\s\S]*?originalResult: target\.originalResult/);
+});

@@ -52,12 +52,18 @@ export default function Sidebar() {
 
   useEffect(() => {
     let active = true;
-    window.agent?.auth?.getUserInfo()
+    const refreshUserInfo = () => window.agent?.auth?.getStatus()
       .then((result) => {
-        if (active && result?.ok) setUserInfo(result.userInfo);
+        if (active && result?.ok) setUserInfo(result.userInfo || null);
       })
       .catch(() => {});
-    return () => { active = false; };
+    const handleAuthChanged = (event) => setUserInfo(event.detail?.userInfo || null);
+    refreshUserInfo();
+    window.addEventListener('msg-agent:auth-changed', handleAuthChanged);
+    return () => {
+      active = false;
+      window.removeEventListener('msg-agent:auth-changed', handleAuthChanged);
+    };
   }, []);
 
   // 各状态计数(给过滤器加徽标)
