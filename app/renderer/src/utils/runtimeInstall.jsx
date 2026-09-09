@@ -14,6 +14,12 @@ function cacheRuntimeStatus(status) {
   }
 }
 
+async function refreshRuntimeStatus(runtimeIds) {
+  const status = await window.agent.runtimeStatus(runtimeIds);
+  cacheRuntimeStatus(status);
+  return status;
+}
+
 export function initializeRuntimeStatus() {
   if (initializationPromise) return initializationPromise;
   initializationPromise = window.agent.runtimeStatus(RUNTIME_IDS)
@@ -44,8 +50,15 @@ function RuntimeInstallProgress({ label, progress }) {
 
 export async function ensureRuntime(runtimeId, { modal, message }) {
   await initializeRuntimeStatus();
-  const cached = runtimeState.get(runtimeId);
+  let cached = runtimeState.get(runtimeId);
   if (cached?.installed) return true;
+  try {
+    await refreshRuntimeStatus([runtimeId]);
+    cached = runtimeState.get(runtimeId);
+    if (cached?.installed) return true;
+  } catch (error) {
+    initializationError = error;
+  }
   if (!cached) {
     message.error(`运行时检测失败：${initializationError?.message || '未知错误'}`);
     return false;
@@ -78,11 +91,11 @@ export async function ensureRuntime(runtimeId, { modal, message }) {
           prompt.update({ content: <RuntimeInstallProgress label={label} progress={progress} /> });
         });
         try {
-          const result = await window.agent.installRuntimes([runtimeId]);
-          const latest = result?.ok ? await window.agent.runtimeStatus([runtimeId]) : null;
-          if (!result?.ok || latest?.missing?.includes(runtimeId)) {
-            modal.error({
-              title: '安装失败',
+        const result = await window.agent.installRuntimes([runtimeId]);
+        const latest = await refreshRuntimeStatus([runtimeId]);
+        if (latest?.missing?.includes(runtimeId)) {
+          modal.error({
+            title: '安装失败',
               content: result?.error || `${label} 仍不可用，请检查网络与本机运行环境后重试。`,
               centered: true,
             });
