@@ -4,15 +4,14 @@ import { BarChartOutlined, GlobalOutlined, SettingOutlined, ThunderboltFilled } 
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
 import { fmtTokens } from '../utils/format.js';
+import {
+  UPDATE_CHECK_CACHE_KEY,
+  UPDATE_CHECK_INTERVAL_MS,
+  updateCheckPeriodKey,
+} from '../utils/dailyUpdate.mjs';
 import BackgroundTerminals from './BackgroundTerminals.jsx';
 
 const { Text } = Typography;
-const DAILY_UPDATE_CHECK_KEY = 'lastDailyUpdateCheck';
-
-function localDateKey(date = new Date()) {
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('-');
-}
-
 export default function Header({ browserEnabled, browserOpen, onToggleBrowser, onToggleSettings, onOpenMetrics, settingsOpen }) {
   const { modal, message } = AntApp.useApp();
   const openSelfDev = useStore((state) => state.openSelfDev);
@@ -35,25 +34,39 @@ export default function Header({ browserEnabled, browserOpen, onToggleBrowser, o
     let active = true;
     let checking = false;
     let midnightTimer;
+    let periodicTimer;
+    let announcedVersion = null;
     const checkDailyUpdate = async () => {
       if (document.visibilityState === 'hidden' || checking) return;
-      const today = localDateKey();
-      try {
-        const cached = JSON.parse(localStorage.getItem(DAILY_UPDATE_CHECK_KEY) || 'null');
-        if (cached?.date === today) {
-          if (active) setUpdateInfo(cached.info?.hasUpdate ? cached.info : null);
-          return;
-        }
-      } catch (_) {
-      }
       checking = true;
       try {
+        const env = await window.agent.envInfo().catch(() => null);
+        const today = updateCheckPeriodKey(new Date(), env?.version || '');
+        const cached = JSON.parse(localStorage.getItem(UPDATE_CHECK_CACHE_KEY) || 'null');
+        if (cached?.date === today) {
+          if (active) {
+            const available = cached.info?.hasUpdate ? cached.info : null;
+            setUpdateInfo(available);
+            if (available && announcedVersion !== available.latestVersion) {
+              announcedVersion = available.latestVersion;
+              message.info(`发现新版本 ${available.latestVersion}，可点击顶部“有更新”立即安装`, 8);
+            }
+          }
+          return;
+        }
         const info = await window.agent.checkUpdate();
         const available = info?.hasUpdate ? info : null;
-        localStorage.setItem(DAILY_UPDATE_CHECK_KEY, JSON.stringify({ date: today, info: available }));
-        if (active) setUpdateInfo(available);
+        if (info?.sourceOk === false) localStorage.removeItem(UPDATE_CHECK_CACHE_KEY);
+        else localStorage.setItem(UPDATE_CHECK_CACHE_KEY, JSON.stringify({ date: today, info: available }));
+        if (active) {
+          setUpdateInfo(available);
+          if (available && announcedVersion !== available.latestVersion) {
+            announcedVersion = available.latestVersion;
+            message.info(`发现新版本 ${available.latestVersion}，可点击顶部“有更新”立即安装`, 8);
+          }
+        }
       } catch (_) {
-        localStorage.setItem(DAILY_UPDATE_CHECK_KEY, JSON.stringify({ date: today, info: null }));
+        localStorage.removeItem(UPDATE_CHECK_CACHE_KEY);
       } finally {
         checking = false;
       }
@@ -74,10 +87,12 @@ export default function Header({ browserEnabled, browserOpen, onToggleBrowser, o
 
     checkDailyUpdate();
     scheduleMidnightCheck();
+    periodicTimer = window.setInterval(checkDailyUpdate, UPDATE_CHECK_INTERVAL_MS);
     document.addEventListener('visibilitychange', checkWhenVisible);
     return () => {
       active = false;
       window.clearTimeout(midnightTimer);
+      window.clearInterval(periodicTimer);
       document.removeEventListener('visibilitychange', checkWhenVisible);
     };
   }, []);
@@ -118,7 +133,7 @@ export default function Header({ browserEnabled, browserOpen, onToggleBrowser, o
         message.error(`更新失败：${result?.reason || result?.error || '未知错误'}`);
         return;
       }
-      localStorage.removeItem(DAILY_UPDATE_CHECK_KEY);
+      localStorage.removeItem(UPDATE_CHECK_CACHE_KEY);
       message.success('更新已准备完成，应用即将重启');
     } catch (error) {
       prompt.destroy();

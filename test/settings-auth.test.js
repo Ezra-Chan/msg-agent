@@ -21,5 +21,8 @@ test('设置页提供京东账号登录和退出入口', () => {
   assert.match(controller, /LOGIN: 'auth:login'/);
   assert.match(controller, /LOGOUT: 'auth:logout'/);
   assert.match(sidebar, /auth\?\.getStatus\(\)/);
-  assert.doesNotMatch(sidebar, /auth\?\.getUserInfo\(\)/);
+  assert.match(sidebar, /refreshUserInfo\(\{ interactive: true \}\)/);
+  assert.match(sidebar, /auth\?\.getUserInfo\(\)/);
+  assert.match(sidebar, /window\.addEventListener\('focus', handleFocus\)/);
+  assert.match(settings, /getStatus\(\)[\s\S]*?msg-agent:auth-changed/);
 });

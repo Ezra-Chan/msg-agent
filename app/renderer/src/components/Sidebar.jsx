@@ -52,17 +52,31 @@ export default function Sidebar() {
 
   useEffect(() => {
     let active = true;
-    const refreshUserInfo = () => window.agent?.auth?.getStatus()
-      .then((result) => {
-        if (active && result?.ok) setUserInfo(result.userInfo || null);
-      })
-      .catch(() => {});
-    const handleAuthChanged = (event) => setUserInfo(event.detail?.userInfo || null);
-    refreshUserInfo();
-    window.addEventListener('msg-agent:auth-changed', handleAuthChanged);
+ const refreshUserInfo = async ({ interactive = false } = {}) => {
+ try {
+ const status = await window.agent?.auth?.getStatus();
+ if (!active) return;
+ if (status?.ok && status.loggedIn && status.userInfo) {
+ setUserInfo(status.userInfo);
+ return;
+ }
+ if (!interactive) {
+ setUserInfo(null);
+ return;
+ }
+ const result = await window.agent?.auth?.getUserInfo();
+ if (active && result?.ok) setUserInfo(result.userInfo || null);
+ } catch (_) {}
+ };
+ const handleAuthChanged = (event) => setUserInfo(event.detail?.userInfo || null);
+ const handleFocus = () => refreshUserInfo();
+ refreshUserInfo({ interactive: true });
+ window.addEventListener('msg-agent:auth-changed', handleAuthChanged);
+ window.addEventListener('focus', handleFocus);
     return () => {
-      active = false;
-      window.removeEventListener('msg-agent:auth-changed', handleAuthChanged);
+ active = false;
+ window.removeEventListener('msg-agent:auth-changed', handleAuthChanged);
+ window.removeEventListener('focus', handleFocus);
     };
   }, []);
 

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut } = require('electron');
+const { app, BrowserWindow, Notification, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createCapabilities } = require('./capabilities');
@@ -908,7 +908,17 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   });
 
   if (cfg.notify) {
-    try { require('../lib/notify').notifyResult(r, message); } catch (e) {}
+    try {
+      require('../lib/notify').notifyResult(r, message, {
+        Notification,
+        onClick: () => {
+          if (!mainWindow || mainWindow.isDestroyed()) return;
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.show();
+          mainWindow.focus();
+        },
+      });
+    } catch (e) {}
   }
   // 锁屏期间(人不在)非邮件渠道的任务完成 → 主动发邮件告知结果(邮件渠道自己会回信,不重复)
   try { maybeMailNotify(r, source, message); } catch (e) {}

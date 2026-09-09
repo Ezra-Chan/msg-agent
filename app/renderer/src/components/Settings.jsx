@@ -763,7 +763,11 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
 
   useEffect(() => {
     window.agent?.auth?.getStatus()
-      .then((result) => setAuthState({ loading: false, loggedIn: !!result?.loggedIn, userInfo: result?.userInfo || null }))
+ .then((result) => {
+ const nextState = { loading: false, loggedIn: !!result?.loggedIn, userInfo: result?.userInfo || null };
+ setAuthState(nextState);
+ window.dispatchEvent(new CustomEvent('msg-agent:auth-changed', { detail: nextState }));
+ })
       .catch(() => setAuthState({ loading: false, loggedIn: false, userInfo: null }));
   }, []);
 
