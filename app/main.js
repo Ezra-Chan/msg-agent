@@ -49,6 +49,8 @@ const capabilities = createCapabilities({ isPackaged: app.isPackaged });
 
 // 3) 复用现有核心逻辑（此时 paths.js 已能读到 MSG_AGENT_DATA）
 const { processMessage, runOrchestration, runLightReview } = require('../lib/pipeline');
+const { callEngine } = require('../lib/dispatcher');
+const { generateCommitMessage } = require('../lib/commit-message');
 const { audit } = require('../lib/logger');
 const { CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
 const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
@@ -1298,7 +1300,22 @@ ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathI
 registerFileIpc({ app, clipboard, dialog, getMainWindow: () => mainWindow, ipcMain, nativeImage, shell, store });
 
 // ---- 会话工作区：Git、文件编辑与外部应用打开 ----
-const workspaceIpc = registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProjectWorkdir });
+const workspaceIpc = registerWorkspaceIpc({
+  ipcMain,
+  shell,
+  resolveConvWorkdir,
+  resolveProjectWorkdir,
+  generateCommitMessage: async (id, cwd) => {
+    const conversation = store.getConversation(id) || {};
+    const config = loadConfig();
+    return generateCommitMessage(cwd, {
+      callEngine,
+      engine: conversation.engine || config.defaultEngine,
+      model: conversation.model || null,
+      effort: normalizeReasoningEffort(conversation.engine || config.defaultEngine, conversation.effort),
+    });
+  },
+});
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
 ipcMain.handle('conv:list', (e, query) => store.listConversations(query));

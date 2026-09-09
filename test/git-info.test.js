@@ -10,6 +10,7 @@ const {
   GIT_ACTION,
   GIT_STAGE_ACTION,
   gitAction,
+  gitFileContents,
   gitFileDiff,
   gitHistory,
   gitInfo,
@@ -56,6 +57,18 @@ test('文件差异合并展示暂存区和工作区的最终结果', async (t) =
   assert.equal((diff.match(/^diff --git/gm) || []).length, 1);
   assert.deepEqual(info.stagedFiles.map((file) => file.path), ['sample.txt']);
   assert.deepEqual(info.unstagedFiles.map((file) => file.path), ['sample.txt']);
+});
+
+test('文件对比返回 HEAD 原文和可编辑的当前全文', async (t) => {
+  const root = createRepository();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'first changed\nsecond\nthird\n');
+
+  const result = await gitFileContents(root, 'sample.txt');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.original, 'first\nsecond\n');
+  assert.equal(result.modified, 'first changed\nsecond\nthird\n');
 });
 
 test('改动文件区分暂存和未暂存并支持单个及批量切换', async (t) => {

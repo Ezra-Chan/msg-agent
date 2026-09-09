@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, Empty, Input, Modal, Spin, Tree, Tooltip } from 'antd';
 import {
   CodeOutlined,
@@ -6,12 +6,14 @@ import {
   DiffOutlined,
   DownOutlined,
   EditOutlined,
+  EyeOutlined,
   FileOutlined,
   FolderOutlined,
   HistoryOutlined,
   MinusOutlined,
   PlusOutlined,
   ReloadOutlined,
+  RobotOutlined,
   SaveOutlined,
   SearchOutlined,
   SwapOutlined,
@@ -19,7 +21,11 @@ import {
   UpOutlined,
 } from '@ant-design/icons';
 import { useResizable, useResizableHeight } from '../utils/useResizable.js';
+import { mdBlock } from '../utils/markdown.js';
 import TerminalPanel from './TerminalPanel.jsx';
+
+const WorkspaceEditor = lazy(() => import('./WorkspaceEditor.jsx').then((module) => ({ default: module.WorkspaceEditor })));
+const WorkspaceDiffEditor = lazy(() => import('./WorkspaceEditor.jsx').then((module) => ({ default: module.WorkspaceDiffEditor })));
 
 const FILE_STATUS = Object.freeze({
   ADDED: 'A',
@@ -377,7 +383,11 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const [saving, setSaving] = useState(false);
   const [diffFile, setDiffFile] = useState('');
   const [diffText, setDiffText] = useState('');
+  const [diffOriginal, setDiffOriginal] = useState('');
   const [loadingDiff, setLoadingDiff] = useState(false);
+  const [markdownPreview, setMarkdownPreview] = useState(false);
+  const [commitMessage, setCommitMessage] = useState('');
+  const [generatingCommitMessage, setGeneratingCommitMessage] = useState(false);
   const [undoDepth, setUndoDepth] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -385,6 +395,8 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const [editorSelection, setEditorSelection] = useState(null);
 
   const dirty = !!selectedFile && content !== savedContent;
+  const isMarkdown = /\.mdx?$/i.test(selectedFile);
+  const monacoTheme = document.documentElement.style.colorScheme === 'dark' ? 'vs-dark' : 'vs';
   const matches = useMemo(() => findOffsets(content, searchQuery), [content, searchQuery]);
   const lineCount = useMemo(() => Math.max(1, content.split('\n').length), [content]);
   const highlighted = useMemo(() => highlightedContent(content, selectedFile), [content, selectedFile]);
@@ -418,7 +430,10 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setSavedContent('');
     setDiffFile('');
     setDiffText('');
+    setDiffOriginal('');
     setLoadingDiff(false);
+    setMarkdownPreview(false);
+    setCommitMessage('');
     undoStackRef.current = [];
     lastEditAtRef.current = 0;
     setUndoDepth(0);
@@ -568,6 +583,22 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     });
   }, [dirty, modal, selectedFile]);
 
+  const revealFileInTree = useCallback(async (filePath) => {
+    const parts = String(filePath || '').split('/').filter(Boolean);
+    const directories = parts.slice(0, -1).map((_, index) => parts.slice(0, index + 1).join('/'));
+    for (const directory of directories) {
+      const result = await window.agent.workspaceListDirectory(convId, directory);
+      if (!result?.ok) break;
+      setTreeData((nodes) => replaceChildren(nodes, directory, toTreeNodes(result.entries)));
+    }
+    setLoadedKeys((keys) => [...new Set([...keys, ...directories])]);
+    setExpandedKeys((keys) => {
+      const nextKeys = [...new Set([...keys, ...directories])];
+      expandedKeysRef.current = nextKeys;
+      return nextKeys;
+    });
+  }, [convId]);
+
   const openDiff = useCallback(async (file) => {
     const filePath = typeof file === 'string' ? file : file?.path;
     if (!filePath || !window.agent) return;
@@ -577,12 +608,25 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     const requestSeq = ++diffSeqRef.current;
     setDiffFile(filePath);
     setDiffText('');
+    setDiffOriginal('');
     setLoadingDiff(true);
-    const result = await window.agent.workspaceFileDiff(convId, filePath, oldPath);
+    const result = await window.agent.workspaceFileContents(convId, filePath, oldPath);
     if (requestSeq !== diffSeqRef.current) return;
-    setDiffText(result || '');
+    if (!result?.ok) {
+      message.error(result?.error || '文件对比读取失败');
+      setDiffFile('');
+      setLoadingDiff(false);
+      return;
+    }
+    setSelectedFile(result.path);
+    setOpenFiles((files) => files.includes(result.path) ? files : [...files, result.path]);
+    setContent(result.modified);
+    setSavedContent(result.modified);
+    setDiffOriginal(result.original);
+    setMarkdownPreview(false);
+    revealFileInTree(result.path);
     setLoadingDiff(false);
-  }, [convId, workspace?.files]);
+  }, [convId, message, revealFileInTree, workspace?.files]);
 
   const changeStage = useCallback(async (action, file = null) => {
     if (!convId || stageBusy) return;
@@ -614,18 +658,17 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     });
   }, [convId, selectedFile]);
 
+  const handleWorkspaceSelection = useCallback(({ startLine, endLine, selectedText }) => {
+    updateEditorContext(convId, {
+      path: selectedFile,
+      ...(selectedText ? { startLine, endLine, selectedText } : {}),
+    });
+  }, [convId, selectedFile]);
+
   const openFile = useCallback(async (filePath, location = null, skipDiscard = false) => {
     if (filePath === selectedFile) {
       setDiffFile('');
-      if (location && editorRef.current) {
-        const lines = content.split('\n');
-        const start = lines.slice(0, location.line - 1).reduce((total, line) => total + line.length + 1, 0) + Math.max(0, (location.column || 1) - 1);
-        const end = start + Math.max(0, location.length || 0);
-        editorRef.current.focus();
-        editorRef.current.setSelectionRange(start, end);
-        editorRef.current.scrollTop = Math.max(0, (location.line - 3) * 21);
-        publishEditorSelection(content, start, end);
-      }
+      if (location) editorRef.current?.revealLocation(location);
       return;
     }
     if (!skipDiscard && filePath !== selectedFile && !(await confirmDiscard())) return;
@@ -642,29 +685,17 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setOpenFiles((files) => files.includes(result.file.path) ? files : [...files, result.file.path]);
     setContent(result.file.content);
     setSavedContent(result.file.content);
+    setMarkdownPreview(false);
+    revealFileInTree(result.file.path);
     undoStackRef.current = [];
     lastEditAtRef.current = 0;
     setUndoDepth(0);
     setSearchQuery('');
     requestAnimationFrame(() => {
-      const editor = editorRef.current;
-      if (!editor) return;
-      editor.focus();
-      if (!location?.line) return;
-      const lines = result.file.content.split('\n');
-      const start = lines.slice(0, location.line - 1).reduce((total, line) => total + line.length + 1, 0) + Math.max(0, (location.column || 1) - 1);
-      editor.setSelectionRange(start, start + Math.max(0, location.length || 0));
-      editor.scrollTop = Math.max(0, (location.line - 3) * 21);
-      const selectedText = result.file.content.slice(start, start + Math.max(0, location.length || 0));
-      setEditorSelection(selectedText ? { start, end: start + selectedText.length } : null);
-      updateEditorContext(convId, {
-        path: result.file.path,
-        startLine: location.line,
-        endLine: location.line,
-        selectedText,
-      });
+      editorRef.current?.focus();
+      if (location) editorRef.current?.revealLocation(location);
     });
-  }, [confirmDiscard, content, convId, message, publishEditorSelection, selectedFile]);
+  }, [confirmDiscard, convId, message, revealFileInTree, selectedFile]);
 
   const closeFile = useCallback(async (filePath = selectedFile, event) => {
     event?.stopPropagation?.();
@@ -721,6 +752,22 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setWorkspace(nextWorkspace);
     message.success('文件已保存');
   }, [content, convId, dirty, message, saving, selectedFile]);
+
+  const handleGenerateCommitMessage = useCallback(async () => {
+    if (!convId || generatingCommitMessage) return;
+    setGeneratingCommitMessage(true);
+    try {
+      const result = await window.agent.workspaceGenerateCommitMessage(convId);
+      if (!result?.ok) {
+        message.error(result?.error || '生成提交信息失败');
+        return;
+      }
+      setCommitMessage(result.message);
+      message.success('提交信息已生成');
+    } finally {
+      setGeneratingCommitMessage(false);
+    }
+  }, [convId, generatingCommitMessage, message]);
 
   const syncSelectedFile = useCallback(async ({ force = false } = {}) => {
     if (!active || !convId || !selectedFile || (dirty && !force)) return;
@@ -897,6 +944,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const stagedFiles = workspace?.stagedFiles || [];
   const unstagedFiles = workspace?.unstagedFiles || workspace?.files || [];
   const changeCount = stagedFiles.length + unstagedFiles.length;
+  const changeFingerprint = [
+    ...stagedFiles.map((file) => `staged:${file.status}:${file.path}:${file.added}:${file.deleted}`),
+    ...unstagedFiles.map((file) => `unstaged:${file.status}:${file.path}:${file.added}:${file.deleted}`),
+  ].join('|');
+
+  useEffect(() => {
+    setCommitMessage('');
+  }, [changeFingerprint]);
 
   if (!convId) return <div className="code-workspace-empty"><Empty description="请先打开一个会话" /></div>;
 
@@ -929,12 +984,30 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
           </Tooltip>
         </div>
-        {workspace?.isRepo ? (
+        {workspace?.isRepo && changeCount > 0 ? (
           <section className="code-changes">
             <div className="code-explorer-section-title">
               <span><DiffOutlined /> 更改</span>
-              <span>{changeCount}</span>
+              <span className="code-change-header-tools">
+                <span>{changeCount}</span>
+                <Tooltip title="根据当前改动生成提交信息">
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<RobotOutlined />}
+                    loading={generatingCommitMessage}
+                    onClick={handleGenerateCommitMessage}
+                  />
+                </Tooltip>
+              </span>
             </div>
+            <Input
+              allowClear
+              className="code-commit-message"
+              placeholder="点击右上角生成提交信息"
+              value={commitMessage}
+              onChange={(event) => setCommitMessage(event.target.value)}
+            />
             {[
               { key: 'staged', title: '暂存的更改', files: stagedFiles, action: GIT_STAGE_ACTION.UNSTAGE_FILE, allAction: GIT_STAGE_ACTION.UNSTAGE_ALL, actionTitle: '取消暂存', icon: <MinusOutlined /> },
               { key: 'unstaged', title: '更改', files: unstagedFiles, action: GIT_STAGE_ACTION.STAGE_FILE, allAction: GIT_STAGE_ACTION.STAGE_ALL, actionTitle: '暂存', icon: <PlusOutlined /> },
@@ -983,7 +1056,6 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 })}
               </div>
             ))}
-            {!changeCount ? <div className="code-changes-empty">暂无改动</div> : null}
           </section>
         ) : null}
         <div className="code-explorer-section-title code-files-title"><span>文件</span></div>
@@ -1079,22 +1151,30 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 </button>
               </div>
               <div className="code-editor-actions">
-                {workspace?.files?.some((file) => file.path === diffFile && file.status !== FILE_STATUS.DELETED) ? (
-                  <Tooltip title="编辑当前文件">
-                    <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openFile(diffFile)} />
-                  </Tooltip>
-                ) : null}
+              <Tooltip title="保存修改后文件 (⌘/Ctrl+S)">
+                <Button type="text" size="small" icon={<SaveOutlined />} disabled={!dirty} loading={saving} onClick={saveFile} />
+              </Tooltip>
                 <Tooltip title="关闭对比">
                   <Button type="text" size="small" icon={<CloseOutlined />} onClick={() => setDiffFile('')} />
                 </Tooltip>
               </div>
             </div>
-            <Spin spinning={loadingDiff} wrapperClassName="code-editor-spinner">
-              <SideBySideDiff text={diffText} />
-            </Spin>
+          <Spin spinning={loadingDiff} wrapperClassName="code-editor-spinner">
+            <Suspense fallback={<div className="code-editor-loading"><Spin size="small" /></div>}>
+              <WorkspaceDiffEditor
+                filePath={diffFile}
+                original={diffOriginal}
+                modified={content}
+                theme={monacoTheme}
+                onChange={setContent}
+                onSave={saveFile}
+                onSelectionChange={handleWorkspaceSelection}
+              />
+            </Suspense>
+          </Spin>
             <div className="code-editor-status">
               <span>改动对比</span>
-              <span>修改前 / 修改后</span>
+            <span>完整文件 · 右侧可编辑</span>
             </div>
           </>
         ) : selectedFile ? (
@@ -1118,66 +1198,47 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
               </div>
               <div className="code-editor-actions">
                 <Tooltip title="撤销上一步修改 (⌘/Ctrl+Z)">
-                  <Button type="text" size="small" icon={<UndoOutlined />} disabled={!undoDepth} onClick={undoEditorChange} />
+                  <Button type="text" size="small" icon={<UndoOutlined />} onClick={() => editorRef.current?.undo()} />
                 </Tooltip>
                 <Tooltip title="查找文本 (⌘/Ctrl+F)">
-                  <Button type="text" size="small" icon={<SearchOutlined />} onClick={() => setSearchOpen((value) => !value)} />
+                  <Button type="text" size="small" icon={<SearchOutlined />} onClick={() => editorRef.current?.openFind()} />
                 </Tooltip>
+                {isMarkdown ? (
+                  <Tooltip title={markdownPreview ? '返回 Markdown 源文件' : '预览 Markdown'}>
+                    <Button
+                      type={markdownPreview ? 'primary' : 'text'}
+                      size="small"
+                      icon={<EyeOutlined />}
+                      onClick={() => setMarkdownPreview((value) => !value)}
+                    />
+                  </Tooltip>
+                ) : null}
                 <Tooltip title="保存 (⌘/Ctrl+S)">
                   <Button type="text" size="small" icon={<SaveOutlined />} disabled={!dirty} loading={saving} onClick={saveFile} />
                 </Tooltip>
               </div>
             </div>
 
-            {searchOpen && (
-              <div className="code-find-bar">
-                <Input
-                  autoFocus
-                  allowClear
-                  size="small"
-                  value={searchQuery}
-                  placeholder="查找"
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Escape') setSearchOpen(false);
-                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      selectMatch(matchIndex + (event.shiftKey ? -1 : 1));
-                    }
-                  }}
+          <Spin spinning={loadingFile} wrapperClassName="code-editor-spinner">
+            {markdownPreview ? (
+              <article
+                className="markdown-body code-markdown-preview"
+                dangerouslySetInnerHTML={{ __html: mdBlock(content) }}
+              />
+            ) : (
+              <Suspense fallback={<div className="code-editor-loading"><Spin size="small" /></div>}>
+                <WorkspaceEditor
+                  ref={editorRef}
+                  filePath={selectedFile}
+                  value={content}
+                  theme={monacoTheme}
+                  onChange={setContent}
+                  onSave={saveFile}
+                  onSelectionChange={handleWorkspaceSelection}
                 />
-                <span className="code-find-count">{searchQuery ? `${matches.length ? matchIndex + 1 : 0}/${matches.length}` : '0/0'}</span>
-                <Button type="text" size="small" icon={<UpOutlined />} disabled={!matches.length} onClick={() => selectMatch(matchIndex - 1)} aria-label="上一个匹配" />
-                <Button type="text" size="small" icon={<DownOutlined />} disabled={!matches.length} onClick={() => selectMatch(matchIndex + 1)} aria-label="下一个匹配" />
-                <Button type="text" size="small" icon={<CloseOutlined />} onClick={() => setSearchOpen(false)} aria-label="关闭查找" />
-              </div>
+              </Suspense>
             )}
-
-            <Spin spinning={loadingFile} wrapperClassName="code-editor-spinner">
-              <div className="code-editor-body">
-                <pre ref={lineNumbersRef} className="code-line-numbers" aria-hidden="true">
-                  {Array.from({ length: lineCount }, (_, index) => index + 1).join('\n')}
-                </pre>
-                <div className="code-editor-code">
-                  <pre ref={highlightRef} className="code-editor-highlight" aria-hidden="true">{highlighted}</pre>
-                  {selectionHighlight ? (
-                    <pre ref={selectionHighlightRef} className="code-editor-selection" aria-hidden="true">{selectionHighlight}</pre>
-                  ) : null}
-                  <textarea
-                    ref={editorRef}
-                    className="code-editor-input"
-                    aria-label={`编辑 ${selectedFile}`}
-                    spellCheck={false}
-                    value={content}
-                    onChange={(event) => updateContent(event.target.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
-                    onSelect={handleEditorSelection}
-                    onMouseMove={handleEditorSelectionDrag}
-                    onKeyDown={handleEditorKeyDown}
-                    onScroll={handleEditorScroll}
-                  />
-                </div>
-              </div>
-            </Spin>
+          </Spin>
             <div className="code-editor-status">
               <span>{dirty ? '已修改' : '已保存'}</span>
               <span>{lineCount} 行</span>

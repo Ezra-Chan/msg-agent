@@ -153,7 +153,7 @@ async function workspaceOpeners() {
   }));
 }
 
-function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProjectWorkdir }) {
+function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProjectWorkdir, generateCommitMessage }) {
   const terminalManager = createTerminalManager();
 
   async function openWorkspace(id, openerId) {
@@ -215,6 +215,23 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
       return await gitInfo.gitFileDiff(cwd, file, oldPath);
     } catch (error) {
       return `(读取 diff 失败: ${error.message})`;
+    }
+  });
+  ipcMain.handle('workspace:fileContents', async (event, id, file, oldPath) => {
+    try {
+      const { cwd } = resolveConvWorkdir(id);
+      return await gitInfo.gitFileContents(cwd, file, oldPath);
+    } catch (error) {
+      return { ok: false, error: `读取文件对比失败：${error.message}` };
+    }
+  });
+  ipcMain.handle('workspace:generateCommitMessage', async (event, id) => {
+    if (typeof generateCommitMessage !== 'function') return { ok: false, error: '提交信息生成能力不可用' };
+    try {
+      const { cwd } = resolveConvWorkdir(id);
+      return await generateCommitMessage(id, cwd);
+    } catch (error) {
+      return { ok: false, error: error.message || '生成提交信息失败' };
     }
   });
   ipcMain.handle('workspace:listDirectory', (event, id, relativePath) => {
