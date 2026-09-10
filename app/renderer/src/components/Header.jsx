@@ -47,9 +47,10 @@ export default function Header({ browserEnabled, browserOpen, onToggleBrowser, o
           if (active) {
             const available = cached.info?.hasUpdate ? cached.info : null;
             setUpdateInfo(available);
-            if (available && announcedVersion !== available.latestVersion) {
-              announcedVersion = available.latestVersion;
-              message.info(`发现新版本 ${available.latestVersion}，可点击顶部“有更新”立即安装`, 8);
+            if (available && announcedVersion !== (available.latestVersion || available.remoteCommit)) {
+              announcedVersion = available.latestVersion || available.remoteCommit;
+              const versionLabel = available.latestVersion || `main@${String(available.remoteCommit || '').slice(0, 7)}`;
+              message.info(`发现新版本 ${versionLabel}，可点击顶部“有更新”立即安装`, 8);
             }
           }
           return;
@@ -60,9 +61,10 @@ export default function Header({ browserEnabled, browserOpen, onToggleBrowser, o
         else localStorage.setItem(UPDATE_CHECK_CACHE_KEY, JSON.stringify({ date: today, info: available }));
         if (active) {
           setUpdateInfo(available);
-          if (available && announcedVersion !== available.latestVersion) {
-            announcedVersion = available.latestVersion;
-            message.info(`发现新版本 ${available.latestVersion}，可点击顶部“有更新”立即安装`, 8);
+        if (available && announcedVersion !== (available.latestVersion || available.remoteCommit)) {
+          announcedVersion = available.latestVersion || available.remoteCommit;
+          const versionLabel = available.latestVersion || `main@${String(available.remoteCommit || '').slice(0, 7)}`;
+          message.info(`发现新版本 ${versionLabel}，可点击顶部“有更新”立即安装`, 8);
           }
         }
       } catch (_) {

@@ -306,8 +306,8 @@ function ResultBody({ msg, convId, onFixReview }) {
   const initialReview = msg.review?.initialReview || null;
   const hasRepairSummary = Boolean(originalResult && repairResult);
   const renderResult = (value) => {
-    const body = stripMarkers(value);
-    return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} onClick={onMdClick} /> : null;
+    const body = enhanceConversationMarkdown(stripMarkers(value));
+    return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} /> : null;
   };
   const badges = [];
   if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
@@ -330,7 +330,7 @@ function ResultBody({ msg, convId, onFixReview }) {
       </Tooltip>,
     );
   }
-  if (reviewStatus === REVIEW_STATUS.FAILED) badges.push(
+  if (reviewStatus === REVIEW_STATUS.FAILED && !repairResult) badges.push(
     <Button key="fix-review" type="primary" size="small" onClick={onFixReview}>一键修复</Button>,
   );
   if (msg.durationMs) badges.push(<Tag key="dur" bordered={false} style={{ background: 'var(--ant-color-fill-tertiary)' }}>⏱ {fmtDuration(msg.durationMs)}</Tag>);
@@ -692,9 +692,16 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
   );
 }
 
-function onMdClick(e) {
+const LOCAL_PATH_PATTERN = /^(?:~\/|\/|[A-Za-z]:[\\/]|\.{1,2}[\\/]|(?:[^/\\\s`]+[\\/])+)[^`\n]+$/;
+
+async function onMdClick(e, workdir) {
   const a = e.target.closest('a.md-link');
-  if (a && a.dataset.href) { e.preventDefault(); window.agent.openExternal(a.dataset.href); }
+  if (a && a.dataset.href) { e.preventDefault(); window.agent.openExternal(a.dataset.href); return; }
+  const code = e.target.closest('code.inline-code, span.inline-code');
+  const filePath = code?.textContent?.trim();
+  if (!filePath || !LOCAL_PATH_PATTERN.test(filePath) || !window.agent?.revealPath) return;
+  e.preventDefault();
+  await window.agent.revealPath(filePath, workdir || '');
 }
 
 const SUCCESS_STATUSES = new Set(['executed', 'routed', 'routed_only', 'memory_saved']);
@@ -811,6 +818,7 @@ function TaskCard({ live, msg, taskId }) {
   const todoDone = todoItems.filter((item) => item.isCompleted || item.status === 'done' || item.status === 'completed').length;
   const todoTotal = todoItems.length;
   const liveConversation = enhanceConversationMarkdown(stripMarkers(live?.liveText || msg?.liveText || ''));
+  const taskWorkdir = msg?.workdir || live?.workdir || [...source].reverse().find((item) => item.detail?.workdir)?.detail?.workdir || '';
   const hasConversationProcess = Boolean(liveConversation)
     || source.some(({ stage }) => stage === 'activity');
   const showConversation = (Boolean(live) && !done)
@@ -1038,6 +1046,7 @@ function TaskCard({ live, msg, taskId }) {
                   ref={conversationRef}
                   className="task-cockpit__conversation-body markdown-body"
                   dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
+                  onClick={(event) => onMdClick(event, taskWorkdir)}
                 />
               ) : <div className="task-cockpit__conversation-body">等待 Agent 返回会话内容…</div>}
             </TaskCollapsibleSection>
@@ -1050,7 +1059,7 @@ function TaskCard({ live, msg, taskId }) {
             expanded={resultExpanded}
             onToggle={() => setResultExpanded((expanded) => !expanded)}
           >
-            <div className="task-cockpit__result-body">
+            <div className="task-cockpit__result-body" onClick={(event) => onMdClick(event, taskWorkdir)}>
               <ResultBody msg={msg} convId={currentConvId} onFixReview={fixReview} />
             </div>
           </TaskCollapsibleSection>

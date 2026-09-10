@@ -41,7 +41,9 @@ export function mdBlock(src) {
       i++;
       while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
       i++;
-      out.push('<pre class="md-pre"><code>' + esc(buf.join('\n')) + '</code></pre>');
+      const language = String(fence[1] || '').toLowerCase();
+      if (language === 'mermaid') out.push('<div class="md-mermaid mermaid">' + esc(buf.join('\n')) + '</div>');
+      else out.push('<pre class="md-pre"><code>' + esc(buf.join('\n')) + '</code></pre>');
       continue;
     }
     if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes('-')) {

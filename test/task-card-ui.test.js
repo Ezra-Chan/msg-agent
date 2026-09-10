@@ -29,3 +29,8 @@ test('验收停止后保留执行结果并恢复轻量验收入口', () => {
   assert.match(main, /note: aborted \? '验收已由用户停止，可重新执行轻量验收'/);
   assert.match(main, /send\('task:done',[\s\S]*?result: target\.result,[\s\S]*?originalResult: target\.originalResult/);
 });
+
+test('自动修复已产生结果后不再展示一键修复按钮', () => {
+  const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  assert.match(source, /reviewStatus === REVIEW_STATUS\.FAILED && !repairResult/);
+});

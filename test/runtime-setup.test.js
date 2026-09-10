@@ -89,3 +89,24 @@ test('Codex 安装脚本告警退出但最终可用时仍视为成功', async ()
   assert.equal(result.runtimes[0].error, null);
   assert.deepEqual(calls.map(({ command }) => command), ['/tmp/codex', '/bin/bash', '/tmp/codex']);
 });
+
+test('Codex 首选路径失效时继续检测其他安装位置', async () => {
+  const { checkRuntime } = require('../lib/runtime-setup');
+  const previous = process.env.CODEX_BIN;
+  const calls = [];
+  const result = await checkRuntime({
+    id: 'codex',
+    label: 'Codex CLI',
+    resolveCandidates: () => ['/bad/codex', '/good/codex'],
+  }, async (command) => {
+    calls.push(command);
+    return command === '/good/codex'
+      ? { ok: true, stdout: 'codex-cli 1.2.3\n', stderr: '' }
+      : { ok: false, stdout: '', stderr: 'broken' };
+  });
+  if (previous == null) delete process.env.CODEX_BIN;
+  else process.env.CODEX_BIN = previous;
+
+  assert.equal(result.installed, true);
+  assert.deepEqual(calls, ['/bad/codex', '/good/codex']);
+});

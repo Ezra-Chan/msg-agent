@@ -1,4 +1,4 @@
-import React, { forwardRef, useImperativeHandle, useRef } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import MonacoEditor, { DiffEditor, loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker?worker';
@@ -149,12 +149,22 @@ export function WorkspaceDiffEditor({
   onSelectionChange,
   theme,
 }) {
+  const diffEditorRef = useRef(null);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
   const onSelectionChangeRef = useRef(onSelectionChange);
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
   onSelectionChangeRef.current = onSelectionChange;
+
+  useEffect(() => {
+    const editor = diffEditorRef.current;
+    if (!editor) return;
+    const originalModel = editor.getOriginalEditor().getModel();
+    const modifiedModel = editor.getModifiedEditor().getModel();
+    if (originalModel && originalModel.getValue() !== original) originalModel.setValue(original);
+    if (modifiedModel && modifiedModel.getValue() !== modified) modifiedModel.setValue(modified);
+  }, [modified, original]);
 
   return (
     <DiffEditor
@@ -178,6 +188,9 @@ export function WorkspaceDiffEditor({
         renderSideBySide: true,
       }}
       onMount={(editor) => {
+        diffEditorRef.current = editor;
+        editor.getOriginalEditor().getModel()?.setValue(original);
+        editor.getModifiedEditor().getModel()?.setValue(modified);
         const modifiedEditor = editor.getModifiedEditor();
         modifiedEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => onSaveRef.current?.());
         modifiedEditor.onDidChangeModelContent(() => onChangeRef.current?.(modifiedEditor.getValue()));

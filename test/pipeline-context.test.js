@@ -633,3 +633,50 @@ test('自动轻量验收被停止时保留原执行结果并允许重新验收',
   assert.match(result.review.note, /验收已由用户停止/);
   assert.equal(callCount, 2);
 });
+
+test('自动轻量验收可连续修复直到复验通过', async () => {
+  const directory = temporaryDirectory();
+  let callCount = 0;
+  const { processMessage } = loadPipeline(async () => {
+    callCount += 1;
+    if (callCount === 1) return successfulDispatch(directory, { output: '初次实现', sessionId: 'initial-session' });
+    if (callCount === 2) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 第一处问题' });
+    if (callCount === 3) return successfulDispatch(directory, { output: '第一次修复', sessionId: 'repair-session-1' });
+    if (callCount === 4) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 第二处问题' });
+    if (callCount === 5) return successfulDispatch(directory, { output: '第二次修复', sessionId: 'repair-session-2' });
+    return successfulDispatch(directory, { output: 'VERDICT: PASS' });
+  });
+
+  const result = await processMessage('连续修复问题', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '连续修复问题',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(callCount, 6);
+  assert.equal(result.review.status, 'passed');
+  assert.equal(result.originalResult, '初次实现');
+  assert.equal(result.repairResult, '第二次修复');
+  assert.equal(result.result, '第二次修复');
+});
+
+test('页面任务的轻量验收必须实际调用内置浏览器', () => {
+  const { renderReviewSpec } = loadPipeline(async () => successfulDispatch(temporaryDirectory()));
+  const prompt = renderReviewSpec({
+    title: '修复设置页面交互',
+    goal: '确认按钮和弹窗行为正确',
+    requirements: [],
+    acceptance: [],
+  }, '', '实现已完成');
+
+  assert.match(prompt, /必须实际调用 msg-agent-browser/);
+  assert.match(prompt, /browser_list_tabs/);
+  assert.match(prompt, /首次调用会自动打开内置浏览器/);
+});

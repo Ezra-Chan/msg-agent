@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, Empty, Input, Modal, Spin, Tree, Tooltip } from 'antd';
 import {
   CodeOutlined,
@@ -315,6 +315,41 @@ function highlightedContent(content, filePath) {
   return parts;
 }
 
+function MarkdownPreview({ content, theme }) {
+  const previewRef = useRef(null);
+  const scrollTopRef = useRef(0);
+  const renderSeqRef = useRef(0);
+
+  useLayoutEffect(() => {
+    if (previewRef.current) previewRef.current.scrollTop = scrollTopRef.current;
+  }, [content]);
+
+  useEffect(() => {
+    const root = previewRef.current;
+    const nodes = root ? [...root.querySelectorAll('.md-mermaid')] : [];
+    if (!nodes.length) return undefined;
+    const renderSeq = ++renderSeqRef.current;
+    const scrollTop = scrollTopRef.current;
+    import('mermaid').then(({ default: mermaid }) => {
+      if (renderSeq !== renderSeqRef.current || !previewRef.current) return;
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme === 'vs-dark' ? 'dark' : 'default' });
+      return mermaid.run({ nodes, suppressErrors: true });
+    }).catch(() => {}).finally(() => {
+      if (renderSeq === renderSeqRef.current && previewRef.current) previewRef.current.scrollTop = scrollTop;
+    });
+    return () => { renderSeqRef.current += 1; };
+  }, [content, theme]);
+
+  return (
+    <article
+      ref={previewRef}
+      className="markdown-body code-markdown-preview"
+      dangerouslySetInnerHTML={{ __html: mdBlock(content) }}
+      onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop; }}
+    />
+  );
+}
+
 function updateEditorContext(convId, context) {
   window.__msgAgentEditorContexts ||= {};
   if (context) window.__msgAgentEditorContexts[convId] = context;
@@ -340,10 +375,24 @@ function TerminalResizeHandle({ dragging, ...props }) {
   );
 }
 
+function ExplorerSectionResizeHandle({ dragging, label, ...props }) {
+  return (
+    <div
+      className={`code-explorer-section-resize${dragging ? ' is-dragging' : ''}`}
+      role="separator"
+      aria-label={label}
+      aria-orientation="horizontal"
+      {...props}
+    />
+  );
+}
+
 export default function CodeWorkspace({ active, convId, conversationSide, onToggleConversationSide, onClose }) {
   const { message, modal } = App.useApp();
   const explorer = useResizable({ storageKey: 'codeExplorerW', defaultWidth: 250, min: 180, max: 520, dir: 1 });
   const terminal = useResizableHeight({ storageKey: 'codeTerminalH', defaultHeight: 260, min: 160, maxRatio: 0.75 });
+  const changesPanel = useResizableHeight({ storageKey: 'codeChangesH', defaultHeight: 230, min: 90, maxRatio: 0.6, dir: 1 });
+  const historyPanel = useResizableHeight({ storageKey: 'codeHistoryH', defaultHeight: 190, min: 70, maxRatio: 0.5, dir: -1 });
   const editorRef = useRef(null);
   const textSearchRef = useRef(null);
   const highlightRef = useRef(null);
@@ -985,7 +1034,11 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
           </Tooltip>
         </div>
         {workspace?.isRepo && changeCount > 0 ? (
-          <section className="code-changes">
+          <section
+            className="code-changes"
+            ref={changesPanel.panelRef}
+            style={{ height: changesPanel.height, flex: `0 0 ${changesPanel.height}px` }}
+          >
             <div className="code-explorer-section-title">
               <span><DiffOutlined /> 更改</span>
               <span className="code-change-header-tools">
@@ -1058,6 +1111,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             ))}
           </section>
         ) : null}
+        {workspace?.isRepo && changeCount > 0 ? (
+          <ExplorerSectionResizeHandle
+            dragging={changesPanel.dragging}
+            label="调整文件改动区域高度"
+            {...changesPanel.handleProps}
+          />
+        ) : null}
+        <section className="code-files-panel">
         <div className="code-explorer-section-title code-files-title"><span>文件</span></div>
         <div className="code-tree-search">
           <Input
@@ -1114,8 +1175,21 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             ) : !treeBusy && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无文件" />}
           </Spin>
         </div>
+        </section>
         {workspace?.isRepo ? (
-          <section className={`code-history${historyOpen ? ' is-open' : ''}`}>
+          <>
+          {historyOpen ? (
+            <ExplorerSectionResizeHandle
+              dragging={historyPanel.dragging}
+              label="调整文件树和提交记录区域高度"
+              {...historyPanel.handleProps}
+            />
+          ) : null}
+          <section
+            className={`code-history${historyOpen ? ' is-open' : ''}`}
+            ref={historyPanel.panelRef}
+            style={historyOpen ? { height: historyPanel.height, flex: `0 0 ${historyPanel.height}px` } : undefined}
+          >
             <button type="button" className="code-history-title" onClick={() => setHistoryOpen((value) => !value)}>
               <span><DownOutlined /><HistoryOutlined /> 提交记录</span>
               <span>{history.length}</span>
@@ -1136,6 +1210,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
               </div>
             ) : null}
           </section>
+          </>
         ) : null}
         <ResizeHandle dragging={explorer.dragging} {...explorer.handleProps} />
       </aside>
@@ -1160,8 +1235,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
               </div>
             </div>
           <Spin spinning={loadingDiff} wrapperClassName="code-editor-spinner">
-            <Suspense fallback={<div className="code-editor-loading"><Spin size="small" /></div>}>
+            {!loadingDiff ? <Suspense fallback={<div className="code-editor-loading"><Spin size="small" /></div>}>
               <WorkspaceDiffEditor
+                key={diffFile}
                 filePath={diffFile}
                 original={diffOriginal}
                 modified={content}
@@ -1170,7 +1246,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 onSave={saveFile}
                 onSelectionChange={handleWorkspaceSelection}
               />
-            </Suspense>
+            </Suspense> : null}
           </Spin>
             <div className="code-editor-status">
               <span>改动对比</span>
@@ -1221,10 +1297,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
 
           <Spin spinning={loadingFile} wrapperClassName="code-editor-spinner">
             {markdownPreview ? (
-              <article
-                className="markdown-body code-markdown-preview"
-                dangerouslySetInnerHTML={{ __html: mdBlock(content) }}
-              />
+              <MarkdownPreview content={content} theme={monacoTheme} />
             ) : (
               <Suspense fallback={<div className="code-editor-loading"><Spin size="small" /></div>}>
                 <WorkspaceEditor

@@ -2140,6 +2140,13 @@ textarea {
   padding: 10px 12px;
 }
 
+.task-cockpit__conversation-body .inline-code:hover,
+.task-cockpit__result-body .inline-code:hover {
+  color: var(--ant-color-primary);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
 .task-cockpit__content {
   padding: 0 20px 18px;
 }
@@ -3001,9 +3008,8 @@ textarea {
 
 .code-changes {
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   flex-direction: column;
-  max-height: 42%;
   min-height: 52px;
   overflow: auto;
   border-top: 1px solid var(--ant-color-border-secondary);
@@ -3122,9 +3128,8 @@ textarea {
 
 .code-history {
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   flex-direction: column;
-  max-height: 34%;
   border-top: 1px solid var(--ant-color-border-secondary);
 }
 
@@ -3230,6 +3235,28 @@ textarea {
 
 .code-history-empty {
   padding: 7px 10px;
+}
+
+.code-files-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 90px;
+  overflow: hidden;
+}
+
+.code-explorer-section-resize {
+  z-index: 4;
+  flex: 0 0 6px;
+  width: 100%;
+  cursor: row-resize;
+  background: transparent;
+  transition: background .15s;
+}
+
+.code-explorer-section-resize:hover,
+.code-explorer-section-resize.is-dragging {
+  background: var(--ant-color-primary-border);
 }
 
 .code-tree-scroll {
@@ -3364,6 +3391,7 @@ textarea {
   min-height: 0;
   padding: 22px 28px 48px;
   overflow: auto;
+  overflow-anchor: none;
   color: var(--ant-color-text);
   line-height: 1.7;
 }
@@ -3391,6 +3419,18 @@ textarea {
   background: var(--ant-color-fill-quaternary);
   border: 1px solid var(--ant-color-border-secondary);
   border-radius: 6px;
+}
+
+.code-markdown-preview .md-mermaid {
+  min-height: 48px;
+  margin: 0 0 1em;
+  overflow: auto;
+  text-align: center;
+}
+
+.code-markdown-preview .md-mermaid svg {
+  max-width: 100%;
+  height: auto;
 }
 
 .code-markdown-preview .md-quote {
