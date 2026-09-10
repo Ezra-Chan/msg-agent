@@ -24,3 +24,12 @@ test('默认推理强度按默认引擎归一化并持久化', () => {
   assert.equal(deepseekConfig.defaultEffort, null);
   assert.equal(loadConfig().defaultEffort, null);
 });
+
+test('JoyAnywhere 配置默认关闭并限制轮询参数', () => {
+  assert.equal(DEFAULTS.joyAnywhere.enabled, false);
+  const config = saveConfig({ joyAnywhere: { enabled: true, pollIntervalMs: 200, permissionPolicy: 'unknown' } });
+  assert.equal(config.joyAnywhere.enabled, true);
+  assert.equal(config.joyAnywhere.pollIntervalMs, 1000);
+  assert.equal(config.joyAnywhere.permissionPolicy, 'inherit');
+  assert.equal(loadConfig().joyAnywhere.reportProgress, true);
+});

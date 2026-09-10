@@ -51,6 +51,9 @@ const capabilities = createCapabilities({ isPackaged: app.isPackaged });
 const { processMessage, runOrchestration, runLightReview } = require('../lib/pipeline');
 const { callEngine } = require('../lib/dispatcher');
 const { generateCommitMessage } = require('../lib/commit-message');
+const { createJoyAnywhereBridge } = require('../lib/joyanywhere/bridge');
+const { installJoyAnywherePackages } = require('../lib/joyanywhere/installer');
+const { inspectDeliveryRecovery } = require('../lib/joyanywhere/recovery');
 const { audit } = require('../lib/logger');
 const { CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
 const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
@@ -135,6 +138,7 @@ const browserController = createBrowserController({ ipcMain });
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
 let inboxWatcher = null;      // fs.watch 句柄
 let mailBridge = null;        // 邮件桥接控制器 { start, stop, isRunning }
+let joyAnywhereBridge = null;
 let screenLocked = false;     // 屏幕是否锁定(powerMonitor 维护),auto 模式据此启停桥接
 let psbId = null;             // powerSaveBlocker id,桥接活跃期间阻止系统睡眠(锁屏但不睡,轮询才活)
 
@@ -205,6 +209,9 @@ function getScheduler() {
 function send(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
   if (notchController) notchController.handleTaskEvent(channel, payload);
+  if (joyAnywhereBridge && !channel.startsWith('joyanywhere:')) {
+    joyAnywhereBridge.handleTaskEvent(channel, payload).catch((error) => console.warn(`[joyanywhere] 事件上报失败：${error.message}`));
+  }
 }
 
 function loadMainRenderer() {
@@ -505,7 +512,9 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       role: 'user',
       text: message,
       attachments: [],
-      replyToMessageId: pendingQuestion ? pendingQuestion.message.id : null,
+      source,
+      remoteDeliveryId: extraOpts.remoteDeliveryId || null,
+   replyToMessageId: pendingQuestion ? pendingQuestion.message.id : null,
       questionId: replyContext.questionId || (selectedQuestion && selectedQuestion.id) || null,
       answers: replyContext.answers || null,
     });
@@ -1202,10 +1211,11 @@ ipcMain.handle('config:set', async (e, patch) => {
   syncInboxWatch();
   // 邮件桥接配置变更(手动切 mode)→ 立即按新状态启停(手动优先,覆盖自动)
   if (patch.mailBridge) applyMailState();
-  if (patch.headroom) {
-    try { await headroom.configure(cfg.headroom); } catch (error) { console.warn(`[headroom] 配置应用失败：${error.message}`); }
-  }
-  return cfg;
+ if (patch.headroom) {
+  try { await headroom.configure(cfg.headroom); } catch (error) { console.warn(`[headroom] 配置应用失败：${error.message}`); }
+ }
+ if (patch.joyAnywhere) await getJoyAnywhereBridge().applyConfig(cfg.joyAnywhere);
+ return cfg;
 });
 ipcMain.handle('msg:send', (e, payload) => {
   // 兼容旧签名(纯字符串)与新签名({message, convId, attachments, orchestrate})
@@ -1246,8 +1256,8 @@ ipcMain.handle('route:confirm', (e, payload) => {
     routeConfirmation: { replyToMessageId: routeMessage && routeMessage.id, projectId: toProjectId },
   });
 });
-ipcMain.handle('msg:steer', async (e, payload) => {
-  const { taskId, convId, message, attachments = [], editorContext, deliveryMode } = payload || {};
+async function steerConversation(payload) {
+  const { taskId, convId, message, attachments = [], editorContext, deliveryMode, source = 'chat', remoteDeliveryId = null } = payload || {};
   const control = running.get(taskId);
   if (!control || control.convId !== convId || typeof control.steer !== 'function') return { ok: false };
   const mode = normalizeDeliveryMode(deliveryMode === undefined ? 'steer' : deliveryMode);
@@ -1264,7 +1274,7 @@ ipcMain.handle('msg:steer', async (e, payload) => {
       const attachmentHint = attachments.length ? `\n\n附件：\n${attachments.map((file) => `- ${file}`).join('\n')}` : '';
       await steer(appendEditorContext(immediateMessage + attachmentHint, editorContext));
       try {
-        const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [] });
+      const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [], source, remoteDeliveryId });
         const copied = store.copyAttachments(convId, userMsg.id, attachments);
         if (copied.length) store.updateMessage(convId, userMsg.id, { attachments: copied });
         const updatedConversation = store.getConversation(convId);
@@ -1295,6 +1305,55 @@ ipcMain.handle('msg:steer', async (e, payload) => {
   } catch (error) {
     return { ok: false, error: error.message };
   }
+}
+
+ipcMain.handle('msg:steer', (e, payload) => steerConversation(payload));
+
+async function deliverJoyAnywhereMessage({ convId, text, clientMsgId, permissionPolicy, recoveryMode, requestMessageId }) {
+  if (permissionPolicy === 'read_only') return { ok: false, error: '初版暂不支持覆盖会话权限，请使用“继承会话权限”' };
+  const active = [...running.entries()].find(([, control]) => control.convId === convId && typeof control.steer === 'function');
+  if (active) {
+    return steerConversation({
+      taskId: active[0],
+      convId,
+      message: text,
+      attachments: [],
+      deliveryMode: DELIVERY_MODE.BATCH,
+      source: 'joyanywhere',
+      remoteDeliveryId: clientMsgId,
+    });
+  }
+  const result = await handleMessage(text, 'joyanywhere', convId, [], null, recoveryMode ? {
+    skipUserMessage: true,
+    requestMessageId,
+  } : { remoteDeliveryId: clientMsgId });
+  if (['dispatch_error', 'route_error'].includes(result?.status)) return { ok: false, error: result.reason || '任务执行失败' };
+  return { ok: true, result };
+}
+
+function getJoyAnywhereBridge() {
+  if (joyAnywhereBridge) return joyAnywhereBridge;
+  joyAnywhereBridge = createJoyAnywhereBridge({
+    getConfig: loadConfig,
+    getConversation: store.getConversation,
+    listConversations: store.listConversations,
+    saveConversation: store.saveConversation,
+    resolveWorkdir: (convId) => resolveConvWorkdir(convId).cwd,
+    deliverMessage: deliverJoyAnywhereMessage,
+    inspectDelivery: ({ convId, clientMsgId }) => inspectDeliveryRecovery(store.getConversation(convId), clientMsgId),
+    audit,
+    onStatus: (status) => send('joyanywhere:status', status),
+  });
+  return joyAnywhereBridge;
+}
+
+ipcMain.handle('joyanywhere:status', () => getJoyAnywhereBridge().getStatus());
+ipcMain.handle('joyanywhere:refresh', () => getJoyAnywhereBridge().refresh());
+ipcMain.handle('joyanywhere:install', async (event) => {
+  await installJoyAnywherePackages((progress) => {
+    if (!event.sender.isDestroyed()) event.sender.send('joyanywhere:install-progress', progress);
+  });
+  return getJoyAnywhereBridge().refresh();
 });
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
 registerFileIpc({ app, clipboard, dialog, getMainWindow: () => mainWindow, ipcMain, nativeImage, shell, store });
@@ -1428,8 +1487,9 @@ ipcMain.handle('conv:selfdev', () => {
   });
   return c;
 });
-ipcMain.handle('conv:delete', (e, id) => {
+ipcMain.handle('conv:delete', async (e, id) => {
   workspaceIpc.stopTerminal(e.sender, id);
+  await getJoyAnywhereBridge().endConversation(id);
   store.deleteConversation(id);
   return store.listConversations();
 });
@@ -2049,7 +2109,8 @@ app.whenReady().then(async () => {
   } catch (error) {
     console.warn(`[codex-provider] 全局配置同步失败：${error.message}`);
   }
-  headroom.ensureDefault(loadConfig().headroom).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
+ headroom.ensureDefault(loadConfig().headroom).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
+ getJoyAnywhereBridge().start().catch((error) => console.warn(`[joyanywhere] 启动失败：${error.message}`));
   await browserController.start().catch((error) => console.warn(`[browser] Agent 桥接启动失败：${error.message}`));
   createWindow();
   syncShowAppShortcut();
@@ -2114,7 +2175,8 @@ app.whenReady().then(async () => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => {
-  globalShortcut.unregisterAll();
+ getJoyAnywhereBridge().stop().catch(() => {});
+ globalShortcut.unregisterAll();
   modifierShortcutMonitor.destroy();
   browserController.destroy();
   workspaceIpc.destroy();

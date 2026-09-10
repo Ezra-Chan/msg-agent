@@ -10,6 +10,8 @@ const {
   normalizeModelConfiguration,
 } = require('../lib/model-config');
 const { DEFAULT_HEADROOM_CONFIG, normalizeHeadroomConfig } = require('../lib/headroom-config');
+const { DEFAULT_JOYANYWHERE_CONFIG } = require('../lib/joyanywhere/constants');
+const { normalizeConfig: normalizeJoyAnywhereConfig } = require('../lib/joyanywhere/bridge');
 const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 
 const CONFIG_PATH = dataPath('config.json');
@@ -21,6 +23,7 @@ const DEFAULTS = {
   notify: true,            // 完成后是否发桌面通知
   showNotch: true,         // 是否展示灵动岛状态窗
   builtInBrowserEnabled: true,
+  joyAnywhere: DEFAULT_JOYANYWHERE_CONFIG,
   shortcuts: {
     showApp: 'CommandOrControl+1',
     search: 'CommandOrControl+F',
@@ -93,6 +96,7 @@ function loadConfig() {
     Object.assign(cfg, normalizeModelConfiguration(cfg));
     cfg.defaultEffort = normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort);
     cfg.headroom = normalizeHeadroomConfig(cfg.headroom);
+    cfg.joyAnywhere = normalizeJoyAnywhereConfig(cfg.joyAnywhere);
     return cfg;
   } catch (e) {
     return { ...DEFAULTS, headroom: { ...DEFAULT_HEADROOM_CONFIG } };
@@ -112,6 +116,7 @@ function saveConfig(cfg) {
     defaultEffort: normalizeReasoningEffort(modelConfig.defaultEngine, cfg && cfg.defaultEffort),
     jdGateway: { ...DEFAULTS.jdGateway, ...modelConfig.jdGateway },
     headroom: normalizeHeadroomConfig(cfg && cfg.headroom),
+    joyAnywhere: normalizeJoyAnywhereConfig(cfg && cfg.joyAnywhere),
   };
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 2) + '\n');
   return merged;

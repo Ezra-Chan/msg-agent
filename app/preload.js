@@ -69,6 +69,19 @@ contextBridge.exposeInMainWorld('agent', {
     ipcRenderer.on('headroom:progress', listener);
     return () => ipcRenderer.removeListener('headroom:progress', listener);
   },
+  joyAnywhereStatus: () => ipcRenderer.invoke('joyanywhere:status'),
+  refreshJoyAnywhere: () => ipcRenderer.invoke('joyanywhere:refresh'),
+  installJoyAnywhere: () => ipcRenderer.invoke('joyanywhere:install'),
+  onJoyAnywhereInstallProgress: (callback) => {
+    const listener = (event, progress) => callback(progress);
+    ipcRenderer.on('joyanywhere:install-progress', listener);
+    return () => ipcRenderer.removeListener('joyanywhere:install-progress', listener);
+  },
+  onJoyAnywhereStatus: (callback) => {
+    const listener = (event, status) => callback(status);
+    ipcRenderer.on('joyanywhere:status', listener);
+    return () => ipcRenderer.removeListener('joyanywhere:status', listener);
+  },
   getMetrics: (periodDays) => ipcRenderer.invoke('metrics:get', periodDays),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   getProviderSecretStatus: (providerIds) => ipcRenderer.invoke('providerSecrets:status', providerIds),

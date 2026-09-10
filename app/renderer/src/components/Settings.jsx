@@ -5,6 +5,7 @@ import { useStore } from '../store.js';
 import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
+import JoyAnywhereSettings from './JoyAnywhereSettings.jsx';
 import { ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS, shortcutLabel, shortcutsConflict } from '../utils/shortcuts.js';
@@ -1148,7 +1149,11 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
           checked={!!cfg.notify} onChange={(v) => patchCfg({ notify: v })} />
       </Section>
 
-        <Section title="邮件桥接插件" hidden={activeSection !== 'mail'}>
+      <Section title="JoyAnywhere" hidden={activeSection !== 'joyanywhere'}>
+        <JoyAnywhereSettings config={cfg.joyAnywhere} onChange={patchCfg} />
+      </Section>
+
+      <Section title="邮件桥接插件" hidden={activeSection !== 'mail'}>
         <Field label="手机发邮件→电脑处理→回信" info="需先装 jdmail 并登录。安全：仅白名单发件人+含口令的邮件才处理，默认只读。自动模式=锁屏(离开)开、解锁(回来)关,并自动防睡眠保证轮询不断。">
           <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>开关模式</Text>
           <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
@@ -1286,6 +1291,7 @@ const Settings = React.forwardRef(function Settings({ initialSection = 'general'
     { key: 'execution', label: '执行' },
     { key: 'permissions', label: '权限' },
     { key: 'notifications', label: '通知与监听' },
+    { key: 'joyanywhere', label: 'JoyAnywhere' },
     { key: 'mail', label: '邮件插件' },
     ...(isMac ? [{ key: 'voice', label: '语音插件' }] : []),
     { key: 'archive', label: '归档与版本' },

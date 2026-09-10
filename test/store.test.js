@@ -35,6 +35,19 @@ test('会话和索引以完整 JSON 落盘', () => {
   );
 });
 
+test('外部渠道消息保留来源和远程投递 ID', () => {
+  const conversation = store.createConversation('外部消息');
+  const message = store.appendMessage(conversation.id, {
+    role: 'user',
+    text: '继续执行',
+    source: 'joyanywhere',
+    remoteDeliveryId: 'mobile-1',
+  });
+  const saved = store.getConversation(conversation.id).messages.find((item) => item.id === message.id);
+  assert.equal(saved.source, 'joyanywhere');
+  assert.equal(saved.remoteDeliveryId, 'mobile-1');
+});
+
 test('会话持续目标支持设置和清除', () => {
   const conversation = store.createConversation('持续目标测试');
   const updated = store.setConversationGoal(conversation.id, '完成消息中心重构');

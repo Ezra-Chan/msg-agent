@@ -46,12 +46,13 @@ function isImageAttachment(attachment) {
 }
 
 // 用户消息气泡（右键菜单：复制/重发/分支）
-function UserMsg({ text, attachments, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
+function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
   const bubble = (
     <div style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
   );
   return (
     <Flex vertical align="flex-end" style={{ marginBottom: 12 }}>
+      {source === 'joyanywhere' ? <Tag color="blue" style={{ marginBottom: 4, marginInlineEnd: 0 }}>JoyAnywhere 移动端</Tag> : null}
       {queued ? bubble : (
         <Dropdown
           trigger={['contextMenu']}
@@ -780,7 +781,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             <UserMsg
               key={m.id}
               text={m.text}
-            attachments={m.attachments}
+              source={m.source}
+              attachments={m.attachments}
             onCopy={() => copyUserMessage(m.text)}
             onResend={() => resendUserMessage(m)}
             onBranch={() => branchFromMessage(m.id)}

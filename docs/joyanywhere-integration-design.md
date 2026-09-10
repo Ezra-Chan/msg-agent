@@ -1,18 +1,20 @@
 # JoyAnywhere 双向集成设计
 
-> 文档状态：方案设计，尚未进入开发
+> 文档状态：初版已在 `feature/joyanywhere-integration-v1` 落地
 >
 > 目标读者：产品、前端、Electron/Node.js 开发
 >
-> 相关组件：`msg-agent`、`@jd/joyanywhere-hook`
+> 相关组件：`msg-agent`、`@jd/joyanywhere-hook`、`@jd/joyanywhere-hook-codex`
 
 ## 1. 一句话结论
 
 可以集成，而且不需要修改 JoyAnywhere 移动端或 `@jd/joyanywhere-hook` 包，但不能只把全局 Hook 打开就算完成。
 
-当前安装的 `@jd/joyanywhere-hook@0.1.4` 已从包入口公开 `sessionStart`、`reportMessage`、`pullMessages`、`ackMessage`、`sessionEnd` 和 `DEVICE_ID`。因此，`msg-agent` 可以只修改自身，在 Electron 主进程中增加长期运行的 **JoyAnywhere Bridge**，直接使用这些公开 API 建立远程会话、短轮询接收移动端消息并回传任务状态。移动端和 Hook 包均无需改动。
+当前安装的 `@jd/joyanywhere-hook@0.1.4` 已从包入口公开 `sessionStart`、`reportMessage`、`sessionEnd` 和 `DEVICE_ID`。因此，`msg-agent` 可以只修改自身，在 Electron 主进程中增加长期运行的 **JoyAnywhere Bridge**：使用公开 API 建立远程会话和回传任务状态，并使用包当前的 `/ws/daemon/{agentId}` 协议保持在线、接收移动端消息和发送 ACK。移动端和 Hook 包均无需改动。
 
 移动端消息进入 Bridge 后，仍交给产品已有的消息入口；产品的任务进度、提问和最终结果也统一由 Bridge 上报。这样移动端和桌面端看到的是同一条产品会话，而不是两个互不知情的 Claude 进程。
+
+初版同时检测 `@jd/joyanywhere-hook-codex@0.2.0`。该版本发布包声明的 `dist/index.js` 实际不存在，所以产品不直接加载其入口。当前实现统一使用 `@jd/joyanywhere-hook` 的公开上行 API，并按两个包共同使用的 daemon WebSocket 帧协议完成下行；当产品会话使用 Codex 时，远程 session 仍以 `agentType=codex` 创建。
 
 ## 2. 为什么不能直接使用现有 Hook
 
@@ -177,7 +179,7 @@ Bridge 不直接引用 UI，也不直接启动 Claude。
 
 ### 6.1 当前可直接落地的方式
 
-当前安装的 `@jd/joyanywhere-hook@0.1.4` 已从包入口公开以下 API，`msg-agent` 可以直接调用它们完成第一版，无需修改 Hook 包：
+当前安装的 `@jd/joyanywhere-hook@0.1.4` 已从包入口公开以下 API：
 
 - `sessionStart`
 - `reportMessage`
@@ -185,7 +187,7 @@ Bridge 不直接引用 UI，也不直接启动 Claude。
 - `ackMessage`
 - `sessionEnd`
 
-第一版采用短轮询，Bridge 每 2 秒拉取一次待处理消息。全局包通过安装探测得到绝对路径，再由独立 Node 子进程加载；配置变化时重启子进程，即可重新读取 `~/.joyanywhere/config.json`。后续如果包侧公开 WebSocket Host Bridge，只替换 `transport.js`，上层路由逻辑不变。
+线上服务的 `/relay/pending` 当前返回 404，不能使用包中遗留的 `pullMessages` 轮询实现。第一版实际使用 `/ws/daemon/{agentId}` 长连接接收 `deliver` 帧，以 `ping/pong` 保活，并在消息安全落盘后返回 `accepted / duplicate / rejected` ACK。全局包通过安装探测得到绝对路径，再由独立 Node 子进程加载；配置变化时重启子进程，即可重新读取 `~/.joyanywhere/config.json`。
 
 产品启动 Claude 时使用 Claude CLI 已支持的 `--setting-sources ''`，不加载用户、项目和本地 settings，因此不会执行全局安装的 JoyAnywhere Hooks。产品所需的模型、权限、MCP 和附加目录继续通过现有 CLI 参数显式传入；认证、会话文件和 `--resume` 不依赖 settings source，仍使用原有能力。这样无需不存在的环境变量，也不会让 Hook daemon 与产品 Bridge 重复收发。
 
@@ -195,14 +197,14 @@ Bridge 不直接引用 UI，也不直接启动 Claude。
 - `dist/daemon/injectors/*`
 - `dist/daemon/frameSchema.js`
 
-这些路径不属于稳定公共 API，包升级后容易失效。
+这些路径不属于稳定公共 API，产品不直接加载或复制其中代码。WebSocket 只实现两个包共同使用的最小帧协议，并通过回归测试监控兼容性；包升级后需重新验证。
 
 当前公共 API 在模块加载时读取一次配置，所以 Bridge 运行在独立 Node 子进程中；配置变化时重启该进程即可热重连。连接检测也由该子进程执行最小 API 探测，不依赖 `joyanywhere verify` 的旧验证脚本。
 
 在不修改移动端和 Hook 包的前提下，正式开发前只需联调确认以下服务端约束：
 
 1. `sessionStart` 是否接受 `agentType: 'msg_agent'`，以及移动端是否能展示该类型。
-2. `pullMessages` 的投递顺序和重复投递行为是否与包内 daemon 一致。
+2. `/ws/daemon/{agentId}` 的投递顺序、ACK 和重复投递行为是否保持兼容。
 3. `reportMessage` 支持的事件类型是否足以表达任务进度、待拍板问题和最终结果。
 
 如果移动端只识别现有 `agentType`，首版可使用服务端支持的类型值建立远程会话，但产品界面不展示底层引擎名称。若服务端或移动端拒绝产品创建的远程会话，产品侧无法单方面改变该限制，此时改用第 20 节的京ME机器人通道。
@@ -616,7 +618,7 @@ Bridge 重启时必须先恢复本地队列，再开始拉取服务端消息，�
 {
   "joyAnywhere": {
     "enabled": false,
-    "connectionMode": "polling",
+    "connectionMode": "websocket",
     "pollIntervalMs": 2000,
     "permissionPolicy": "inherit",
     "reportProgress": true
@@ -650,23 +652,24 @@ Token 不写入 `msg-agent` 的 `config.json`。继续由 `~/.joyanywhere/config
 设置项：
 
 1. 组件状态：未安装、未配置、已连接、离线、错误。
-2. 服务地址：只读展示，支持“重新配置”。
+2. 服务地址：配置完成后只读展示。
 3. 启用移动端双向控制开关。
 4. 远程权限策略：继承会话权限、仅只读。
 5. 上报实时进度开关。
-6. “检测连接”“重新安装”“打开移动端”操作。
+6. “安装组件”“重新检测”操作。
+
+产品启动和打开启用开关时只做检测，不静默安装第三方包。只有用户在设置页确认“安装组件”后，才通过 npm 全局安装 `@jd/joyanywhere-hook@0.1.4` 与 `@jd/joyanywhere-hook-codex@0.2.0`；安装结束后重新检测，再按启用状态启动 Bridge。
 
 ### 11.3 安装进度
 
 安装过程复用 Headroom/runtime 的 IPC 进度模式：
 
 ```text
-检测 Node/npm          5%
-检查已安装版本         15%
-下载 JoyAnywhere 组件  20%～70%
-写入配置               80%
-验证组件               90%
-完成                    100%
+检测已安装组件                         0%
+安装 @jd/joyanywhere-hook             1%～50%
+安装 @jd/joyanywhere-hook-codex      51%～99%
+重新检测组件                          99%
+完成                                 100%
 ```
 
 每次进度事件至少包含：
@@ -771,7 +774,7 @@ Bridge 面向产品消息管线，不面向 Claude Hook，因此：
 ### 阶段一：产品基础接入
 
 1. 增加全局包与配置探测，通过包入口加载公开 API。
-2. 用独立 Node 子进程承载短轮询 Transport，配置变化时重启进程。
+2. 用独立 Node 子进程承载 daemon WebSocket Transport，配置变化时重启进程。
 3. 产品启动 Claude 时传入 `--setting-sources ''`，隔离全局和项目 Hooks。
 4. 增加设置页、安装进度、连接状态、Bridge 生命周期与持久化 session 映射。
 
