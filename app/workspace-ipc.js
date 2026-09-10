@@ -197,9 +197,9 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
     const { cwd } = resolveConvWorkdir(id);
     return gitInfo.switchBranch(cwd, branch);
   });
-  ipcMain.handle('workspace:gitAction', async (event, id, action) => {
+  ipcMain.handle('workspace:gitAction', async (event, id, action, options) => {
     const { cwd } = resolveConvWorkdir(id);
-    return gitInfo.gitAction(cwd, action);
+    return gitInfo.gitAction(cwd, action, options);
   });
   ipcMain.handle('workspace:gitStage', async (event, id, action, file, oldPath) => {
     const { cwd } = resolveConvWorkdir(id);

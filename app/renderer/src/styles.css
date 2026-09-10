@@ -639,6 +639,13 @@ textarea {
   object-fit: contain;
 }
 
+.attachment-preview .ant-image {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
 .composer-context-bar {
   width: 100%;
   margin: 0 auto 8px !important;
@@ -2991,6 +2998,23 @@ textarea {
   gap: 5px;
 }
 
+.code-explorer-section-toggle {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.code-explorer-section-toggle .anticon-down {
+  transform: rotate(-90deg);
+  transition: transform .16s ease;
+}
+
+.code-changes.is-open .code-explorer-section-toggle .anticon-down,
+.code-files-panel.is-open .code-explorer-section-toggle .anticon-down {
+  transform: rotate(0);
+}
+
 .code-change-header-tools .ant-btn {
   width: 24px;
   min-width: 24px;
@@ -3013,6 +3037,16 @@ textarea {
   min-height: 52px;
   overflow: auto;
   border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.code-changes:not(.is-open) {
+  min-height: 27px;
+  overflow: hidden;
+}
+
+.code-files-panel:not(.is-open) {
+  flex: 0 0 27px;
+  min-height: 27px;
 }
 
 .code-change-group {
@@ -3431,6 +3465,68 @@ textarea {
 .code-markdown-preview .md-mermaid svg {
   max-width: 100%;
   height: auto;
+}
+
+.code-image-preview,
+.code-svg-preview {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  background-color: var(--ant-color-bg-layout);
+  background-image:
+    linear-gradient(45deg, var(--ant-color-fill-quaternary) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--ant-color-fill-quaternary) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--ant-color-fill-quaternary) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--ant-color-fill-quaternary) 75%);
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  background-size: 16px 16px;
+}
+
+.code-image-preview {
+  height: 100%;
+  padding: 24px;
+}
+
+.code-image-preview .ant-image,
+.code-svg-preview .ant-image {
+  display: flex;
+  max-width: 100%;
+  max-height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
+.code-image-preview img,
+.code-svg-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.code-svg-workspace {
+  display: grid;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.code-svg-source,
+.code-svg-preview {
+  min-width: 0;
+  min-height: 0;
+}
+
+.code-svg-source {
+  border-inline-end: 1px solid var(--ant-color-border-secondary);
+}
+
+.code-svg-preview {
+  padding: 20px;
 }
 
 .code-markdown-preview .md-quote {
@@ -4098,7 +4194,11 @@ textarea {
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.code-editor-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .code-editor-tab {
@@ -4158,4 +4258,80 @@ textarea {
   max-height: min(480px, 60vh);
   margin-top: 10px;
   overflow: auto;
+}
+
+.code-file-search-title,
+.code-file-search-title > span,
+.code-file-search-flat button,
+.code-file-search-tree .ant-tree-node-content-wrapper {
+  display: flex;
+  align-items: center;
+}
+
+.code-file-search-title {
+  justify-content: space-between;
+  gap: 12px;
+  padding-right: 28px;
+}
+
+.code-file-search-title > span {
+  gap: 4px;
+}
+
+.code-file-search-flat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.code-file-search-flat button {
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  overflow: hidden;
+  color: var(--ant-color-text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.code-file-search-flat button:hover {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.code-file-search-flat button.is-ignored {
+  color: var(--ant-color-text-quaternary);
+}
+
+.code-file-search-flat button span,
+.code-file-search-tree .ant-tree-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-file-search-tree .ant-tree-node-content-wrapper,
+.code-file-search-tree .ant-tree-title {
+  min-width: 0;
+}
+
+.code-file-search-tree .ant-tree-iconEle {
+  flex: 0 0 auto;
+}
+
+.code-editor-panel .monaco-editor .find-widget .button,
+.code-editor-panel .monaco-editor .find-widget .codicon {
+  box-sizing: border-box;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  line-height: 16px;
+}
+
+.code-editor-panel .monaco-hover,
+.code-editor-panel .monaco-hover-content {
+  white-space: nowrap;
 }

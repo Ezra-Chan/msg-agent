@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Select, Segmented, Modal } from 'antd';
+import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Select, Segmented, Modal } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
@@ -1116,7 +1116,11 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               onClick: ({ key }) => { if (key === 'copy-image') copyPreviewImage(); },
             }}
           >
-            <img src={attachmentPreview.dataUrl} alt={attachmentPreview.name} />
+            <Image
+              src={attachmentPreview.dataUrl}
+              alt={attachmentPreview.name}
+              preview={{ scaleStep: 0.25 }}
+            />
           </Dropdown>
         ) : null}
       </Modal>

@@ -569,6 +569,40 @@ test('自动轻量验收未通过后修复并用修复结果完成任务', async
   assert.equal(calls[2].options.resumeSessionId, 'initial-session');
 });
 
+test('自动修复需要拍板时保留原结果、验收结论和拍板选项', async () => {
+  const directory = temporaryDirectory();
+  let callCount = 0;
+  const { processMessage } = loadPipeline(async () => {
+    callCount += 1;
+    if (callCount === 1) return successfulDispatch(directory, { output: '初次实现', sessionId: 'initial-session' });
+    if (callCount === 2) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 需要确认方案' });
+    return successfulDispatch(directory, {
+      output: '[[NEEDS_INPUT: 选择修复方案 | 选项: 方案A | 方案B]]',
+      sessionId: 'repair-session',
+    });
+  });
+
+  const result = await processMessage('修复页面交互', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '修复页面交互',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'needs_input');
+  assert.equal(result.originalResult, '初次实现');
+  assert.match(result.repairResult, /NEEDS_INPUT/);
+  assert.equal(result.review.status, 'failed');
+  assert.equal(result.questions[0].text, '选择修复方案');
+  assert.deepEqual(result.questions[0].options.map((option) => option.label), ['方案A', '方案B']);
+});
+
 test('自动轻量验收连续异常时保留任务结果并标记验收操作失败', async () => {
   const directory = temporaryDirectory();
   const calls = [];

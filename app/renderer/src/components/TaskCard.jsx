@@ -318,7 +318,7 @@ function ResultBody({ msg, convId, onFixReview }) {
   if (msg.file) badges.push(<Tag key="f" color="geekblue" style={{ cursor: 'pointer' }} onClick={() => window.agent.openFile(msg.file)}>📄 打开归档</Tag>);
   if (msg.docLink) badges.push(<Tag key="doc" color="purple" style={{ cursor: 'pointer' }} onClick={() => window.agent.openExternal(msg.docLink)}>🖼 效果文档</Tag>);
   const reviewStatus = getReviewStatus(msg.review);
-  if (msg.review) {
+  if (msg.review && status !== 'needs_input') {
     const reviewMeta = reviewStatus === REVIEW_STATUS.PASSED
       ? { color: 'green', label: '✓ 验收通过', fallback: 'reviewer 验收通过' }
       : reviewStatus === REVIEW_STATUS.ERROR
@@ -692,13 +692,43 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
   );
 }
 
-async function onMdClick(e, workdir) {
+function splitPathLocation(value) {
+  const text = String(value || '').trim();
+  const match = text.match(/^(.*?)(?::(\d+)(?::(\d+))?)?$/);
+  return {
+    path: match?.[1] || text,
+    location: match?.[2] ? { line: Number(match[2]), column: Number(match[3] || 1) } : null,
+  };
+}
+
+function toWorkspaceFilePath(value, workdir) {
+  const normalizedPath = String(value || '').replace(/\\/g, '/');
+  const normalizedWorkdir = String(workdir || '').replace(/\\/g, '/').replace(/\/$/, '');
+  if (/^(?:\/|[A-Za-z]:\/)/.test(normalizedPath)) {
+    return normalizedWorkdir && normalizedPath.startsWith(`${normalizedWorkdir}/`)
+      ? normalizedPath.slice(normalizedWorkdir.length + 1)
+      : '';
+  }
+  return normalizedPath.replace(/^\.\//, '');
+}
+
+async function onMdClick(e, workdir, convId) {
   const a = e.target.closest('a.md-link');
   if (a && a.dataset.href) { e.preventDefault(); window.agent.openExternal(a.dataset.href); return; }
   const code = e.target.closest('code.inline-code.local-path, span.inline-code.local-path');
   const filePath = code?.textContent?.trim();
   if (!filePath || !isLocalPath(filePath) || !window.agent?.revealPath) return;
   e.preventDefault();
+  if ((e.metaKey || e.ctrlKey) && convId) {
+    const target = splitPathLocation(filePath);
+    const editorPath = code.dataset.editorPath || toWorkspaceFilePath(target.path, workdir);
+    if (editorPath && code.dataset.editorOpenable === 'true') {
+      window.dispatchEvent(new CustomEvent('code-workspace:reveal-file', {
+        detail: { convId, filePath: editorPath, location: target.location },
+      }));
+      return;
+    }
+  }
   await window.agent.revealPath(filePath, workdir || '');
 }
 
@@ -710,9 +740,17 @@ async function verifyLocalPaths(containers, workdir, cancelled) {
   await Promise.all(nodes.map(async (node) => {
     try {
       const result = await window.agent.pathExists(node.textContent?.trim() || '', workdir || '');
-      if (!cancelled()) node.classList.toggle('local-path', result?.exists === true);
+      if (!cancelled()) {
+        node.classList.toggle('local-path', result?.exists === true);
+        node.dataset.editorOpenable = result?.isFile && result?.workspacePath ? 'true' : 'false';
+        node.dataset.editorPath = result?.workspacePath || '';
+      }
     } catch (_) {
-      if (!cancelled()) node.classList.remove('local-path');
+      if (!cancelled()) {
+        node.classList.remove('local-path');
+        node.dataset.editorOpenable = 'false';
+        node.dataset.editorPath = '';
+      }
     }
   }));
 }
@@ -772,6 +810,7 @@ function TaskCard({ live, msg, taskId }) {
   const [autoReview, setAutoReview] = useState(Boolean(msg?.autoReview ?? live?.autoReview ?? false));
   const [reviewRunning, setReviewRunning] = useState(false);
   const [stopRequested, setStopRequested] = useState(false);
+  const [resolvedWorkdir, setResolvedWorkdir] = useState('');
   useEffect(() => {
     setAutoReview(Boolean(msg?.autoReview ?? live?.autoReview ?? false));
   }, [live?.autoReview, msg?.autoReview, msg?.id]);
@@ -832,7 +871,19 @@ function TaskCard({ live, msg, taskId }) {
   const todoDone = todoItems.filter((item) => item.isCompleted || item.status === 'done' || item.status === 'completed').length;
   const todoTotal = todoItems.length;
   const liveConversation = enhanceConversationMarkdown(stripMarkers(live?.liveText || msg?.liveText || ''));
-  const taskWorkdir = msg?.workdir || live?.workdir || [...source].reverse().find((item) => item.detail?.workdir)?.detail?.workdir || '';
+  const eventWorkdir = msg?.workdir || live?.workdir || [...source].reverse().find((item) => item.detail?.workdir)?.detail?.workdir || '';
+  const taskWorkdir = eventWorkdir || resolvedWorkdir;
+  useEffect(() => {
+    let disposed = false;
+    if (eventWorkdir || !currentConvId || !window.agent?.workspaceInfo) {
+      setResolvedWorkdir(eventWorkdir);
+      return undefined;
+    }
+    window.agent.workspaceInfo(currentConvId).then((info) => {
+      if (!disposed) setResolvedWorkdir(info?.cwd || '');
+    });
+    return () => { disposed = true; };
+  }, [currentConvId, eventWorkdir]);
   useEffect(() => {
     let disposed = false;
     verifyLocalPaths([conversationRef.current, resultRef.current], taskWorkdir, () => disposed);
@@ -1065,7 +1116,7 @@ function TaskCard({ live, msg, taskId }) {
                   ref={conversationRef}
                   className="task-cockpit__conversation-body markdown-body"
                   dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
-                  onClick={(event) => onMdClick(event, taskWorkdir)}
+                onClick={(event) => onMdClick(event, taskWorkdir, currentConvId)}
                 />
               ) : <div className="task-cockpit__conversation-body">等待 Agent 返回会话内容…</div>}
             </TaskCollapsibleSection>
@@ -1078,7 +1129,7 @@ function TaskCard({ live, msg, taskId }) {
             expanded={resultExpanded}
             onToggle={() => setResultExpanded((expanded) => !expanded)}
           >
-            <div ref={resultRef} className="task-cockpit__result-body" onClick={(event) => onMdClick(event, taskWorkdir)}>
+              <div ref={resultRef} className="task-cockpit__result-body" onClick={(event) => onMdClick(event, taskWorkdir, currentConvId)}>
               <ResultBody msg={msg} convId={currentConvId} onFixReview={fixReview} />
             </div>
           </TaskCollapsibleSection>

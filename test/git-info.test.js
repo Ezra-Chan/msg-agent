@@ -116,6 +116,20 @@ test('读取历史提交记录', async (t) => {
   assert.match(history[0].shortHash, /^[a-f\d]+$/);
 });
 
+test('提交动作会暂存全部改动并创建提交', async (t) => {
+  const root = createRepository();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'committed change\n');
+  fs.writeFileSync(path.join(root, 'new.txt'), 'new file\n');
+
+  const result = await gitAction(root, GIT_ACTION.COMMIT, { message: 'test: commit all changes' });
+
+  assert.equal(result.ok, true);
+  assert.equal(gitOutput(root, 'log', '-1', '--pretty=%s'), 'test: commit all changes');
+  assert.equal(gitOutput(root, 'status', '--porcelain'), '');
+  assert.equal(fs.readFileSync(path.join(root, 'new.txt'), 'utf8'), 'new file\n');
+});
+
 test('改动列表包含未跟踪文件且差异展示为新增', async (t) => {
   const root = createRepository();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

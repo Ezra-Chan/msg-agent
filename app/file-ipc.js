@@ -67,7 +67,18 @@ function registerFileIpc({ app, clipboard, dialog, getMainWindow, ipcMain, nativ
       return { ok: false, error: error.message };
     }
   });
-  ipcMain.handle('path:exists', (event, input, workdir) => ({ exists: Boolean(resolveExistingPath(app, input, workdir)) }));
+  ipcMain.handle('path:exists', (event, input, workdir) => {
+    const resolvedPath = resolveExistingPath(app, input, workdir);
+    if (!resolvedPath) return { exists: false, isFile: false, workspacePath: '' };
+    const root = workdir ? path.resolve(String(workdir)) : '';
+    const relativePath = root ? path.relative(root, resolvedPath) : '';
+    const insideWorkspace = !!root && relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
+    return {
+      exists: true,
+      isFile: fs.statSync(resolvedPath).isFile(),
+      workspacePath: insideWorkspace ? relativePath.split(path.sep).join('/') : '',
+    };
+  });
   ipcMain.handle('open:external', (event, url) => {
     if (url && /^https?:\/\//.test(url)) shell.openExternal(url);
   });

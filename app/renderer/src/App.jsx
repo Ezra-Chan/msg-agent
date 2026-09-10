@@ -217,6 +217,17 @@ export default function App() {
     window.addEventListener('code-workspace:open', toggleBuiltInEditor);
     return () => window.removeEventListener('code-workspace:open', toggleBuiltInEditor);
   }, [toggleBuiltInEditor]);
+  useEffect(() => {
+    const revealFile = (event) => {
+      if (!useStore.getState().currentConvId) return;
+      if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
+      conversationInteractionRef.current = false;
+      setCodeMode(true);
+      requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('code-workspace:open-file', { detail: event.detail })));
+    };
+    window.addEventListener('code-workspace:reveal-file', revealFile);
+    return () => window.removeEventListener('code-workspace:reveal-file', revealFile);
+  }, [browserDisplayMode]);
 
   useEffect(() => {
     const revealTerminal = () => {

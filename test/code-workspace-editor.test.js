@@ -11,8 +11,10 @@ test('内置编辑器使用 Monaco 并支持 Markdown 预览', () => {
   assert.match(workspace, /lazy\(\(\) => import\('\.\/WorkspaceEditor\.jsx'\)/);
   assert.match(workspace, /function MarkdownPreview[\s\S]*?mdBlock\(content\)/);
   assert.match(workspace, /import\('mermaid'\)/);
+  assert.match(workspace, /mermaid\.render\(/);
   assert.match(workspace, /scrollTopRef\.current/);
   assert.match(editor, /getAction\('actions\.find'\)/);
+  assert.match(editor, /fixedOverflowWidgets: true/);
   assert.match(editor, /occurrencesHighlight: 'singleFile'/);
   assert.match(editor, /selectionHighlight: true/);
 });
@@ -22,7 +24,9 @@ test('文件对比展示完整内容且右侧可编辑', () => {
   const editor = fs.readFileSync('app/renderer/src/components/WorkspaceEditor.jsx', 'utf8');
 
   assert.match(workspace, /workspaceFileContents\(convId, filePath, oldPath\)/);
-  assert.match(workspace, /<WorkspaceDiffEditor[\s\S]*?onChange=\{setContent\}/);
+  assert.match(workspace, /<WorkspaceDiffEditor[\s\S]*?onChange=\{setDiffContent\}/);
+  assert.match(workspace, /diffFile \? \([\s\S]*?aria-label=\{`关闭 \$\{diffFile\} 对比`\}/);
+  assert.doesNotMatch(workspace, /diffFile \? \([\s\S]*?code-editor-actions[\s\S]*?<WorkspaceDiffEditor/);
   assert.match(editor, /hideUnchangedRegions: \{ enabled: false \}/);
   assert.match(editor, /originalEditable: false/);
   assert.match(editor, /readOnly: false/);
@@ -36,6 +40,10 @@ test('文件改动、文件树和提交记录支持拖拽调整高度', () => {
   assert.match(workspace, /codeHistoryH/);
   assert.match(workspace, /调整文件改动区域高度/);
   assert.match(workspace, /调整文件树和提交记录区域高度/);
+  assert.match(workspace, /const \[changesOpen, setChangesOpen\] = useState\(true\)/);
+  assert.match(workspace, /const \[filesOpen, setFilesOpen\] = useState\(true\)/);
+  assert.match(workspace, /setChangesOpen\(\(value\) => !value\)/);
+  assert.match(workspace, /setFilesOpen\(\(value\) => !value\)/);
 });
 
 test('空改动隐藏变更区且搜索打开文件时展开文件树', () => {
@@ -52,4 +60,33 @@ test('改动区提供 AI 提交信息生成入口', () => {
   assert.match(workspace, /workspaceGenerateCommitMessage\(convId\)/);
   assert.match(workspace, /根据当前改动生成提交信息/);
   assert.match(workspace, /placeholder="点击右上角生成提交信息"/);
+  assert.match(workspace, /workspaceGitAction\(convId, GIT_ACTION\.COMMIT, \{ message: value \}\)/);
+  assert.match(workspace, /enterButton=\{<CheckOutlined \/>\}/);
+});
+
+test('全局文件搜索默认平铺并在关闭时清空查询', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.match(workspace, /useState\(FILE_SEARCH_VIEW\.FLAT\)/);
+  assert.match(workspace, /平铺展示/);
+  assert.match(workspace, /树形展示/);
+  assert.match(workspace, /onCancel=\{\(\) => \{[\s\S]*?setTreeQuery\(''\)/);
+  assert.match(styles, /\.code-file-search-flat button[\s\S]*?display: flex/);
+  assert.match(styles, /\.code-editor-tabs::\-webkit-scrollbar[\s\S]*?display: none/);
+});
+
+test('内置编辑器支持位图预览和 SVG 代码预览双栏', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.match(workspace, /selectedFileKind === 'image'/);
+  assert.match(workspace, /data:image\/svg\+xml;charset=utf-8/);
+  assert.match(workspace, /className="code-image-preview"[\s\S]*?<Image/);
+  assert.match(workspace, /className="code-svg-workspace"[\s\S]*?className="code-svg-source"[\s\S]*?className="code-svg-preview"/);
+  assert.match(workspace, /preview=\{\{ scaleStep: 0\.25 \}\}/);
+  assert.match(chat, /import \{[\s\S]*?Image[\s\S]*?\} from 'antd'/);
+  assert.match(chat, /<Image[\s\S]*?attachmentPreview\.dataUrl[\s\S]*?scaleStep: 0\.25/);
+  assert.match(styles, /\.code-svg-workspace[\s\S]*?grid-template-columns: repeat\(2/);
 });

@@ -75,6 +75,25 @@ test('读取并保存仓库内的文本文件', (t) => {
   assert.equal(fs.readFileSync(path.join(root, 'src', 'index.js'), 'utf8'), 'export default 1;\n');
 });
 
+test('读取图片时返回可直接预览的数据地址，SVG 保持可编辑文本', (t) => {
+  const root = createWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  fs.writeFileSync(path.join(root, 'pixel.png'), png);
+  fs.writeFileSync(path.join(root, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="5"/></svg>');
+
+  const image = readFile(root, 'pixel.png');
+  const svg = readFile(root, 'icon.svg');
+
+  assert.equal(image.ok, true);
+  assert.equal(image.file.kind, 'image');
+  assert.equal(image.file.mimeType, 'image/png');
+  assert.match(image.file.dataUrl, /^data:image\/png;base64,/);
+  assert.equal(svg.ok, true);
+  assert.equal(svg.file.kind, 'svg');
+  assert.match(svg.file.content, /^<svg/);
+});
+
 test('拒绝访问仓库外文件和二进制文件', (t) => {
   const root = createWorkspace();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
