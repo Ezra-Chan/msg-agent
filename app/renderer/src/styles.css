@@ -2140,8 +2140,8 @@ textarea {
   padding: 10px 12px;
 }
 
-.task-cockpit__conversation-body .inline-code:hover,
-.task-cockpit__result-body .inline-code:hover {
+.task-cockpit__conversation-body .inline-code.local-path:hover,
+.task-cockpit__result-body .inline-code.local-path:hover {
   color: var(--ant-color-primary);
   cursor: pointer;
   text-decoration: underline;

@@ -16,6 +16,20 @@ const IMAGE_MIME_BY_EXTENSION = Object.freeze({
 
 const MAX_PREVIEW_IMAGE_BYTES = 30 * 1024 * 1024;
 
+function resolveExistingPath(app, input, workdir) {
+  const rawPath = String(input || '').trim().replace(/^['"`]|['"`]$/g, '');
+  if (!rawPath) return null;
+  const expandedPath = rawPath.startsWith('~/') ? path.join(app.getPath('home'), rawPath.slice(2)) : rawPath;
+  const candidates = [expandedPath, expandedPath.replace(/:(\d+)(?::\d+)?$/, '')];
+  for (const candidate of candidates) {
+    const resolvedPath = path.isAbsolute(candidate)
+      ? path.normalize(candidate)
+      : path.resolve(String(workdir || app.getPath('home')), candidate);
+    if (fs.existsSync(resolvedPath)) return resolvedPath;
+  }
+  return null;
+}
+
 function discardClipboardTemp(app, filePath) {
   const tempRoot = path.resolve(path.join(app.getPath('temp'), 'msg-agent-clipboard'));
   const resolvedPath = path.resolve(String(filePath || ''));
@@ -40,28 +54,20 @@ function registerFileIpc({ app, clipboard, dialog, getMainWindow, ipcMain, nativ
     }
   });
   ipcMain.handle('reveal:path', async (event, input, workdir) => {
-    const rawPath = String(input || '').trim().replace(/^['"`]|['"`]$/g, '');
-    if (!rawPath) return { ok: false, error: '文件路径为空' };
-    const expandedPath = rawPath.startsWith('~/') ? path.join(app.getPath('home'), rawPath.slice(2)) : rawPath;
-    const candidates = [expandedPath, expandedPath.replace(/:(\d+)(?::\d+)?$/, '')];
-    for (const candidate of candidates) {
-      const resolvedPath = path.isAbsolute(candidate)
-        ? path.normalize(candidate)
-        : path.resolve(String(workdir || app.getPath('home')), candidate);
-      if (!fs.existsSync(resolvedPath)) continue;
-      try {
-        if (fs.statSync(resolvedPath).isDirectory()) {
-          const error = await shell.openPath(resolvedPath);
-          return error ? { ok: false, error } : { ok: true };
-        }
-        shell.showItemInFolder(resolvedPath);
-        return { ok: true };
-      } catch (error) {
-        return { ok: false, error: error.message };
+    const resolvedPath = resolveExistingPath(app, input, workdir);
+    if (!resolvedPath) return { ok: false, error: '路径不存在' };
+    try {
+      if (fs.statSync(resolvedPath).isDirectory()) {
+        const error = await shell.openPath(resolvedPath);
+        return error ? { ok: false, error } : { ok: true };
       }
+      shell.showItemInFolder(resolvedPath);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
     }
-    return { ok: false, error: '路径不存在' };
   });
+  ipcMain.handle('path:exists', (event, input, workdir) => ({ exists: Boolean(resolveExistingPath(app, input, workdir)) }));
   ipcMain.handle('open:external', (event, url) => {
     if (url && /^https?:\/\//.test(url)) shell.openExternal(url);
   });
@@ -121,4 +127,4 @@ function registerFileIpc({ app, clipboard, dialog, getMainWindow, ipcMain, nativ
   });
 }
 
-module.exports = { discardClipboardTemp, registerFileIpc };
+module.exports = { discardClipboardTemp, registerFileIpc, resolveExistingPath };

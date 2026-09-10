@@ -1,17 +1,30 @@
 // markdown → html 渲染工具(从 renderer.js 原样抽取)。
 // 所有函数都先整体转义再解析，防 XSS；React 侧用 dangerouslySetInnerHTML 消费。
+const EXPLICIT_LOCAL_PATH_PATTERN = /^(?:~[\\/]|\/|[A-Za-z]:[\\/]|\.{1,2}[\\/])[^`\n]+$/;
+const RELATIVE_LOCAL_PATH_PATTERN = /^(?:[^/\\\s`]+[\\/])+[^/\\\s`]+(?::\d+(?::\d+)?)?$/;
+
+export function isLocalPath(value) {
+  const text = String(value || '').trim();
+  if (!text || /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text) || /^\d+[\\/]\d+$/.test(text)) return false;
+  return EXPLICIT_LOCAL_PATH_PATTERN.test(text) || RELATIVE_LOCAL_PATH_PATTERN.test(text);
+}
+
+function inlineCode(tag, value) {
+  const pathClass = isLocalPath(value) ? ' local-path-candidate' : '';
+  return `<${tag} class="inline-code${pathClass}">${value}</${tag}>`;
+}
 
 // 极简 markdown → html(粗体/行内码/换行)，用于标题、chip 等短文本
 export function mdInline(s) {
   const esc = String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return esc.replace(/`([^`]+)`/g, '<span class="inline-code">$1</span>')
+  return esc.replace(/`([^`]+)`/g, (_match, value) => inlineCode('span', value))
             .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
 }
 
 // 行内 markdown：在已转义文本上处理 行内码/粗体/斜体/删除线/链接
 export function mdInlineRich(escaped) {
   return escaped
-    .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+    .replace(/`([^`]+)`/g, (_match, value) => inlineCode('code', value))
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
     .replace(/~~([^~]+)~~/g, '<del>$1</del>')

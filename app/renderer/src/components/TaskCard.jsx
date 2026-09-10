@@ -10,7 +10,7 @@ import {
   LoadingOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import { mdInline, mdBlock } from '../utils/markdown.js';
+import { mdInline, mdBlock, isLocalPath } from '../utils/markdown.js';
 import { fmtDuration, fmtTokens } from '../utils/format.js';
 import { useStore } from '../store.js';
 
@@ -692,16 +692,29 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
   );
 }
 
-const LOCAL_PATH_PATTERN = /^(?:~\/|\/|[A-Za-z]:[\\/]|\.{1,2}[\\/]|(?:[^/\\\s`]+[\\/])+)[^`\n]+$/;
-
 async function onMdClick(e, workdir) {
   const a = e.target.closest('a.md-link');
   if (a && a.dataset.href) { e.preventDefault(); window.agent.openExternal(a.dataset.href); return; }
-  const code = e.target.closest('code.inline-code, span.inline-code');
+  const code = e.target.closest('code.inline-code.local-path, span.inline-code.local-path');
   const filePath = code?.textContent?.trim();
-  if (!filePath || !LOCAL_PATH_PATTERN.test(filePath) || !window.agent?.revealPath) return;
+  if (!filePath || !isLocalPath(filePath) || !window.agent?.revealPath) return;
   e.preventDefault();
   await window.agent.revealPath(filePath, workdir || '');
+}
+
+async function verifyLocalPaths(containers, workdir, cancelled) {
+  if (!window.agent?.pathExists) return;
+  const nodes = [...new Set(containers.flatMap((container) => (
+    container ? [...container.querySelectorAll('.inline-code.local-path-candidate')] : []
+  )))];
+  await Promise.all(nodes.map(async (node) => {
+    try {
+      const result = await window.agent.pathExists(node.textContent?.trim() || '', workdir || '');
+      if (!cancelled()) node.classList.toggle('local-path', result?.exists === true);
+    } catch (_) {
+      if (!cancelled()) node.classList.remove('local-path');
+    }
+  }));
 }
 
 const SUCCESS_STATUSES = new Set(['executed', 'routed', 'routed_only', 'memory_saved']);
@@ -751,6 +764,7 @@ function TaskCard({ live, msg, taskId }) {
   const { message: messageApi } = App.useApp();
   const activityRef = useRef(null);
   const conversationRef = useRef(null);
+  const resultRef = useRef(null);
   const [planExpanded, setPlanExpanded] = useState(true);
   const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
   const [conversationExpanded, setConversationExpanded] = useState(Boolean(live || msg?.status === 'aborted'));
@@ -819,6 +833,11 @@ function TaskCard({ live, msg, taskId }) {
   const todoTotal = todoItems.length;
   const liveConversation = enhanceConversationMarkdown(stripMarkers(live?.liveText || msg?.liveText || ''));
   const taskWorkdir = msg?.workdir || live?.workdir || [...source].reverse().find((item) => item.detail?.workdir)?.detail?.workdir || '';
+  useEffect(() => {
+    let disposed = false;
+    verifyLocalPaths([conversationRef.current, resultRef.current], taskWorkdir, () => disposed);
+    return () => { disposed = true; };
+  }, [conversationExpanded, liveConversation, msg, resultExpanded, taskWorkdir]);
   const hasConversationProcess = Boolean(liveConversation)
     || source.some(({ stage }) => stage === 'activity');
   const showConversation = (Boolean(live) && !done)
@@ -1059,7 +1078,7 @@ function TaskCard({ live, msg, taskId }) {
             expanded={resultExpanded}
             onToggle={() => setResultExpanded((expanded) => !expanded)}
           >
-            <div className="task-cockpit__result-body" onClick={(event) => onMdClick(event, taskWorkdir)}>
+            <div ref={resultRef} className="task-cockpit__result-body" onClick={(event) => onMdClick(event, taskWorkdir)}>
               <ResultBody msg={msg} convId={currentConvId} onFixReview={fixReview} />
             </div>
           </TaskCollapsibleSection>

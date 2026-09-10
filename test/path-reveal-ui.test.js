@@ -2,14 +2,42 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const path = require('path');
+const { resolveExistingPath } = require('../app/file-ipc');
 
 test('会话过程和执行结果中的文件路径可定位到系统文件夹', () => {
   const taskCard = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  const markdown = fs.readFileSync('app/renderer/src/utils/markdown.js', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
   const preload = fs.readFileSync('app/preload.js', 'utf8');
   const fileIpc = fs.readFileSync('app/file-ipc.js', 'utf8');
-  assert.match(taskCard, /LOCAL_PATH_PATTERN/);
+  assert.match(markdown, /export function isLocalPath/);
+  assert.match(markdown, /RELATIVE_LOCAL_PATH_PATTERN/);
+  assert.match(markdown, /inline-code\$\{pathClass\}/);
+  assert.match(markdown, /local-path-candidate/);
+  assert.match(taskCard, /pathExists\(node\.textContent/);
+  assert.match(taskCard, /classList\.toggle\('local-path'/);
+  assert.match(taskCard, /code\.inline-code\.local-path/);
+  assert.match(styles, /\.inline-code\.local-path:hover/);
+  assert.doesNotMatch(styles, /\.inline-code:hover/);
   assert.match(taskCard, /window\.agent\.revealPath\(filePath, workdir/);
-  assert.match(preload, /revealPath: \(file, workdir\) => ipcRenderer\.invoke\('reveal:path'/);
+  assert.match(preload, /pathExists: \(file, workdir\) => ipcRenderer\.invoke\('path:exists'/);
   assert.match(fileIpc, /fs\.statSync\(resolvedPath\)\.isDirectory\(\)/);
   assert.match(fileIpc, /shell\.showItemInFolder\(resolvedPath\)/);
+});
+
+test('无扩展名相对目录按工作目录确认后才显示点击态', async () => {
+  const markdownSource = fs.readFileSync('app/renderer/src/utils/markdown.js', 'utf8');
+  const markdown = await import(`data:text/javascript;base64,${Buffer.from(markdownSource).toString('base64')}`);
+  assert.equal(markdown.isLocalPath('app/renderer'), true);
+  assert.equal(markdown.isLocalPath('lib/joyanywhere/worker.js:117'), true);
+  assert.equal(markdown.isLocalPath('accepted / duplicate / rejected'), false);
+  assert.equal(markdown.isLocalPath('272/272'), false);
+  assert.match(markdown.mdInline('`app/renderer`'), /local-path-candidate/);
+  assert.doesNotMatch(markdown.mdInline('`app/renderer`'), /class="inline-code local-path"/);
+
+  const app = { getPath: () => process.cwd() };
+  assert.equal(resolveExistingPath(app, 'app/renderer', process.cwd()), path.join(process.cwd(), 'app/renderer'));
+  assert.equal(resolveExistingPath(app, 'lib/joyanywhere/worker.js:117', process.cwd()), path.join(process.cwd(), 'lib/joyanywhere/worker.js'));
+  assert.equal(resolveExistingPath(app, 'accepted/duplicate/rejected', process.cwd()), null);
 });

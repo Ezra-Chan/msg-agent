@@ -103,6 +103,7 @@ contextBridge.exposeInMainWorld('agent', {
   openFile: (file) => ipcRenderer.invoke('open:file', file),
   showItemInFolder: (file) => ipcRenderer.invoke('show:itemInFolder', file),
   revealPath: (file, workdir) => ipcRenderer.invoke('reveal:path', file, workdir),
+  pathExists: (file, workdir) => ipcRenderer.invoke('path:exists', file, workdir),
   readAttachmentImage: (file) => ipcRenderer.invoke('attachment:imageData', file),
   discardTemporaryAttachment: (file) => ipcRenderer.invoke('attachment:discardTemp', file),
   deleteAttachment: (payload) => ipcRenderer.invoke('attachment:delete', payload),
