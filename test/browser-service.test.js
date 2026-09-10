@@ -2,7 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { BrowserService, sanitizeAgentResponseBody } = require('../app/browser/browser-service');
+const fs = require('node:fs');
+const { BrowserService, PRODUCT_PREVIEW_URL, sanitizeAgentResponseBody } = require('../app/browser/browser-service');
 const { isAllowedExternalUrl, normalizeBrowserUrl } = require('../app/browser/browser-url');
 const { normalizeConsoleLevel, parseKeyInput, sanitizeHeaders, sanitizeUrl } = require('../app/browser/electron-browser-adapter');
 
@@ -32,6 +33,7 @@ class FakeBrowserAdapter {
   hide() { this.state.visible = false; this.listener(this.getState()); }
   setBounds(bounds) { this.bounds = bounds; }
   async navigate(url) { this.state.url = url; this.listener(this.getState()); }
+  async openApp() { this.state.url = PRODUCT_PREVIEW_URL; this.listener(this.getState()); }
   async createTab(url) {
     const id = `tab-${this.state.tabs.length + 1}`;
     this.state.tabs.push({ id, title: '', url: url || '' });
@@ -112,6 +114,22 @@ test('Agent 首次调用浏览器工具时才自动显示内置浏览器', async
   assert.equal(opened, 1);
   assert.equal(service.getState().visible, true);
   assert.equal(service.getState().url, 'https://example.com/');
+});
+
+test('Agent 可通过受控地址打开带真实 IPC 的产品页面', async () => {
+  const adapter = new FakeBrowserAdapter();
+  const service = new BrowserService(adapter);
+  await service.open();
+
+  await service.invokeAgent('navigate', [PRODUCT_PREVIEW_URL]);
+
+  assert.equal(service.getState().url, PRODUCT_PREVIEW_URL);
+});
+
+test('浏览器 MCP 的打开操作使用服务 open 以支持产品预览地址', () => {
+  const source = fs.readFileSync('app/browser/browser-mcp-server.js', 'utf8');
+  assert.match(source, /browser_open:\s*\(args\)\s*=>\s*\['open',\s*\[args\.url\]\]/);
+  assert.match(source, /browser_navigate:\s*\(args\)\s*=>\s*\['navigate',\s*\[args\.url\]\]/);
 });
 
 test('调试请求头会脱敏敏感凭证', () => {

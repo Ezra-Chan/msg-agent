@@ -138,7 +138,7 @@ export function NewProjectModal({ open, existingIds, onClose, onCreated }) {
       onOk={submit}
       okText="创建"
       okButtonProps={{ disabled: !canSubmit, loading: saving }}
-      destroyOnClose
+      destroyOnHidden
     >
       <L>项目目录</L>
       <Space.Compact style={{ width: '100%' }}>

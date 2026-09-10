@@ -2,6 +2,8 @@
 
 const { normalizeBrowserUrl } = require('./browser-url');
 
+const PRODUCT_PREVIEW_URL = 'msg-agent://app';
+
 const SENSITIVE_FIELD = /(?:token|password|passwd|secret|authorization|cookie|api[_-]?key|access[_-]?key)/i;
 const REDACTED = '[已脱敏]';
 
@@ -54,6 +56,10 @@ class BrowserService {
 
   async open(input) {
     this.adapter.show();
+    if (input === PRODUCT_PREVIEW_URL) {
+      await this.adapter.openApp();
+      return this.getState();
+    }
     const url = normalizeBrowserUrl(input);
     if (url) await this.adapter.navigate(url);
     return this.getState();
@@ -71,6 +77,10 @@ class BrowserService {
   selectTab(tabId) { this.adapter.selectTab(tabId); return this.getState(); }
 
   async navigate(input) {
+    if (input === PRODUCT_PREVIEW_URL) {
+      await this.adapter.openApp();
+      return this.getState();
+    }
     const url = normalizeBrowserUrl(input);
     if (!url) throw new Error('请输入网页地址');
     await this.adapter.navigate(url);
@@ -113,4 +123,4 @@ class BrowserService {
   destroy() { this.adapter.destroy(); }
 }
 
-module.exports = { BrowserService, AGENT_METHODS, sanitizeAgentResponseBody };
+module.exports = { BrowserService, AGENT_METHODS, PRODUCT_PREVIEW_URL, sanitizeAgentResponseBody };

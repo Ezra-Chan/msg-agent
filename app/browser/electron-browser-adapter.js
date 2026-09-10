@@ -1,6 +1,8 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
+const { pathToFileURL } = require('url');
 const { WebContentsView } = require('electron');
 const { isAllowedExternalUrl, isWebUrl } = require('./browser-url');
 const { BROWSER_PARTITION, isJdLoginUrl, isJdUrl } = require('./jd-auth');
@@ -82,6 +84,7 @@ class ElectronBrowserAdapter {
     this.attached = false;
     this.bounds = null;
     this.tabSequence = 0;
+    this.appPreviewTabId = null;
     this.configuredSessions = new WeakSet();
     this.onStateChange = () => {};
     this.onDebugChange = () => {};
@@ -113,7 +116,7 @@ class ElectronBrowserAdapter {
     if (!this.mainWindow || this.mainWindow.isDestroyed()) throw new Error('应用窗口尚未就绪');
   }
 
-  createTabRecord() {
+  createTabRecord({ appPreview = false } = {}) {
     this.ensureWindow();
     if (this.tabs.size >= MAX_TABS) throw new Error(`最多只能打开 ${MAX_TABS} 个标签页`);
     const id = `tab-${Date.now()}-${++this.tabSequence}`;
@@ -123,6 +126,7 @@ class ElectronBrowserAdapter {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        ...(appPreview ? { preload: path.join(__dirname, '../preload.js') } : {}),
       },
     });
     const tab = {
@@ -142,6 +146,8 @@ class ElectronBrowserAdapter {
       jdNavigationTarget: '',
       jdAuthRecoveryAttempted: false,
       jdAuthRecoveryPromise: null,
+      appPreview,
+      appPreviewUrl: '',
     };
     this.tabs.set(id, tab);
     this.bindView(tab);
@@ -169,6 +175,13 @@ class ElectronBrowserAdapter {
     });
     const guardNavigation = (event, url) => {
       if (url === EMPTY_PAGE_URL) return;
+      if (tab.appPreview) {
+        if (url === tab.appPreviewUrl) return;
+        event.preventDefault();
+        if (isWebUrl(url)) this.createTab(url).catch(() => {});
+        else if (isAllowedExternalUrl(url)) this.shell.openExternal(url).catch(() => {});
+        return;
+      }
       if (this.jdAuth && isJdUrl(url)) {
         if (isJdLoginUrl(url) && tab.jdNavigationTarget) {
           if (tab.jdAuthRecoveryAttempted) return;
@@ -457,6 +470,23 @@ class ElectronBrowserAdapter {
     return this.getState();
   }
 
+  async openApp() {
+    let tab = this.tabs.get(this.appPreviewTabId);
+    if (!tab || tab.view.webContents.isDestroyed()) {
+      tab = this.createTabRecord({ appPreview: true });
+      this.appPreviewTabId = tab.id;
+    }
+    this.activeTabId = tab.id;
+    if (this.attached) this.attachActiveView();
+    const url = process.env.MSG_AGENT_DEV
+      ? 'http://localhost:5173/index.html?window=app-preview'
+      : `${pathToFileURL(path.join(__dirname, '../renderer/dist/index.html')).href}?window=app-preview`;
+    tab.appPreviewUrl = url;
+    if (tab.view.webContents.getURL() !== url) await this.loadTabUrl(tab, url);
+    this.emitState();
+    return this.getState();
+  }
+
   selectTab(tabId) {
     if (!this.tabs.has(tabId)) throw new Error('浏览器标签页不存在');
     this.activeTabId = tabId;
@@ -470,6 +500,7 @@ class ElectronBrowserAdapter {
     const wasActive = this.activeTabId === tabId;
     try { this.mainWindow?.contentView.removeChildView(tab.view); } catch (_) {}
     this.tabs.delete(tabId);
+    if (tabId === this.appPreviewTabId) this.appPreviewTabId = null;
     if (wasActive) this.activeTabId = this.tabs.keys().next().value || null;
     if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
     if (this.attached) this.attachActiveView();
@@ -477,7 +508,12 @@ class ElectronBrowserAdapter {
   }
 
   async navigate(url) {
-    const tab = this.ensureActiveTab();
+    let tab = this.ensureActiveTab();
+    if (tab.appPreview) {
+      tab = this.createTabRecord();
+      this.activeTabId = tab.id;
+      if (this.attached) this.attachActiveView();
+    }
     tab.lastError = '';
     await this.loadTabUrl(tab, url);
     this.emitState();
@@ -588,9 +624,14 @@ class ElectronBrowserAdapter {
     const tab = this.ensureActiveTab();
     const nodes = await tab.view.webContents.executeJavaScript(`(() => {
       const visible = (element) => {
-        const style = getComputedStyle(element);
         const rect = element.getBoundingClientRect();
-        return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 0 && rect.height > 0;
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        for (let current = element; current && current.nodeType === Node.ELEMENT_NODE; current = current.parentElement) {
+          const style = getComputedStyle(current);
+          if (style.visibility === 'hidden' || style.display === 'none' || style.pointerEvents === 'none' || Number(style.opacity) === 0) return false;
+          if (current.getAttribute('aria-hidden') === 'true' || current.hasAttribute('inert')) return false;
+        }
+        return true;
       };
       const selector = (element) => {
         if (element.id) return '#' + CSS.escape(element.id);
@@ -634,6 +675,11 @@ class ElectronBrowserAdapter {
       const element = document.querySelector(${JSON.stringify(selector)});
       if (!element) throw new Error('未找到页面元素');
       element.scrollIntoView({ block: 'center', inline: 'center' });
+      element.focus({ preventScroll: true });
+      for (const type of ['pointerover', 'mouseover', 'pointerenter', 'pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+        const EventType = type.startsWith('pointer') && typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+        element.dispatchEvent(new EventType(type, { bubbles: true, cancelable: true, view: window }));
+      }
       element.click();
       return true;
     })()`, true);

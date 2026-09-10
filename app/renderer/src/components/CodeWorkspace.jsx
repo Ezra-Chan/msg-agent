@@ -332,38 +332,48 @@ function MarkdownPreview({ content, theme }) {
   const previewRef = useRef(null);
   const scrollTopRef = useRef(0);
   const renderSeqRef = useRef(0);
+  const baseHtml = useMemo(() => mdBlock(content), [content]);
+  const [renderedHtml, setRenderedHtml] = useState(baseHtml);
 
   useLayoutEffect(() => {
     if (previewRef.current) previewRef.current.scrollTop = scrollTopRef.current;
-  }, [content]);
+  }, [renderedHtml]);
 
   useEffect(() => {
-    const root = previewRef.current;
-    const nodes = root ? [...root.querySelectorAll('.md-mermaid')] : [];
+    const root = document.createElement('div');
+    root.innerHTML = baseHtml;
+    const nodes = [...root.querySelectorAll('.md-mermaid')];
+    setRenderedHtml(baseHtml);
     if (!nodes.length) return undefined;
     const renderSeq = ++renderSeqRef.current;
-    const scrollTop = scrollTopRef.current;
     import('mermaid').then(async ({ default: mermaid }) => {
-      if (renderSeq !== renderSeqRef.current || !previewRef.current) return;
+      if (renderSeq !== renderSeqRef.current) return;
       mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme === 'vs-dark' ? 'dark' : 'default' });
-      await Promise.all(nodes.map(async (node, index) => {
+      for (const [index, node] of nodes.entries()) {
         const source = node.textContent || '';
-        const { svg, bindFunctions } = await mermaid.render(`msg-agent-mermaid-${renderSeq}-${index}`, source);
-        if (renderSeq !== renderSeqRef.current || !node.isConnected) return;
-        node.innerHTML = svg;
-        bindFunctions?.(node);
-      }));
-    }).catch(() => {}).finally(() => {
-      if (renderSeq === renderSeqRef.current && previewRef.current) previewRef.current.scrollTop = scrollTop;
-    });
+        try {
+          const { svg, bindFunctions } = await mermaid.render(`msg-agent-mermaid-${renderSeq}-${index}`, source);
+          if (renderSeq !== renderSeqRef.current) return;
+          node.innerHTML = svg;
+          node.classList.remove('is-error');
+          bindFunctions?.(node);
+        } catch (error) {
+          if (renderSeq !== renderSeqRef.current) return;
+          node.classList.add('is-error');
+          node.textContent = `Mermaid 渲染失败：${error?.message || '图表语法错误'}`;
+        }
+      }
+      if (renderSeq === renderSeqRef.current) setRenderedHtml(root.innerHTML);
+    }).catch(() => {});
     return () => { renderSeqRef.current += 1; };
-  }, [content, theme]);
+  }, [baseHtml, theme]);
 
   return (
     <article
       ref={previewRef}
       className="markdown-body code-markdown-preview"
-      dangerouslySetInnerHTML={{ __html: mdBlock(content) }}
+      tabIndex={0}
+      dangerouslySetInnerHTML={{ __html: renderedHtml }}
       onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop; }}
     />
   );
@@ -475,7 +485,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const isMarkdown = /\.mdx?$/i.test(selectedFile);
   const isRasterImage = selectedFileKind === 'image';
   const isSvg = selectedFileKind === 'svg';
-  const svgDataUrl = useMemo(() => isSvg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}` : '', [content, isSvg]);
+  const [svgPreviewUrl, setSvgPreviewUrl] = useState('');
   const monacoTheme = document.documentElement.style.colorScheme === 'dark' ? 'vs-dark' : 'vs';
   const matches = useMemo(() => findOffsets(content, searchQuery), [content, searchQuery]);
   const lineCount = useMemo(() => Math.max(1, content.split('\n').length), [content]);
@@ -491,6 +501,16 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       </>
     );
   }, [content, editorSelection]);
+
+  useEffect(() => {
+    if (!isSvg) {
+      setSvgPreviewUrl('');
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(new Blob([content], { type: 'image/svg+xml' }));
+    setSvgPreviewUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [content, isSvg]);
 
   useEffect(() => {
     expandedKeysRef.current = [];
@@ -700,6 +720,13 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       ? workspace?.files?.find((item) => item.path === filePath)?.oldPath
       : file.oldPath;
     const requestSeq = ++diffSeqRef.current;
+    setSelectedFile('');
+    setOpenFiles([]);
+    setContent('');
+    setSavedContent('');
+    setSelectedFileKind('text');
+    setSelectedFileSize(0);
+    setImageDataUrl('');
     setDiffFile(filePath);
     setDiffContent('');
     setDiffSavedContent('');
@@ -832,8 +859,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setDiffContent('');
     setDiffSavedContent('');
     setDiffOriginal('');
-    if (selectedFile) await openFile(selectedFile, null, true);
-  }, [confirmDiscard, openFile, selectedFile]);
+  }, [confirmDiscard]);
 
   const loadDirectory = useCallback(async (node) => {
     if (node.children) return;
@@ -1145,21 +1171,23 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             ref={changesPanel.panelRef}
           style={changesOpen ? { height: changesPanel.height, flex: `0 0 ${changesPanel.height}px` } : undefined}
           >
-          <button type="button" className="code-explorer-section-title code-explorer-section-toggle" onClick={() => setChangesOpen((value) => !value)}>
-            <span><DownOutlined /><DiffOutlined /> 更改</span>
-              <span className="code-change-header-tools">
-                <span>{changeCount}</span>
-                <Tooltip title="根据当前改动生成提交信息">
+          <div className="code-explorer-section-title">
+            <button type="button" className="code-explorer-section-toggle" onClick={() => setChangesOpen((value) => !value)}>
+              <span><DownOutlined /><DiffOutlined /> 更改</span>
+            </button>
+            <span className="code-change-header-tools">
+              <span>{changeCount}</span>
+              <Tooltip title="根据当前改动生成提交信息">
                   <Button
                     type="text"
                     size="small"
                     icon={<RobotOutlined />}
                     loading={generatingCommitMessage}
                   onClick={(event) => { event.stopPropagation(); handleGenerateCommitMessage(); }}
-                  />
-                </Tooltip>
-              </span>
-          </button>
+                />
+              </Tooltip>
+            </span>
+          </div>
           {changesOpen ? <><Input.Search
             allowClear
             className="code-commit-message"
@@ -1341,7 +1369,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             </button>
           </div>
         </div>
-          <Spin spinning={loadingDiff} wrapperClassName="code-editor-spinner">
+          <Spin spinning={loadingDiff} classNames={{ root: 'code-editor-spinner' }}>
             {!loadingDiff ? <Suspense fallback={<div className="code-editor-loading"><Spin size="small" /></div>}>
               <WorkspaceDiffEditor
                 key={diffFile}
@@ -1404,7 +1432,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
               ) : null}
             </div>
 
-          <Spin spinning={loadingFile} wrapperClassName="code-editor-spinner">
+          <Spin spinning={loadingFile} classNames={{ root: 'code-editor-spinner' }}>
             {isRasterImage ? (
               <div className="code-image-preview">
                 <Image src={imageDataUrl} alt={selectedFile} preview={{ scaleStep: 0.25 }} />
@@ -1425,7 +1453,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                   </Suspense>
                 </div>
                 <div className="code-svg-preview">
-                  <Image src={svgDataUrl} alt={`${selectedFile} 预览`} preview={{ scaleStep: 0.25 }} />
+                  {svgPreviewUrl ? <Image src={svgPreviewUrl} alt={`${selectedFile} 预览`} preview={{ scaleStep: 0.25 }} /> : null}
                 </div>
               </div>
             ) : markdownPreview ? (

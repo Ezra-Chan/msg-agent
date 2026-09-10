@@ -27,7 +27,7 @@ const TOOLS = [
 
 const TOOL_CALLS = {
   browser_list_tabs: () => ['getAgentState', []],
-  browser_open: (args) => ['navigate', [args.url]],
+  browser_open: (args) => ['open', [args.url]],
   browser_navigate: (args) => ['navigate', [args.url]],
   browser_back: () => ['goBack', []],
   browser_forward: () => ['goForward', []],

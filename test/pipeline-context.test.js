@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mock } = require('node:test');
 const { CONTEXT_MODE } = require('../lib/session-context');
+const { setBuiltInBrowserMcpConnection } = require('../lib/browser-mcp-config');
 
 const temporaryDirectories = [];
 
@@ -292,11 +293,14 @@ test('编排 worker 拍板后续接原 session 并只把答案作为本轮消息
   assert.ok(workerPatches.some(({ patch }) => patch.status === 'done'));
 });
 
-test('独立轻量验收向 reviewer 透传内置浏览器打开能力', async () => {
+test('独立轻量验收会预先打开并显式挂载内置浏览器', async (t) => {
   const directory = temporaryDirectory();
   const fixedDirectory = temporaryDirectory();
   const calls = [];
-  const ensureBuiltInBrowser = () => {};
+  let browserOpenCount = 0;
+  const ensureBuiltInBrowser = () => { browserOpenCount += 1; };
+  setBuiltInBrowserMcpConnection({ url: 'http://127.0.0.1:4567', token: 'review-secret' });
+  t.after(() => setBuiltInBrowserMcpConnection(null));
   const { runLightReview } = loadPipeline(async (decision, options) => {
     calls.push({ decision, options });
     return successfulDispatch(options.workdir, { output: 'VERDICT: PASS' });
@@ -315,8 +319,10 @@ test('独立轻量验收向 reviewer 透传内置浏览器打开能力', async (
 
   assert.equal(review.passed, true);
   assert.equal(calls.length, 1);
+  assert.equal(browserOpenCount, 1);
   assert.equal(calls[0].options.workdir, path.resolve(fixedDirectory));
   assert.equal(calls[0].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
+  assert.equal(calls[0].options.mcpServers['msg-agent-browser'].env.MSG_AGENT_BROWSER_BRIDGE_URL, 'http://127.0.0.1:4567');
 });
 
 test('轻量验收首次接口失败后自动重试并返回通过', async () => {
@@ -713,4 +719,5 @@ test('页面任务的轻量验收必须实际调用内置浏览器', () => {
   assert.match(prompt, /必须实际调用 msg-agent-browser/);
   assert.match(prompt, /browser_list_tabs/);
   assert.match(prompt, /首次调用会自动打开内置浏览器/);
+  assert.match(prompt, /msg-agent:\/\/app/);
 });

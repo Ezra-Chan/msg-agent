@@ -2147,8 +2147,8 @@ textarea {
   padding: 10px 12px;
 }
 
-.task-cockpit__conversation-body .inline-code.local-path:hover,
-.task-cockpit__result-body .inline-code.local-path:hover {
+.task-cockpit__conversation-body .local-path:hover,
+.task-cockpit__result-body .local-path:hover {
   color: var(--ant-color-primary);
   cursor: pointer;
   text-decoration: underline;
@@ -2261,7 +2261,7 @@ textarea {
     justify-content: flex-start;
   }
 
-  .workspace-panel__toolbar .ant-dropdown-button .ant-btn:first-child {
+  .workspace-panel__toolbar .workspace-opener-compact .ant-btn:first-child {
     max-width: 116px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2999,10 +2999,27 @@ textarea {
 }
 
 .code-explorer-section-toggle {
+  display: flex;
+  flex: 1;
+  height: 100%;
+  min-width: 0;
   width: 100%;
+  padding: 0;
+  align-items: center;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
   background: transparent;
   border: 0;
   cursor: pointer;
+}
+
+.code-explorer-section-toggle > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .code-explorer-section-toggle .anticon-down {
@@ -3402,6 +3419,8 @@ textarea {
 .code-editor-spinner > .ant-spin-container {
   display: flex;
   flex: 1;
+  width: 100%;
+  height: 100%;
   min-width: 0;
   min-height: 0;
 }
@@ -3467,6 +3486,16 @@ textarea {
   height: auto;
 }
 
+.code-markdown-preview .md-mermaid.is-error {
+  padding: 12px;
+  color: var(--ant-color-error);
+  text-align: left;
+  white-space: pre-wrap;
+  background: var(--ant-color-error-bg);
+  border: 1px solid var(--ant-color-error-border);
+  border-radius: 6px;
+}
+
 .code-image-preview,
 .code-svg-preview {
   display: flex;
@@ -3487,6 +3516,7 @@ textarea {
 
 .code-image-preview {
   height: 100%;
+  width: 100%;
   padding: 24px;
 }
 
@@ -3510,6 +3540,7 @@ textarea {
 .code-svg-workspace {
   display: grid;
   height: 100%;
+  width: 100%;
   min-width: 0;
   min-height: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3552,7 +3583,7 @@ textarea {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: transparent;
+  background: var(--ant-color-border-secondary);
 }
 
 .code-diff-view {
@@ -4331,7 +4362,21 @@ textarea {
   line-height: 16px;
 }
 
-.code-editor-panel .monaco-hover,
+.code-editor-panel .monaco-editor .find-widget .button {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+.code-editor-panel .monaco-hover {
+  max-width: none !important;
+  pointer-events: none !important;
+}
+
 .code-editor-panel .monaco-hover-content {
+  width: max-content;
   white-space: nowrap;
 }

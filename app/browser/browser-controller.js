@@ -70,7 +70,11 @@ function createBrowserController({ ipcMain }) {
     getParentWindow,
   });
   const service = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth }));
-  const bridge = createBrowserBridgeServer(service);
+  const configuredBridgePort = Number(process.env.MSG_AGENT_BROWSER_BRIDGE_PORT);
+  const bridge = createBrowserBridgeServer(service, {
+    ...(Number.isInteger(configuredBridgePort) && configuredBridgePort > 0 ? { port: configuredBridgePort } : {}),
+    ...(process.env.MSG_AGENT_BROWSER_BRIDGE_TOKEN ? { token: process.env.MSG_AGENT_BROWSER_BRIDGE_TOKEN } : {}),
+  });
 
   const getBrowserState = (state = service.getState()) => ({ ...state, displayMode });
 

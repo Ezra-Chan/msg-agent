@@ -18,13 +18,16 @@ test('会话过程和执行结果中的文件路径可定位到系统文件夹',
   assert.match(taskCard, /pathExists\(node\.textContent/);
   assert.match(taskCard, /classList\.toggle\('local-path'/);
   assert.match(taskCard, /code\.inline-code\.local-path/);
-  assert.match(styles, /\.inline-code\.local-path:hover/);
+  assert.match(styles, /\.local-path:hover/);
   assert.doesNotMatch(styles, /\.inline-code:hover/);
   assert.match(taskCard, /window\.agent\.revealPath\(filePath, workdir/);
   assert.match(taskCard, /workspaceInfo\(currentConvId\)/);
   assert.match(taskCard, /e\.metaKey \|\| e\.ctrlKey/);
   assert.match(taskCard, /code-workspace:reveal-file/);
   assert.match(taskCard, /dataset\.editorOpenable/);
+  assert.match(taskCard, /PLAIN_LOCAL_PATH_PATTERN/);
+  assert.match(taskCard, /plain-local-path local-path-candidate/);
+  assert.match(taskCard, /querySelectorAll\('\.local-path-candidate'\)/);
   assert.match(fileIpc, /workspacePath: insideWorkspace/);
   assert.match(preload, /pathExists: \(file, workdir\) => ipcRenderer\.invoke\('path:exists'/);
   assert.match(fileIpc, /fs\.statSync\(resolvedPath\)\.isDirectory\(\)/);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { App, Button, Dropdown, Input, Popconfirm, Spin, Tag, Tooltip } from 'antd';
+import { App, Button, Dropdown, Input, Popconfirm, Space, Spin, Tag, Tooltip } from 'antd';
 import { CloudDownloadOutlined, CloudUploadOutlined, DeleteOutlined, DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 
@@ -242,25 +242,27 @@ export default function WorkspacePanel({ convId }) {
           {info && info.label ? <Tag style={{ marginInlineEnd: 0 }}>{info.label}</Tag> : null}
           <Tooltip title={info && info.cwd ? info.cwd : ''}>
             <span onClick={(event) => event.stopPropagation()}>
-              <Dropdown.Button
-                type="text"
-                size="small"
-                icon={<DownOutlined />}
-                onClick={(event) => openWorkspace(defaultOpener?.id || 'builtin', event)}
-                menu={{
-                  items: [
-                    { key: 'builtin', label: '用内置编辑器打开' },
-                    { type: 'divider' },
-                    ...openers.map((opener) => ({
-                      key: opener.id,
-                      label: opener.actionLabel || `用${opener.label}打开`,
-                    })),
-                  ],
-                  onClick: ({ key, domEvent }) => openWorkspace(key, domEvent),
-                }}
-              >
-                <CodeOutlined /> {defaultOpener?.label || '打开'}
-              </Dropdown.Button>
+              <Space.Compact className="workspace-opener-compact" size="small">
+                <Button type="text" icon={<CodeOutlined />} onClick={(event) => openWorkspace(defaultOpener?.id || 'builtin', event)}>
+                  {defaultOpener?.label || '打开'}
+                </Button>
+                <Dropdown
+                  trigger={['click']}
+                  menu={{
+                    items: [
+                      { key: 'builtin', label: '用内置编辑器打开' },
+                      { type: 'divider' },
+                      ...openers.map((opener) => ({
+                        key: opener.id,
+                        label: opener.actionLabel || `用${opener.label}打开`,
+                      })),
+                    ],
+                    onClick: ({ key, domEvent }) => openWorkspace(key, domEvent),
+                  }}
+                >
+                  <Button type="text" icon={<DownOutlined />} aria-label="选择工作区打开方式" />
+                </Dropdown>
+              </Space.Compact>
             </span>
           </Tooltip>
         </div>

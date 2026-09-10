@@ -1,6 +1,6 @@
 {
   "name": "msg-agent",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "消息驱动的多项目自动化 Agent — 把消息路由到项目并拉起 subAgent 完成任务",
   "main": "app/main.js",
   "scripts": {
@@ -58,13 +58,11 @@
       "skills/**/*",
       "scripts/discover-projects.js",
       "scripts/prepare-node-pty.js",
-      "sync-joycode.sh",
       "build-codegraph.sh",
       "package.json"
     ],
     "asarUnpack": [
       "node_modules/node-pty/**/*",
-      "sync-joycode.sh",
       "build-codegraph.sh"
     ],
     "mac": {

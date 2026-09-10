@@ -36,6 +36,7 @@ class FakeWebContents extends EventEmitter {
     this.loading = false;
     this.destroyed = false;
     this.zoomFactor = 1;
+    this.executedScripts = [];
     this.navigationHistory = {
       canGoBack: () => false,
       canGoForward: () => false,
@@ -63,11 +64,12 @@ class FakeWebContents extends EventEmitter {
   openDevTools() {}
   setZoomFactor(value) { this.zoomFactor = value; }
   getZoomFactor() { return this.zoomFactor; }
+  async executeJavaScript(script) { this.executedScripts.push(script); return []; }
   close() { this.destroyed = true; this.emit('destroyed'); }
 }
 
 class FakeWebContentsView {
-  constructor() { this.webContents = new FakeWebContents(); }
+  constructor(options = {}) { this.options = options; this.webContents = new FakeWebContents(); }
   setBackgroundColor() {}
   setBounds(bounds) { this.bounds = bounds; }
 }
@@ -144,6 +146,46 @@ test('Electron 浏览器适配层切换宿主窗口时保留标签页状态', as
   assert.equal(activeTab.view.webContents.isDestroyed(), false);
   assert.equal(adapter.getState().url, 'https://example.com/retained');
   assert.equal(adapter.getState().agentAllowed, true);
+  adapter.destroy();
+});
+
+test('Electron 浏览器快照排除隐藏和不可交互节点', async () => {
+  const adapter = new ElectronBrowserAdapter({
+    shell: { async openExternal() {} },
+    dialog: { async showSaveDialog() { return { canceled: true }; } },
+  });
+  adapter.setMainWindow(createMainWindow());
+  adapter.show();
+  await adapter.navigate('https://example.com/');
+  await adapter.getPageSnapshot();
+
+  const script = adapter.ensureActiveTab().view.webContents.executedScripts.at(-1);
+  assert.match(script, /style\.pointerEvents === 'none'/);
+  assert.match(script, /Number\(style\.opacity\) === 0/);
+  assert.match(script, /getAttribute\('aria-hidden'\) === 'true'/);
+  assert.match(script, /hasAttribute\('inert'\)/);
+  adapter.destroy();
+});
+
+test('Electron 浏览器适配层用独立受控标签加载真实产品页', async () => {
+  const adapter = new ElectronBrowserAdapter({
+    shell: { async openExternal() {} },
+    dialog: { async showSaveDialog() { return { canceled: true }; } },
+  });
+  adapter.setMainWindow(createMainWindow());
+  adapter.show();
+
+  await adapter.openApp();
+  const appTab = adapter.ensureActiveTab();
+  assert.equal(appTab.appPreview, true);
+  assert.match(appTab.view.options.webPreferences.preload, /app\/preload\.js$/);
+  assert.match(appTab.view.webContents.getURL(), /renderer\/dist\/index\.html\?window=app-preview$/);
+
+  await adapter.navigate('https://example.com/');
+  const webTab = adapter.ensureActiveTab();
+  assert.equal(webTab.appPreview, false);
+  assert.equal(webTab.view.options.webPreferences.preload, undefined);
+  assert.equal(appTab.view.webContents.getURL().startsWith('file:'), true);
   adapter.destroy();
 });
 

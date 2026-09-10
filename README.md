@@ -11,7 +11,7 @@ AI 路由(router)          判断项目 + 任务类型 + 是否写操作 + 分�
    ↓
 调度器(scheduler)        并发控制 + 工作区目录锁 + backup 副本「干净优先」选目录
    ↓
-执行前准备(dispatcher)   按需切分支 → codegraph sync → .joycode 复制到 .claude、软链接到 .codex
+执行前准备(dispatcher)   按需切分支 → codegraph sync → 直接注入 .joycode 规则/技能索引
    ↓
 subAgent 执行            Claude/Codex 新会话统一使用最高权限
    ↓
@@ -113,7 +113,6 @@ agent.js            CLI 入口(单条消息)
 watch.js            inbox 文件夹监听(自动接入 + 并发调度)
 projects.json       项目注册表(路由的唯一依据) —— 见下方"数据结构"
 build-codegraph.sh  批量给常用项目建 codegraph 索引
-sync-joycode.sh     把项目 .joycode/{rules,skills} 复制到 .claude/、软链接到 .codex/
 app/                Electron 桌面应用
   main.js           主进程(窗口/IPC/PATH修复/打包时数据目录重定向/内置inbox监听)
   preload.js        安全 IPC 桥接
@@ -128,7 +127,7 @@ lib/
   paths.js          统一可写目录解析(打包后指向 userData，CLI 用项目目录)
   router.js         AI 路由：读注册表+消息，结构化输出路由决策
   scheduler.js      并发调度器：并发上限 + 工作区目录锁 + backup「干净优先」选目录
-  dispatcher.js     执行前准备(切分支/sync/joycode) + 拉起 subAgent + 总超时兜底
+  dispatcher.js     执行前准备(切分支/sync/.joycode 索引) + 拉起 subAgent + 总超时兜底
   git-info.js       只读 git 查询(分支/改动文件/单文件 diff/工作区是否干净)，供工作区面板与调度器用
   claude.js         claude -p headless 调用封装(权限模式/工具白名单/超时)
   pipeline.js       核心流程 processMessage()，CLI/watch/桌面应用共用

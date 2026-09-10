@@ -130,6 +130,29 @@ test('提交动作会暂存全部改动并创建提交', async (t) => {
   assert.equal(fs.readFileSync(path.join(root, 'new.txt'), 'utf8'), 'new file\n');
 });
 
+test('lint-staged 临时 Git 错误会自动重试一次', async (t) => {
+  const root = createRepository();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, '.git', 'hooks'), { recursive: true });
+  const hook = path.join(root, '.git', 'hooks', 'pre-commit');
+  fs.writeFileSync(hook, `#!/bin/sh
+marker="$PWD/.git/msg-agent-hook-retried"
+if [ ! -f "$marker" ]; then
+  touch "$marker"
+  echo "lint-staged failed due to a git error" >&2
+  exit 1
+fi
+exit 0
+`);
+  fs.chmodSync(hook, 0o755);
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'retry commit\n');
+
+  const result = await gitAction(root, GIT_ACTION.COMMIT, { message: 'test: retry transient hook failure' });
+
+  assert.equal(result.ok, true);
+  assert.equal(gitOutput(root, 'log', '-1', '--pretty=%s'), 'test: retry transient hook failure');
+});
+
 test('改动列表包含未跟踪文件且差异展示为新增', async (t) => {
   const root = createRepository();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

@@ -23,7 +23,7 @@ const EDITOR_OPTIONS = Object.freeze({
   automaticLayout: true,
   bracketPairColorization: { enabled: true },
   cursorSmoothCaretAnimation: 'on',
-  fixedOverflowWidgets: true,
+  fixedOverflowWidgets: false,
   find: { addExtraSpaceOnTop: false },
   fontFamily: "'SFMono-Regular', Menlo, Monaco, Consolas, monospace",
   fontLigatures: true,

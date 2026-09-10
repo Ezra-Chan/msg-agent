@@ -1032,7 +1032,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                   setEngineModelOpen(open);
                   if (open) refreshCodexCurrentModel();
                 }}
-                overlayClassName="composer-engine-model-popup"
+            classNames={{ root: 'composer-engine-model-popup' }}
                 menu={{
                   items: engineModelMenuItems,
                   onClick: ({ key }) => key.startsWith('effort:')

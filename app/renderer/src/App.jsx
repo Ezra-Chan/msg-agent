@@ -27,10 +27,10 @@ function ResizeHandle({ side, dragging, ...rest }) {
       {...rest}
       style={{
         position: 'absolute', top: 0, bottom: 0, [side]: -3, width: 6, cursor: 'col-resize',
-        zIndex: 10, background: dragging ? 'var(--ant-color-primary)' : 'transparent', transition: 'background .15s',
+        zIndex: 10, background: dragging ? 'var(--ant-color-primary)' : 'var(--ant-color-border-secondary)', transition: 'background .15s',
       }}
       onMouseEnter={(e) => { if (!dragging) e.currentTarget.style.background = 'var(--ant-color-primary-border)'; }}
-      onMouseLeave={(e) => { if (!dragging) e.currentTarget.style.background = 'transparent'; }}
+      onMouseLeave={(e) => { if (!dragging) e.currentTarget.style.background = 'var(--ant-color-border-secondary)'; }}
     />
   );
 }

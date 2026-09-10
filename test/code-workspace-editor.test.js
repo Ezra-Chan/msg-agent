@@ -7,14 +7,19 @@ const fs = require('fs');
 test('内置编辑器使用 Monaco 并支持 Markdown 预览', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   const editor = fs.readFileSync('app/renderer/src/components/WorkspaceEditor.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
 
   assert.match(workspace, /lazy\(\(\) => import\('\.\/WorkspaceEditor\.jsx'\)/);
   assert.match(workspace, /function MarkdownPreview[\s\S]*?mdBlock\(content\)/);
+  assert.match(workspace, /className="markdown-body code-markdown-preview"[\s\S]*?tabIndex=\{0\}/);
   assert.match(workspace, /import\('mermaid'\)/);
   assert.match(workspace, /mermaid\.render\(/);
+  assert.match(workspace, /setRenderedHtml\(root\.innerHTML\)/);
   assert.match(workspace, /scrollTopRef\.current/);
   assert.match(editor, /getAction\('actions\.find'\)/);
-  assert.match(editor, /fixedOverflowWidgets: true/);
+  assert.match(editor, /fixedOverflowWidgets: false/);
+  assert.match(styles, /\.monaco-hover[\s\S]*?pointer-events: none/);
+  assert.match(styles, /\.find-widget \.button[\s\S]*?display: inline-flex[\s\S]*?width: 20px[\s\S]*?height: 20px[\s\S]*?justify-content: center/);
   assert.match(editor, /occurrencesHighlight: 'singleFile'/);
   assert.match(editor, /selectionHighlight: true/);
 });
@@ -44,6 +49,7 @@ test('文件改动、文件树和提交记录支持拖拽调整高度', () => {
   assert.match(workspace, /const \[filesOpen, setFilesOpen\] = useState\(true\)/);
   assert.match(workspace, /setChangesOpen\(\(value\) => !value\)/);
   assert.match(workspace, /setFilesOpen\(\(value\) => !value\)/);
+  assert.match(workspace, /<div className="code-explorer-section-title">[\s\S]*?<button type="button" className="code-explorer-section-toggle"/);
 });
 
 test('空改动隐藏变更区且搜索打开文件时展开文件树', () => {
@@ -82,11 +88,16 @@ test('内置编辑器支持位图预览和 SVG 代码预览双栏', () => {
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
 
   assert.match(workspace, /selectedFileKind === 'image'/);
-  assert.match(workspace, /data:image\/svg\+xml;charset=utf-8/);
+  assert.match(workspace, /URL\.createObjectURL\(new Blob\(\[content\], \{ type: 'image\/svg\+xml' \}\)\)/);
+  assert.match(workspace, /URL\.revokeObjectURL\(objectUrl\)/);
+  assert.match(workspace, /svgPreviewUrl \? <Image src=\{svgPreviewUrl\}/);
+  assert.match(workspace, /classNames=\{\{ root: 'code-editor-spinner' \}\}/);
+  assert.doesNotMatch(workspace, /wrapperClassName="code-editor-spinner"/);
   assert.match(workspace, /className="code-image-preview"[\s\S]*?<Image/);
   assert.match(workspace, /className="code-svg-workspace"[\s\S]*?className="code-svg-source"[\s\S]*?className="code-svg-preview"/);
   assert.match(workspace, /preview=\{\{ scaleStep: 0\.25 \}\}/);
   assert.match(chat, /import \{[\s\S]*?Image[\s\S]*?\} from 'antd'/);
   assert.match(chat, /<Image[\s\S]*?attachmentPreview\.dataUrl[\s\S]*?scaleStep: 0\.25/);
   assert.match(styles, /\.code-svg-workspace[\s\S]*?grid-template-columns: repeat\(2/);
+  assert.match(styles, /\.code-editor-spinner[\s\S]*?width: 100%[\s\S]*?height: 100%/);
 });

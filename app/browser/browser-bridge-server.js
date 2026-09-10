@@ -48,8 +48,9 @@ async function dispatchBridgeRequest(service, token, request) {
   }
 }
 
-function createBrowserBridgeServer(service) {
-  const token = crypto.randomBytes(32).toString('hex');
+function createBrowserBridgeServer(service, options = {}) {
+  const token = options.token || crypto.randomBytes(32).toString('hex');
+  const port = Number.isInteger(options.port) ? options.port : 0;
   let server = null;
   let url = '';
 
@@ -77,7 +78,7 @@ function createBrowserBridgeServer(service) {
       });
       await new Promise((resolve, reject) => {
         server.once('error', reject);
-        server.listen(0, '127.0.0.1', resolve);
+        server.listen(port, '127.0.0.1', resolve);
       });
       const address = server.address();
       url = `http://127.0.0.1:${address.port}`;

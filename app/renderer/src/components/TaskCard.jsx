@@ -333,7 +333,7 @@ function ResultBody({ msg, convId, onFixReview }) {
   if (reviewStatus === REVIEW_STATUS.FAILED && !repairResult) badges.push(
     <Button key="fix-review" type="primary" size="small" onClick={onFixReview}>一键修复</Button>,
   );
-  if (msg.durationMs) badges.push(<Tag key="dur" bordered={false} style={{ background: 'var(--ant-color-fill-tertiary)' }}>⏱ {fmtDuration(msg.durationMs)}</Tag>);
+  if (msg.durationMs) badges.push(<Tag key="dur" variant="filled" style={{ background: 'var(--ant-color-fill-tertiary)' }}>⏱ {fmtDuration(msg.durationMs)}</Tag>);
   if (msg.tokensUsed) {
     const bd = msg.tokenBreakdown;
     const tip = bd ? (
@@ -347,7 +347,7 @@ function ResultBody({ msg, convId, onFixReview }) {
     ) : '本次处理的总 token';
     badges.push(
       <Tooltip key="tok" title={tip}>
-        <Tag bordered={false} style={{ background: 'var(--ant-color-fill-tertiary)', cursor: 'help' }}>⚡ {fmtTokens(msg.tokensUsed)} tokens</Tag>
+        <Tag variant="filled" style={{ background: 'var(--ant-color-fill-tertiary)', cursor: 'help' }}>⚡ {fmtTokens(msg.tokensUsed)} tokens</Tag>
       </Tooltip>
     );
   }
@@ -712,10 +712,47 @@ function toWorkspaceFilePath(value, workdir) {
   return normalizedPath.replace(/^\.\//, '');
 }
 
+const PLAIN_LOCAL_PATH_PATTERN = /(^|[\s("'“‘（【])((?:\.{1,2}[\\/])?(?:[^\s"'“”‘’()（）【】<>]+[\\/])+[^\s"'“”‘’()（）【】<>]+(?::\d+(?::\d+)?)?)(?=$|[\s)"'”’）】,，。；;!?！？])/g;
+
+function markPlainLocalPathCandidates(containers) {
+  for (const container of containers) {
+    if (!container) continue;
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        return node.parentElement?.closest('a, code, pre, .inline-code, .plain-local-path')
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    const textNodes = [];
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+    for (const node of textNodes) {
+      const text = node.nodeValue || '';
+      PLAIN_LOCAL_PATH_PATTERN.lastIndex = 0;
+      let match = PLAIN_LOCAL_PATH_PATTERN.exec(text);
+      if (!match) continue;
+      const fragment = document.createDocumentFragment();
+      let cursor = 0;
+      do {
+        const prefixEnd = match.index + match[1].length;
+        if (prefixEnd > cursor) fragment.append(text.slice(cursor, prefixEnd));
+        const candidate = document.createElement('span');
+        candidate.className = 'plain-local-path local-path-candidate';
+        candidate.textContent = match[2];
+        fragment.append(candidate);
+        cursor = prefixEnd + match[2].length;
+        match = PLAIN_LOCAL_PATH_PATTERN.exec(text);
+      } while (match);
+      if (cursor < text.length) fragment.append(text.slice(cursor));
+      node.replaceWith(fragment);
+    }
+  }
+}
+
 async function onMdClick(e, workdir, convId) {
   const a = e.target.closest('a.md-link');
   if (a && a.dataset.href) { e.preventDefault(); window.agent.openExternal(a.dataset.href); return; }
-  const code = e.target.closest('code.inline-code.local-path, span.inline-code.local-path');
+  const code = e.target.closest('code.inline-code.local-path, span.inline-code.local-path, span.plain-local-path.local-path');
   const filePath = code?.textContent?.trim();
   if (!filePath || !isLocalPath(filePath) || !window.agent?.revealPath) return;
   e.preventDefault();
@@ -735,7 +772,7 @@ async function onMdClick(e, workdir, convId) {
 async function verifyLocalPaths(containers, workdir, cancelled) {
   if (!window.agent?.pathExists) return;
   const nodes = [...new Set(containers.flatMap((container) => (
-    container ? [...container.querySelectorAll('.inline-code.local-path-candidate')] : []
+    container ? [...container.querySelectorAll('.local-path-candidate')] : []
   )))];
   await Promise.all(nodes.map(async (node) => {
     try {
@@ -886,7 +923,9 @@ function TaskCard({ live, msg, taskId }) {
   }, [currentConvId, eventWorkdir]);
   useEffect(() => {
     let disposed = false;
-    verifyLocalPaths([conversationRef.current, resultRef.current], taskWorkdir, () => disposed);
+    const containers = [conversationRef.current, resultRef.current];
+    markPlainLocalPathCandidates(containers);
+    verifyLocalPaths(containers, taskWorkdir, () => disposed);
     return () => { disposed = true; };
   }, [conversationExpanded, liveConversation, msg, resultExpanded, taskWorkdir]);
   const hasConversationProcess = Boolean(liveConversation)
