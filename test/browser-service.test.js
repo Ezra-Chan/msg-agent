@@ -119,11 +119,10 @@ test('Agent 首次调用浏览器工具时才自动显示内置浏览器', async
 test('Agent 可通过受控地址打开带真实 IPC 的产品页面', async () => {
   const adapter = new FakeBrowserAdapter();
   const service = new BrowserService(adapter);
-  await service.open();
-
-  await service.invokeAgent('navigate', [PRODUCT_PREVIEW_URL]);
+  await service.invokeAgent('open', [PRODUCT_PREVIEW_URL]);
 
   assert.equal(service.getState().url, PRODUCT_PREVIEW_URL);
+  assert.equal(service.getState().visible, true);
 });
 
 test('浏览器 MCP 的打开操作使用服务 open 以支持产品预览地址', () => {
