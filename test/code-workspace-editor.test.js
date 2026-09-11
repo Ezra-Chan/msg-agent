@@ -12,7 +12,7 @@ test('内置编辑器使用 Monaco 并支持 Markdown 预览', () => {
   assert.match(workspace, /lazy\(\(\) => import\('\.\/WorkspaceEditor\.jsx'\)/);
   assert.match(workspace, /function MarkdownPreview[\s\S]*?mdBlock\(content\)/);
   assert.match(workspace, /className="markdown-body code-markdown-preview"[\s\S]*?tabIndex=\{0\}/);
-  assert.match(workspace, /event\.target\.closest\('a\.md-link'\)[\s\S]*?event\.preventDefault\(\)[\s\S]*?window\.agent\?\.openExternal\?\.\(href\)/);
+  assert.match(workspace, /event\.target\.closest\('a\.md-link'\)[\s\S]*?event\.preventDefault\(\)[\s\S]*?openLink\(href\)/);
   assert.match(workspace, /import\('mermaid'\)/);
   assert.match(workspace, /mermaid\.render\(/);
   assert.match(workspace, /setRenderedHtml\(root\.innerHTML\)/);

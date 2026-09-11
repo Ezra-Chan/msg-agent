@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
-const { listDirectory, searchFiles, searchText, readFile, writeFile } = require('../lib/workspace-files');
+const { isFileOpenable, listDirectory, searchFiles, searchText, readFile, writeFile } = require('../lib/workspace-files');
 
 function createWorkspace() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-workspace-'));
@@ -101,4 +101,14 @@ test('拒绝访问仓库外文件和二进制文件', (t) => {
 
   assert.equal(readFile(root, '../outside.txt').ok, false);
   assert.equal(readFile(root, 'binary.dat').ok, false);
+});
+
+test('识别内置编辑器可打开的文件', (t) => {
+  const root = createWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'binary.dat'), Buffer.from([0, 1, 2]));
+
+  assert.equal(isFileOpenable(root, 'README.md'), true);
+  assert.equal(isFileOpenable(root, 'binary.dat'), false);
+  assert.equal(isFileOpenable(root, 'missing.txt'), false);
 });

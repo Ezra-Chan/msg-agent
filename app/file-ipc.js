@@ -2,6 +2,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const { isFileOpenable } = require('../lib/workspace-files');
+const { isAllowedShellUrl } = require('./browser/browser-url');
 
 const IMAGE_MIME_BY_EXTENSION = Object.freeze({
   '.png': 'image/png',
@@ -73,14 +75,16 @@ function registerFileIpc({ app, clipboard, dialog, getMainWindow, ipcMain, nativ
     const root = workdir ? path.resolve(String(workdir)) : '';
     const relativePath = root ? path.relative(root, resolvedPath) : '';
     const insideWorkspace = !!root && relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
+    const workspacePath = insideWorkspace ? relativePath.split(path.sep).join('/') : '';
     return {
       exists: true,
       isFile: fs.statSync(resolvedPath).isFile(),
-      workspacePath: insideWorkspace ? relativePath.split(path.sep).join('/') : '',
+      workspacePath,
+      editorOpenable: !!workspacePath && isFileOpenable(root, workspacePath),
     };
   });
   ipcMain.handle('open:external', (event, url) => {
-    if (url && /^https?:\/\//.test(url)) shell.openExternal(url);
+    if (isAllowedShellUrl(url)) shell.openExternal(url);
   });
   ipcMain.handle('attachment:imageData', (event, filePath) => {
     const mime = IMAGE_MIME_BY_EXTENSION[path.extname(String(filePath || '')).toLowerCase()];

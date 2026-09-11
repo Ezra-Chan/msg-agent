@@ -4,6 +4,7 @@ import zhCN from 'antd/locale/zh_CN';
 import { resolveTheme } from './theme.js';
 import { DEFAULT_THEME_MODE, THEME_MODE, normalizeThemeMode } from './constants/theme.js';
 import { useStore } from './store.js';
+import { shouldUseBuiltInBrowser } from './utils/openLink.js';
 import { useResizable } from './utils/useResizable.js';
 import { useTaskEvents } from './utils/useTaskEvents.js';
 import { useScrollbarAutoHide } from './utils/useScrollbarAutoHide.js';
@@ -217,6 +218,21 @@ export default function App() {
     window.addEventListener('code-workspace:open', toggleBuiltInEditor);
     return () => window.removeEventListener('code-workspace:open', toggleBuiltInEditor);
   }, [toggleBuiltInEditor]);
+  useEffect(() => {
+    const openLink = async (event) => {
+      const url = String(event.detail?.url || '').trim();
+      if (!url) return;
+      if (shouldUseBuiltInBrowser(url, browserEnabled)) {
+        try {
+          const result = await window.agent?.browser?.openWindow(url);
+          if (result?.ok) return;
+        } catch (_) {}
+      }
+      await window.agent?.openExternal?.(url);
+    };
+    window.addEventListener('app:open-link', openLink);
+    return () => window.removeEventListener('app:open-link', openLink);
+  }, [browserEnabled]);
   useEffect(() => {
     const revealFile = (event) => {
       if (!useStore.getState().currentConvId) return;

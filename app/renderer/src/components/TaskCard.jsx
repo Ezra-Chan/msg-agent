@@ -10,8 +10,9 @@ import {
   LoadingOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import { mdInline, mdBlock, isLocalPath } from '../utils/markdown.js';
+import { enhanceMarkdownLocalPaths, mdInline, mdBlock, isLocalPath } from '../utils/markdown.js';
 import { fmtDuration, fmtTokens } from '../utils/format.js';
+import { openLink } from '../utils/openLink.js';
 import { useStore } from '../store.js';
 
 const STAGE_LABEL = {
@@ -77,23 +78,6 @@ function stripMarkers(text) {
     .replace(/\[\[SCREENSHOT:[\s\S]*?\]\]/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-}
-
-function enhanceConversationMarkdown(text) {
-  let inFence = false;
-  return String(text || '').split('\n').map((line) => {
-    if (/^\s*```/.test(line)) {
-      inFence = !inFence;
-      return line;
-    }
-    if (inFence || !line.trim()) return line;
-
-    let formatted = line.replace(
-      /(^|[\s（(，,：:])((?:[A-Za-z]:[\\/]|\/)?(?:[\w.@()+-]+[\\/])+[\w.@()+-]+(?:\.[A-Za-z0-9_-]+)?(?::\d+(?::\d+)?)?)(?=$|[\s）)，,。；;：:])/g,
-      (match, prefix, filePath) => `${prefix}\`${filePath}\``,
-    );
-    return formatted;
-  }).join('\n');
 }
 
 function formatTokenSummary(breakdown) {
@@ -306,7 +290,7 @@ function ResultBody({ msg, convId, onFixReview }) {
   const initialReview = msg.review?.initialReview || null;
   const hasRepairSummary = Boolean(originalResult && repairResult);
   const renderResult = (value) => {
-    const body = enhanceConversationMarkdown(stripMarkers(value));
+    const body = enhanceMarkdownLocalPaths(stripMarkers(value));
     return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} /> : null;
   };
   const badges = [];
@@ -316,7 +300,7 @@ function ResultBody({ msg, convId, onFixReview }) {
   if (d.taskType) badges.push(<Tag key="t" color={d.isWrite ? 'orange' : 'blue'}>{d.isWrite ? '写操作' : '只读'}</Tag>);
   if (msg.isBackup) badges.push(<Tag key="b">backup 副本</Tag>);
   if (msg.file) badges.push(<Tag key="f" color="geekblue" style={{ cursor: 'pointer' }} onClick={() => window.agent.openFile(msg.file)}>📄 打开归档</Tag>);
-  if (msg.docLink) badges.push(<Tag key="doc" color="purple" style={{ cursor: 'pointer' }} onClick={() => window.agent.openExternal(msg.docLink)}>🖼 效果文档</Tag>);
+  if (msg.docLink) badges.push(<Tag key="doc" color="purple" style={{ cursor: 'pointer' }} onClick={() => openLink(msg.docLink)}>🖼 效果文档</Tag>);
   const reviewStatus = getReviewStatus(msg.review);
   if (msg.review && status !== 'needs_input') {
     const reviewMeta = reviewStatus === REVIEW_STATUS.PASSED
@@ -712,7 +696,7 @@ function toWorkspaceFilePath(value, workdir) {
   return normalizedPath.replace(/^\.\//, '');
 }
 
-const PLAIN_LOCAL_PATH_PATTERN = /(^|[\s("'“‘（【])((?:\.{1,2}[\\/])?(?:[^\s"'“”‘’()（）【】<>]+[\\/])+[^\s"'“”‘’()（）【】<>]+(?::\d+(?::\d+)?)?)(?=$|[\s)"'”’）】,，。；;!?！？])/g;
+const PLAIN_LOCAL_PATH_PATTERN = /(^|[\s("'“‘（【])((?:(?:~|[A-Za-z]:|\.{1,2})?[\\/])?(?:[^\s"'“”‘’()（）【】<>]+[\\/])+[^\s"'“”‘’()（）【】<>]+(?::\d+(?::\d+)?)?)(?=$|[\s)"'”’）】,，。；;!?！？])/g;
 
 function markPlainLocalPathCandidates(containers) {
   for (const container of containers) {
@@ -751,12 +735,16 @@ function markPlainLocalPathCandidates(containers) {
 
 async function onMdClick(e, workdir, convId) {
   const a = e.target.closest('a.md-link');
-  if (a && a.dataset.href) { e.preventDefault(); window.agent.openExternal(a.dataset.href); return; }
+  if (a && a.dataset.href) {
+    e.preventDefault();
+    openLink(a.dataset.href);
+    return;
+  }
   const code = e.target.closest('code.inline-code.local-path, span.inline-code.local-path, span.plain-local-path.local-path');
   const filePath = code?.textContent?.trim();
   if (!filePath || !isLocalPath(filePath) || !window.agent?.revealPath) return;
   e.preventDefault();
-  if (convId) {
+  if ((e.metaKey || e.ctrlKey) && convId) {
     const target = splitPathLocation(filePath);
     const editorPath = code.dataset.editorPath || toWorkspaceFilePath(target.path, workdir);
     if (editorPath && code.dataset.editorOpenable === 'true') {
@@ -779,7 +767,7 @@ async function verifyLocalPaths(containers, workdir, cancelled) {
       const result = await window.agent.pathExists(node.textContent?.trim() || '', workdir || '');
       if (!cancelled()) {
         node.classList.toggle('local-path', result?.exists === true);
-        node.dataset.editorOpenable = result?.isFile && result?.workspacePath ? 'true' : 'false';
+        node.dataset.editorOpenable = result?.editorOpenable === true ? 'true' : 'false';
         node.dataset.editorPath = result?.workspacePath || '';
       }
     } catch (_) {
@@ -907,7 +895,7 @@ function TaskCard({ live, msg, taskId }) {
     : (orch?.plan || []);
   const todoDone = todoItems.filter((item) => item.isCompleted || item.status === 'done' || item.status === 'completed').length;
   const todoTotal = todoItems.length;
-  const liveConversation = enhanceConversationMarkdown(stripMarkers(live?.liveText || msg?.liveText || ''));
+  const liveConversation = enhanceMarkdownLocalPaths(stripMarkers(live?.liveText || msg?.liveText || ''));
   const eventWorkdir = msg?.workdir || live?.workdir || [...source].reverse().find((item) => item.detail?.workdir)?.detail?.workdir || '';
   const taskWorkdir = eventWorkdir || resolvedWorkdir;
   useEffect(() => {

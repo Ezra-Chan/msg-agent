@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress, Modal, Tabs } from 'antd';
 import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
+import { openLink } from '../utils/openLink.js';
 import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
@@ -1256,7 +1257,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
           <Flex gap={8} wrap>
             <Button size="small" loading={checking} onClick={checkUpdate}>检查更新</Button>
             {upd && upd.hasUpdate ? <Button size="small" type="primary" loading={!!updating} onClick={doUpdate}>⬆️ 立即更新</Button> : null}
-            {upd?.releasePage ? <Button size="small" onClick={() => window.agent.openExternal(upd.releasePage)}>查看发行版</Button> : null}
+            {upd?.releasePage ? <Button size="small" onClick={() => openLink(upd.releasePage)}>查看发行版</Button> : null}
           </Flex>
           {updating ? <Flex vertical gap={4} style={{ marginTop: 8 }}>
             <Text type="secondary" style={{ fontSize: 12 }}>{updating}</Text>

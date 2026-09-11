@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { BrowserService, PRODUCT_PREVIEW_URL, sanitizeAgentResponseBody } = require('../app/browser/browser-service');
-const { isAllowedExternalUrl, normalizeBrowserUrl } = require('../app/browser/browser-url');
+const { isAllowedExternalUrl, isAllowedShellUrl, normalizeBrowserUrl } = require('../app/browser/browser-url');
 const { normalizeConsoleLevel, parseKeyInput, sanitizeHeaders, sanitizeUrl } = require('../app/browser/electron-browser-adapter');
 
 class FakeBrowserAdapter {
@@ -72,6 +72,15 @@ test('外部打开仅允许明确的协议白名单', () => {
   assert.equal(isAllowedExternalUrl('javascript:alert(1)'), false);
   assert.equal(isAllowedExternalUrl('custom-protocol://open'), false);
   assert.equal(isAllowedExternalUrl('https://example.com'), false);
+});
+
+test('系统默认应用仅打开安全链接协议', () => {
+  assert.equal(isAllowedShellUrl('https://example.com'), true);
+  assert.equal(isAllowedShellUrl('http://example.com'), true);
+  assert.equal(isAllowedShellUrl('ftp://example.com/file.zip'), true);
+  assert.equal(isAllowedShellUrl('mailto:user@example.com'), true);
+  assert.equal(isAllowedShellUrl('javascript:alert(1)'), false);
+  assert.equal(isAllowedShellUrl('file:///tmp/demo'), false);
 });
 
 test('浏览器服务通过适配层打开和导航', async () => {

@@ -26,6 +26,7 @@ import {
 import { useResizable, useResizableHeight } from '../utils/useResizable.js';
 import { fmtSize } from '../utils/format.js';
 import { mdBlock } from '../utils/markdown.js';
+import { openLink } from '../utils/openLink.js';
 import TerminalPanel from './TerminalPanel.jsx';
 
 const WorkspaceEditor = lazy(() => import('./WorkspaceEditor.jsx').then((module) => ({ default: module.WorkspaceEditor })));
@@ -378,7 +379,7 @@ function MarkdownPreview({ content, theme }) {
         const href = link?.dataset.href;
         if (!href) return;
         event.preventDefault();
-        window.agent?.openExternal?.(href);
+        openLink(href);
       }}
       dangerouslySetInnerHTML={{ __html: renderedHtml }}
       onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop; }}

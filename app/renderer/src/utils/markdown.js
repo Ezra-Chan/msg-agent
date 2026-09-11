@@ -2,11 +2,26 @@
 // 所有函数都先整体转义再解析，防 XSS；React 侧用 dangerouslySetInnerHTML 消费。
 const EXPLICIT_LOCAL_PATH_PATTERN = /^(?:~[\\/]|\/|[A-Za-z]:[\\/]|\.{1,2}[\\/])[^`\n]+$/;
 const RELATIVE_LOCAL_PATH_PATTERN = /^(?:[^/\\\s`]+[\\/])+[^/\\\s`]+(?::\d+(?::\d+)?)?$/;
+const LOCAL_PATH_IN_TEXT_PATTERN = /(^|[\s（(，,：:])((?:~[\\/]|[A-Za-z]:[\\/]|\/)?(?:[\w.@()+-]+[\\/])+[\w.@()+-]+(?:\.[A-Za-z0-9_-]+)?(?::\d+(?::\d+)?)?)(?=$|[\s）)，,。；;：:])/g;
 
 export function isLocalPath(value) {
   const text = String(value || '').trim();
   if (!text || /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text) || /^\d+[\\/]\d+$/.test(text)) return false;
   return EXPLICIT_LOCAL_PATH_PATTERN.test(text) || RELATIVE_LOCAL_PATH_PATTERN.test(text);
+}
+
+export function enhanceMarkdownLocalPaths(text) {
+  let inFence = false;
+  return String(text || '').split('\n').map((line) => {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      return line;
+    }
+    if (inFence || !line.trim()) return line;
+    return line.split(/(`[^`]*`)/g).map((part, index) => (
+      index % 2 ? part : part.replace(LOCAL_PATH_IN_TEXT_PATTERN, (match, prefix, filePath) => `${prefix}\`${filePath}\``)
+    )).join('');
+  }).join('\n');
 }
 
 function inlineCode(tag, value) {
@@ -28,7 +43,7 @@ export function mdInlineRich(escaped) {
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
     .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/|\.)[^)\s]+)\)/g, '<a href="$2" class="md-link" data-href="$2">$1</a>');
+    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|ftp:\/\/|mailto:|tel:|\/|\.)[^)\s]+)\)/g, '<a href="$2" class="md-link" data-href="$2">$1</a>');
 }
 
 // 完整 markdown -> html。先整体转义(防 XSS)，再解析块级结构。

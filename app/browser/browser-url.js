@@ -2,6 +2,7 @@
 
 const ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(['mailto:', 'tel:']);
+const ALLOWED_SHELL_PROTOCOLS = new Set(['http:', 'https:', 'ftp:', 'mailto:', 'tel:']);
 const LOCAL_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])(?::\d+)?(?:[/?#]|$)/i;
 
 function normalizeBrowserUrl(input) {
@@ -34,4 +35,12 @@ function isAllowedExternalUrl(input) {
   }
 }
 
-module.exports = { isAllowedExternalUrl, isWebUrl, normalizeBrowserUrl };
+function isAllowedShellUrl(input) {
+  try {
+    return ALLOWED_SHELL_PROTOCOLS.has(new URL(input).protocol);
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { isAllowedExternalUrl, isAllowedShellUrl, isWebUrl, normalizeBrowserUrl };
