@@ -29,6 +29,33 @@ function inlineCode(tag, value) {
   return `<${tag} class="inline-code${pathClass}">${value}</${tag}>`;
 }
 
+const BARE_URL_PATTERN = /\b(?:https?|ftp):\/\/[^\s<]+/gi;
+const TRAILING_URL_PUNCTUATION = /[.,;!?，。；！？：）】]$/;
+
+function linkifyBareUrls(html) {
+  let insideAnchor = false;
+  let insideCode = false;
+  return String(html).split(/(<[^>]+>)/g).map((part) => {
+    if (part.startsWith('<')) {
+      if (/^<a\b/i.test(part)) insideAnchor = true;
+      else if (/^<\/a\b/i.test(part)) insideAnchor = false;
+      else if (/^<code\b/i.test(part)) insideCode = true;
+      else if (/^<\/code\b/i.test(part)) insideCode = false;
+      return part;
+    }
+    if (insideAnchor || insideCode) return part;
+    return part.replace(BARE_URL_PATTERN, (match) => {
+      let url = match;
+      let trailing = '';
+      while (TRAILING_URL_PUNCTUATION.test(url)) {
+        trailing = url.slice(-1) + trailing;
+        url = url.slice(0, -1);
+      }
+      return `<a href="${url}" class="md-link" data-href="${url}">${url}</a>${trailing}`;
+    });
+  }).join('');
+}
+
 // 极简 markdown → html(粗体/行内码/换行)，用于标题、chip 等短文本
 export function mdInline(s) {
   const esc = String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -38,12 +65,13 @@ export function mdInline(s) {
 
 // 行内 markdown：在已转义文本上处理 行内码/粗体/斜体/删除线/链接
 export function mdInlineRich(escaped) {
-  return escaped
+  const html = escaped
     .replace(/`([^`]+)`/g, (_match, value) => inlineCode('code', value))
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
     .replace(/~~([^~]+)~~/g, '<del>$1</del>')
     .replace(/\[([^\]]+)\]\(((?:https?:\/\/|ftp:\/\/|mailto:|tel:|\/|\.)[^)\s]+)\)/g, '<a href="$2" class="md-link" data-href="$2">$1</a>');
+  return linkifyBareUrls(html);
 }
 
 // 完整 markdown -> html。先整体转义(防 XSS)，再解析块级结构。

@@ -78,10 +78,18 @@ test('无扩展名相对目录按工作目录确认后才显示点击态', async
   assert.match(markdown.mdInline('`app/renderer`'), /local-path-candidate/);
   assert.match(markdown.mdInline('`\/Users\/example\/msg-agent\/app\/renderer\/src\/components\/TaskCard.jsx:759`'), /local-path-candidate/);
   assert.match(markdown.mdBlock('[下载](ftp://example.com/file.zip)'), /class="md-link"/);
+  assert.match(
+    markdown.mdBlock('下载地址：https://example.com/file.zip'),
+    /<a href="https:\/\/example\.com\/file\.zip" class="md-link" data-href="https:\/\/example\.com\/file\.zip">/,
+  );
+  assert.match(markdown.mdBlock('FTP：ftp://example.com/file.zip。'), /data-href="ftp:\/\/example\.com\/file\.zip"/);
+  assert.doesNotMatch(markdown.mdBlock('`https://example.com/file.zip`'), /class="md-link"/);
+  assert.equal((markdown.mdBlock('[官网](https://example.com)').match(/class="md-link"/g) || []).length, 1);
   assert.doesNotMatch(markdown.mdInline('`app/renderer`'), /class="inline-code local-path"/);
 
   const app = { getPath: () => process.cwd() };
   assert.equal(resolveExistingPath(app, 'app/renderer', process.cwd()), path.join(process.cwd(), 'app/renderer'));
   assert.equal(resolveExistingPath(app, 'lib/joyanywhere/worker.js:117', process.cwd()), path.join(process.cwd(), 'lib/joyanywhere/worker.js'));
+  assert.equal(resolveExistingPath(app, path.join(process.cwd(), 'dist-app/preview/missing.zip'), process.cwd()), null);
   assert.equal(resolveExistingPath(app, 'accepted/duplicate/rejected', process.cwd()), null);
 });
