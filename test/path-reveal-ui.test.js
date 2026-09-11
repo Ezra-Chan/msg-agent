@@ -29,6 +29,9 @@ test('会话过程和执行结果中的文件路径可定位到系统文件夹',
   assert.match(taskCard, /PLAIN_LOCAL_PATH_PATTERN/);
   assert.match(taskCard, /plain-local-path local-path-candidate/);
   assert.match(taskCard, /querySelectorAll\('\.local-path-candidate'\)/);
+  assert.match(taskCard, /const observer = new MutationObserver\(refreshPaths\)/);
+  assert.match(taskCard, /observer\.observe\(container, \{ childList: true, subtree: true \}\)/);
+  assert.doesNotMatch(taskCard, /observer\.observe\(container, \{[^}]*attributes: true/);
   assert.match(taskCard, /requestAnimationFrame\(\(\) => \{[\s\S]*?verifyLocalPaths/);
   assert.match(taskCard, /msg\?\.originalResult,[\s\S]*?msg\?\.repairResult,[\s\S]*?msg\?\.result,[\s\S]*?resultExpanded,[\s\S]*?taskWorkdir/);
   assert.match(fileIpc, /workspacePath: insideWorkspace/);

@@ -923,14 +923,26 @@ function TaskCard({ live, msg, taskId }) {
   }, [currentConvId, eventWorkdir]);
   useEffect(() => {
     let disposed = false;
-    const frame = requestAnimationFrame(() => {
-      const containers = [conversationRef.current, resultRef.current];
-      markPlainLocalPathCandidates(containers);
-      verifyLocalPaths(containers, taskWorkdir, () => disposed);
+    let frame = 0;
+    const refreshPaths = () => {
+      if (disposed || frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const containers = [conversationRef.current, resultRef.current];
+        markPlainLocalPathCandidates(containers);
+        verifyLocalPaths(containers, taskWorkdir, () => disposed);
+      });
+    };
+    const observer = new MutationObserver(refreshPaths);
+    const containers = [conversationRef.current, resultRef.current];
+    containers.forEach((container) => {
+      if (container) observer.observe(container, { childList: true, subtree: true });
     });
+    refreshPaths();
     return () => {
       disposed = true;
-      cancelAnimationFrame(frame);
+      if (frame) cancelAnimationFrame(frame);
+      observer.disconnect();
     };
   }, [
     conversationExpanded,
