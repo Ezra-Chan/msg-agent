@@ -511,6 +511,46 @@ test('编排验收连续异常时标记验收操作失败并暂停', async () =>
   assert.ok(workerPatches.some(({ patch }) => patch.status === 'review_error'));
 });
 
+test('编排验收最多自动返工一次', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const workerPatches = [];
+  const { runOrchestration } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    if (calls.length === 1) return successfulDispatch(directory, { output: '初次实现', sessionId: 'initial-session' });
+    if (calls.length === 2) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 第一处问题' });
+    if (calls.length === 3) return successfulDispatch(directory, { output: '第一次返工', sessionId: 'repair-session' });
+    if (calls.length === 4) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 第二处问题' });
+    throw new Error('不应继续触发第二次编排返工');
+  });
+
+  const result = await runOrchestration({
+    projectId: 'project-a',
+    project: { id: 'project-a', path: directory },
+    background: '完成页面功能',
+    review: true,
+    subtasks: [{
+      id: 'worker-1',
+      title: '完成页面功能',
+      goal: '实现页面交互',
+      isWrite: true,
+      requirements: [],
+      acceptance: ['页面交互正常'],
+    }],
+    workers: [],
+  }, {
+    engine: 'claude',
+    allowWrite: true,
+    onWorker: (subtaskId, patch) => workerPatches.push({ subtaskId, patch }),
+  });
+
+  assert.equal(calls.length, 4);
+  assert.equal(result.status, 'done');
+  assert.equal(result.workers?.length || 0, 0);
+  assert.equal(workerPatches.filter(({ patch }) => patch.status === 'running').length, 2);
+  assert.ok(workerPatches.some(({ patch }) => patch.status === 'review_failed'));
+});
+
 test('自动轻量验收向 reviewer 透传内置浏览器打开能力', async () => {
   const directory = temporaryDirectory();
   const calls = [];
@@ -674,7 +714,87 @@ test('自动轻量验收被停止时保留原执行结果并允许重新验收',
   assert.equal(callCount, 2);
 });
 
-test('自动轻量验收可连续修复直到复验通过', async () => {
+test('浏览器验收环境失败时不触发自动修复', async () => {
+  const directory = temporaryDirectory();
+  let callCount = 0;
+  const { processMessage } = loadPipeline(async () => {
+    callCount += 1;
+    if (callCount === 1) return successfulDispatch(directory, { output: '样式已修复', sessionId: 'initial-session' });
+    return successfulDispatch(directory, { output: 'VERDICT: FAIL - 当前环境无法连接 msg-agent-browser，未完成页面实测' });
+  });
+
+  const result = await processMessage('修复页面样式', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '修复页面样式',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(callCount, 2);
+  assert.equal(result.result, '样式已修复');
+  assert.equal(result.review.status, 'error');
+  assert.equal(result.review.passed, false);
+  assert.match(result.review.note, /无法连接 msg-agent-browser/);
+});
+
+test('浏览器工具未暴露或未挂载时不触发自动修复', async () => {
+  const directory = temporaryDirectory();
+  let callCount = 0;
+  const { processMessage } = loadPipeline(async () => {
+    callCount += 1;
+    if (callCount === 1) return successfulDispatch(directory, { output: '样式已修复', sessionId: 'initial-session' });
+    return successfulDispatch(directory, { output: 'VERDICT: FAIL - 当前环境未暴露/未挂载 msg-agent-browser，无法完成强制页面实测' });
+  });
+
+  const result = await processMessage('修复页面样式', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '修复页面样式',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(callCount, 2);
+  assert.equal(result.result, '样式已修复');
+  assert.equal(result.review.status, 'error');
+  assert.equal(result.review.passed, false);
+  assert.match(result.review.note, /未暴露\/未挂载 msg-agent-browser/);
+});
+
+test('reviewer 可显式返回验收环境错误且不重试', async () => {
+  const directory = temporaryDirectory();
+  let callCount = 0;
+  const { runLightReview } = loadPipeline(async () => {
+    callCount += 1;
+    return successfulDispatch(directory, { output: 'VERDICT: ERROR - msg-agent-browser 调用失败' });
+  });
+
+  const review = await runLightReview({
+    message: '验证页面样式',
+    taskDescription: '验证页面样式',
+    result: '样式已修复',
+    project: { id: 'project-a', path: directory },
+    projectId: 'project-a',
+  });
+
+  assert.equal(callCount, 1);
+  assert.equal(review.status, 'error');
+  assert.equal(review.passed, false);
+  assert.match(review.note, /msg-agent-browser 调用失败/);
+});
+
+test('自动轻量验收最多自动修复一次', async () => {
   const directory = temporaryDirectory();
   let callCount = 0;
   const { processMessage } = loadPipeline(async () => {
@@ -683,8 +803,7 @@ test('自动轻量验收可连续修复直到复验通过', async () => {
     if (callCount === 2) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 第一处问题' });
     if (callCount === 3) return successfulDispatch(directory, { output: '第一次修复', sessionId: 'repair-session-1' });
     if (callCount === 4) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 第二处问题' });
-    if (callCount === 5) return successfulDispatch(directory, { output: '第二次修复', sessionId: 'repair-session-2' });
-    return successfulDispatch(directory, { output: 'VERDICT: PASS' });
+    throw new Error('不应继续触发第二轮自动修复');
   });
 
   const result = await processMessage('连续修复问题', {
@@ -700,11 +819,12 @@ test('自动轻量验收可连续修复直到复验通过', async () => {
     },
   });
 
-  assert.equal(callCount, 6);
-  assert.equal(result.review.status, 'passed');
+  assert.equal(callCount, 4);
+  assert.equal(result.review.status, 'failed');
   assert.equal(result.originalResult, '初次实现');
-  assert.equal(result.repairResult, '第二次修复');
-  assert.equal(result.result, '第二次修复');
+  assert.equal(result.repairResult, '第一次修复');
+  assert.equal(result.result, '第一次修复');
+  assert.equal(result.review.repairs.length, 1);
 });
 
 test('页面任务的轻量验收必须实际调用内置浏览器', () => {
