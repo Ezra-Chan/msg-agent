@@ -22,7 +22,8 @@ test('会话过程和执行结果中的文件路径可定位到系统文件夹',
   assert.doesNotMatch(styles, /\.inline-code:hover/);
   assert.match(taskCard, /window\.agent\.revealPath\(filePath, workdir/);
   assert.match(taskCard, /workspaceInfo\(currentConvId\)/);
-  assert.match(taskCard, /e\.metaKey \|\| e\.ctrlKey/);
+  assert.match(taskCard, /if \(convId\) \{[\s\S]*?code-workspace:reveal-file/);
+  assert.doesNotMatch(taskCard, /\(e\.metaKey \|\| e\.ctrlKey\) && convId/);
   assert.match(taskCard, /code-workspace:reveal-file/);
   assert.match(taskCard, /dataset\.editorOpenable/);
   assert.match(taskCard, /PLAIN_LOCAL_PATH_PATTERN/);

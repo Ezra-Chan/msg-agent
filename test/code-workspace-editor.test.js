@@ -12,6 +12,7 @@ test('内置编辑器使用 Monaco 并支持 Markdown 预览', () => {
   assert.match(workspace, /lazy\(\(\) => import\('\.\/WorkspaceEditor\.jsx'\)/);
   assert.match(workspace, /function MarkdownPreview[\s\S]*?mdBlock\(content\)/);
   assert.match(workspace, /className="markdown-body code-markdown-preview"[\s\S]*?tabIndex=\{0\}/);
+  assert.match(workspace, /event\.target\.closest\('a\.md-link'\)[\s\S]*?event\.preventDefault\(\)[\s\S]*?window\.agent\?\.openExternal\?\.\(href\)/);
   assert.match(workspace, /import\('mermaid'\)/);
   assert.match(workspace, /mermaid\.render\(/);
   assert.match(workspace, /setRenderedHtml\(root\.innerHTML\)/);
@@ -62,10 +63,23 @@ test('空改动隐藏变更区且搜索打开文件时展开文件树', () => {
   assert.match(workspace, /revealFileInTree\(result\.file\.path\)/);
 });
 
+test('文件树直开不重复展开且提交记录默认收起', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+  assert.match(workspace, /const openFile = useCallback\(async \(filePath, location = null, skipDiscard = false, revealInTree = true\)/);
+  assert.match(workspace, /filePath === selectedFile[\s\S]*?if \(revealInTree\) revealFileInTree\(filePath\)/);
+  assert.match(workspace, /if \(revealInTree\) revealFileInTree\(result\.file\.path\)/);
+  assert.match(workspace, /onSelect=\{\(_, \{ node \}\) => node\.isLeaf \? openFile\(node\.key, null, false, false\)/);
+  assert.match(workspace, /defaultHeight: Math\.max\(70, Math\.round\(window\.innerHeight \* 0\.2\)\)/);
+  assert.match(workspace, /const \[historyOpen, setHistoryOpen\] = useState\(false\)/);
+  assert.match(styles, /\.code-history-title\.code-files-title\s*\{[\s\S]*?border-top:/);
+});
+
 test('改动区提供 AI 提交信息生成入口', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
 
   assert.match(workspace, /workspaceGenerateCommitMessage\(convId\)/);
+  assert.match(workspace, /workspace\?\.stagedFiles\?\.length[\s\S]*?请先暂存需要提交的改动/);
   assert.match(workspace, /根据当前改动生成提交信息/);
   assert.match(workspace, /placeholder="点击右上角生成提交信息"/);
   assert.match(workspace, /workspaceGitAction\(convId, GIT_ACTION\.COMMIT, \{ message: value \}\)/);

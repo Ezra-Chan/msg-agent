@@ -373,6 +373,13 @@ function MarkdownPreview({ content, theme }) {
       ref={previewRef}
       className="markdown-body code-markdown-preview"
       tabIndex={0}
+      onClick={(event) => {
+        const link = event.target.closest('a.md-link');
+        const href = link?.dataset.href;
+        if (!href) return;
+        event.preventDefault();
+        window.agent?.openExternal?.(href);
+      }}
       dangerouslySetInnerHTML={{ __html: renderedHtml }}
       onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop; }}
     />
@@ -421,7 +428,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const explorer = useResizable({ storageKey: 'codeExplorerW', defaultWidth: 250, min: 180, max: 520, dir: 1 });
   const terminal = useResizableHeight({ storageKey: 'codeTerminalH', defaultHeight: 260, min: 160, maxRatio: 0.75 });
   const changesPanel = useResizableHeight({ storageKey: 'codeChangesH', defaultHeight: 230, min: 90, maxRatio: 0.6, dir: 1 });
-  const historyPanel = useResizableHeight({ storageKey: 'codeHistoryH', defaultHeight: 190, min: 70, maxRatio: 0.5, dir: -1 });
+  const historyPanel = useResizableHeight({ storageKey: 'codeHistoryH', defaultHeight: Math.max(70, Math.round(window.innerHeight * 0.2)), min: 70, maxRatio: 0.5, dir: -1 });
   const editorRef = useRef(null);
   const textSearchRef = useRef(null);
   const highlightRef = useRef(null);
@@ -436,7 +443,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const lastEditAtRef = useRef(0);
   const [workspace, setWorkspace] = useState(null);
   const [history, setHistory] = useState([]);
-  const [historyOpen, setHistoryOpen] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [changesOpen, setChangesOpen] = useState(true);
   const [filesOpen, setFilesOpen] = useState(true);
   const [stageBusy, setStageBusy] = useState('');
@@ -786,8 +793,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     });
   }, [convId, diffFile, selectedFile]);
 
-  const openFile = useCallback(async (filePath, location = null, skipDiscard = false) => {
+  const openFile = useCallback(async (filePath, location = null, skipDiscard = false, revealInTree = true) => {
     if (filePath === selectedFile && !diffFile) {
+      if (revealInTree) revealFileInTree(filePath);
       if (location) editorRef.current?.revealLocation(location);
       return;
     }
@@ -810,7 +818,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setContent(result.file.content || '');
     setSavedContent(result.file.content || '');
     setMarkdownPreview(false);
-    revealFileInTree(result.file.path);
+    if (revealInTree) revealFileInTree(result.file.path);
     undoStackRef.current = [];
     lastEditAtRef.current = 0;
     setUndoDepth(0);
@@ -904,6 +912,10 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
 
   const handleGenerateCommitMessage = useCallback(async () => {
     if (!convId || generatingCommitMessage) return;
+    if (!workspace?.stagedFiles?.length) {
+      message.warning('请先暂存需要提交的改动');
+      return;
+    }
     setGeneratingCommitMessage(true);
     try {
       const result = await window.agent.workspaceGenerateCommitMessage(convId);
@@ -916,7 +928,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     } finally {
       setGeneratingCommitMessage(false);
     }
-  }, [convId, generatingCommitMessage, message]);
+  }, [convId, generatingCommitMessage, message, workspace?.stagedFiles?.length]);
 
   const handleCommit = useCallback(async () => {
     const value = commitMessage.trim();
@@ -1310,7 +1322,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                   expandedKeysRef.current = keys;
                   setExpandedKeys(keys);
                 }}
-              onSelect={(_, { node }) => node.isLeaf ? openFile(node.key) : toggleDirectory(node)}
+                onSelect={(_, { node }) => node.isLeaf ? openFile(node.key, null, false, false) : toggleDirectory(node)}
               />
             ) : !treeBusy && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无文件" />}
           </Spin>

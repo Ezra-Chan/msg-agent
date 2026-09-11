@@ -12,6 +12,7 @@ const {
   gitAction,
   gitFileContents,
   gitFileDiff,
+  gitStagedFileDiff,
   gitHistory,
   gitInfo,
   gitStage,
@@ -57,6 +58,19 @@ test('文件差异合并展示暂存区和工作区的最终结果', async (t) =
   assert.equal((diff.match(/^diff --git/gm) || []).length, 1);
   assert.deepEqual(info.stagedFiles.map((file) => file.path), ['sample.txt']);
   assert.deepEqual(info.unstagedFiles.map((file) => file.path), ['sample.txt']);
+});
+
+test('暂存区文件差异不包含工作区后续修改', async (t) => {
+  const root = createRepository();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'first staged\nsecond\n');
+  git(root, 'add', 'sample.txt');
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'first staged\nsecond working\n');
+
+  const diff = await gitStagedFileDiff(root, 'sample.txt');
+
+  assert.match(diff, /\+first staged/);
+  assert.doesNotMatch(diff, /second working/);
 });
 
 test('文件对比返回 HEAD 原文和可编辑的当前全文', async (t) => {

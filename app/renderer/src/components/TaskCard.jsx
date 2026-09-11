@@ -756,7 +756,7 @@ async function onMdClick(e, workdir, convId) {
   const filePath = code?.textContent?.trim();
   if (!filePath || !isLocalPath(filePath) || !window.agent?.revealPath) return;
   e.preventDefault();
-  if ((e.metaKey || e.ctrlKey) && convId) {
+  if (convId) {
     const target = splitPathLocation(filePath);
     const editorPath = code.dataset.editorPath || toWorkspaceFilePath(target.path, workdir);
     if (editorPath && code.dataset.editorOpenable === 'true') {

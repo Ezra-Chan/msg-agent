@@ -3043,7 +3043,7 @@ textarea {
   margin: 0 8px 6px;
 }
 
-.code-files-title {
+.code-history-title.code-files-title {
   border-top: 1px solid var(--ant-color-border-secondary);
 }
 
