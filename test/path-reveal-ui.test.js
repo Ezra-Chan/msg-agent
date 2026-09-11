@@ -29,6 +29,8 @@ test('会话过程和执行结果中的文件路径可定位到系统文件夹',
   assert.match(taskCard, /PLAIN_LOCAL_PATH_PATTERN/);
   assert.match(taskCard, /plain-local-path local-path-candidate/);
   assert.match(taskCard, /querySelectorAll\('\.local-path-candidate'\)/);
+  assert.match(taskCard, /requestAnimationFrame\(\(\) => \{[\s\S]*?verifyLocalPaths/);
+  assert.match(taskCard, /msg\?\.originalResult,[\s\S]*?msg\?\.repairResult,[\s\S]*?msg\?\.result,[\s\S]*?resultExpanded,[\s\S]*?taskWorkdir/);
   assert.match(fileIpc, /workspacePath: insideWorkspace/);
   assert.match(preload, /pathExists: \(file, workdir\) => ipcRenderer\.invoke\('path:exists'/);
   assert.match(fileIpc, /fs\.statSync\(resolvedPath\)\.isDirectory\(\)/);
@@ -39,11 +41,13 @@ test('无扩展名相对目录按工作目录确认后才显示点击态', async
   const markdownSource = fs.readFileSync('app/renderer/src/utils/markdown.js', 'utf8');
   const markdown = await import(`data:text/javascript;base64,${Buffer.from(markdownSource).toString('base64')}`);
   assert.equal(markdown.isLocalPath('app/renderer'), true);
+  assert.equal(markdown.isLocalPath('/Users/example/msg-agent/app/renderer/src/components/TaskCard.jsx:759'), true);
   assert.equal(markdown.isLocalPath('lib/joyanywhere/worker.js:117'), true);
   assert.equal(markdown.isLocalPath('dist-app/release/msg-agent-1.2.0-mac-arm64.zip'), true);
   assert.equal(markdown.isLocalPath('accepted / duplicate / rejected'), false);
   assert.equal(markdown.isLocalPath('272/272'), false);
   assert.match(markdown.mdInline('`app/renderer`'), /local-path-candidate/);
+  assert.match(markdown.mdInline('`\/Users\/example\/msg-agent\/app\/renderer\/src\/components\/TaskCard.jsx:759`'), /local-path-candidate/);
   assert.doesNotMatch(markdown.mdInline('`app/renderer`'), /class="inline-code local-path"/);
 
   const app = { getPath: () => process.cwd() };

@@ -923,11 +923,30 @@ function TaskCard({ live, msg, taskId }) {
   }, [currentConvId, eventWorkdir]);
   useEffect(() => {
     let disposed = false;
-    const containers = [conversationRef.current, resultRef.current];
-    markPlainLocalPathCandidates(containers);
-    verifyLocalPaths(containers, taskWorkdir, () => disposed);
-    return () => { disposed = true; };
-  }, [conversationExpanded, liveConversation, msg, resultExpanded, taskWorkdir]);
+    const frame = requestAnimationFrame(() => {
+      const containers = [conversationRef.current, resultRef.current];
+      markPlainLocalPathCandidates(containers);
+      verifyLocalPaths(containers, taskWorkdir, () => disposed);
+    });
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [
+    conversationExpanded,
+    done,
+    liveConversation,
+    msg?.decision?.reason,
+    msg?.decision?.relatedNote,
+    msg?.liveText,
+    msg?.originalResult,
+    msg?.reason,
+    msg?.repairResult,
+    msg?.result,
+    msg?.review?.initialReview?.note,
+    resultExpanded,
+    taskWorkdir,
+  ]);
   const hasConversationProcess = Boolean(liveConversation)
     || source.some(({ stage }) => stage === 'activity');
   const showConversation = (Boolean(live) && !done)
