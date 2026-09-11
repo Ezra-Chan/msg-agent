@@ -1256,7 +1256,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
           />
         ) : null}
       <section className={`code-files-panel${filesOpen ? ' is-open' : ''}`}>
-        <button type="button" className="code-explorer-section-title code-explorer-section-toggle code-files-title" onClick={() => setFilesOpen((value) => !value)}>
+        <button type="button" className="code-history-title code-files-title" onClick={() => setFilesOpen((value) => !value)}>
           <span><DownOutlined />文件</span>
         </button>
         {filesOpen ? <>

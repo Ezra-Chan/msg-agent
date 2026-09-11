@@ -50,6 +50,8 @@ test('文件改动、文件树和提交记录支持拖拽调整高度', () => {
   assert.match(workspace, /setChangesOpen\(\(value\) => !value\)/);
   assert.match(workspace, /setFilesOpen\(\(value\) => !value\)/);
   assert.match(workspace, /<div className="code-explorer-section-title">[\s\S]*?<button type="button" className="code-explorer-section-toggle"/);
+  assert.match(workspace, /<button type="button" className="code-history-title code-files-title"[\s\S]*?>[\s\S]*?<span><DownOutlined \/>文件<\/span>/);
+  assert.doesNotMatch(workspace, /className="code-explorer-section-title code-explorer-section-toggle code-files-title"/);
 });
 
 test('空改动隐藏变更区且搜索打开文件时展开文件树', () => {

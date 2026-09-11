@@ -3211,7 +3211,8 @@ textarea {
   transition: transform .16s ease;
 }
 
-.code-history.is-open .code-history-title .anticon-down {
+.code-history.is-open .code-history-title .anticon-down,
+.code-files-panel.is-open .code-history-title .anticon-down {
   transform: rotate(0);
 }
 
