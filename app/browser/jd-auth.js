@@ -14,6 +14,13 @@ const AUTH_STORE_VERSION = 1;
 const AUTH_FAILURE_STATUS = 401;
 const AUTH_FORBIDDEN_STATUS = 403;
 const USER_PROFILE_SUCCESS_CODE = 200;
+const JD_BROWSER_AUTH_COOKIE_NAMES = new Set([
+  JD_AUTH_COOKIE_NAME,
+  'ssa.ticket',
+  'sso.jd.com',
+  'ejdst_essa',
+  'X-JACP-TOKEN',
+]);
 
 function parseWebUrl(input) {
   try {
@@ -77,6 +84,14 @@ function isUsableTokenCookie(cookie, now = Date.now()) {
 function isJdCookie(cookie) {
   const domain = String(cookie?.domain || '').replace(/^\./, '').toLowerCase();
   return domain === 'jd.com' || domain.endsWith('.jd.com');
+}
+
+function isJdBrowserAuthCookie(cookie) {
+  return isJdCookie(cookie) && JD_BROWSER_AUTH_COOKIE_NAMES.has(cookie.name);
+}
+
+function cookieRemovalUrl(cookie) {
+  return `${cookie.secure === false ? 'http' : 'https'}://${String(cookie.domain).replace(/^\./, '')}${cookie.path || '/'}`;
 }
 
 function serializeTokenCookie(cookie) {
@@ -186,20 +201,30 @@ class JdAuthManager {
   async clearToken() {
     const cookies = await this.authSession.cookies.get({ name: JD_AUTH_COOKIE_NAME });
     await Promise.all(cookies.filter(isJdCookie).map((cookie) => this.authSession.cookies.remove(
-      `${cookie.secure === false ? 'http' : 'https'}://${String(cookie.domain).replace(/^\./, '')}${cookie.path || '/'}`,
+      cookieRemovalUrl(cookie),
       cookie.name,
     )));
     this.clearStoredToken();
     this.userInfo = null;
   }
 
-  async clearBrowserToken() {
+  async clearBrowserLoginCookies() {
     await this.start();
-    const cookies = await this.browserSession.cookies.get({ name: JD_AUTH_COOKIE_NAME });
-    await Promise.all(cookies.filter(isJdCookie).map((cookie) => this.browserSession.cookies.remove(
-      `${cookie.secure === false ? 'http' : 'https'}://${String(cookie.domain).replace(/^\./, '')}${cookie.path || '/'}`,
+    const cookies = await this.browserSession.cookies.get({});
+    await Promise.all(cookies.filter(isJdBrowserAuthCookie).map((cookie) => this.browserSession.cookies.remove(
+      cookieRemovalUrl(cookie),
       cookie.name,
     )));
+  }
+
+  async clearBrowserToken() {
+    return this.clearBrowserLoginCookies();
+  }
+
+  async syncProductCookiesToBrowser() {
+    await this.start();
+    const cookies = (await this.authSession.cookies.get({})).filter(isJdCookie);
+    await Promise.all(cookies.map((cookie) => this.browserSession.cookies.set(cookieSetDetails(cookie))));
   }
 
   readStoredToken() {
@@ -307,13 +332,16 @@ class JdAuthManager {
 
   async ensureBrowserLogin(returnUrl) {
     await this.start();
-    if (await this.getTokenCookie(this.browserSession)) return true;
     if (!await this.ensureLogin(returnUrl)) return false;
-    if (await this.getTokenCookie(this.browserSession)) return true;
     const productToken = await this.getTokenCookie();
     if (!productToken) return false;
-    await this.browserSession.cookies.set(cookieSetDetails(productToken));
-    return true;
+    const browserToken = await this.getTokenCookie(this.browserSession);
+    if (!browserToken || browserToken.value !== productToken.value) {
+      await this.clearBrowserLoginCookies();
+    }
+    await this.syncProductCookiesToBrowser();
+    const syncedToken = await this.getTokenCookie(this.browserSession);
+    return syncedToken?.value === productToken.value;
   }
 
   async login(returnUrl, { force = false } = {}) {

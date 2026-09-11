@@ -431,7 +431,7 @@ class ElectronBrowserAdapter {
     if (!this.jdAuth || !tab.jdNavigationTarget || tab.jdAuthRecoveryAttempted) return false;
     tab.jdAuthRecoveryAttempted = true;
     tab.jdAuthRecoveryPromise = (async () => {
-      await this.jdAuth.clearBrowserToken();
+      await this.jdAuth.clearBrowserLoginCookies();
       await this.loadTabUrl(tab, tab.jdNavigationTarget, { preserveRecoveryState: true });
       return true;
     })().finally(() => {

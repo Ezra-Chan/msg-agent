@@ -289,9 +289,9 @@ test('Electron 浏览器适配层允许已鉴权的京东页面完成重定向�
   adapter.destroy();
 });
 
-test('Electron 浏览器适配层遇到 SSO 重定向时清理浏览器 token 并重试原页面', async () => {
+test('Electron 浏览器适配层遇到 SSO 重定向时清理浏览器登录态并重试原页面', async () => {
   let ensureBrowserLoginCount = 0;
-  let clearBrowserTokenCount = 0;
+  let clearBrowserLoginCookiesCount = 0;
   const loadedUrls = [];
   const adapter = new ElectronBrowserAdapter({
     shell: { async openExternal() {} },
@@ -301,8 +301,8 @@ test('Electron 浏览器适配层遇到 SSO 重定向时清理浏览器 token �
         ensureBrowserLoginCount += 1;
         return true;
       },
-      async clearBrowserToken() {
-        clearBrowserTokenCount += 1;
+      async clearBrowserLoginCookies() {
+        clearBrowserLoginCookiesCount += 1;
       },
     },
   });
@@ -327,7 +327,7 @@ test('Electron 浏览器适配层遇到 SSO 重定向时清理浏览器 token �
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(redirectPrevented, true);
-  assert.equal(clearBrowserTokenCount, 1);
+  assert.equal(clearBrowserLoginCookiesCount, 1);
   assert.equal(ensureBrowserLoginCount, 2);
   assert.deepEqual(loadedUrls, [
     'https://item.jd.com/100.html',
@@ -339,7 +339,7 @@ test('Electron 浏览器适配层遇到 SSO 重定向时清理浏览器 token �
 test('Electron 浏览器适配层遇到主文档 401 或 403 时仅恢复一次并重试原页面', async () => {
   for (const status of [401, 403]) {
     let ensureBrowserLoginCount = 0;
-    let clearBrowserTokenCount = 0;
+    let clearBrowserLoginCookiesCount = 0;
     const adapter = new ElectronBrowserAdapter({
       shell: { async openExternal() {} },
       dialog: { async showSaveDialog() { return { canceled: true }; } },
@@ -348,8 +348,8 @@ test('Electron 浏览器适配层遇到主文档 401 或 403 时仅恢复一次�
           ensureBrowserLoginCount += 1;
           return true;
         },
-        async clearBrowserToken() {
-          clearBrowserTokenCount += 1;
+        async clearBrowserLoginCookies() {
+          clearBrowserLoginCookiesCount += 1;
         },
       },
     });
@@ -376,7 +376,7 @@ test('Electron 浏览器适配层遇到主文档 401 或 403 时仅恢复一次�
     });
     await new Promise((resolve) => setImmediate(resolve));
 
-    assert.equal(clearBrowserTokenCount, 1);
+    assert.equal(clearBrowserLoginCookiesCount, 1);
     assert.equal(ensureBrowserLoginCount, 2);
     assert.equal(tab.view.webContents.getURL(), url);
     adapter.destroy();

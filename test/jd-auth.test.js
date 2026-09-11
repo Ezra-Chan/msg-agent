@@ -172,26 +172,61 @@ test('产品无登录态时使用独立会话弹窗登录并保存 token', async
 test('浏览器无登录态时主动注入产品 token', async (t) => {
   const storePath = createStore(t);
   const authCookies = new FakeCookies([createToken('product-token')]);
-  const browserCookies = new FakeCookies();
+  const browserCookies = new FakeCookies([
+    { name: 'ssa.ticket', value: 'stale-ticket', domain: '.jd.com', path: '/', secure: true },
+    { name: 'xingyun-lang', value: 'zh_CN', domain: '.jd.com', path: '/', secure: true },
+  ]);
   const manager = createManager(authCookies, browserCookies, storePath);
 
   assert.equal(await manager.ensureBrowserLogin('https://item.jd.com/100.html'), true);
 
   assert.equal((await manager.getTokenCookie(manager.browserSession)).value, 'product-token');
+  assert.equal(browserCookies.items.some((cookie) => cookie.name === 'ssa.ticket'), false);
+  assert.equal(browserCookies.items.find((cookie) => cookie.name === 'xingyun-lang')?.value, 'zh_CN');
   assert.equal(FakeBrowserWindow.instances.length, 0);
   manager.destroy();
 });
 
-test('浏览器已有独立 token 时不被产品 token 覆盖', async (t) => {
+test('浏览器已有不同账号登录态时由产品登录态覆盖', async (t) => {
   const storePath = createStore(t);
-  const authCookies = new FakeCookies([createToken('product-token')]);
-  const browserCookies = new FakeCookies([createToken('browser-token')]);
+  const authCookies = new FakeCookies([
+    createToken('product-token'),
+    { name: 'jd.erp.lang', value: 'zh_CN', domain: '.jd.com', path: '/', secure: true },
+    { name: 'foreign-cookie', value: 'private', domain: '.example.com', path: '/', secure: true },
+  ]);
+  const browserCookies = new FakeCookies([
+    createToken('browser-token'),
+    { name: 'ssa.ticket', value: 'old-ticket', domain: '.jd.com', path: '/', secure: true },
+    { name: 'sso.jd.com', value: 'old-sso', domain: '.jd.com', path: '/', secure: true },
+    { name: 'xingyun-lang', value: 'en_US', domain: '.jd.com', path: '/', secure: true },
+  ]);
   const manager = createManager(authCookies, browserCookies, storePath);
 
   assert.equal(await manager.ensureBrowserLogin('https://item.jd.com/100.html'), true);
 
   assert.equal((await manager.getTokenCookie()).value, 'product-token');
-  assert.equal((await manager.getTokenCookie(manager.browserSession)).value, 'browser-token');
+  assert.equal((await manager.getTokenCookie(manager.browserSession)).value, 'product-token');
+  assert.equal(browserCookies.items.find((cookie) => cookie.name === 'jd.erp.lang')?.value, 'zh_CN');
+  assert.equal(browserCookies.items.some((cookie) => cookie.name === 'foreign-cookie'), false);
+  assert.equal(browserCookies.items.some((cookie) => cookie.name === 'ssa.ticket'), false);
+  assert.equal(browserCookies.items.some((cookie) => cookie.name === 'sso.jd.com'), false);
+  assert.equal(browserCookies.items.find((cookie) => cookie.name === 'xingyun-lang')?.value, 'en_US');
+  manager.destroy();
+});
+
+test('浏览器与产品 token 一致时保留已有业务 Cookie', async (t) => {
+  const storePath = createStore(t);
+  const authCookies = new FakeCookies([createToken('shared-token')]);
+  const browserCookies = new FakeCookies([
+    createToken('shared-token'),
+    { name: 'xingyun-lang', value: 'zh_CN', domain: '.jd.com', path: '/', secure: true },
+  ]);
+  const manager = createManager(authCookies, browserCookies, storePath);
+
+  assert.equal(await manager.ensureBrowserLogin('https://item.jd.com/100.html'), true);
+
+  assert.equal((await manager.getTokenCookie(manager.browserSession)).value, 'shared-token');
+  assert.equal(browserCookies.items.find((cookie) => cookie.name === 'xingyun-lang')?.value, 'zh_CN');
   manager.destroy();
 });
 
@@ -257,18 +292,26 @@ test('产品京东请求鉴权失败时仅在产品会话重登并重试', async
   manager.destroy();
 });
 
-test('清理浏览器失效 token 不影响产品登录态', async (t) => {
+test('清理浏览器失效登录态不影响产品登录态和业务 Cookie', async (t) => {
   const storePath = createStore(t);
   const authCookies = new FakeCookies();
-  const browserCookies = new FakeCookies([createToken('expired-browser-token')]);
+  const browserCookies = new FakeCookies([
+    createToken('expired-browser-token'),
+    { name: 'ssa.ticket', value: 'expired-ticket', domain: '.jd.com', path: '/', secure: true },
+    { name: 'X-JACP-TOKEN', value: 'expired-jacp', domain: '.jd.com', path: '/', secure: true },
+    { name: 'xingyun-lang', value: 'zh_CN', domain: '.jd.com', path: '/', secure: true },
+  ]);
   const manager = createManager(authCookies, browserCookies, storePath);
   await manager.start();
   await authCookies.set({ url: 'https://jd.com/', ...createToken('product-token') });
 
-  await manager.clearBrowserToken();
+  await manager.clearBrowserLoginCookies();
 
   assert.equal((await manager.getTokenCookie()).value, 'product-token');
   assert.equal(await manager.getTokenCookie(manager.browserSession), null);
+  assert.equal(browserCookies.items.some((cookie) => cookie.name === 'ssa.ticket'), false);
+  assert.equal(browserCookies.items.some((cookie) => cookie.name === 'X-JACP-TOKEN'), false);
+  assert.equal(browserCookies.items.find((cookie) => cookie.name === 'xingyun-lang')?.value, 'zh_CN');
   assert.equal(readStoredToken(storePath).value, 'product-token');
   manager.destroy();
 });
