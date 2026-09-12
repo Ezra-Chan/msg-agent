@@ -122,6 +122,7 @@ test('Responses 请求可转换为 Chat Completions 请求', () => {
     model: 'glm-4.5',
     instructions: 'system prompt',
     input: [
+      { role: 'developer', content: [{ type: 'input_text', text: 'developer prompt' }] },
       { role: 'user', content: [{ type: 'input_text', text: 'hello' }] },
       { type: 'function_call', call_id: 'call_1', name: 'read_file', arguments: '{"path":"a"}' },
       { type: 'function_call_output', call_id: 'call_1', output: 'content' },
@@ -130,7 +131,8 @@ test('Responses 请求可转换为 Chat Completions 请求', () => {
   });
 
   assert.equal(request.model, 'glm-4.5');
-  assert.deepEqual(request.messages.map((message) => message.role), ['system', 'user', 'assistant', 'tool']);
+  assert.deepEqual(request.messages.map((message) => message.role), ['system', 'system', 'user', 'assistant', 'tool']);
+  assert.equal(request.messages[1].content, 'developer prompt');
   assert.equal(request.tools[0].function.name, 'read_file');
   assert.equal(request.stream_options.include_usage, true);
 });

@@ -1,11 +1,14 @@
 'use strict';
 
+const fs = require('fs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   CONTEXT_MODE,
   PROMPT_POLICY_VERSION,
   resolveContextMode,
+  sessionResumeReason,
+  canResumeSession,
   isResumeUnavailableError,
   resolveContextLayers,
 } = require('../lib/session-context');
@@ -14,6 +17,46 @@ test('根据底层 session 是否可用选择上下文模式', () => {
   assert.equal(resolveContextMode({}), CONTEXT_MODE.BOOTSTRAP);
   assert.equal(resolveContextMode({ previousSessionId: 'old' }), CONTEXT_MODE.REHYDRATE);
   assert.equal(resolveContextMode({ resumeSessionId: 'active', previousSessionId: 'old' }), CONTEXT_MODE.RESUME);
+});
+
+test('Codex 仅续接同模型会话，旧会话缺少模型信息时重建上下文', () => {
+  const options = {
+    engine: 'codex',
+    sandbox: 'danger-full-access',
+    mcpBridgeVersion: 2,
+    model: 'GPT-6-Astra-joybuilder',
+  };
+  const compatible = {
+    sessionId: 'session-new',
+    engine: 'codex',
+    sandbox: 'danger-full-access',
+    mcpBridgeVersion: 2,
+    model: 'GPT-6-Astra-joybuilder',
+  };
+
+  assert.equal(canResumeSession(compatible, options), true);
+  assert.equal(sessionResumeReason({ ...compatible, model: 'GPT-5.6-Sol-joybuilder' }, options), 'model_changed');
+  assert.equal(sessionResumeReason({ ...compatible, model: undefined }, options), 'model_changed');
+  assert.equal(canResumeSession({ ...compatible, model: undefined }, options), false);
+});
+
+test('压缩和手动修复入口都执行统一 Session 兼容校验', () => {
+  const source = fs.readFileSync('app/main.js', 'utf8');
+  const compactEntry = source.slice(
+    source.indexOf("ipcMain.handle('conv:compact'"),
+    source.indexOf("ipcMain.handle('update:check'"),
+  );
+  const reviewEntry = source.slice(
+    source.indexOf("ipcMain.handle('task:runReview'"),
+    source.indexOf("ipcMain.handle('task:listRunning'"),
+  );
+
+  assert.match(compactEntry, /sessionResumeReason\(session, compactCompatibility\)/);
+  assert.match(compactEntry, /请先发送一条消息，系统会根据产品记录重建新会话后再压缩/);
+  assert.match(reviewEntry, /canResumeSession\(previousSession, reviewCompatibility\)/);
+  assert.match(reviewEntry, /resumeSessionId: resumeReviewSession \? previousSessionId : null/);
+  assert.match(reviewEntry, /previousSessionId,/);
+  assert.match(reviewEntry, /taskContext,/);
 });
 
 test('同一 session 只注入变化的上下文层', () => {

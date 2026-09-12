@@ -406,6 +406,39 @@ test('轻量验收未通过时自动修复并重新验收', async () => {
   assert.equal(calls[1].options.resumeSessionId, 'original-session');
 });
 
+test('轻量验收修复在旧 Session 不兼容时重建产品上下文', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  const { runLightReview } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    if (calls.length === 1) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 需要修复' });
+    if (decision.taskType === 'code') {
+      return successfulDispatch(directory, { output: '已使用新 Session 修复', sessionId: 'repair-session' });
+    }
+    return successfulDispatch(directory, { output: 'VERDICT: PASS' });
+  });
+
+  const review = await runLightReview({
+    message: '切换模型后修复问题',
+    result: '旧模型执行结果',
+    project: { id: 'project-a', path: directory },
+    projectId: 'project-a',
+    engine: 'codex',
+    autoFix: true,
+    resumeSessionId: null,
+    previousSessionId: 'old-model-session',
+    lockedWorkdir: directory,
+    taskContext: '【任务状态锚点】\n任务 ID：task-a',
+  });
+
+  assert.equal(review.status, 'passed');
+  assert.equal(calls[1].decision.taskType, 'code');
+  assert.equal(calls[1].options.resumeSessionId, null);
+  assert.equal(calls[1].options.contextMode, CONTEXT_MODE.REHYDRATE);
+  assert.equal(calls[1].options.taskContext, '【任务状态锚点】\n任务 ID：task-a');
+  assert.match(calls[1].options.conversationContext, /旧模型执行结果/);
+});
+
 test('编排执行与编排 reviewer 都透传内置浏览器打开能力', async () => {
   const directory = temporaryDirectory();
   const calls = [];

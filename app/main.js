@@ -100,7 +100,7 @@ const {
   buildTaskAnchor,
 } = require('../lib/task-context');
 const { DELIVERY_MODE, buildImmediateMessage, normalizeDeliveryMode } = require('../lib/message-delivery');
-const { resolveContextMode } = require('../lib/session-context');
+const { resolveContextMode, sessionResumeReason, canResumeSession } = require('../lib/session-context');
 const projectsStore = require('../lib/projects-store');
 const { discardClipboardTemp, registerFileIpc } = require('./file-ipc');
 const { recordRouteCorrection, registerProjectIpc } = require('./project-ipc');
@@ -639,19 +639,18 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   }
 
   // 本次生效引擎(会话覆盖 > 全局默认)。sessionId 是引擎特定的，续接前需按它门控：
-  // 只有产生该 sessionId 的引擎与本次一致时才复用 resume，否则新引擎开新会话(见下方各 resumeSessionId)。
+  // 只有产生该 sessionId 的引擎和模型与本次一致时才复用 resume，否则用产品记录重建底层会话。
   const effEngine = conv.engine || cfg.defaultEngine || 'claude';
+  const sessionModel = conv.model || null;
   const followSession = followProjectId ? (store.getProjectSession(convId, followProjectId) || {}) : {};
-  // 跨引擎不复用 sessionId：codex thread_id 拿去 claude --resume 会 "No conversation found"；反之丢上下文。
-  const canResume = (sess) => !!(sess && sess.sessionId && (sess.engine || 'claude') === effEngine
-    && (effEngine !== 'codex' || (sess.sandbox === codexSandbox && sess.mcpBridgeVersion === CODEX_MCP_BRIDGE_VERSION)));
-  const resumeReason = (session) => {
-    if (!session || !session.sessionId) return null;
-    if ((session.engine || 'claude') !== effEngine) return 'engine_changed';
-    if (effEngine === 'codex' && session.sandbox !== codexSandbox) return 'sandbox_changed';
-    if (effEngine === 'codex' && session.mcpBridgeVersion !== CODEX_MCP_BRIDGE_VERSION) return 'mcp_bridge_changed';
-    return null;
+  const resumeCompatibility = {
+    engine: effEngine,
+    sandbox: codexSandbox,
+    mcpBridgeVersion: CODEX_MCP_BRIDGE_VERSION,
+    model: sessionModel,
   };
+  const canResume = (session) => canResumeSession(session, resumeCompatibility);
+  const resumeReason = (session) => sessionResumeReason(session, resumeCompatibility);
   const resumeOptions = (session) => {
     const resumable = canResume(session);
     return {
@@ -670,6 +669,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     engine: conv.sessionEngine,
     sandbox: conv.sessionSandbox,
     mcpBridgeVersion: conv.sessionMcpBridgeVersion,
+    model: conv.sessionModel,
     workdir: conv.workdir,
     contextState: conv.sessionContextState || null,
   };
@@ -790,6 +790,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
               current.sessionEngine = effEngine;
               current.sessionSandbox = effEngine === 'codex' ? codexSandbox : null;
               current.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null;
+              current.sessionModel = sessionModel;
               if (activeWorkdir) current.workdir = activeWorkdir;
               store.saveConversation(current);
             }
@@ -802,6 +803,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
               effEngine,
               effEngine === 'codex' ? codexSandbox : null,
               effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+              undefined,
+              sessionModel,
             );
           }
         } catch (e) {}
@@ -875,11 +878,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // selfDev：更新自身 session 供下条续接(记住产生它的引擎，切引擎后不跨引擎 resume)
   if (isSelfDev && r.sessionId) {
     const c = store.getConversation(convId);
-      if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = effEngine === 'codex' ? codexSandbox : null; c.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null; c.sessionContextState = r.contextState || c.sessionContextState || null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
+      if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = effEngine === 'codex' ? codexSandbox : null; c.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null; c.sessionModel = sessionModel; c.sessionContextState = r.contextState || c.sessionContextState || null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
   }
   // 普通条目：记住该项目的 session(同条目内续接) + 回填标题
   if (!isSelfDev && projectId && r.sessionId) {
-    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, effEngine === 'codex' ? codexSandbox : null, effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null, r.contextState || null);
+    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, effEngine === 'codex' ? codexSandbox : null, effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null, r.contextState || null, sessionModel);
     const label = projectLabel(projectId);
     const cur = store.getConversation(convId);
     if (cur && (!cur.title || cur.title === '新消息' || cur.title === store.autoTitle(message))) {
@@ -1452,6 +1455,7 @@ ipcMain.handle('externalSessions:import', (e, payload) => {
     engine === 'codex' ? session.sandbox : null,
     engine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
     null,
+    conversation.model || null,
   );
   return { ok: true, conversation: store.getConversation(conversation.id), reused: false };
 });
@@ -1645,14 +1649,22 @@ ipcMain.handle('conv:compact', async (e, id) => {
   const conv = store.getConversation(id);
   if (!conv) return { ok: false, error: '会话不存在' };
   // 找可压缩的 session：selfDev 用条目自身；普通条目用最近路由项目的 session
-  let sess = null, cwd = conv.workdir || CODE_ROOT, sessEngine = 'claude';
+  let sess = null, session = null, cwd = conv.workdir || CODE_ROOT, sessEngine = 'claude';
   if (conv.selfDev && conv.sessionId) {
     sess = conv.sessionId; sessEngine = conv.sessionEngine || 'claude';
+    session = {
+      sessionId: conv.sessionId,
+      engine: conv.sessionEngine,
+      sandbox: conv.sessionSandbox,
+      mcpBridgeVersion: conv.sessionMcpBridgeVersion,
+      model: conv.sessionModel,
+    };
   } else {
     const proj = lastRoutedOf(conv);
     const ps = proj ? store.getProjectSession(id, proj) : null;
     if (ps && ps.sessionId) {
       sess = ps.sessionId;
+      session = ps;
       cwd = ps.workdir || cwd;
       sessEngine = ps.engine || 'claude';
       const pinnedWorkdir = resolvePinnedWorkdir(conv, resolveProjectWorkdir);
@@ -1666,6 +1678,24 @@ ipcMain.handle('conv:compact', async (e, id) => {
     }
   }
   if (!sess) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
+  const selectedEngine = conv.engine || loadConfig().defaultEngine || 'claude';
+  const compactPermissionMode = conv.selfDev
+    ? PERMISSION_MODE.FULL_ACCESS
+    : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
+  const compactCompatibility = {
+    engine: selectedEngine,
+    sandbox: selectedEngine === 'codex' ? codexPermissionOptions(compactPermissionMode).sandbox : null,
+    mcpBridgeVersion: selectedEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+    model: conv.model || null,
+  };
+  const incompatibility = sessionResumeReason(session, compactCompatibility);
+  if (incompatibility) {
+    const changed = incompatibility === 'model_changed' ? '模型' : '运行配置';
+    return {
+      ok: false,
+      error: `当前${changed}与历史会话不兼容，请先发送一条消息，系统会根据产品记录重建新会话后再压缩`,
+    };
+  }
   const { callEngine } = require('../lib/dispatcher');
   const { usageToContextTokens, modelUsageToContextTokens } = require('../lib/claude');
   const before = conv.contextTokens || 0;
@@ -1680,7 +1710,7 @@ ipcMain.handle('conv:compact', async (e, id) => {
         ? { ...compactRuntime.provider, apiKey: getProviderApiKey(compactRuntime.provider.id, safeStorage) }
         : null,
       jsonOutput: true,
-      permissionMode: DEFAULT_PERMISSION_MODE,
+      permissionMode: compactPermissionMode,
       resumeSessionId: sess,
       timeoutMs: 180000,
     };
@@ -1689,15 +1719,16 @@ ipcMain.handle('conv:compact', async (e, id) => {
       : await callEngine(sessEngine, '/compact', compactOptions);
     // 压缩会新起一段被压缩后的上下文，session_id 可能变化——续接到最新的
     const compactedSess = res.sessionId || sess;
-      if (conv.selfDev) {
-        conv.sessionId = compactedSess;
-        conv.sessionEngine = sessEngine;
-        conv.sessionContextState = null;
-        store.saveConversation(conv);
-      } else {
-        const proj = lastRoutedOf(conv);
-        if (proj) store.updateProjectSession(id, proj, compactedSess, cwd, sessEngine, undefined, undefined, null);
-      }
+    if (conv.selfDev) {
+      conv.sessionId = compactedSess;
+      conv.sessionEngine = sessEngine;
+      conv.sessionModel = conv.model || null;
+      conv.sessionContextState = null;
+      store.saveConversation(conv);
+    } else {
+      const proj = lastRoutedOf(conv);
+      if (proj) store.updateProjectSession(id, proj, compactedSess, cwd, sessEngine, undefined, undefined, null, conv.model || null);
+    }
     // /compact 返回的 usage 反映的是「读历史+生成摘要」的开销、且顶层字段常为 0(真实值在 modelUsage)，
     // 都不是压缩后剩余量。发一个极小探针请求 resume 压缩后的 session，其 usage 才是压缩后真实上下文占用。
     let tokens = 0, win = res.contextWindow || conv.contextWindow || 200000;
@@ -1706,7 +1737,7 @@ ipcMain.handle('conv:compact', async (e, id) => {
         cwd,
         model: conv.model || null,
         jsonOutput: true,
-        permissionMode: DEFAULT_PERMISSION_MODE,
+        permissionMode: compactPermissionMode,
         resumeSessionId: compactedSess,
         timeoutMs: 60000,
       });
@@ -1837,6 +1868,38 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
     const permissionMode = conv.selfDev
       ? PERMISSION_MODE.FULL_ACCESS
       : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
+    const projectSession = store.getProjectSession(convId, projectId) || null;
+    const previousSessionId = target.sessionId
+      || (conv.selfDev ? conv.sessionId : projectSession?.sessionId)
+      || conv.sessionId
+      || null;
+    let previousSession = null;
+    if (previousSessionId && projectSession?.sessionId === previousSessionId) {
+      previousSession = projectSession;
+    } else if (previousSessionId && conv.sessionId === previousSessionId) {
+      previousSession = {
+        sessionId: conv.sessionId,
+        engine: conv.sessionEngine,
+        sandbox: conv.sessionSandbox,
+        mcpBridgeVersion: conv.sessionMcpBridgeVersion,
+        model: conv.sessionModel,
+        contextState: conv.sessionContextState || null,
+      };
+    } else if (previousSessionId) {
+      previousSession = { sessionId: previousSessionId };
+    }
+    const reviewCompatibility = {
+      engine,
+      sandbox: engine === 'codex' ? codexPermissionOptions(permissionMode).sandbox : null,
+      mcpBridgeVersion: engine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+      model: conv.model || null,
+    };
+    const resumeReviewSession = canResumeSession(previousSession, reviewCompatibility);
+    const recentConversation = buildConversationContext(messages.slice(0, messageIndex + 1));
+    const taskContext = [
+      buildTaskAnchor(conv.activeTask, { compact: false }),
+      recentConversation ? `【关键对话记录】\n${recentConversation}` : '',
+    ].filter(Boolean).join('\n\n');
     const fixedWorkdir = projectBindingMode(conv) === PROJECT_BINDING_MODE.PINNED
       ? resolvePinnedWorkdir(conv, resolveProjectWorkdir)
       : target.workdir || conv.workdir || null;
@@ -1862,10 +1925,12 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       autoFix: true,
       allowWrite: true,
       permissionMode,
-      resumeSessionId: target.sessionId || conv.sessionId || null,
+      resumeSessionId: resumeReviewSession ? previousSessionId : null,
+      previousSessionId,
       lockedWorkdir: target.workdir || conv.workdir || null,
       fixedWorkdir,
-      sessionContext: conv.sessionContextState || null,
+      sessionContext: resumeReviewSession ? previousSession?.contextState || null : null,
+      taskContext,
       onStage: (stage, detail) => {
         // 验收 subAgent 的说话/工具动作实时转发到前端，让验收过程可见、进度不再是 0 段 0 项。
         // 只转瞬时进度事件(activity/text/warn/todos)，reviewing/reviewed 阶段由外层落库并单独推送。
@@ -1896,6 +1961,7 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
     if (repaired && repair.sessionId) {
       conv.sessionId = repair.sessionId;
       conv.sessionEngine = engine;
+      conv.sessionModel = conv.model || null;
       conv.sessionContextState = repair.contextState || conv.sessionContextState || null;
       if (repair.workdir) conv.workdir = repair.workdir;
       store.saveConversation(conv);
@@ -1908,6 +1974,7 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
         engine === 'codex' ? codexPermissionOptions(permissionMode).sandbox : null,
         engine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
         repair.contextState || null,
+        conv.model || null,
       );
     }
     store.appendStage(convId, msgId, 'reviewed', reviewed);

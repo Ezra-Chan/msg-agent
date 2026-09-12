@@ -70,16 +70,20 @@ test('任务状态和 session 上下文指纹会持久化', () => {
     'workspace-write',
     'bridge-v1',
     { policyVersion: 'policy-v1', memoryHash: 'memory-v1' },
+    'GPT-6-Astra-joybuilder',
   );
 
   const saved = store.getConversation(conversation.id);
   assert.equal(saved.activeTask.originalRequest, '保留原始需求');
   assert.equal(saved.projectSessions['project-a'].contextState.policyVersion, 'policy-v1');
+  assert.equal(saved.projectSessions['project-a'].model, 'GPT-6-Astra-joybuilder');
 
   store.updateProjectSession(conversation.id, 'project-a', 'session-a', '/tmp/project-a', 'codex', 'workspace-write', 'bridge-v1');
   assert.equal(store.getProjectSession(conversation.id, 'project-a').contextState.memoryHash, 'memory-v1');
+  assert.equal(store.getProjectSession(conversation.id, 'project-a').model, 'GPT-6-Astra-joybuilder');
   store.updateProjectSession(conversation.id, 'project-a', 'session-b', '/tmp/project-a', 'codex', 'workspace-write', 'bridge-v1');
   assert.equal(store.getProjectSession(conversation.id, 'project-a').contextState, null);
+  assert.equal(store.getProjectSession(conversation.id, 'project-a').model, undefined);
 });
 
 test('从历史消息分支时任务状态只保留分叉点前的内容', () => {
