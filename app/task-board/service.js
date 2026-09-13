@@ -10,7 +10,7 @@ const PLATFORM_STATUS = Object.freeze({ ONLINE: '已上线', DONE: '已完成', 
 const API_BASE = 'http://xq.5.jd.com/api/xqmgmt/';
 const AUTH_FAILURE = new Set([401, 403]);
 const SUCCESS_CODES = new Set([0, 200, '0', '200']);
-const LOCAL_FIELDS = new Set(['requirementName', 'content', 'projectName', 'versionName', 'systemName', 'mainFunction', 'mainProduct', 'workload', 'startDate', 'deadline', 'debugStartDate', 'debugEndDate', 'testStartDate', 'testEndDate', 'releaseDate', 'devStatus', 'progress', 'docLink', 'apiDocLink', 'highFidelityLink', 'remark', 'priority', 'requirementCode', 'platformId', 'xqLinked', 'xqStatus']);
+const LOCAL_FIELDS = new Set(['requirementName', 'content', 'projectName', 'versionName', 'systemName', 'mainFunction', 'mainProduct', 'frontendDev', 'backendDev', 'tester', 'workload', 'startDate', 'deadline', 'debugStartDate', 'debugEndDate', 'testStartDate', 'testEndDate', 'releaseDate', 'devStatus', 'progress', 'docLink', 'apiDocLink', 'highFidelityLink', 'remark', 'priority', 'requirementCode', 'platformId', 'xqLinked', 'xqStatus']);
 
 function sanitizeLocalData(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('本地数据格式不正确');

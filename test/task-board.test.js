@@ -32,6 +32,11 @@ test('导入数据拒绝非法状态并过滤原型键及非业务字段', () =>
   assert.throws(() => sanitizeLocalData({ task: { devStatus: 'unknown' } }), /未知任务状态/);
 });
 
+test('表格编辑中的人员字段保存在个人数据中', () => {
+  const task = { frontendDev: '前端成员', backendDev: '后端成员', tester: '测试成员' };
+  assert.deepEqual(sanitizeLocalData({ sched_1: task }), { sched_1: task });
+});
+
 test('看板只展示当前用户排期，应用旧版本地状态和自定义任务', () => {
   const tasks = buildTasks({ erp: 'current', name: '当前用户', requirements: [{ id: 1, name: '需求', projectName: '项目', status: '开发中' }], mineTasks: [{ id: 99, requirementId: 1 }], schedules: [{ requirementId: 1, systemId: 'system', versionId: 'v1', roleItems: [{ owners: [{ account: 'current' }] }] }, { requirementId: 2, systemFrontendAccount: 'other' }], localData: { sched_1: { devStatus: STATUS.TESTING, remark: '保留' }, custom_local: { content: '本地任务', devStatus: STATUS.TODO } } });
   assert.equal(tasks.length, 2);

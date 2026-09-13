@@ -47,3 +47,61 @@ test('Logo 替代会话页签且 macOS 窗口控制与页签共用标题栏', ()
   assert.match(main, /titleBarStyle: 'hiddenInset'/);
   assert.doesNotMatch(main, /browserController\.ensureJdLogin\(\)/);
 });
+
+test('甘特范围来自展示任务当前维度，首尾各留一周且不截断长排期', async () => {
+  const { taskBoardDateRange } = await import('../app/renderer/src/utils/taskBoardLayout.mjs');
+  const tasks = [
+    { startDate: '2025-12-30', deadline: '2027-02-01', testStartDate: '2026-01-05', testEndDate: '2026-01-07' },
+    { startDate: '2026-02-01', deadline: '2026-02-10' },
+    { startDate: 'invalid' },
+  ];
+  const format = (range) => range.map((date) => date.format('YYYY-MM-DD'));
+  assert.deepEqual(format(taskBoardDateRange(tasks, 'dev')), ['2025-12-23', '2027-02-08']);
+  assert.deepEqual(format(taskBoardDateRange(tasks, 'test')), ['2025-12-29', '2026-01-14']);
+  assert.deepEqual(format(taskBoardDateRange([tasks[1]], 'dev')), ['2026-01-25', '2026-02-17']);
+  assert.equal(taskBoardDateRange([], 'dev'), null);
+  assert.equal(taskBoardDateRange([{ startDate: 'invalid' }], 'dev'), null);
+  assert.deepEqual(format(taskBoardDateRange([{ releaseDate: '2026-10-01' }], 'release')), ['2026-09-24', '2026-10-08']);
+});
+
+test('周末和法定节假日为休息日，调休补班优先于周末', async () => {
+  const dayjs = require('dayjs');
+  const calendar = require('../app/task-board/holidays.json');
+  const { taskCalendarDay } = await import('../app/renderer/src/utils/taskBoardLayout.mjs');
+  assert.equal(taskCalendarDay(dayjs('2026-10-01'), calendar).isOffDay, true);
+  assert.equal(taskCalendarDay(dayjs('2026-09-13'), calendar).isOffDay, true);
+  assert.equal(taskCalendarDay(dayjs('2026-09-14'), calendar).isOffDay, false);
+  assert.equal(taskCalendarDay(dayjs('2026-01-04'), calendar).isOffDay, false);
+  assert.match(taskCalendarDay(dayjs('2026-01-04'), calendar).label, /补班/);
+});
+
+test('仅编号、状态和三个链接不触发任务编辑，状态直接行内保存', async () => {
+  const { INLINE_TASK_COLUMNS } = await import('../app/renderer/src/utils/taskBoardLayout.mjs');
+  assert.deepEqual([...INLINE_TASK_COLUMNS], ['requirementCode', 'devStatus', 'docLink', 'apiDocLink', 'highFidelityLink']);
+  const source = fs.readFileSync('app/renderer/src/components/TaskBoard.jsx', 'utf8');
+  assert.match(source, /<Modal className="task-edit-modal"/);
+  assert.doesNotMatch(source, /<Drawer/);
+  assert.match(source, /onChange=\{\(value\) => changeStatus\(task, value\)\}/);
+  const grid = fs.readFileSync('app/renderer/src/components/TaskBoardGrid.jsx', 'utf8');
+  assert.equal((grid.match(/rowClassName=\{rowClassName\} onRow=\{onRow\}/g) || []).length, 2);
+  assert.match(grid, /height: gridHeight/);
+  assert.match(grid, /table\.offsetHeight/);
+  assert.match(grid, /onMouseMove=\{hoverDay\}/);
+});
+
+test('甘特条自身底色与文字的对比度达标，不依赖白色文字底板', () => {
+  const css = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+  const luminance = (hex) => {
+    const channels = hex.match(/[\da-f]{2}/gi).map((channel) => parseInt(channel, 16) / 255).map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const pairs = [...css.matchAll(/color: (#[\da-f]{6}); background: (#[\da-f]{6});/g)];
+  assert.equal(pairs.length, 10);
+  for (const [, foreground, background] of pairs) {
+    const values = [luminance(foreground), luminance(background)].sort((left, right) => right - left);
+    assert.ok((values[0] + 0.05) / (values[1] + 0.05) >= 4.5, `${foreground} / ${background}`);
+  }
+  const label = css.match(/\.aligned-gantt-bar > span \{([^}]+)\}/)[1];
+  assert.doesNotMatch(label, /background|box-shadow/);
+  assert.match(css, /\.task-grid-gantt \.ant-table-tbody > tr > td \{ border-bottom: 0/);
+});
