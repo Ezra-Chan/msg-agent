@@ -9,13 +9,27 @@ const BROWSER_DISPLAY_MODE = Object.freeze({
 
 // 安全桥接：只暴露需要的 API 给渲染进程
 contextBridge.exposeInMainWorld('agent', {
+  platform: process.platform,
   auth: {
     getUserInfo: () => ipcRenderer.invoke('auth:getUserInfo'),
     getStatus: () => ipcRenderer.invoke('auth:getStatus'),
     login: () => ipcRenderer.invoke('auth:login'),
     logout: () => ipcRenderer.invoke('auth:logout'),
   },
+  taskBoard: {
+    load: () => ipcRenderer.invoke('taskBoard:load'),
+    save: (payload) => ipcRenderer.invoke('taskBoard:save', payload),
+  },
   browser: {
+    onFocusAddress: (callback) => {
+      ipcRenderer.on('browser:focusAddress', callback);
+      return () => ipcRenderer.removeListener('browser:focusAddress', callback);
+    },
+    library: () => ipcRenderer.invoke('browser:library'),
+    updateLibrary: (payload) => ipcRenderer.invoke('browser:updateLibrary', payload),
+    chromeProfiles: () => ipcRenderer.invoke('browser:chromeProfiles'),
+    previewBookmarks: (profileId) => ipcRenderer.invoke('browser:previewBookmarks', profileId),
+    importBookmarks: (items) => ipcRenderer.invoke('browser:importBookmarks', items),
     displayModes: BROWSER_DISPLAY_MODE,
     openWindow: (url) => ipcRenderer.invoke('browser:openWindow', url),
     embed: () => ipcRenderer.invoke('browser:embed'),

@@ -1,0 +1,12 @@
+[
+  {"value":"pending","label":"待排期","color":"default"},
+  {"value":"todo","label":"待开发","color":"default"},
+  {"value":"dev","label":"开发中","color":"blue"},
+  {"value":"wait_debug","label":"待联调","color":"cyan"},
+  {"value":"debug","label":"联调中","color":"cyan"},
+  {"value":"wait_test","label":"待测试","color":"purple"},
+  {"value":"testing","label":"测试中","color":"orange"},
+  {"value":"test_done","label":"测试完成","color":"green"},
+  {"value":"online","label":"已上线","color":"green"},
+  {"value":"onhold","label":"挂起","color":"red"}
+]

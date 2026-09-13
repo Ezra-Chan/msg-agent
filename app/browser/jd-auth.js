@@ -70,6 +70,7 @@ function normalizeUserInfo(payload) {
   const fullDepartment = data.organizationName || '';
   return {
     name,
+    ...((data.erp || data.userName || data.username || data.account) ? { erp: String(data.erp || data.userName || data.username || data.account).trim() } : {}),
     department: getTerminalDepartment(fullDepartment),
     avatarUrl: String(data.avatar || '').trim(),
   };

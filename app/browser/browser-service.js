@@ -68,8 +68,9 @@ class BrowserService {
   close() { this.adapter.hide(); return this.getState(); }
 
   async createTab(input) {
-    const url = normalizeBrowserUrl(input);
-    await this.adapter.createTab(url);
+    const options = input && typeof input === 'object' ? input : { url: input };
+    const url = normalizeBrowserUrl(options.url);
+    await this.adapter.createTab(url, { incognito: options.incognito === true });
     return this.getState();
   }
 
@@ -112,8 +113,9 @@ class BrowserService {
   }
 
   async invokeAgent(method, args = []) {
+    if (this.getState().incognito) throw new Error('无痕页签不向 Agent 开放，请先切换普通页签');
     if (!AGENT_METHODS.has(method) || typeof this[method] !== 'function') throw new Error('不支持的浏览器工具');
-    if (method !== 'open' && !this.getState().visible && this.ensureAgentVisible) await this.ensureAgentVisible();
+    if (!this.getState().visible && this.ensureAgentVisible) await this.ensureAgentVisible();
     if (method !== 'open' && !this.getState().visible) throw new Error('请先打开内置浏览器');
     const result = await this[method](...args);
     return method === 'getResponseBody' ? sanitizeAgentResponseBody(result) : result;

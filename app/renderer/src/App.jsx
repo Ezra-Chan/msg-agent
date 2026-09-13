@@ -16,6 +16,11 @@ import Chat from './components/Chat.jsx';
 import CodeWorkspace from './components/CodeWorkspace.jsx';
 import BrowserWorkspace from './components/BrowserWorkspace.jsx';
 import Settings from './components/Settings.jsx';
+import WorkspaceTabs from './components/WorkspaceTabs.jsx';
+import TaskBoard from './components/TaskBoard.jsx';
+import BrowserLibrary from './components/BrowserLibrary.jsx';
+import { WORKSPACE, LIBRARY_VIEW } from './constants/workspace.js';
+import './workspace.css';
 
 const { Header: AntHeader, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -114,6 +119,10 @@ export default function App() {
   const previousBrowserDisplayModeRef = useRef(BROWSER_DISPLAY_MODE.HIDDEN);
   const [codeMode, setCodeMode] = useState(false);
   const [browserDisplayMode, setBrowserDisplayMode] = useState(BROWSER_DISPLAY_MODE.HIDDEN);
+  const [workspace, setWorkspace] = useState(WORKSPACE.CHAT);
+  const [browserState, setBrowserState] = useState({ tabs: [] });
+  const [user, setUser] = useState(null);
+  const [libraryView, setLibraryView] = useState(LIBRARY_VIEW.HISTORY);
   const [conversationSide, setConversationSide] = useState(() => localStorage.getItem('codeConversationSide') === 'right' ? 'right' : 'left');
   const [projectsRevision, setProjectsRevision] = useState(0);
 
@@ -137,11 +146,69 @@ export default function App() {
 
   useEffect(() => {
     if (!window.agent?.browser) return undefined;
-    const updateDisplayMode = (state) => setBrowserDisplayMode(state.displayMode || BROWSER_DISPLAY_MODE.HIDDEN);
+    const updateDisplayMode = (state) => {
+      const isPreview = new URLSearchParams(window.location.search).get('window') === 'app-preview';
+      if (isPreview && state.tabs?.some((tab) => tab.id === state.activeTabId && tab.appPreview)) state = { ...state, displayMode: BROWSER_DISPLAY_MODE.HIDDEN };
+      setBrowserState(state);
+      setBrowserDisplayMode(state.displayMode || BROWSER_DISPLAY_MODE.HIDDEN);
+      if (state.displayMode === BROWSER_DISPLAY_MODE.EMBEDDED) setWorkspace(WORKSPACE.BROWSER);
+      else setWorkspace((current) => current === WORKSPACE.BROWSER ? WORKSPACE.CHAT : current);
+    };
     const unsubscribe = window.agent.browser.onStateChange(updateDisplayMode);
     window.agent.browser.getState().then((result) => updateDisplayMode(result?.state || {}));
     return () => unsubscribe?.();
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    let checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const result = await window.agent.auth.getStatus();
+        if (alive) setUser(result?.ok && result.loggedIn ? result.userInfo : null);
+      } catch (_) { if (alive) setUser(null); }
+      finally { checking = false; }
+    };
+    const changed = (event) => { setUser(event.detail?.userInfo || null); check(); };
+    check();
+    const timer = window.setInterval(check, 60000);
+    window.addEventListener('focus', check);
+    window.addEventListener('msg-agent:auth-changed', changed);
+    return () => { alive = false; window.clearInterval(timer); window.removeEventListener('focus', check); window.removeEventListener('msg-agent:auth-changed', changed); };
+  }, []);
+
+  useEffect(() => { if (!user && workspace === WORKSPACE.BOARD) setWorkspace(WORKSPACE.CHAT); }, [user, workspace]);
+
+  const selectWorkspace = useCallback(async (next) => {
+    await window.agent.browser.close();
+    setCodeMode(false);
+    setWorkspace(next);
+  }, []);
+  const openLibrary = useCallback((view = LIBRARY_VIEW.BOOKMARKS) => { setLibraryView(view); selectWorkspace(WORKSPACE.LIBRARY); }, [selectWorkspace]);
+  const newWebTab = useCallback(async (incognito = false, url) => {
+    const result = await window.agent.browser.createTab({ incognito, url });
+    if (!result.ok) return result;
+    return window.agent.browser.embed();
+  }, []);
+  const selectWebTab = useCallback(async (tabId) => {
+    const result = await window.agent.browser.selectTab(tabId);
+    if (!result.ok) return result;
+    return window.agent.browser.embed();
+  }, []);
+
+  useEffect(() => {
+    const handle = (event) => {
+      if (!(event.metaKey || event.ctrlKey) || !browserEnabled || settingsOpen) return;
+      if (event.key.toLowerCase() === 't' && !event.shiftKey) { event.preventDefault(); newWebTab(); }
+      if (event.key.toLowerCase() === 'n' && event.shiftKey) { event.preventDefault(); newWebTab(true); }
+      if (event.key.toLowerCase() === 'w') { event.preventDefault(); if (workspace === WORKSPACE.BROWSER) window.agent.browser.closeTab(browserState.activeTabId); }
+      if (event.key.toLowerCase() === 't' && event.shiftKey) { event.preventDefault(); window.agent.browser.library().then((result) => { const recent = result.data?.recentlyClosed?.[0]; if (recent) newWebTab(false, recent.url); }); }
+    };
+    window.addEventListener('keydown', handle);
+    return () => window.removeEventListener('keydown', handle);
+  }, [browserEnabled, browserState.activeTabId, newWebTab, settingsOpen, workspace]);
 
   useEffect(() => {
     const previousDisplayMode = previousBrowserDisplayModeRef.current;
@@ -164,6 +231,7 @@ export default function App() {
   }, []);
 
   const toggleBuiltInEditor = useCallback(() => {
+    setWorkspace(WORKSPACE.CHAT);
     if (!useStore.getState().currentConvId) return;
     if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
     if (codeMode) {
@@ -343,7 +411,7 @@ export default function App() {
         st.setCfg(cfg);
         return;
       }
-      if (e.key === 'Escape' && conversationInteractionRef.current) {
+      if (e.key === 'Escape' && workspace === WORKSPACE.CHAT && conversationInteractionRef.current) {
         const tid = st.currentConvId && st.runningByConv[st.currentConvId];
         if (tid && window.agent) window.agent.abort(tid);
       }
@@ -354,7 +422,7 @@ export default function App() {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('keyup', onKey);
     };
-  }, [browserDisplayMode, closeSettings, codeMode, settingsOpen, toggleBuiltInEditor]);
+  }, [browserDisplayMode, closeSettings, codeMode, settingsOpen, toggleBuiltInEditor, workspace]);
 
   useEffect(() => {
     (async () => {
@@ -387,13 +455,14 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.style.colorScheme = isDarkTheme ? 'dark' : 'light';
+    document.documentElement.dataset.theme = isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT;
   }, [isDarkTheme]);
 
   const sb = useResizable({ storageKey: 'sidebarW', defaultWidth: 260, min: 255, max: 480, dir: 1 });
   const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, maxRatio: 0.9, lockWidth: false, dir: conversationSide === 'left' ? 1 : -1 });
-  const browserMode = browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED;
+  const browserMode = workspace === WORKSPACE.BROWSER && browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED;
   const browserOpen = browserDisplayMode !== BROWSER_DISPLAY_MODE.HIDDEN;
-  const splitMode = codeMode || browserMode;
+  const splitMode = codeMode;
 
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT), cssVar: true, hashed: false }}>
@@ -405,18 +474,22 @@ export default function App() {
           .conv-row-running::before{content:'';position:absolute;left:-1px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,var(--ant-color-primary),color-mix(in srgb,var(--ant-color-primary) 58%,white));box-shadow:0 0 10px color-mix(in srgb,var(--ant-color-primary) 36%,transparent);opacity:.82;pointer-events:none;animation:msgPulse 1.8s ease-in-out infinite}
         `}</style>
         <Layout className="app-shell" style={{ height: '100vh' }}>
-          <AntHeader className="app-header" style={{ display: 'flex', alignItems: 'center', padding: '0 18px', height: 58, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
+          <AntHeader className={`app-header${window.agent.platform === 'darwin' && !new URLSearchParams(window.location.search).has('window') ? ' native-mac-titlebar' : ''}`} style={{ display: 'flex', alignItems: 'center', padding: '0 18px', height: 58, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
             <Header
+              onOpenConversations={() => selectWorkspace(WORKSPACE.CHAT)}
+              conversationsActive={workspace === WORKSPACE.CHAT}
               browserEnabled={browserEnabled}
               browserOpen={browserOpen}
               onToggleBrowser={openBuiltInBrowser}
               onToggleSettings={toggleSettings}
               onOpenMetrics={openMetrics}
               settingsOpen={settingsOpen}
-            />
+            >
+              <WorkspaceTabs workspace={workspace} user={user} state={browserState} enabled={browserEnabled} onSelect={selectWorkspace} onWebTab={selectWebTab} onNewTab={newWebTab} onCloseTab={(tabId) => window.agent.browser.closeTab(tabId)} onHistory={() => openLibrary(LIBRARY_VIEW.CLOSED)} />
+            </Header>
           </AntHeader>
           <Layout className="app-body" style={{ position: 'relative' }}>
-            <Sider className="app-sidebar" width={sb.width} ref={(node) => { sb.panelRef.current = node || null; }} style={{ display: splitMode ? 'none' : undefined, position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineEnd: '1px solid var(--ant-color-border)' }}>
+            <Sider className="app-sidebar" width={sb.width} ref={(node) => { sb.panelRef.current = node || null; }} style={{ display: splitMode || workspace !== WORKSPACE.CHAT ? 'none' : undefined, position: 'relative', background: 'var(--ant-color-bg-container)', borderInlineEnd: '1px solid var(--ant-color-border)' }}>
               <Sidebar />
               <ResizeHandle side="right" dragging={sb.dragging} {...sb.handleProps} />
             </Sider>
@@ -424,7 +497,7 @@ export default function App() {
               <section
                 className="code-conversation-pane"
                 ref={(node) => { codeConversation.panelRef.current = node || null; }}
-                style={splitMode ? {
+                style={workspace !== WORKSPACE.CHAT ? { display: 'none' } : splitMode ? {
                   order: conversationSide === 'left' ? 0 : 2,
                   width: codeConversation.width,
                   minWidth: 360,
@@ -435,24 +508,28 @@ export default function App() {
                 <Chat projectsRevision={projectsRevision} onProjectsChange={handleProjectsChange} />
                 {splitMode && <ResizeHandle side={conversationSide === 'left' ? 'right' : 'left'} dragging={codeConversation.dragging} {...codeConversation.handleProps} />}
               </section>
-              <section className="code-editor-pane" style={codeMode ? { order: 1 } : browserMode ? { display: 'none' } : undefined}>
+              <section className="code-editor-pane" style={codeMode && workspace === WORKSPACE.CHAT ? { order: 1 } : { display: 'none' }}>
                 <CodeWorkspace
-                  active={codeMode}
+                  active={codeMode && workspace === WORKSPACE.CHAT}
                   convId={currentConvId}
                   conversationSide={conversationSide}
                   onToggleConversationSide={toggleConversationSide}
                   onClose={closeBuiltInEditor}
                 />
               </section>
-              <section className={`browser-pane${browserMode ? ' is-active' : ''}`} style={browserMode ? { order: 1 } : undefined}>
+              <section className={`browser-pane${browserMode ? ' is-active' : ''}`} style={browserMode ? { order: 1, flex: 1, minWidth: 0 } : { display: 'none' }}>
                 <BrowserWorkspace
                   active={browserMode}
+                  unified
+                  onOpenLibrary={() => openLibrary()}
                   conversationSide={conversationSide}
                   onToggleConversationSide={toggleConversationSide}
                   onChangeDisplayMode={() => window.agent.browser.openWindow()}
                   onClose={() => window.agent.browser.close()}
                 />
               </section>
+              {user && <section className="native-workspace" style={{ display: workspace === WORKSPACE.BOARD ? 'block' : 'none' }}><TaskBoard key={user.erp || user.name} user={user} active={workspace === WORKSPACE.BOARD} /></section>}
+              {workspace === WORKSPACE.LIBRARY && <section className="native-workspace"><BrowserLibrary initialView={libraryView} onOpen={(url) => newWebTab(false, url)} /></section>}
             </Content>
           </Layout>
         </Layout>

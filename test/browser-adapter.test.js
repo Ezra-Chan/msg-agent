@@ -99,6 +99,33 @@ function createMainWindow() {
   return window;
 }
 
+test('无痕页签使用临时分区、不同步京东登录、不记录历史或调试内容', async () => {
+  let authCalls = 0;
+  const visits = [];
+  const closed = [];
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {}, jdAuth: { async ensureBrowserLogin() { authCalls += 1; return true; } }, library: { visit: (entry) => visits.push(entry), closed: (entry) => closed.push(entry) } });
+  adapter.setMainWindow(createMainWindow());
+  await adapter.createTab('https://example.jd.com/', { incognito: true });
+  const first = adapter.ensureActiveTab();
+  assert.equal(authCalls, 0);
+  assert.equal(first.view.options.webPreferences.partition.startsWith('persist:'), false);
+  const partition = first.view.options.webPreferences.partition;
+  first.view.webContents.emit('console-message', {}, 2, 'private message', 1, 'private');
+  assert.equal(first.consoleLogs.length, 0);
+  assert.equal(first.view.webContents.debugger.isAttached(), false);
+  adapter.setAgentAllowed(true);
+  assert.equal(adapter.getState().agentAllowed, false);
+  await adapter.createTab('https://example.com/', { incognito: true });
+  assert.equal(adapter.ensureActiveTab().view.options.webPreferences.partition, partition);
+  adapter.closeTab(first.id);
+  adapter.closeTab();
+  await adapter.createTab('https://example.com/new', { incognito: true });
+  assert.notEqual(adapter.ensureActiveTab().view.options.webPreferences.partition, partition);
+  assert.deepEqual(visits, []);
+  assert.deepEqual(closed, []);
+  adapter.destroy();
+});
+
 test('Electron 浏览器适配层默认允许 Agent 操作标签页', async () => {
   const adapter = new ElectronBrowserAdapter({
     shell: { async openExternal() {} },

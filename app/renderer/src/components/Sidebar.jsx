@@ -52,7 +52,7 @@ export default function Sidebar() {
 
   useEffect(() => {
     let active = true;
- const refreshUserInfo = async ({ interactive = false } = {}) => {
+    const refreshUserInfo = async () => {
  try {
  const status = await window.agent?.auth?.getStatus();
  if (!active) return;
@@ -60,17 +60,12 @@ export default function Sidebar() {
  setUserInfo(status.userInfo);
  return;
  }
- if (!interactive) {
- setUserInfo(null);
- return;
- }
- const result = await window.agent?.auth?.getUserInfo();
- if (active && result?.ok) setUserInfo(result.userInfo || null);
+        setUserInfo(null);
  } catch (_) {}
  };
  const handleAuthChanged = (event) => setUserInfo(event.detail?.userInfo || null);
  const handleFocus = () => refreshUserInfo();
- refreshUserInfo({ interactive: true });
+    refreshUserInfo();
  window.addEventListener('msg-agent:auth-changed', handleAuthChanged);
  window.addEventListener('focus', handleFocus);
     return () => {

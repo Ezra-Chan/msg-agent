@@ -245,6 +245,7 @@ function createWindow() {
     height: 760,
     minWidth: 780,
     title: 'msg-agent',
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 21 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -2170,6 +2171,12 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
 });
 
 app.whenReady().then(async () => {
+  if (process.env.MSG_AGENT_WORKSPACE_PREVIEW === '1') {
+    await browserController.start();
+    createWindow();
+    app.on('activate', showMainWindow);
+    return;
+  }
   ensureGlobalGitIgnore().catch((error) => console.warn(`[git-ignore] 初始化失败：${error.message}`));
   try {
     syncCodexAppProviderConfig();
@@ -2181,7 +2188,6 @@ app.whenReady().then(async () => {
   await browserController.start().catch((error) => console.warn(`[browser] Agent 桥接启动失败：${error.message}`));
   createWindow();
   syncShowAppShortcut();
-  browserController.ensureJdLogin().catch((error) => console.warn(`[jd-auth] 登录失败：${error.message}`));
   notchController = createNotchController({
     openMainWindow: showMainWindow,
   });

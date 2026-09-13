@@ -56,6 +56,15 @@ test('浏览器地址自动补全 https 协议', () => {
   assert.equal(normalizeBrowserUrl('example.com/path'), 'https://example.com/path');
 });
 
+test('搜索词使用搜索引擎且无痕页签拒绝所有 Agent 工具', async () => {
+  assert.equal(normalizeBrowserUrl('研发工具'), 'https://www.bing.com/search?q=%E7%A0%94%E5%8F%91%E5%B7%A5%E5%85%B7');
+  const adapter = new FakeBrowserAdapter();
+  adapter.state.incognito = true;
+  const service = new BrowserService(adapter);
+  await assert.rejects(service.invokeAgent('getAgentState'), /无痕页签/);
+  await assert.rejects(service.invokeAgent('open', ['https://example.com']), /无痕页签/);
+});
+
 test('本地开发地址默认使用 http 协议', () => {
   assert.equal(normalizeBrowserUrl('localhost:3000/demo'), 'http://localhost:3000/demo');
   assert.equal(normalizeBrowserUrl('127.0.0.1:5173'), 'http://127.0.0.1:5173/');

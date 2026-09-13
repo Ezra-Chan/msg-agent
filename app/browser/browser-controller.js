@@ -1,6 +1,8 @@
 'use strict';
 
-const path = require('path');
+const fs = require('node:fs');
+const { BrowserLibrary, parseBookmarkHtml, IMPORT_LIMIT } = require('./browser-library');
+const { TaskBoardService } = require('../task-board/service');
 const { BrowserWindow, dialog, safeStorage, session, shell } = require('electron');
 const { BrowserService } = require('./browser-service');
 const { ElectronBrowserAdapter } = require('./electron-browser-adapter');
@@ -69,7 +71,19 @@ function createBrowserController({ ipcMain }) {
     safeStorage,
     getParentWindow,
   });
-  const service = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth }));
+  const library = new BrowserLibrary();
+  const taskBoard = new TaskBoardService(jdAuth);
+  const service = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth, library }));
+  let restored = false;
+  let restoring = false;
+  const restoreTabs = () => {
+    if (restored) return;
+    restored = true;
+    restoring = true;
+    const saved = library.get().openTabs.slice(0, 18);
+    for (const tab of saved) service.createTab(tab.url).catch(() => {});
+    restoring = false;
+  };
   const configuredBridgePort = Number(process.env.MSG_AGENT_BROWSER_BRIDGE_PORT);
   const bridge = createBrowserBridgeServer(service, {
     ...(Number.isInteger(configuredBridgePort) && configuredBridgePort > 0 ? { port: configuredBridgePort } : {}),
@@ -85,14 +99,9 @@ function createBrowserController({ ipcMain }) {
   };
 
   const isAllowedSender = (sender) => [mainWindow, browserWindow]
-    .some((window) => window && !window.isDestroyed() && sender === window.webContents);
+    .some((window) => window && !window.isDestroyed() && sender === window.webContents)
+    || [...service.adapter.tabs.values()].some((tab) => tab.appPreview && tab.view.webContents === sender && !sender.isDestroyed() && sender.getURL() === tab.appPreviewUrl);
 
-  const loadBrowserRenderer = (window) => {
-    if (process.env.MSG_AGENT_DEV) {
-      return window.loadURL('http://localhost:5173/index.html?window=browser');
-    }
-    return window.loadFile(path.join(__dirname, '../renderer/dist/index.html'), { query: { window: 'browser' } });
-  };
 
   const closeBrowser = () => {
     displayMode = BROWSER_DISPLAY_MODE.HIDDEN;
@@ -101,51 +110,11 @@ function createBrowserController({ ipcMain }) {
     return getBrowserState(state);
   };
 
-  const ensureBrowserWindow = () => {
-    if (browserWindow && !browserWindow.isDestroyed()) return browserWindow;
-
-    browserWindow = new BrowserWindow({
-      width: 1200,
-      height: 820,
-      minWidth: 300,
-      minHeight: 520,
-      title: '内置浏览器',
-      show: false,
-      webPreferences: {
-        preload: path.join(__dirname, '../preload.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
-    });
-    if (process.platform !== 'darwin') browserWindow.setMenu(null);
-
-    browserWindow.once('ready-to-show', () => {
-      if (displayMode === BROWSER_DISPLAY_MODE.WINDOW && browserWindow && !browserWindow.isDestroyed()) {
-        browserWindow.show();
-      }
-    });
-    browserWindow.on('close', (event) => {
-      if (destroying) return;
-      event.preventDefault();
-      closeBrowser();
-    });
-    browserWindow.once('closed', () => {
-      browserWindow = null;
-    });
-    loadBrowserRenderer(browserWindow).catch((error) => {
-      console.error(`[browser] 独立窗口加载失败：${error.message}`);
-    });
-    return browserWindow;
-  };
 
   const openBrowserWindow = async (url) => {
-    const window = ensureBrowserWindow();
-    displayMode = BROWSER_DISPLAY_MODE.WINDOW;
-    service.setMainWindow(window);
-    window.show();
-    window.focus();
-    return getBrowserState(await service.open(url));
+    await embedBrowser();
+    if (url) await service.createTab(url);
+    return getBrowserState();
   };
 
   service.setAgentVisibilityHandler(() => openBrowserWindow());
@@ -157,20 +126,49 @@ function createBrowserController({ ipcMain }) {
     if (browserWindow && !browserWindow.isDestroyed()) browserWindow.hide();
     mainWindow.show();
     mainWindow.focus();
+    restoreTabs();
     return getBrowserState(await service.open());
   };
 
   service.setStateListener((state) => {
+    if (restored && !restoring && !destroying) {
+      try { library.remember(state.tabs); } catch (_) {}
+    }
     setBuiltInBrowserMcpAuthorized(state.visible && state.agentAllowed);
     sendToRenderers('browser:state', getBrowserState(state));
   });
   service.setDebugListener((data) => sendToRenderers('browser:debug', data));
+
+  const workspaceMethods = {
+    'taskBoard:load': () => taskBoard.load(),
+    'taskBoard:save': (payload) => taskBoard.save(payload),
+    'browser:library': () => library.get(),
+    'browser:updateLibrary': (payload) => library.update(payload),
+    'browser:chromeProfiles': () => library.profiles(),
+    'browser:importBookmarks': (items) => library.import(items),
+    'browser:previewBookmarks': async (profileId) => {
+      if (profileId) return library.readChrome(profileId);
+      const result = await dialog.showOpenDialog(mainWindow, { properties: ['openFile'], filters: [{ name: 'Chrome 书签 HTML', extensions: ['html', 'htm'] }] });
+      if (result.canceled) return null;
+      const file = result.filePaths[0];
+      if (fs.statSync(file).size > IMPORT_LIMIT) throw new Error('书签文件超过 10 MB');
+      return parseBookmarkHtml(fs.readFileSync(file, 'utf8'));
+    },
+  };
+  for (const [channel, handler] of Object.entries(workspaceMethods)) {
+    ipcMain.handle(channel, async (event, ...args) => {
+      if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的工作台调用' };
+      try { return { ok: true, data: await handler(...args) }; }
+      catch (error) { return { ok: false, error: error.message }; }
+    });
+  }
 
   for (const [channel, method] of Object.entries(IPC_METHODS)) {
     ipcMain.handle(channel, async (event, ...args) => {
       if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
       try {
         if (method === 'close') return { ok: true, state: closeBrowser() };
+        if (method === 'createTab') restoreTabs();
         const result = await service[method](...args);
         return STATE_METHODS.has(method)
           ? { ok: true, state: getBrowserState(result) }
@@ -265,6 +263,7 @@ function createBrowserController({ ipcMain }) {
     setMainWindow(window) {
       mainWindow = window;
       if (displayMode !== BROWSER_DISPLAY_MODE.WINDOW) service.setMainWindow(window);
+      restoreTabs();
     },
     destroy() {
       destroying = true;
@@ -279,6 +278,7 @@ function createBrowserController({ ipcMain }) {
         ...Object.keys(IPC_METHODS),
         ...Object.values(WINDOW_IPC_METHODS),
         ...Object.values(AUTH_IPC_METHODS),
+        ...Object.keys(workspaceMethods),
       ]) {
         ipcMain.removeHandler(channel);
       }

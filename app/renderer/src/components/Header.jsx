@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { App as AntApp, Flex, Button, Progress, Tooltip, Typography } from 'antd';
+import { App as AntApp, Badge, Flex, Button, Progress, Tooltip, Typography } from 'antd';
 import { BarChartOutlined, GlobalOutlined, SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
@@ -12,10 +12,9 @@ import {
 import BackgroundTerminals from './BackgroundTerminals.jsx';
 
 const { Text } = Typography;
-export default function Header({ browserEnabled, browserOpen, onToggleBrowser, onToggleSettings, onOpenMetrics, settingsOpen }) {
+export default function Header({ browserEnabled, browserOpen, onToggleBrowser, onToggleSettings, onOpenMetrics, settingsOpen, children, onOpenConversations, conversationsActive }) {
   const { modal, message } = AntApp.useApp();
   const openSelfDev = useStore((state) => state.openSelfDev);
-  const currentConv = useStore((state) => state.currentConv);
   const convs = useStore((state) => state.convs);
   const runningByConv = useStore((state) => state.runningByConv);
   const taskStageById = useStore((state) => state.taskStageById);
@@ -184,40 +183,44 @@ export default function Header({ browserEnabled, browserOpen, onToggleBrowser, o
     };
   }, []);
 
-  const selfDevActive = selfDevEnabled && !!currentConv?.selfDev;
   const selfDevConv = selfDevEnabled ? (convs || []).find((conversation) => conversation.selfDev) : null;
   const selfDevState = selfDevConv
     ? deriveState(!!runningByConv[selfDevConv.id], selfDevConv.lastStatus, true, taskStageById[runningByConv[selfDevConv.id]])
     : null;
 
   const brand = (
-    <span
-      className={`product-brand${selfDevActive ? ' is-active' : ''}`}
+    <button
+      type="button"
+      role="tab"
+      aria-selected={conversationsActive}
+      aria-label="msg-agent 会话工作区"
+      className={`product-brand${conversationsActive ? ' is-active' : ''}`}
+      onClick={onOpenConversations}
       onDoubleClick={selfDevEnabled ? openSelfDev : undefined}
-      style={{ cursor: selfDevEnabled ? 'pointer' : 'default', userSelect: 'none' }}
+      style={{ cursor: 'pointer', userSelect: 'none' }}
     >
       <span className="product-mark"><ThunderboltFilled /></span>
       <span className="product-name-wrap">
         <span className="product-name">msg-agent</span>
-        <span className="product-tagline">Agent Command Center</span>
       </span>
       {selfDevState && selfDevState !== 'done' ? <StatusBadge state={selfDevState} showDot={false} /> : null}
-    </span>
+      {Object.values(runningByConv).filter(Boolean).length > 0 && <Badge count={Object.values(runningByConv).filter(Boolean).length} color="blue" title="正在运行的会话" />}
+    </button>
   );
 
   return (
     <Flex className="product-header" align="center" gap={12} style={{ width: '100%' }}>
       <Flex align="center" gap={6}>
-        {selfDevEnabled ? <Tooltip title="双击进入「开发 msg-agent」">{brand}</Tooltip> : brand}
+        <Tooltip title={selfDevEnabled ? '点击返回会话 · 双击开发 msg-agent' : '返回会话工作区'}>{brand}</Tooltip>
         {updateInfo?.hasUpdate ? (
           <Tooltip title={`发现新版本 ${updateInfo.latestVersion || ''}，点击更新`}>
             <Button className="header-update-button" type="primary" ghost size="small" loading={updating} onClick={performUpdate}>有更新</Button>
           </Tooltip>
         ) : null}
       </Flex>
-      <div style={{ flex: 1 }} />
+      {children || <div style={{ flex: 1 }} />}
       <BackgroundTerminals />
-      {browserEnabled && <Button className="header-browser-button" type={browserOpen ? 'primary' : 'default'} icon={<GlobalOutlined />} onClick={onToggleBrowser}>浏览器</Button>}
+      {!children && browserEnabled && <Button className="header-browser-button" type={browserOpen ? 'primary' : 'default'} icon={<GlobalOutlined />} onClick={onToggleBrowser}>浏览器</Button>}
       <Tooltip title="查看今日 Token 明细">
         <Button className="header-token-button" icon={<BarChartOutlined />} onClick={onOpenMetrics}>
           今日 {fmtTokens(todayTokens)} Token

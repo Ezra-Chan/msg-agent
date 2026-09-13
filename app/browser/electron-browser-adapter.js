@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('url');
 const { WebContentsView } = require('electron');
 const { isAllowedExternalUrl, isWebUrl } = require('./browser-url');
@@ -74,10 +75,12 @@ function isNavigationAborted(error) {
 }
 
 class ElectronBrowserAdapter {
-  constructor({ shell, dialog, jdAuth = null }) {
+  constructor({ shell, dialog, jdAuth = null, library = null }) {
     this.shell = shell;
     this.dialog = dialog;
     this.jdAuth = jdAuth;
+    this.library = library;
+    this.privatePartition = null;
     this.mainWindow = null;
     this.tabs = new Map();
     this.activeTabId = null;
@@ -116,13 +119,14 @@ class ElectronBrowserAdapter {
     if (!this.mainWindow || this.mainWindow.isDestroyed()) throw new Error('应用窗口尚未就绪');
   }
 
-  createTabRecord({ appPreview = false } = {}) {
+  createTabRecord({ appPreview = false, incognito = false } = {}) {
     this.ensureWindow();
     if (this.tabs.size >= MAX_TABS) throw new Error(`最多只能打开 ${MAX_TABS} 个标签页`);
     const id = `tab-${Date.now()}-${++this.tabSequence}`;
+    if (incognito && !this.privatePartition) this.privatePartition = `msg-agent-private-${randomUUID()}`;
     const view = new WebContentsView({
       webPreferences: {
-        partition: BROWSER_PARTITION,
+        partition: incognito ? this.privatePartition : BROWSER_PARTITION,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
@@ -139,7 +143,8 @@ class ElectronBrowserAdapter {
       responseBodyPromises: new Map(),
       responseBodyBytes: 0,
       snapshotRefs: new Map(),
-      agentAllowed: true,
+      agentAllowed: !incognito,
+      incognito,
       lastError: '',
       debuggerListenersBound: false,
       jdNavigationAllowed: false,
@@ -168,8 +173,25 @@ class ElectronBrowserAdapter {
     const webContents = view.webContents;
     view.setBackgroundColor('#ffffff');
     this.configureSession(webContents.session);
+    webContents.on('before-input-event', (event, input) => {
+      if (tab.appPreview || input.type !== 'keyDown' || !(input.meta || input.control)) return;
+      const key = String(input.key).toLowerCase();
+      if (key === 'l') {
+        event.preventDefault();
+        this.mainWindow?.webContents?.send('browser:focusAddress');
+      } else if (key === 'w') {
+        event.preventDefault();
+        this.closeTab(tab.id);
+      } else if (key === 't' && !input.shift) {
+        event.preventDefault();
+        this.createTab('', { incognito: tab.incognito }).catch(() => {});
+      } else if (key === 'n' && input.shift) {
+        event.preventDefault();
+        this.createTab('', { incognito: true }).catch(() => {});
+      }
+    });
     webContents.setWindowOpenHandler(({ url }) => {
-      if (isWebUrl(url)) this.createTab(url).catch(() => {});
+      if (isWebUrl(url)) this.createTab(url, { incognito: tab.incognito }).catch(() => {});
       else if (isAllowedExternalUrl(url)) this.shell.openExternal(url).catch(() => {});
       return { action: 'deny' };
     });
@@ -182,7 +204,7 @@ class ElectronBrowserAdapter {
         else if (isAllowedExternalUrl(url)) this.shell.openExternal(url).catch(() => {});
         return;
       }
-      if (this.jdAuth && isJdUrl(url)) {
+      if (!tab.incognito && this.jdAuth && isJdUrl(url)) {
         if (isJdLoginUrl(url) && tab.jdNavigationTarget) {
           if (tab.jdAuthRecoveryAttempted) return;
           event.preventDefault();
@@ -211,9 +233,19 @@ class ElectronBrowserAdapter {
       tab.snapshotRefs.clear();
       this.emitState();
     });
-    webContents.on('did-stop-loading', () => this.emitState());
-    webContents.on('did-navigate', () => this.emitState());
-    webContents.on('did-navigate-in-page', () => this.emitState());
+    webContents.on('did-stop-loading', () => {
+      if (this.attached && this.activeTabId === tab.id) this.attachActiveView();
+      this.emitState();
+    });
+    const recordVisit = (_event, _url, isMainFrame) => {
+      if (isMainFrame === false) return;
+      if (!tab.incognito && !tab.appPreview) {
+        try { this.library?.visit({ url: webContents.getURL(), title: webContents.getTitle() }); } catch (_) {}
+      }
+      this.emitState();
+    };
+    webContents.on('did-navigate', recordVisit);
+    webContents.on('did-navigate-in-page', recordVisit);
     webContents.on('page-title-updated', () => this.emitState());
     webContents.on('render-process-gone', (_event, details) => {
       tab.lastError = `页面进程异常退出：${details.reason}`;
@@ -225,6 +257,7 @@ class ElectronBrowserAdapter {
       this.emitState();
     });
     webContents.on('console-message', (_event, level, message, line, sourceId) => {
+      if (tab.incognito) return;
       const details = typeof level === 'object' ? level : { level, message, lineNumber: line, sourceId };
       boundedPush(tab.consoleLogs, {
         id: `${Date.now()}-${tab.consoleLogs.length}`,
@@ -267,6 +300,7 @@ class ElectronBrowserAdapter {
   }
 
   attachDebugger(tab) {
+    if (tab.incognito) return;
     const webContents = tab.view.webContents;
     if (webContents.isDestroyed() || webContents.debugger.isAttached()) return;
     try {
@@ -389,6 +423,7 @@ class ElectronBrowserAdapter {
     const tab = this.ensureActiveTab();
     if (!this.attached) return tab;
     this.detachViews();
+    if (!tab.view.webContents.getURL() || tab.view.webContents.getURL() === EMPTY_PAGE_URL) return tab;
     this.mainWindow.contentView.addChildView(tab.view);
     if (this.bounds) tab.view.setBounds(this.bounds);
     return tab;
@@ -445,7 +480,7 @@ class ElectronBrowserAdapter {
       tab.jdNavigationTarget = '';
       tab.jdAuthRecoveryAttempted = false;
     }
-    if (this.jdAuth && isJdUrl(url) && !isJdLoginUrl(url)) {
+    if (!tab.incognito && this.jdAuth && isJdUrl(url) && !isJdLoginUrl(url)) {
       tab.jdNavigationTarget = url;
       if (!preserveRecoveryState) tab.jdAuthRecoveryAttempted = false;
       const authenticated = await this.jdAuth.ensureBrowserLogin(url);
@@ -461,8 +496,8 @@ class ElectronBrowserAdapter {
     }
   }
 
-  async createTab(url) {
-    const tab = this.createTabRecord();
+  async createTab(url, options = {}) {
+    const tab = this.createTabRecord(options);
     this.activeTabId = tab.id;
     if (this.attached) this.attachActiveView();
     if (url) await this.loadTabUrl(tab, url);
@@ -498,8 +533,16 @@ class ElectronBrowserAdapter {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
     const wasActive = this.activeTabId === tabId;
+    if (!tab.incognito && !tab.appPreview) {
+      try { this.library?.closed({ url: tab.view.webContents.getURL(), title: tab.view.webContents.getTitle() }); } catch (_) {}
+    }
     try { this.mainWindow?.contentView.removeChildView(tab.view); } catch (_) {}
     this.tabs.delete(tabId);
+    if (tab.incognito && ![...this.tabs.values()].some((item) => item.incognito)) {
+      this.privatePartition = null;
+      const privateSession = tab.view.webContents.session;
+      Promise.all([privateSession.clearStorageData?.(), privateSession.clearCache?.(), privateSession.closeAllConnections?.()]).catch(() => {});
+    }
     if (tabId === this.appPreviewTabId) this.appPreviewTabId = null;
     if (wasActive) this.activeTabId = this.tabs.keys().next().value || null;
     if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
@@ -543,7 +586,8 @@ class ElectronBrowserAdapter {
   }
 
   setAgentAllowed(allowed) {
-    this.ensureActiveTab().agentAllowed = allowed === true;
+    const tab = this.ensureActiveTab();
+    tab.agentAllowed = !tab.incognito && allowed === true;
     this.emitState();
   }
 
@@ -747,11 +791,14 @@ class ElectronBrowserAdapter {
       activeTabId: this.activeTabId,
       tabs: [...this.tabs.values()].map((tab) => ({
         id: tab.id,
+        incognito: tab.incognito,
+        appPreview: tab.appPreview,
         title: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getTitle(),
         url: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL(),
         loading: !tab.view.webContents.isDestroyed() && tab.view.webContents.isLoading(),
       })),
       url: url === EMPTY_PAGE_URL ? '' : url,
+      incognito: active?.incognito === true,
       title: available ? webContents.getTitle() : '',
       loading: available ? webContents.isLoading() : false,
       canGoBack: history ? history.canGoBack() : false,

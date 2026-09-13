@@ -16,8 +16,11 @@ import {
   RobotOutlined,
   StopOutlined,
   SwapOutlined,
+  StarOutlined,
+  LockOutlined,
 } from '@ant-design/icons';
 import { useStore } from '../store.js';
+import { LIBRARY_ACTION } from '../constants/workspace.js';
 
 const EMPTY_BROWSER_STATE = Object.freeze({
   activeTabId: null,
@@ -45,7 +48,7 @@ function formatBytes(bytes) {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-export default function BrowserWorkspace({ active, conversationSide, onToggleConversationSide, onChangeDisplayMode, onClose, standalone = false }) {
+export default function BrowserWorkspace({ active, conversationSide, onToggleConversationSide, onChangeDisplayMode, onClose, standalone = false, unified = false, onOpenLibrary }) {
   const { message } = App.useApp();
   const currentConvId = useStore((state) => state.currentConvId);
   const viewportRef = useRef(null);
@@ -60,6 +63,15 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
   const [debugQuery, setDebugQuery] = useState('');
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [responseBody, setResponseBody] = useState('');
+  const [bookmarks, setBookmarks] = useState([]);
+  useEffect(() => { if (browserState.incognito) setDebugOpen(false); }, [browserState.incognito]);
+  useEffect(() => {
+    if (!active) return undefined;
+    return window.agent.browser.onFocusAddress(() => addressInputRef.current?.focus({ cursor: 'all' }));
+  }, [active]);
+  useEffect(() => {
+    if (active && unified) window.agent.browser.library().then((result) => { if (result.ok) setBookmarks(result.data.bookmarks); });
+  }, [active, unified]);
 
   const applyResult = useCallback((result) => {
     if (result?.state) setBrowserState(result.state);
@@ -186,7 +198,7 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
 
   return (
     <div className="browser-workspace">
-      <div className="browser-tabs">
+      {!unified && <div className="browser-tabs">
         {(browserState.tabs || []).map((tab) => (
           <button
             type="button"
@@ -202,7 +214,7 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
         <button type="button" className="browser-new-tab" title="新建标签页" aria-label="新建标签页" onClick={() => invoke('createTab')}>
           <PlusOutlined />
         </button>
-      </div>
+      </div>}
       <div className="browser-toolbar">
         <Tooltip title="后退"><Button type="text" icon={<LeftOutlined />} disabled={!browserState.canGoBack} onClick={() => invoke('back')} /></Tooltip>
         <Tooltip title="前进"><Button type="text" icon={<RightOutlined />} disabled={!browserState.canGoForward} onClick={() => invoke('forward')} /></Tooltip>
@@ -213,7 +225,7 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
           ref={addressInputRef}
           className="browser-address"
           value={address}
-          placeholder="输入网址，例如 http://localhost:3000"
+          placeholder="搜索或输入网址"
           status={browserState.error ? 'error' : undefined}
           onChange={(event) => setAddress(event.target.value)}
           onPressEnter={navigate}
@@ -221,21 +233,29 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
         <Tooltip title="缩小"><Button type="text" icon={<MinusOutlined />} onClick={() => invoke('setZoomFactor', browserState.zoomFactor - 0.1)} /></Tooltip>
         <span className="browser-zoom">{Math.round(browserState.zoomFactor * 100)}%</span>
         <Tooltip title="放大"><Button type="text" icon={<PlusOutlined />} onClick={() => invoke('setZoomFactor', browserState.zoomFactor + 0.1)} /></Tooltip>
-        <Tooltip title="保存完整页面截图"><Button type="text" icon={<CameraOutlined />} onClick={() => invoke('takeScreenshot', { fullPage: true, save: true })} /></Tooltip>
-        <Tooltip title="打开原生 DevTools"><Button type="text" icon={<CodeOutlined />} onClick={() => invoke('openDevTools')} /></Tooltip>
+        <Tooltip title="保存完整页面截图"><Button type="text" disabled={browserState.incognito} icon={<CameraOutlined />} onClick={() => invoke('takeScreenshot', { fullPage: true, save: true })} /></Tooltip>
+        <Tooltip title="打开原生 DevTools"><Button type="text" disabled={browserState.incognito} icon={<CodeOutlined />} onClick={() => invoke('openDevTools')} /></Tooltip>
         <Tooltip title="Console 与 Network">
           <Badge dot={browserState.consoleCount > 0 || browserState.requestCount > 0}>
-            <Button type={debugOpen ? 'primary' : 'text'} icon={<BugOutlined />} onClick={() => setDebugOpen((value) => !value)} />
+            <Button type={debugOpen ? 'primary' : 'text'} disabled={browserState.incognito} icon={<BugOutlined />} onClick={() => setDebugOpen((value) => !value)} />
           </Badge>
         </Tooltip>
-        {!standalone && <Tooltip title="让当前会话中的 Agent 验证页面"><Button type="text" icon={<RobotOutlined />} onClick={askAgentToVerify} /></Tooltip>}
-        {!standalone && <Tooltip title="切换会话位置"><Button type="text" icon={<SwapOutlined />} onClick={onToggleConversationSide} /></Tooltip>}
-        <Tooltip title={standalone ? '移入主窗口' : '弹出独立窗口'}>
+        {!standalone && !browserState.incognito && <Tooltip title="让当前会话中的 Agent 验证页面"><Button type="text" icon={<RobotOutlined />} onClick={askAgentToVerify} /></Tooltip>}
+        {!standalone && !unified && <Tooltip title="切换会话位置"><Button type="text" icon={<SwapOutlined />} onClick={onToggleConversationSide} /></Tooltip>}
+        {!unified && <Tooltip title={standalone ? '移入主窗口' : '弹出独立窗口'}>
           <Button type="text" icon={standalone ? <ImportOutlined /> : <ExportOutlined />} onClick={onChangeDisplayMode} />
-        </Tooltip>
+        </Tooltip>}
+        {unified && <Tooltip title="收藏当前网页（主动收藏会永久保存）"><Button type="text" icon={<StarOutlined />} disabled={!browserState.url} onClick={async () => {
+          const result = await window.agent.browser.updateLibrary({ action: LIBRARY_ACTION.ADD, item: { title: browserState.title || browserState.url, url: browserState.url } });
+          if (result.ok) { setBookmarks(result.data.bookmarks); message.success('已加入书签'); } else message.error(result.error);
+        }} /></Tooltip>}
         <Tooltip title="关闭浏览器"><Button type="text" icon={<CloseOutlined />} onClick={onClose} /></Tooltip>
       </div>
-      <div ref={viewportRef} className="browser-viewport" />
+      {unified && <div className="workspace-bookmarks"><Button type="text" size="small" icon={<StarOutlined />} onClick={onOpenLibrary}>书签管理 / 导入</Button>{bookmarks.slice(0, 12).map((item) => <Button key={item.id} type="text" size="small" title={`${item.folder || ''} ${item.url}`} onClick={() => invoke('navigate', item.url)}>{item.title}</Button>)}</div>}
+      {browserState.incognito && <div className="private-notice"><LockOutlined /> 无痕浏览 · 不保存访问历史，不同步产品登录态，不向 Agent 开放；下载和主动收藏仍会保留。</div>}
+      <div ref={viewportRef} className="browser-viewport">
+        {unified && !browserState.url && <div className="workspace-new-page"><div className="workspace-new-page-icon">{browserState.incognito ? <LockOutlined /> : <StarOutlined />}</div><h1>{browserState.incognito ? '开启一段私密浏览' : '你的下一个工作入口'}</h1><p>在顶部地址栏搜索或输入网址，也可以从常用书签开始。</p><div className="new-page-bookmarks">{bookmarks.slice(0, 8).map((item) => <Button key={item.id} size="large" onClick={() => invoke('navigate', item.url)}>{item.title}</Button>)}</div><Button type="link" onClick={onOpenLibrary}>导入 Chrome 书签 / 管理书签</Button></div>}
+      </div>
       {debugOpen && (
         <div className="browser-debug-panel">
           <div className="browser-debug-toolbar">
