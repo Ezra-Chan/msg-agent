@@ -23,6 +23,8 @@ test('设置页提供京东账号登录和退出入口', () => {
   assert.match(controller, /LOGIN: 'auth:login'/);
   assert.match(controller, /LOGOUT: 'auth:logout'/);
   assert.match(app, /auth\.getStatus\(\)/);
+  assert.match(app, /auth\.getUserInfo\(\)/);
+  assert.match(app, /check\(\{ interactive: true \}\)/);
   assert.match(app, /window\.addEventListener\('focus', check\)/);
   assert.doesNotMatch(sidebar, /sidebar-user|auth\?\.getUserInfo\(\)/);
   assert.match(header, /className="header-user-avatar"/);

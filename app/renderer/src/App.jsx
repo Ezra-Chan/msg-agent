@@ -162,17 +162,19 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     let checking = false;
-    const check = async () => {
+    const check = async ({ interactive = false } = {}) => {
       if (checking) return;
       checking = true;
       try {
-        const result = await window.agent.auth.getStatus();
-        if (alive) setUser(result?.ok && result.loggedIn ? result.userInfo : null);
+        const result = interactive
+          ? await window.agent.auth.getUserInfo()
+          : await window.agent.auth.getStatus();
+        if (alive) setUser(result?.ok && (interactive || result.loggedIn) ? result.userInfo : null);
       } catch (_) { if (alive) setUser(null); }
       finally { checking = false; }
     };
     const changed = (event) => { setUser(event.detail?.userInfo || null); check(); };
-    check();
+    check({ interactive: true });
     const timer = window.setInterval(check, 60000);
     window.addEventListener('focus', check);
     window.addEventListener('msg-agent:auth-changed', changed);
