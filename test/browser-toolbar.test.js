@@ -8,6 +8,7 @@ test('浏览器右侧操作区不展示关闭和快捷验证按钮', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/BrowserWorkspace.jsx', 'utf8');
   const app = fs.readFileSync('app/renderer/src/App.jsx', 'utf8');
   const standalone = fs.readFileSync('app/renderer/src/BrowserWindowApp.jsx', 'utf8');
+  const tabs = fs.readFileSync('app/renderer/src/components/WorkspaceTabs.jsx', 'utf8');
 
   assert.doesNotMatch(workspace, /title="关闭浏览器"|onClick=\{onClose\}/);
   assert.doesNotMatch(workspace, /askAgentToVerify|让当前会话中的 Agent 验证页面|RobotOutlined/);
@@ -18,4 +19,7 @@ test('浏览器右侧操作区不展示关闭和快捷验证按钮', () => {
   assert.match(app, /event\.metaKey && key === 'n'[\s\S]*?newWebTab\(event\.shiftKey\)/);
   assert.doesNotMatch(app, /key === 't' && !event\.shiftKey[\s\S]*?newWebTab/);
   assert.match(workspace, /!event\.metaKey \|\| event\.key\.toLowerCase\(\) !== 'n'[\s\S]*?invoke\('createTab', \{ incognito: event\.shiftKey \}\)/);
+  assert.match(tabs, /新建标签页 · ⌘N/);
+  assert.match(tabs, /新建无痕页签 · ⌘⇧N/);
+  assert.doesNotMatch(tabs, /新建标签页 · ⌘T/);
 });

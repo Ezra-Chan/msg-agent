@@ -70,8 +70,8 @@ export default function WorkspaceTabs({
         ))}
       </div>
       <>
-        <Tooltip title="新建标签页 · ⌘T"><Button type="text" aria-label="新建标签页" icon={<PlusOutlined />} onClick={() => invoke(onNewTab, false)} /></Tooltip>
-        <Tooltip title="新建无痕页签"><Button type="text" aria-label="新建无痕页签" icon={<LockOutlined />} onClick={() => invoke(onNewTab, true)} /></Tooltip>
+        <Tooltip title="新建标签页 · ⌘N"><Button type="text" aria-label="新建标签页" icon={<PlusOutlined />} onClick={() => invoke(onNewTab, false)} /></Tooltip>
+        <Tooltip title="新建无痕页签 · ⌘⇧N"><Button type="text" aria-label="新建无痕页签" icon={<LockOutlined />} onClick={() => invoke(onNewTab, true)} /></Tooltip>
         <Tooltip title="历史记录与最近关闭"><Button type="text" aria-label="历史记录" icon={<HistoryOutlined />} onClick={onHistory} /></Tooltip>
       </>
     </nav>
