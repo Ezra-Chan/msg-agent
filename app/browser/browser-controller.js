@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const path = require('node:path');
 const { BrowserLibrary, parseBookmarkHtml, IMPORT_LIMIT } = require('./browser-library');
 const { TaskBoardService } = require('../task-board/service');
 const { BrowserWindow, Menu, dialog, safeStorage, session, shell } = require('electron');
@@ -126,6 +127,13 @@ function createBrowserController({ ipcMain }) {
     || [...service.adapter.tabs.values()].some((tab) => tab.appPreview && tab.view.webContents === sender && !sender.isDestroyed() && sender.getURL() === tab.appPreviewUrl);
 
 
+  const loadBrowserRenderer = (window) => {
+    if (process.env.MSG_AGENT_DEV) {
+      return window.loadURL('http://localhost:5173/index.html?window=browser');
+    }
+    return window.loadFile(path.join(__dirname, '../renderer/dist/index.html'), { query: { window: 'browser' } });
+  };
+
   const closeBrowser = () => {
     displayMode = BROWSER_DISPLAY_MODE.HIDDEN;
     const state = service.close();
@@ -134,8 +142,52 @@ function createBrowserController({ ipcMain }) {
   };
 
 
+  const ensureBrowserWindow = () => {
+    if (browserWindow && !browserWindow.isDestroyed()) return browserWindow;
+
+    browserWindow = new BrowserWindow({
+      width: 1200,
+      height: 820,
+      minWidth: 760,
+      minHeight: 520,
+      title: '内置浏览器',
+      show: false,
+      webPreferences: {
+        preload: path.join(__dirname, '../preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    if (process.platform !== 'darwin') browserWindow.setMenu(null);
+
+    browserWindow.once('ready-to-show', () => {
+      if (displayMode === BROWSER_DISPLAY_MODE.WINDOW && browserWindow && !browserWindow.isDestroyed()) {
+        browserWindow.show();
+      }
+    });
+    browserWindow.on('close', (event) => {
+      if (destroying) return;
+      event.preventDefault();
+      closeBrowser();
+    });
+    browserWindow.once('closed', () => {
+      browserWindow = null;
+    });
+    loadBrowserRenderer(browserWindow).catch((error) => {
+      console.error(`[browser] 独立窗口加载失败：${error.message}`);
+    });
+    return browserWindow;
+  };
+
   const openBrowserWindow = async (url) => {
-    await embedBrowser();
+    const window = ensureBrowserWindow();
+    displayMode = BROWSER_DISPLAY_MODE.WINDOW;
+    service.setMainWindow(window);
+    window.show();
+    window.focus();
+    restoreTabs();
+    await service.open();
     if (url) await service.createTab(url);
     return getBrowserState();
   };
