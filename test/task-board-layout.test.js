@@ -82,7 +82,7 @@ test('周末和法定节假日为休息日，调休补班优先于周末', async
   assert.match(taskCalendarDay(dayjs('2026-01-04'), calendar).label, /补班/);
 });
 
-test('仅编号、状态和三个链接不触发任务编辑，状态直接行内保存', async () => {
+test('编号和状态保持行内操作，链接列根据内容决定点击行为', async () => {
   const { INLINE_TASK_COLUMNS } = await import('../app/renderer/src/utils/taskBoardLayout.mjs');
   assert.deepEqual([...INLINE_TASK_COLUMNS], ['requirementCode', 'devStatus', 'docLink', 'apiDocLink', 'highFidelityLink']);
   const source = fs.readFileSync('app/renderer/src/components/TaskBoard.jsx', 'utf8');
