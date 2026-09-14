@@ -39,10 +39,11 @@
 .task-form-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
 .workspace-bookmarks { display: flex; align-items: center; height: 30px; min-width: 0; padding: 0 6px; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .workspace-bookmarks .ant-btn { flex-shrink: 0; max-width: 160px; overflow: hidden; }
-.bookmark-area { position: relative; flex-shrink: 0; min-width: 0; }
-.bookmark-strip { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.bookmark-area { position: relative; flex-shrink: 0; min-width: 0; background: transparent; }
+.bookmark-strip { position: relative; display: flex; flex: 1; gap: 2px; min-width: 0; overflow: hidden; }
+.bookmark-toolbar-item, .bookmark-toolbar-more { display: inline-flex; flex: 0 0 auto; min-width: 0; }
+.bookmark-toolbar-item.is-overflow, .bookmark-toolbar-more.is-measuring { position: absolute; visibility: hidden; pointer-events: none; }
 .bookmark-strip .ant-btn > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.bookmark-cascader-space { height: 220px; border-bottom: 1px solid var(--ant-color-border-secondary); background: var(--ant-color-bg-container); }
 .bookmark-cascader-option { display: flex; align-items: center; gap: 7px; min-width: 150px; max-width: 280px; }
 .bookmark-cascader-option > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-viewport:has(.workspace-new-page) { background: var(--ant-color-bg-layout); overflow: auto; }

@@ -1,23 +1,63 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Cascader, Dropdown } from 'antd';
 import {
   DeleteOutlined,
   EditOutlined,
   FolderOutlined,
   GlobalOutlined,
-  LeftOutlined,
-  RightOutlined,
+  MoreOutlined,
 } from '@ant-design/icons';
 import { bookmarkTree } from '../utils/bookmarkTree.mjs';
 
-const ALL_BOOKMARKS = 'all-bookmarks';
+const MORE_BOOKMARKS = 'more-bookmarks';
 const CASCADER_FIELD_NAMES = { label: 'title', value: 'key', children: 'children' };
 
 export default function BookmarkBar({ bookmarks, onNavigate, onEdit, onDelete }) {
   const roots = useMemo(() => bookmarkTree(bookmarks), [bookmarks]);
   const toolbarRoots = roots.length === 1 && !roots[0].isLeaf ? roots[0].children : roots;
   const stripRef = useRef(null);
+  const itemRefs = useRef(new Map());
+  const moreRef = useRef(null);
+  const [visibleCount, setVisibleCount] = useState(toolbarRoots.length);
   const [openCascader, setOpenCascader] = useState(null);
+
+  const measure = useCallback(() => {
+    const strip = stripRef.current;
+    const more = moreRef.current;
+    if (!strip || !more) return;
+
+    const itemWidths = toolbarRoots.map((node) => itemRefs.current.get(node.key)?.offsetWidth || 0);
+    if (itemWidths.some((width) => width === 0)) return;
+
+    const gap = Number.parseFloat(window.getComputedStyle(strip).columnGap) || 0;
+    const fullWidth = itemWidths.reduce((total, width) => total + width, 0)
+      + Math.max(0, itemWidths.length - 1) * gap;
+
+    if (fullWidth <= strip.clientWidth) {
+      setVisibleCount(toolbarRoots.length);
+      return;
+    }
+
+    let occupiedWidth = more.offsetWidth;
+    let nextVisibleCount = 0;
+    for (const width of itemWidths) {
+      if (occupiedWidth + gap + width > strip.clientWidth) break;
+      occupiedWidth += gap + width;
+      nextVisibleCount += 1;
+    }
+    setVisibleCount(nextVisibleCount);
+  }, [toolbarRoots]);
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(measure);
+    if (stripRef.current) observer.observe(stripRef.current);
+    if (moreRef.current) observer.observe(moreRef.current);
+    itemRefs.current.forEach((element) => observer.observe(element));
+    measure();
+    return () => observer.disconnect();
+  }, [measure]);
+
+  const overflowRoots = toolbarRoots.slice(visibleCount);
 
   const navigate = (url) => {
     setOpenCascader(null);
@@ -50,7 +90,7 @@ export default function BookmarkBar({ bookmarks, onNavigate, onEdit, onDelete })
     </span>
   );
 
-  const renderCascader = (key, options, label) => (
+  const renderCascader = (key, options, label, icon = <FolderOutlined />) => (
     <Cascader
       key={key}
       options={options}
@@ -63,12 +103,11 @@ export default function BookmarkBar({ bookmarks, onNavigate, onEdit, onDelete })
         if (selected?.isLeaf) navigate(selected.url);
       }}
       optionRender={renderOption}
-      getPopupContainer={(trigger) => trigger.closest('.bookmark-area') || trigger.parentElement}
     >
       <Button
         type={openCascader === key ? 'primary' : 'text'}
         size="small"
-        icon={<FolderOutlined />}
+        icon={icon}
         title={label}
       >
         {label}
@@ -76,45 +115,44 @@ export default function BookmarkBar({ bookmarks, onNavigate, onEdit, onDelete })
     </Cascader>
   );
 
-  const renderToolbarNode = (node) => {
-    if (!node.isLeaf) return renderCascader(node.key, node.children, node.title);
-
-    return (
-      <Dropdown key={node.key} trigger={['contextMenu']} menu={bookmarkMenu(node.bookmark)}>
-        <Button
-          type="text"
-          size="small"
-          icon={<GlobalOutlined />}
-          title={node.url || node.title}
-          onClick={() => navigate(node.url)}
-        >
-          {node.title}
-        </Button>
-      </Dropdown>
-    );
-  };
+  const renderToolbarNode = (node, index) => (
+    <span
+      key={node.key}
+      ref={(element) => {
+        if (element) itemRefs.current.set(node.key, element);
+        else itemRefs.current.delete(node.key);
+      }}
+      className={`bookmark-toolbar-item${index >= visibleCount ? ' is-overflow' : ''}`}
+    >
+      {!node.isLeaf ? renderCascader(node.key, node.children, node.title) : (
+        <Dropdown trigger={['contextMenu']} menu={bookmarkMenu(node.bookmark)}>
+          <Button
+            type="text"
+            size="small"
+            icon={<GlobalOutlined />}
+            title={node.url || node.title}
+            onClick={() => navigate(node.url)}
+          >
+            {node.title}
+          </Button>
+        </Dropdown>
+      )}
+    </span>
+  );
 
   return (
     <div className="bookmark-area">
       <div className="workspace-bookmarks">
-        <Button
-          type="text"
-          size="small"
-          aria-label="向左滚动书签"
-          icon={<LeftOutlined />}
-          onClick={() => stripRef.current?.scrollBy({ left: -240, behavior: 'smooth' })}
-        />
-        <div className="bookmark-strip" ref={stripRef}>{toolbarRoots.map(renderToolbarNode)}</div>
-        <Button
-          type="text"
-          size="small"
-          aria-label="向右滚动书签"
-          icon={<RightOutlined />}
-          onClick={() => stripRef.current?.scrollBy({ left: 240, behavior: 'smooth' })}
-        />
-        {renderCascader(ALL_BOOKMARKS, roots, '全部书签')}
+        <div className="bookmark-strip" ref={stripRef}>
+          {toolbarRoots.map(renderToolbarNode)}
+          <span
+            ref={moreRef}
+            className={`bookmark-toolbar-more${overflowRoots.length ? '' : ' is-measuring'}`}
+          >
+            {renderCascader(MORE_BOOKMARKS, overflowRoots, '更多', <MoreOutlined />)}
+          </span>
+        </div>
       </div>
-      {openCascader && <div className="bookmark-cascader-space" aria-hidden="true" />}
     </div>
   );
 }

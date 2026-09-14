@@ -29,15 +29,21 @@ test('标题栏紧凑，保留原生拖拽空白区，头像与图标设置在�
   assert.doesNotMatch(css, /\.product-header::after/);
 });
 
-test('书签栏通过 Cascader 按文件夹层级展示，并保留书签编辑和删除入口', () => {
+test('书签栏通过 Cascader 按层级展示，溢出项收纳到更多且浮层不占位', () => {
   const source = fs.readFileSync('app/renderer/src/components/BookmarkBar.jsx', 'utf8');
+  const css = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
   assert.match(source, /bookmarkTree/);
-  assert.match(source, /全部书签/);
   assert.match(source, /<Cascader/);
   assert.match(source, /expandTrigger="hover"/);
-  assert.match(source, /bookmark-cascader-space/);
+  assert.match(source, /overflowRoots/);
+  assert.match(source, /ResizeObserver/);
+  assert.match(source, /MoreOutlined/);
+  assert.doesNotMatch(source, /全部书签/);
+  assert.doesNotMatch(source, /LeftOutlined|RightOutlined|scrollBy/);
+  assert.doesNotMatch(source, /bookmark-cascader-space/);
+  assert.match(css, /\.bookmark-strip[^}]+overflow: hidden/);
+  assert.doesNotMatch(css, /bookmark-cascader-space/);
   assert.doesNotMatch(source, /<Tree/);
-  assert.match(source, /scrollBy/);
   assert.match(source, /onEdit/);
   assert.match(source, /onDelete/);
 });
