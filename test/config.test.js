@@ -9,7 +9,7 @@ const path = require('node:path');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-config-'));
 process.env.MSG_AGENT_DATA = dataDir;
 
-const { DEFAULTS, loadConfig, saveConfig } = require('../app/config');
+const { CONFIG_PATH, DEFAULTS, loadConfig, saveConfig } = require('../app/config');
 
 test.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
@@ -32,4 +32,18 @@ test('JoyAnywhere 配置默认关闭并限制轮询参数', () => {
   assert.equal(config.joyAnywhere.pollIntervalMs, 1000);
   assert.equal(config.joyAnywhere.permissionPolicy, 'inherit');
   assert.equal(loadConfig().joyAnywhere.reportProgress, true);
+});
+
+test('旧版新任务默认快捷键迁移为 Control+N', () => {
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify({
+    shortcuts: {
+      openTerminal: 'CommandOrControl+T',
+      newConversation: 'CommandOrControl+N',
+    },
+  }));
+
+  const config = loadConfig();
+  assert.equal(DEFAULTS.shortcuts.newConversation, 'Control+N');
+  assert.equal(config.shortcuts.newConversation, 'Control+N');
+  assert.equal(config.shortcuts.openTerminal, 'CommandOrControl+T');
 });

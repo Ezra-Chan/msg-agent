@@ -15,6 +15,7 @@ const { normalizeConfig: normalizeJoyAnywhereConfig } = require('../lib/joyanywh
 const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 
 const CONFIG_PATH = dataPath('config.json');
+const LEGACY_NEW_CONVERSATION_SHORTCUT = 'CommandOrControl+N';
 
 // 默认配置（开关）
 const DEFAULTS = {
@@ -28,7 +29,7 @@ const DEFAULTS = {
     showApp: 'CommandOrControl+1',
     search: 'CommandOrControl+F',
     openTerminal: 'CommandOrControl+T',
-    newConversation: 'CommandOrControl+N',
+    newConversation: 'Control+N',
     switchRunningConversation: 'CommandOrControl+E',
     toggleNotch: 'CommandOrControl+L',
   },
@@ -82,6 +83,10 @@ function loadConfig() {
     const raw = fs.readFileSync(CONFIG_PATH, 'utf8');
     const stored = JSON.parse(raw);
     const cfg = { ...DEFAULTS, ...stored };
+    cfg.shortcuts = { ...DEFAULTS.shortcuts, ...(stored.shortcuts || {}) };
+    if (cfg.shortcuts.newConversation === LEGACY_NEW_CONVERSATION_SHORTCUT) {
+      cfg.shortcuts.newConversation = DEFAULTS.shortcuts.newConversation;
+    }
     if (!Object.prototype.hasOwnProperty.call(stored, 'modelConfigVersion')) {
       cfg.modelConfigVersion = 0;
       cfg.customModels = undefined;

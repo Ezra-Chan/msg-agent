@@ -201,11 +201,12 @@ export default function App() {
   }, []);
   useEffect(() => {
     const handle = (event) => {
-      if (!(event.metaKey || event.ctrlKey) || !browserEnabled || settingsOpen) return;
-      if (event.key.toLowerCase() === 't' && !event.shiftKey) { event.preventDefault(); newWebTab(); }
-      if (event.key.toLowerCase() === 'n' && event.shiftKey) { event.preventDefault(); newWebTab(true); }
-      if (event.key.toLowerCase() === 'w') { event.preventDefault(); if (workspace === WORKSPACE.BROWSER) window.agent.browser.closeTab(browserState.activeTabId); }
-      if (event.key.toLowerCase() === 't' && event.shiftKey) { event.preventDefault(); window.agent.browser.library().then((result) => { const recent = result.data?.recentlyClosed?.[0]; if (recent) newWebTab(false, recent.url); }); }
+      if (!browserEnabled || settingsOpen) return;
+      const key = event.key.toLowerCase();
+      if (event.metaKey && key === 'n') { event.preventDefault(); newWebTab(event.shiftKey); return; }
+      if (!(event.metaKey || event.ctrlKey)) return;
+      if (key === 'w') { event.preventDefault(); if (workspace === WORKSPACE.BROWSER) window.agent.browser.closeTab(browserState.activeTabId); }
+      if (key === 't' && event.shiftKey) { event.preventDefault(); window.agent.browser.library().then((result) => { const recent = result.data?.recentlyClosed?.[0]; if (recent) newWebTab(false, recent.url); }); }
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);

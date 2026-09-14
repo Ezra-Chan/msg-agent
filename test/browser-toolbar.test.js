@@ -13,4 +13,9 @@ test('浏览器右侧操作区不展示关闭和快捷验证按钮', () => {
   assert.doesNotMatch(workspace, /askAgentToVerify|让当前会话中的 Agent 验证页面|RobotOutlined/);
   assert.doesNotMatch(app, /onClose=\{\(\) => window\.agent\.browser\.close\(\)\}/);
   assert.doesNotMatch(standalone, /onClose=|onChangeDisplayMode=/);
+  assert.match(workspace, /navigationTooltipPlacement = standalone \? 'right' : 'top'/);
+  assert.equal((workspace.match(/placement=\{navigationTooltipPlacement\}/g) || []).length, 2);
+  assert.match(app, /event\.metaKey && key === 'n'[\s\S]*?newWebTab\(event\.shiftKey\)/);
+  assert.doesNotMatch(app, /key === 't' && !event\.shiftKey[\s\S]*?newWebTab/);
+  assert.match(workspace, /!event\.metaKey \|\| event\.key\.toLowerCase\(\) !== 'n'[\s\S]*?invoke\('createTab', \{ incognito: event\.shiftKey \}\)/);
 });

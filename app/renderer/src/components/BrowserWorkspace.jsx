@@ -47,6 +47,7 @@ function formatBytes(bytes) {
 
 export default function BrowserWorkspace({ active, standalone = false, unified = false, onOpenLibrary }) {
   const { message } = App.useApp();
+  const navigationTooltipPlacement = standalone ? 'right' : 'top';
   const viewportRef = useRef(null);
   const addressInputRef = useRef(null);
   const debugTimerRef = useRef(0);
@@ -84,6 +85,17 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
       return null;
     }
   }, [applyResult, message]);
+
+  useEffect(() => {
+    if (!active || !standalone) return undefined;
+    const handleShortcut = (event) => {
+      if (!event.metaKey || event.key.toLowerCase() !== 'n') return;
+      event.preventDefault();
+      invoke('createTab', { incognito: event.shiftKey });
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [active, invoke, standalone]);
 
   const refreshDebug = useCallback(async () => {
     if (!window.agent?.browser) return;
@@ -244,8 +256,8 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
         </button>
       </div>}
       <div className="browser-toolbar">
-        <Tooltip title="后退"><Button type="text" icon={<LeftOutlined />} disabled={!browserState.canGoBack} onClick={() => invoke('back')} /></Tooltip>
-        <Tooltip title="前进"><Button type="text" icon={<RightOutlined />} disabled={!browserState.canGoForward} onClick={() => invoke('forward')} /></Tooltip>
+        <Tooltip title="后退" placement={navigationTooltipPlacement}><Button type="text" icon={<LeftOutlined />} disabled={!browserState.canGoBack} onClick={() => invoke('back')} /></Tooltip>
+        <Tooltip title="前进" placement={navigationTooltipPlacement}><Button type="text" icon={<RightOutlined />} disabled={!browserState.canGoForward} onClick={() => invoke('forward')} /></Tooltip>
         <Tooltip title={browserState.loading ? '停止加载' : '刷新'}>
           <Button type="text" icon={browserState.loading ? <StopOutlined /> : <ReloadOutlined />} onClick={() => invoke(browserState.loading ? 'stop' : 'reload')} />
         </Tooltip>

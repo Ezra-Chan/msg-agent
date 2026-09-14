@@ -155,6 +155,32 @@ test('Electron 浏览器适配层默认允许 Agent 操作标签页', async () =
   adapter.destroy();
 });
 
+test('浏览器标签页使用 Command+N，新建无痕标签页使用 Command+Shift+N', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  await adapter.createTab('https://example.com/');
+  const webContents = adapter.ensureActiveTab().view.webContents;
+  const trigger = async (input) => {
+    let prevented = false;
+    webContents.emit('before-input-event', { preventDefault() { prevented = true; } }, { type: 'keyDown', ...input });
+    await new Promise((resolve) => setImmediate(resolve));
+    return prevented;
+  };
+
+  assert.equal(await trigger({ key: 'n', meta: true, control: false, shift: false }), true);
+  assert.equal(adapter.getState().tabs.length, 2);
+  assert.equal(adapter.getState().incognito, false);
+
+  assert.equal(await trigger({ key: 'n', meta: true, control: false, shift: true }), true);
+  assert.equal(adapter.getState().tabs.length, 3);
+  assert.equal(adapter.getState().incognito, true);
+
+  assert.equal(await trigger({ key: 't', meta: true, control: false, shift: false }), false);
+  assert.equal(await trigger({ key: 'n', meta: false, control: true, shift: false }), false);
+  assert.equal(adapter.getState().tabs.length, 3);
+  adapter.destroy();
+});
+
 test('Electron 浏览器适配层切换宿主窗口时保留标签页状态', async () => {
   const adapter = new ElectronBrowserAdapter({
     shell: { async openExternal() {} },

@@ -192,12 +192,9 @@ class ElectronBrowserAdapter {
       } else if (key === 'w') {
         event.preventDefault();
         this.closeTab(tab.id);
-      } else if (key === 't' && !input.shift) {
+      } else if (input.meta && key === 'n') {
         event.preventDefault();
-        this.createTab('', { incognito: tab.incognito }).catch(() => {});
-      } else if (key === 'n' && input.shift) {
-        event.preventDefault();
-        this.createTab('', { incognito: true }).catch(() => {});
+        this.createTab('', { incognito: input.shift }).catch(() => {});
       }
     });
     webContents.setWindowOpenHandler(({ url }) => {

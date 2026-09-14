@@ -6,7 +6,7 @@ export const DEFAULT_SHORTCUTS = Object.freeze({
   searchWorkspaceText: 'CommandOrControl+Shift+F',
   searchWorkspaceFile: 'CommandOrControl+P',
   focusComposer: 'CommandOrControl+I',
-  newConversation: 'CommandOrControl+N',
+  newConversation: 'Control+N',
   switchRunningConversation: 'CommandOrControl+E',
   toggleNotch: 'CommandOrControl+L',
 });

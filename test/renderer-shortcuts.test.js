@@ -14,7 +14,7 @@ Object.defineProperty(globalThis, 'navigator', {
 });
 
 test('Mac 组合键区分 Command、Control 和 Option', async () => {
-  const { matchesShortcut, shortcutFromEvent, shortcutsConflict } = await import(moduleUrl);
+  const { DEFAULT_SHORTCUTS, matchesShortcut, shortcutFromEvent, shortcutsConflict } = await import(moduleUrl);
   const controlEvent = {
     type: 'keydown', key: 'k', code: 'KeyK', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false,
   };
@@ -30,6 +30,9 @@ test('Mac 组合键区分 Command、Control 和 Option', async () => {
   assert.equal(shortcutsConflict('CommandOrControl+K', 'Control+K'), true);
   assert.equal(shortcutsConflict('CommandOrControl+K', 'Command+K'), true);
   assert.equal(shortcutsConflict('Command+K', 'Control+K'), false);
+  assert.equal(DEFAULT_SHORTCUTS.newConversation, 'Control+N');
+  assert.equal(matchesShortcut({ ...controlEvent, key: 'n', code: 'KeyN' }, DEFAULT_SHORTCUTS.newConversation), true);
+  assert.equal(matchesShortcut({ ...controlEvent, key: 'n', code: 'KeyN', ctrlKey: false, metaKey: true }, DEFAULT_SHORTCUTS.newConversation), false);
 });
 
 test('单按与双按同一修饰键视为冲突', async () => {
