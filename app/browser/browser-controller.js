@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const { BrowserLibrary, parseBookmarkHtml, IMPORT_LIMIT } = require('./browser-library');
 const { TaskBoardService } = require('../task-board/service');
-const { BrowserWindow, dialog, safeStorage, session, shell } = require('electron');
+const { BrowserWindow, Menu, dialog, safeStorage, session, shell } = require('electron');
 const { BrowserService } = require('./browser-service');
 const { ElectronBrowserAdapter } = require('./electron-browser-adapter');
 const { BROWSER_DISPLAY_MODE } = require('./browser-display-mode');
@@ -58,6 +58,26 @@ const STATE_METHODS = new Set([
   'open', 'close', 'createTab', 'closeTab', 'pinTab', 'selectTab', 'navigate', 'setBounds', 'goBack', 'goForward',
   'reload', 'closeOtherTabs', 'closeRightTabs', 'stop', 'getState', 'openDevTools', 'setZoomFactor', 'setAgentAllowed', 'clearDebugData',
 ]);
+
+const BOOKMARK_MENU_CHANNEL = 'browser:showBookmarkMenu';
+const BOOKMARK_MENU_ACTIONS = new Set(['open', 'edit', 'delete']);
+
+function bookmarkMenuTemplate(items, sender, depth = 0) {
+  if (!Array.isArray(items) || depth > 10) return [];
+  return items.slice(0, 500).flatMap((item) => {
+    const label = String(item?.title || '').trim().slice(0, 200);
+    if (!label) return [];
+    const submenu = bookmarkMenuTemplate(item.children, sender, depth + 1);
+    if (submenu.length) return [{ label, submenu }];
+    if (!BOOKMARK_MENU_ACTIONS.has(item.action) || !item.id) return [];
+    return [{
+      label,
+      click: () => {
+        if (!sender.isDestroyed()) sender.send('browser:bookmarkMenuAction', { action: item.action, id: String(item.id) });
+      },
+    }];
+  });
+}
 
 function createBrowserController({ ipcMain }) {
   let mainWindow = null;
@@ -165,6 +185,22 @@ function createBrowserController({ ipcMain }) {
       catch (error) { return { ok: false, error: error.message }; }
     });
   }
+
+  ipcMain.handle(BOOKMARK_MENU_CHANNEL, async (event, payload) => {
+    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的书签菜单调用' };
+    const template = bookmarkMenuTemplate(payload?.items, event.sender);
+    if (!template.length) return { ok: true, data: false };
+    const window = BrowserWindow.fromWebContents(event.sender) || getParentWindow();
+    if (!window || window.isDestroyed()) return { ok: false, error: '浏览器窗口不可用' };
+    return new Promise((resolve) => {
+      Menu.buildFromTemplate(template).popup({
+        window,
+        x: Math.max(0, Math.round(Number(payload?.x) || 0)),
+        y: Math.max(0, Math.round(Number(payload?.y) || 0)),
+        callback: () => resolve({ ok: true, data: true }),
+      });
+    });
+  });
 
   for (const [channel, method] of Object.entries(IPC_METHODS)) {
     ipcMain.handle(channel, async (event, ...args) => {
@@ -282,6 +318,7 @@ function createBrowserController({ ipcMain }) {
         ...Object.values(WINDOW_IPC_METHODS),
         ...Object.values(AUTH_IPC_METHODS),
         ...Object.keys(workspaceMethods),
+        BOOKMARK_MENU_CHANNEL,
       ]) {
         ipcMain.removeHandler(channel);
       }

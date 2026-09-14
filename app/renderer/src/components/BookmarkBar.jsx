@@ -1,16 +1,20 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, Cascader, Dropdown } from 'antd';
-import {
-  DeleteOutlined,
-  EditOutlined,
-  FolderOutlined,
-  GlobalOutlined,
-  MoreOutlined,
-} from '@ant-design/icons';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button } from 'antd';
+import { FolderOutlined, GlobalOutlined, MoreOutlined } from '@ant-design/icons';
 import { bookmarkTree } from '../utils/bookmarkTree.mjs';
 
 const MORE_BOOKMARKS = 'more-bookmarks';
-const CASCADER_FIELD_NAMES = { label: 'title', value: 'key', children: 'children' };
+
+function nativeMenuItems(nodes) {
+  return nodes.map((node) => node.isLeaf ? {
+    title: node.title,
+    action: 'open',
+    id: node.bookmark.id,
+  } : {
+    title: node.title,
+    children: nativeMenuItems(node.children),
+  });
+}
 
 export default function BookmarkBar({ bookmarks, onNavigate, onEdit, onDelete }) {
   const roots = useMemo(() => bookmarkTree(bookmarks), [bookmarks]);
@@ -19,7 +23,7 @@ export default function BookmarkBar({ bookmarks, onNavigate, onEdit, onDelete })
   const itemRefs = useRef(new Map());
   const moreRef = useRef(null);
   const [visibleCount, setVisibleCount] = useState(toolbarRoots.length);
-  const [openCascader, setOpenCascader] = useState(null);
+  const [openMenu, setOpenMenu] = useState(null);
 
   const measure = useCallback(() => {
     const strip = stripRef.current;
@@ -57,63 +61,35 @@ export default function BookmarkBar({ bookmarks, onNavigate, onEdit, onDelete })
     return () => observer.disconnect();
   }, [measure]);
 
-  const overflowRoots = toolbarRoots.slice(visibleCount);
+  useEffect(() => window.agent.browser.onBookmarkMenuAction(({ action, id }) => {
+    const bookmark = bookmarks.find((item) => String(item.id) === String(id));
+    if (!bookmark) return;
+    if (action === 'open') onNavigate(bookmark.url);
+    if (action === 'edit') onEdit(bookmark);
+    if (action === 'delete') onDelete(bookmark.id);
+  }), [bookmarks, onDelete, onEdit, onNavigate]);
 
-  const navigate = (url) => {
-    setOpenCascader(null);
-    onNavigate(url);
+  const showMenu = async (event, key, items) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    setOpenMenu(key);
+    await window.agent.browser.showBookmarkMenu({
+      x: rect.left,
+      y: rect.bottom,
+      items,
+    });
+    setOpenMenu((current) => current === key ? null : current);
   };
 
-  const bookmarkMenu = (bookmark) => ({
-    items: [
-      { key: 'edit', icon: <EditOutlined />, label: '修改' },
-      { key: 'delete', icon: <DeleteOutlined />, label: '删除', danger: true },
-    ],
-    onClick: ({ key, domEvent }) => {
-      domEvent?.stopPropagation();
-      if (key === 'edit') onEdit(bookmark);
-      if (key === 'delete') onDelete(bookmark.id);
-    },
-  });
+  const showFolderMenu = (event, node) => showMenu(event, node.key, nativeMenuItems(node.children));
+  const showBookmarkContextMenu = (event, bookmark) => {
+    event.preventDefault();
+    return showMenu(event, `bookmark:${bookmark.id}`, [
+      { title: '修改', action: 'edit', id: bookmark.id },
+      { title: '删除', action: 'delete', id: bookmark.id },
+    ]);
+  };
 
-  const renderOption = (node) => node.isLeaf ? (
-    <Dropdown trigger={['contextMenu']} menu={bookmarkMenu(node.bookmark)}>
-      <span className="bookmark-cascader-option" title={`${node.title}\n${node.url}`}>
-        <GlobalOutlined />
-        <span>{node.title}</span>
-      </span>
-    </Dropdown>
-  ) : (
-    <span className="bookmark-cascader-option" title={node.title}>
-      <FolderOutlined />
-      <span>{node.title}</span>
-    </span>
-  );
-
-  const renderCascader = (key, options, label, icon = <FolderOutlined />) => (
-    <Cascader
-      key={key}
-      options={options}
-      fieldNames={CASCADER_FIELD_NAMES}
-      expandTrigger="hover"
-      open={openCascader === key}
-      onOpenChange={(open) => setOpenCascader(open ? key : null)}
-      onChange={(_, selectedOptions) => {
-        const selected = selectedOptions.at(-1);
-        if (selected?.isLeaf) navigate(selected.url);
-      }}
-      optionRender={renderOption}
-    >
-      <Button
-        type={openCascader === key ? 'primary' : 'text'}
-        size="small"
-        icon={icon}
-        title={label}
-      >
-        {label}
-      </Button>
-    </Cascader>
-  );
+  const overflowRoots = toolbarRoots.slice(visibleCount);
 
   const renderToolbarNode = (node, index) => (
     <span
@@ -124,19 +100,16 @@ export default function BookmarkBar({ bookmarks, onNavigate, onEdit, onDelete })
       }}
       className={`bookmark-toolbar-item${index >= visibleCount ? ' is-overflow' : ''}`}
     >
-      {!node.isLeaf ? renderCascader(node.key, node.children, node.title) : (
-        <Dropdown trigger={['contextMenu']} menu={bookmarkMenu(node.bookmark)}>
-          <Button
-            type="text"
-            size="small"
-            icon={<GlobalOutlined />}
-            title={node.url || node.title}
-            onClick={() => navigate(node.url)}
-          >
-            {node.title}
-          </Button>
-        </Dropdown>
-      )}
+      <Button
+        type={openMenu === node.key ? 'primary' : 'text'}
+        size="small"
+        icon={node.isLeaf ? <GlobalOutlined /> : <FolderOutlined />}
+        title={node.url || node.title}
+        onClick={(event) => node.isLeaf ? onNavigate(node.url) : showFolderMenu(event, node)}
+        onContextMenu={node.isLeaf ? (event) => showBookmarkContextMenu(event, node.bookmark) : undefined}
+      >
+        {node.title}
+      </Button>
     </span>
   );
 
@@ -149,7 +122,14 @@ export default function BookmarkBar({ bookmarks, onNavigate, onEdit, onDelete })
             ref={moreRef}
             className={`bookmark-toolbar-more${overflowRoots.length ? '' : ' is-measuring'}`}
           >
-            {renderCascader(MORE_BOOKMARKS, overflowRoots, '更多', <MoreOutlined />)}
+            <Button
+              type={openMenu === MORE_BOOKMARKS ? 'primary' : 'text'}
+              size="small"
+              icon={<MoreOutlined />}
+              onClick={(event) => showMenu(event, MORE_BOOKMARKS, nativeMenuItems(overflowRoots))}
+            >
+              更多
+            </Button>
           </span>
         </div>
       </div>
