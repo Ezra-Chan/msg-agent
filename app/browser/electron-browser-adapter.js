@@ -449,19 +449,26 @@ class ElectronBrowserAdapter {
     this.emitState();
   }
 
-  setBounds(bounds) {
+setBounds(bounds) {
     const nextBounds = {
       x: Math.max(0, Math.round(Number(bounds?.x) || 0)),
       y: Math.max(0, Math.round(Number(bounds?.y) || 0)),
       width: Math.max(0, Math.round(Number(bounds?.width) || 0)),
       height: Math.max(0, Math.round(Number(bounds?.height) || 0)),
     };
-    this.bounds = nextBounds;
-    const tab = this.tabs.get(this.activeTabId);
-    if (this.attached && tab && nextBounds.width > 0 && nextBounds.height > 0) tab.view.setBounds(nextBounds);
+  this.bounds = nextBounds;
+  const tab = this.tabs.get(this.activeTabId);
+  if (this.attached && tab && nextBounds.width > 0 && nextBounds.height > 0) {
+    const currentBounds = tab.view.getBounds();
+    if (currentBounds.x === nextBounds.x && currentBounds.y === nextBounds.y
+      && currentBounds.width === nextBounds.width && currentBounds.height === nextBounds.height) {
+      return;
+    }
+    tab.view.setBounds(nextBounds);
   }
+}
 
-  async recoverJdNavigation(tab) {
+async recoverJdNavigation(tab) {
     if (tab.jdAuthRecoveryPromise) return tab.jdAuthRecoveryPromise;
     if (!this.jdAuth || !tab.jdNavigationTarget || tab.jdAuthRecoveryAttempted) return false;
     tab.jdAuthRecoveryAttempted = true;
@@ -572,7 +579,29 @@ class ElectronBrowserAdapter {
     if (history.canGoForward()) history.goForward();
   }
 
-  reload() { this.ensureActiveTab().view.webContents.reload(); }
+reload(tabId = this.activeTabId) {
+  const tab = tabId ? this.tabs.get(tabId) : this.ensureActiveTab();
+  if (!tab) throw new Error('浏览器标签页不存在');
+  if (!tab.view.webContents.isDestroyed()) tab.view.webContents.reload();
+}
+
+pinTab(tabId, pinned = true) {
+  const tab = this.tabs.get(tabId);
+  if (!tab) throw new Error('浏览器标签页不存在');
+  tab.pinned = pinned === true;
+  this.emitState();
+}
+
+closeOtherTabs(tabId) {
+  if (!this.tabs.has(tabId)) throw new Error('浏览器标签页不存在');
+  for (const id of [...this.tabs.keys()].filter((currentId) => currentId !== tabId)) this.closeTab(id);
+}
+
+async closeRightTabs(tabId) {
+  const index = [...this.tabs.keys()].indexOf(tabId);
+  if (index < 0) throw new Error('浏览器标签页不存在');
+  for (const id of [...this.tabs.keys()].slice(index + 1)) await this.closeTab(id);
+}
   stop() { this.ensureActiveTab().view.webContents.stop(); }
 
   openDevTools() {
@@ -789,14 +818,17 @@ class ElectronBrowserAdapter {
     return {
       visible: this.attached,
       activeTabId: this.activeTabId,
-      tabs: [...this.tabs.values()].map((tab) => ({
-        id: tab.id,
-        incognito: tab.incognito,
-        appPreview: tab.appPreview,
-        title: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getTitle(),
-        url: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL(),
-        loading: !tab.view.webContents.isDestroyed() && tab.view.webContents.isLoading(),
-      })),
+  tabs: [...this.tabs.values()]
+    .sort((left, right) => Number(right.pinned === true) - Number(left.pinned === true))
+    .map((tab) => ({
+      id: tab.id,
+      incognito: tab.incognito,
+      appPreview: tab.appPreview,
+      title: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getTitle(),
+      url: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL(),
+      loading: !tab.view.webContents.isDestroyed() && tab.view.webContents.isLoading(),
+      pinned: tab.pinned === true,
+    })),
       url: url === EMPTY_PAGE_URL ? '' : url,
       incognito: active?.incognito === true,
       title: available ? webContents.getTitle() : '',

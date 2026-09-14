@@ -28,11 +28,12 @@ test('标题栏紧凑，保留原生拖拽空白区，头像与图标设置在�
   assert.doesNotMatch(css, /\.product-header::after/);
 });
 
-test('书签栏不截断条数且展开面板参与布局，不被网页原生视图覆盖', () => {
+test('书签栏溢出收纳到下拉，不再使用滚动和树形展开面板', () => {
   const source = fs.readFileSync('app/renderer/src/components/BookmarkBar.jsx', 'utf8');
-  assert.doesNotMatch(source, /\.slice\(/);
-  assert.match(source, /全部书签/);
-  assert.match(source, /onExpand=\{setExpanded\}/);
-  assert.match(source, /bookmark-folder-panel/);
-  assert.match(source, /scrollBy/);
+  assert.match(source, /hiddenBookmarks/);
+  assert.match(source, /no-scrollbar/);
+  assert.doesNotMatch(source, /全部书签/);
+  assert.doesNotMatch(source, /<Tree/);
+  assert.doesNotMatch(source, /bookmark-folder-panel/);
+  assert.doesNotMatch(source, /scrollBy/);
 });

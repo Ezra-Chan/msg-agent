@@ -1,6 +1,17 @@
 export function taskBoardRows(tasks, { groupBy, statuses, compare, order } = {}) {
   const ordered = [...tasks];
-  if (compare && order) ordered.sort((left, right) => compare(left, right) * (order === 'ascend' ? 1 : -1));
+  if (compare && order) {
+    ordered.sort((left, right) => compare(left, right) * (order === 'ascend' ? 1 : -1));
+  } else {
+    ordered.sort((left, right) => {
+      const leftTime = dayjs(left.startDate).valueOf();
+      const rightTime = dayjs(right.startDate).valueOf();
+      if (!leftTime && !rightTime) return 0;
+      if (!leftTime) return 1;
+      if (!rightTime) return -1;
+      return leftTime - rightTime;
+    });
+  }
   if (!groupBy) return ordered;
   const groups = new Map();
   for (const task of ordered) {
@@ -34,4 +45,16 @@ export function taskCalendarDay(date, calendar) {
   if (holiday) return { isOffDay: holiday.isOffDay, label: `${holiday.name}${holiday.isOffDay ? ' · 休息' : ' · 补班'}` };
   const isOffDay = WEEKEND_DAYS.has(date.day());
   return { isOffDay, label: isOffDay ? '周末' : '工作日' };
+}
+
+export function taskBoardDimensionSorter(dimension) {
+  const fields = DATE_DIMENSIONS[dimension] || DATE_DIMENSIONS.dev;
+  return (left, right) => {
+    const leftTime = dayjs(left[fields[0]]).valueOf();
+    const rightTime = dayjs(right[fields[0]]).valueOf();
+    if (!leftTime && !rightTime) return 0;
+    if (!leftTime) return 1;
+    if (!rightTime) return -1;
+    return leftTime - rightTime;
+  };
 }

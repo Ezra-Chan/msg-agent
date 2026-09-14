@@ -1,34 +1,97 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Button, Empty, Tree } from 'antd';
-import { CloseOutlined, FolderOutlined, GlobalOutlined, LeftOutlined, RightOutlined, StarOutlined } from '@ant-design/icons';
-import { bookmarkTree } from '../utils/bookmarkTree.mjs';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button, Dropdown } from 'antd';
+import { DeleteOutlined, EditOutlined, GlobalOutlined, MoreOutlined } from '@ant-design/icons';
 
-export default function BookmarkBar({ bookmarks, onNavigate, onManage }) {
-  const roots = useMemo(() => bookmarkTree(bookmarks), [bookmarks]);
-  const toolbarRoots = roots.length === 1 && !roots[0].isLeaf ? roots[0].children : roots;
-  const strip = useRef(null);
-  const [folder, setFolder] = useState(null);
-  const [expanded, setExpanded] = useState([]);
-  const visibleRoots = folder === true ? roots : folder ? [folder] : [];
-  const openFolder = (node) => {
-    setFolder(node);
-    setExpanded([node.key]);
-  };
-  const navigate = (url) => { setFolder(null); onNavigate(url); };
-  return <div className="bookmark-area">
-    <div className="workspace-bookmarks">
-      <Button type="text" size="small" icon={<StarOutlined />} onClick={onManage}>书签管理 / 导入</Button>
-      <Button type="text" size="small" aria-label="向左滚动书签" icon={<LeftOutlined />} onClick={() => strip.current?.scrollBy({ left: -240, behavior: 'smooth' })} />
-      <div className="bookmark-strip" ref={strip}>{toolbarRoots.map((node) => <Button key={node.key} type="text" size="small" icon={node.isLeaf ? <GlobalOutlined /> : <FolderOutlined />} title={node.url || node.title} onClick={() => node.isLeaf ? navigate(node.url) : openFolder(node)}>{node.title}</Button>)}</div>
-      <Button type="text" size="small" aria-label="向右滚动书签" icon={<RightOutlined />} onClick={() => strip.current?.scrollBy({ left: 240, behavior: 'smooth' })} />
-      <Button type={folder === true ? 'primary' : 'text'} size="small" onClick={() => { setFolder(folder === true ? null : true); setExpanded([]); }}>全部书签</Button>
+const ESTIMATED_ITEM_WIDTH = 130;
+const BAR_GAP = 6;
+
+export default function BookmarkBar({ bookmarks, onNavigate, onEdit, onDelete }) {
+  const stripRef = useRef(null);
+  const [limit, setLimit] = useState(Number.MAX_SAFE_INTEGER);
+
+  const measure = useCallback(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const capacity = Math.floor((strip.clientWidth + BAR_GAP) / (ESTIMATED_ITEM_WIDTH + BAR_GAP));
+    setLimit(Number.isFinite(capacity) && capacity > 0 ? capacity : 0);
+  }, []);
+
+  useLayoutEffect(() => {
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (stripRef.current) observer.observe(stripRef.current);
+    return () => observer.disconnect();
+  }, [measure]);
+
+  useEffect(() => { measure(); }, [bookmarks.length, measure]);
+
+  const visibleBookmarks = useMemo(() => bookmarks.slice(0, limit), [bookmarks, limit]);
+  const hiddenBookmarks = useMemo(() => bookmarks.slice(visibleBookmarks.length), [bookmarks, visibleBookmarks.length]);
+
+  const renderButton = (bookmark) => (
+    <Dropdown
+      key={bookmark.id}
+      trigger={['contextMenu']}
+      menu={{
+        items: [
+          { key: 'edit', icon: <EditOutlined />, label: '修改' },
+          { key: 'delete', icon: <DeleteOutlined />, label: '删除', danger: true },
+        ],
+        onClick: ({ key }) => {
+          if (key === 'edit') onEdit(bookmark);
+          if (key === 'delete') onDelete(bookmark.id);
+        },
+      }}
+    >
+      <Button
+        type="text"
+        size="small"
+        className="bookmark-item"
+        icon={<GlobalOutlined />}
+        title={bookmark.title}
+        onClick={() => onNavigate(bookmark.url)}
+      >
+        <span className="bookmark-item-title">{bookmark.title}</span>
+      </Button>
+    </Dropdown>
+  );
+
+  return (
+    <div className="workspace-bookmarks compact-bookmarks">
+      <div ref={stripRef} className="bookmark-strip no-scrollbar">
+        {visibleBookmarks.map(renderButton)}
+      </div>
+      {hiddenBookmarks.length > 0 && (
+        <Dropdown
+          trigger={['click', 'contextMenu']}
+          menu={{
+            items: hiddenBookmarks.map((bookmark) => ({
+              key: bookmark.id,
+              label: (
+                <div className="bookmark-menu-item" onContextMenu={(event) => event.stopPropagation()}>
+                  <GlobalOutlined />
+                  <span title={`${bookmark.title}\n${bookmark.url}`}>{bookmark.title}</span>
+                </div>
+              ),
+              children: [
+                { key: `open:${bookmark.id}`, label: '打开' },
+                { key: `edit:${bookmark.id}`, label: '修改' },
+                { key: `delete:${bookmark.id}`, label: '删除', danger: true },
+              ],
+            })),
+            onClick: ({ key }) => {
+              const [action, id] = key.split(':');
+              const bookmark = hiddenBookmarks.find((item) => item.id === id);
+              if (!bookmark) return;
+              if (action === 'open') onNavigate(bookmark.url);
+              if (action === 'edit') onEdit(bookmark);
+              if (action === 'delete') onDelete(id);
+            },
+          }}
+        >
+          <Button type="text" size="small" className="bookmark-overflow" aria-label="更多书签" icon={<MoreOutlined />} />
+        </Dropdown>
+      )}
     </div>
-    {folder && <section className="bookmark-folder-panel" aria-label="书签文件夹">
-      <div className="bookmark-folder-heading"><strong>{folder === true ? '全部书签' : visibleRoots[0]?.title}</strong><Button type="text" size="small" aria-label="关闭书签文件夹" icon={<CloseOutlined />} onClick={() => setFolder(null)} /></div>
-      {visibleRoots.length ? <Tree blockNode showIcon height={220} treeData={visibleRoots} expandedKeys={expanded} onExpand={setExpanded} icon={(node) => node.isLeaf ? <GlobalOutlined /> : <FolderOutlined />} titleRender={(node) => <span title={node.url || node.title}>{node.title}</span>} onSelect={(_, { node }) => {
-        if (node.isLeaf) navigate(node.url);
-        else setExpanded((current) => current.includes(node.key) ? current.filter((key) => key !== node.key) : [...current, node.key]);
-      }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无书签，请先导入" />}
-    </section>}
-  </div>;
+  );
 }

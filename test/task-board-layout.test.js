@@ -5,12 +5,19 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
 test('表格与甘特图共用排序和分组结果，未排期任务不被过滤', async () => {
-  const { taskBoardRows } = await import('../app/renderer/src/utils/taskBoardLayout.mjs');
+  const { taskBoardRows, taskBoardDimensionSorter } = await import('../app/renderer/src/utils/taskBoardLayout.mjs');
   const tasks = [{ id: 'first', projectName: '项目甲', priority: 2 }, { id: 'second', projectName: '项目乙', priority: 1, startDate: '2026-09-13' }, { id: 'third', projectName: '项目甲', priority: 3 }];
   const rows = taskBoardRows(tasks, { groupBy: 'projectName', compare: (left, right) => left.priority - right.priority, order: 'ascend' });
   assert.deepEqual(rows.map((row) => row.id), ['group:项目乙', 'second', 'group:项目甲', 'first', 'third']);
   assert.equal(rows[2].count, 2);
   assert.deepEqual(tasks.map((task) => task.id), ['first', 'second', 'third']);
+
+  const releaseTasks = [
+    { id: 'later', releaseDate: '2026-10-10' },
+    { id: 'none', releaseDate: '' },
+    { id: 'earlier', releaseDate: '2026-09-01' },
+  ].sort(taskBoardDimensionSorter('release'));
+  assert.deepEqual(releaseTasks.map((task) => task.id), ['earlier', 'later', 'none']);
 });
 
 test('左右滚动同步避免小数偏差导致循环', async () => {

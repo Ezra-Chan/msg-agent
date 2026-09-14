@@ -197,6 +197,24 @@ export default function App() {
     if (!result.ok) return result;
     return window.agent.browser.embed();
   }, []);
+  const handleTabAction = useCallback(async (action, tabId) => {
+    const browser = window.agent?.browser;
+    const actions = {
+      reload: () => browser.reload(tabId),
+      duplicate: async () => {
+        const tab = browserState.tabs.find((item) => item.id === tabId);
+        return newWebTab(tab?.incognito === true, tab?.url);
+      },
+      pin: async () => {
+        const tab = browserState.tabs.find((item) => item.id === tabId);
+        return browser.pinTab(tabId, tab?.pinned !== true);
+      },
+      close: () => browser.closeTab(tabId),
+      closeOther: () => browser.closeOtherTabs(tabId),
+      closeRight: () => browser.closeRightTabs(tabId),
+    };
+    return actions[action]?.();
+  }, [browserState.tabs, newWebTab]);
 
   useEffect(() => {
     const handle = (event) => {
@@ -486,7 +504,18 @@ export default function App() {
               onOpenMetrics={openMetrics}
               settingsOpen={settingsOpen}
             >
-              <WorkspaceTabs workspace={workspace} user={user} state={browserState} enabled={browserEnabled} onSelect={selectWorkspace} onWebTab={selectWebTab} onNewTab={newWebTab} onCloseTab={(tabId) => window.agent.browser.closeTab(tabId)} onHistory={() => openLibrary(LIBRARY_VIEW.CLOSED)} />
+              <WorkspaceTabs
+                workspace={workspace}
+                user={user}
+                state={browserState}
+                enabled={browserEnabled}
+                onSelect={selectWorkspace}
+                onWebTab={selectWebTab}
+                onNewTab={newWebTab}
+                onCloseTab={(tabId) => window.agent.browser.closeTab(tabId)}
+                onHistory={() => openLibrary(LIBRARY_VIEW.CLOSED)}
+                onTabAction={handleTabAction}
+              />
             </Header>
           </AntHeader>
           <Layout className="app-body" style={{ position: 'relative' }}>

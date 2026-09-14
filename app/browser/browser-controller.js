@@ -19,12 +19,15 @@ const IPC_METHODS = Object.freeze({
   'browser:close': 'close',
   'browser:createTab': 'createTab',
   'browser:closeTab': 'closeTab',
+  'browser:pinTab': 'pinTab',
   'browser:selectTab': 'selectTab',
   'browser:navigate': 'navigate',
   'browser:setBounds': 'setBounds',
   'browser:back': 'goBack',
   'browser:forward': 'goForward',
   'browser:reload': 'reload',
+  'browser:closeOtherTabs': 'closeOtherTabs',
+  'browser:closeRightTabs': 'closeRightTabs',
   'browser:stop': 'stop',
   'browser:getState': 'getState',
   'browser:openDevTools': 'openDevTools',
@@ -52,8 +55,8 @@ const AUTH_IPC_METHODS = Object.freeze({
 });
 
 const STATE_METHODS = new Set([
-  'open', 'close', 'createTab', 'closeTab', 'selectTab', 'navigate', 'setBounds', 'goBack', 'goForward',
-  'reload', 'stop', 'getState', 'openDevTools', 'setZoomFactor', 'setAgentAllowed', 'clearDebugData',
+  'open', 'close', 'createTab', 'closeTab', 'pinTab', 'selectTab', 'navigate', 'setBounds', 'goBack', 'goForward',
+  'reload', 'closeOtherTabs', 'closeRightTabs', 'stop', 'getState', 'openDevTools', 'setZoomFactor', 'setAgentAllowed', 'clearDebugData',
 ]);
 
 function createBrowserController({ ipcMain }) {

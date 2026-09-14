@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Empty, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
-import { DATE_DIMENSIONS, INLINE_TASK_COLUMNS, taskBoardRows, syncTaskBoardScroll, taskCalendarDay } from '../utils/taskBoardLayout.mjs';
+import { DATE_DIMENSIONS, INLINE_TASK_COLUMNS, taskBoardRows, taskBoardDimensionSorter, syncTaskBoardScroll, taskCalendarDay } from '../utils/taskBoardLayout.mjs';
 import calendar from '../../../task-board/holidays.json';
 
 const DAY_WIDTH = 34;
@@ -42,8 +42,8 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
   }, [tasks.length, groupBy, height, loading, columns.length]);
   const rows = useMemo(() => {
     const column = columns.find((item) => item.key === sorter?.columnKey);
-    return taskBoardRows(tasks, { groupBy, statuses, compare: column?.sorter, order: sorter?.order });
-  }, [tasks, columns, sorter, groupBy, statuses]);
+    return taskBoardRows(tasks, { groupBy, statuses, compare: column?.sorter || taskBoardDimensionSorter(dimension), order: sorter?.order || 'ascend' });
+  }, [tasks, columns, sorter, groupBy, statuses, dimension]);
   const rowClassName = (task) => [task.group ? 'task-group-row' : '', hoveredRow === task.id ? 'task-row-hover' : ''].filter(Boolean).join(' ');
   const onRow = (task) => ({ onMouseEnter: () => setHoveredRow(task.id), onMouseLeave: () => setHoveredRow(null) });
   const calendarDays = useMemo(() => Array.from({ length: days }, (_, index) => {

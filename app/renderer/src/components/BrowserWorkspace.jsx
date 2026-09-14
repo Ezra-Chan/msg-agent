@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { App, Badge, Button, Input, Segmented, Tooltip } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { App, AutoComplete, Badge, Button, Input, Modal, Segmented, Tooltip } from 'antd';
 import {
   BugOutlined,
   CameraOutlined,
@@ -16,6 +16,7 @@ import {
   RobotOutlined,
   StopOutlined,
   SwapOutlined,
+  StarFilled,
   StarOutlined,
   LockOutlined,
 } from '@ant-design/icons';
@@ -65,6 +66,8 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [responseBody, setResponseBody] = useState('');
   const [bookmarks, setBookmarks] = useState([]);
+  const [bookmarkModalOpen, setBookmarkModalOpen] = useState(false);
+  const [bookmarkForm, setBookmarkForm] = useState({ id: null, title: '', url: '', folder: '', createFolder: false });
   useEffect(() => { if (browserState.incognito) setDebugOpen(false); }, [browserState.incognito]);
   useEffect(() => {
     if (!active) return undefined;
@@ -159,9 +162,54 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
       window.removeEventListener('resize', syncBounds);
       window.cancelAnimationFrame(animationFrame);
     };
-  }, [active, conversationSide, debugOpen]);
+  }, [active]);
 
   const navigate = useCallback(() => invoke('navigate', address), [address, invoke]);
+  const activeBlank = !browserState.activeTabId
+    || browserState.tabs.find((tab) => tab.id === browserState.activeTabId)?.url === 'about:blank';
+  const bookmarkFolders = useMemo(() => [...new Set(bookmarks.map((bookmark) => bookmark.folder).filter(Boolean))], [bookmarks]);
+  const currentBookmark = useMemo(() => bookmarks.find((bookmark) => bookmark.url === browserState.url), [bookmarks, browserState.url]);
+
+  const openBookmarkModal = useCallback(() => {
+    setBookmarkForm({
+      id: currentBookmark?.id || null,
+      title: browserState.title || browserState.url,
+      url: browserState.url,
+      folder: currentBookmark?.folder || '',
+      createFolder: false,
+    });
+    setBookmarkModalOpen(true);
+  }, [browserState.title, browserState.url, currentBookmark]);
+
+  const saveBookmark = useCallback(async () => {
+    const result = await window.agent.browser.updateLibrary({
+      action: LIBRARY_ACTION.ADD,
+      id: bookmarkForm.id,
+      item: { title: bookmarkForm.title || bookmarkForm.url, url: bookmarkForm.url, folder: bookmarkForm.folder },
+    });
+    if (result.ok) {
+      setBookmarks(result.data.bookmarks);
+      setBookmarkModalOpen(false);
+      message.success('书签已保存');
+    } else {
+      message.error(result.error);
+    }
+  }, [bookmarkForm, message]);
+
+  const openBookmarkEditor = useCallback((bookmark) => {
+    setBookmarkForm({ id: bookmark.id, title: bookmark.title, url: bookmark.url, folder: bookmark.folder || '' });
+    setBookmarkModalOpen(true);
+  }, []);
+
+  const removeBookmark = useCallback(async (bookmarkId) => {
+    const result = await window.agent.browser.updateLibrary({ action: LIBRARY_ACTION.REMOVE, id: bookmarkId });
+    if (result.ok) {
+      setBookmarks(result.data.bookmarks);
+      message.success('书签已删除');
+    } else {
+      message.error(result.error);
+    }
+  }, [message]);
 
   const showResponse = useCallback(async (request) => {
     setSelectedRequest(request);
@@ -230,6 +278,16 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
           status={browserState.error ? 'error' : undefined}
           onChange={(event) => setAddress(event.target.value)}
           onPressEnter={navigate}
+          suffix={unified && !browserState.incognito && (
+            <Button
+              type="text"
+              size="small"
+              aria-label="编辑收藏"
+              icon={currentBookmark ? <StarFilled /> : <StarOutlined />}
+              disabled={!browserState.url}
+              onClick={openBookmarkModal}
+            />
+          )}
         />
         <Tooltip title="缩小"><Button type="text" icon={<MinusOutlined />} onClick={() => invoke('setZoomFactor', browserState.zoomFactor - 0.1)} /></Tooltip>
         <span className="browser-zoom">{Math.round(browserState.zoomFactor * 100)}%</span>
@@ -246,16 +304,12 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
         {!unified && <Tooltip title={standalone ? '移入主窗口' : '弹出独立窗口'}>
           <Button type="text" icon={standalone ? <ImportOutlined /> : <ExportOutlined />} onClick={onChangeDisplayMode} />
         </Tooltip>}
-        {unified && <Tooltip title="收藏当前网页（主动收藏会永久保存）"><Button type="text" icon={<StarOutlined />} disabled={!browserState.url} onClick={async () => {
-          const result = await window.agent.browser.updateLibrary({ action: LIBRARY_ACTION.ADD, item: { title: browserState.title || browserState.url, url: browserState.url } });
-          if (result.ok) { setBookmarks(result.data.bookmarks); message.success('已加入书签'); } else message.error(result.error);
-        }} /></Tooltip>}
         <Tooltip title="关闭浏览器"><Button type="text" icon={<CloseOutlined />} onClick={onClose} /></Tooltip>
       </div>
-      {unified && <BookmarkBar bookmarks={bookmarks} onNavigate={(url) => invoke('navigate', url)} onManage={onOpenLibrary} />}
+      {unified && <BookmarkBar bookmarks={bookmarks} onNavigate={(url) => invoke('navigate', url)} onEdit={openBookmarkEditor} onDelete={removeBookmark} />}
       {browserState.incognito && <div className="private-notice"><LockOutlined /> 无痕浏览 · 不保存访问历史，不同步产品登录态，不向 Agent 开放；下载和主动收藏仍会保留。</div>}
       <div ref={viewportRef} className="browser-viewport">
-        {unified && !browserState.url && <div className="workspace-new-page"><div className="workspace-new-page-icon">{browserState.incognito ? <LockOutlined /> : <StarOutlined />}</div><h1>{browserState.incognito ? '开启一段私密浏览' : '你的下一个工作入口'}</h1><p>在顶部地址栏搜索或输入网址，也可以从常用书签开始。</p><div className="new-page-bookmarks">{bookmarks.slice(0, 8).map((item) => <Button key={item.id} size="large" onClick={() => invoke('navigate', item.url)}>{item.title}</Button>)}</div><Button type="link" onClick={onOpenLibrary}>导入 Chrome 书签 / 管理书签</Button></div>}
+        {unified && activeBlank && <div className="workspace-new-page"><div className="workspace-new-page-icon">{browserState.incognito ? <LockOutlined /> : <StarOutlined />}</div><h1>{browserState.incognito ? '开启一段私密浏览' : '你的下一个工作入口'}</h1><p>在顶部地址栏搜索或输入网址，也可以从常用书签开始。</p><div className="new-page-bookmarks">{bookmarks.slice(0, 8).map((item) => <Button key={item.id} size="large" onClick={() => invoke('navigate', item.url)}>{item.title}</Button>)}</div><Button type="link" onClick={onOpenLibrary}>导入 Chrome 书签 / 管理书签</Button></div>}
       </div>
       {debugOpen && (
         <div className="browser-debug-panel">
@@ -289,6 +343,35 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
           )}
         </div>
       )}
+      <Modal
+        className="bookmark-edit-modal"
+        title={bookmarkForm.id ? '修改书签' : '加入书签'}
+        open={bookmarkModalOpen}
+        okText="保存"
+        cancelText="取消"
+        onOk={saveBookmark}
+        onCancel={() => setBookmarkModalOpen(false)}
+      >
+        <div className="bookmark-edit-form">
+          <label>
+            标题
+            <Input value={bookmarkForm.title} onChange={(event) => setBookmarkForm((value) => ({ ...value, title: event.target.value }))} />
+          </label>
+          <label>
+            网址
+            <Input value={bookmarkForm.url} onChange={(event) => setBookmarkForm((value) => ({ ...value, url: event.target.value }))} />
+          </label>
+          <label>
+            文件夹
+            <AutoComplete
+              value={bookmarkForm.folder}
+              options={bookmarkFolders.map((folder) => ({ value: folder, label: folder }))}
+              placeholder="选择或输入文件夹"
+              onChange={(folder) => setBookmarkForm((value) => ({ ...value, folder }))}
+            />
+          </label>
+        </div>
+      </Modal>
     </div>
   );
 }
