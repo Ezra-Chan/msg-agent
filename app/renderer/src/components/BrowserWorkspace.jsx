@@ -20,6 +20,7 @@ import {
   LockOutlined,
 } from '@ant-design/icons';
 import { useStore } from '../store.js';
+import BookmarkBar from './BookmarkBar.jsx';
 import { LIBRARY_ACTION } from '../constants/workspace.js';
 
 const EMPTY_BROWSER_STATE = Object.freeze({
@@ -251,7 +252,7 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
         }} /></Tooltip>}
         <Tooltip title="关闭浏览器"><Button type="text" icon={<CloseOutlined />} onClick={onClose} /></Tooltip>
       </div>
-      {unified && <div className="workspace-bookmarks"><Button type="text" size="small" icon={<StarOutlined />} onClick={onOpenLibrary}>书签管理 / 导入</Button>{bookmarks.slice(0, 12).map((item) => <Button key={item.id} type="text" size="small" title={`${item.folder || ''} ${item.url}`} onClick={() => invoke('navigate', item.url)}>{item.title}</Button>)}</div>}
+      {unified && <BookmarkBar bookmarks={bookmarks} onNavigate={(url) => invoke('navigate', url)} onManage={onOpenLibrary} />}
       {browserState.incognito && <div className="private-notice"><LockOutlined /> 无痕浏览 · 不保存访问历史，不同步产品登录态，不向 Agent 开放；下载和主动收藏仍会保留。</div>}
       <div ref={viewportRef} className="browser-viewport">
         {unified && !browserState.url && <div className="workspace-new-page"><div className="workspace-new-page-icon">{browserState.incognito ? <LockOutlined /> : <StarOutlined />}</div><h1>{browserState.incognito ? '开启一段私密浏览' : '你的下一个工作入口'}</h1><p>在顶部地址栏搜索或输入网址，也可以从常用书签开始。</p><div className="new-page-bookmarks">{bookmarks.slice(0, 8).map((item) => <Button key={item.id} size="large" onClick={() => invoke('navigate', item.url)}>{item.title}</Button>)}</div><Button type="link" onClick={onOpenLibrary}>导入 Chrome 书签 / 管理书签</Button></div>}

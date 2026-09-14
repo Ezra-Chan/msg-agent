@@ -1,14 +1,19 @@
-.workspace-tabs { display: flex; align-items: center; flex: 1; min-width: 0; gap: 3px; -webkit-app-region: no-drag; }
-.app-header.native-mac-titlebar { padding-left: 92px !important; }
+.workspace-tabs { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; gap: 2px; -webkit-app-region: no-drag; }
+.app-header.native-mac-titlebar { padding-left: 78px !important; }
 .product-header > .ant-flex:first-child { flex-shrink: 0; }
-.product-header .product-brand { min-width: 0; height: 40px; padding: 4px 9px; border-radius: 9px; background: transparent; color: var(--ant-color-text); font: inherit; }
+.product-header .product-brand { min-width: 0; height: 32px; padding: 2px 6px; border-radius: 7px; background: transparent; color: var(--ant-color-text); font: inherit; gap: 6px; }
 .product-header .product-brand.is-active { background: var(--ant-color-primary-bg); border-color: var(--ant-color-primary-border); }
-.product-header .product-brand .product-mark { width: 29px; height: 29px; border-radius: 8px; }
+.product-header .product-brand .product-mark { width: 25px; height: 25px; border-radius: 6px; }
 .product-header .product-brand .product-name { font-size: 15px; }
-.product-header::after { content: ''; width: 12px; height: 40px; flex-shrink: 0; -webkit-app-region: drag; }
+.header-drag-space { flex: 1; min-width: 24px; align-self: stretch; -webkit-app-region: drag; }
+.product-header { height: 100%; }
+.product-header > .ant-btn, .product-header > .ant-avatar { flex-shrink: 0; }
+.header-user-avatar { -webkit-app-region: no-drag; }
+.product-header .ant-btn { height: 28px; }
 .workspace-fixed-tabs { display: flex; gap: 4px; flex-shrink: 0; }
+.workspace-tabs > .ant-btn { flex-shrink: 0; }
 .workspace-tab-list { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.workspace-tab { display: flex; align-items: center; flex: 0 0 auto; gap: 8px; height: 38px; max-width: 205px; padding: 0 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; transition: background .15s; }
+.workspace-tab { display: flex; align-items: center; flex: 0 0 auto; gap: 6px; height: 30px; max-width: 205px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; transition: background .15s; }
 .workspace-tab:hover { background: var(--ant-color-fill-tertiary); }
 .workspace-tab.selected { background: var(--ant-color-primary-bg); border-color: var(--ant-color-primary-border); color: var(--ant-color-primary); }
 .workspace-tab.private { color: var(--ant-color-purple); }
@@ -22,8 +27,15 @@
 .task-name-link { max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; display: block; }
 .task-column-options { display: grid; grid-template-columns: repeat(3, 110px); gap: 12px; }
 .task-form-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
-.workspace-bookmarks { display: flex; align-items: center; flex: 0 0 36px; overflow: auto; padding: 0 10px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.workspace-bookmarks { display: flex; align-items: center; height: 30px; min-width: 0; padding: 0 6px; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .workspace-bookmarks .ant-btn { flex-shrink: 0; max-width: 160px; overflow: hidden; }
+.bookmark-area { flex-shrink: 0; min-width: 0; }
+.bookmark-strip { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.bookmark-strip .ant-btn > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.bookmark-folder-panel { padding: 6px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); background: var(--ant-color-bg-container); }
+.bookmark-folder-heading { display: flex; align-items: center; justify-content: space-between; }
+.bookmark-folder-panel .ant-tree { max-height: 220px; overflow: auto; }
+.bookmark-folder-panel .ant-tree-title { white-space: nowrap; }
 .browser-viewport:has(.workspace-new-page) { background: var(--ant-color-bg-layout); overflow: auto; }
 .workspace-new-page { max-width: 760px; margin: 9vh auto 0; padding: 32px; text-align: center; color: var(--ant-color-text); }
 .workspace-new-page h1 { font-size: 30px; font-weight: 600; letter-spacing: -.5px; }

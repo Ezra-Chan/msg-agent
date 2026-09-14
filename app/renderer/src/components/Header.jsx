@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { App as AntApp, Badge, Flex, Button, Progress, Tooltip, Typography } from 'antd';
+import { App as AntApp, Avatar, Badge, Flex, Button, Progress, Tooltip, Typography } from 'antd';
 import { BarChartOutlined, GlobalOutlined, SettingOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
@@ -12,7 +12,7 @@ import {
 import BackgroundTerminals from './BackgroundTerminals.jsx';
 
 const { Text } = Typography;
-export default function Header({ browserEnabled, browserOpen, onToggleBrowser, onToggleSettings, onOpenMetrics, settingsOpen, children, onOpenConversations, conversationsActive }) {
+export default function Header({ user, browserEnabled, browserOpen, onToggleBrowser, onToggleSettings, onOpenMetrics, settingsOpen, children, onOpenConversations, conversationsActive }) {
   const { modal, message } = AntApp.useApp();
   const openSelfDev = useStore((state) => state.openSelfDev);
   const convs = useStore((state) => state.convs);
@@ -209,7 +209,7 @@ export default function Header({ browserEnabled, browserOpen, onToggleBrowser, o
   );
 
   return (
-    <Flex className="product-header" align="center" gap={12} style={{ width: '100%' }}>
+    <Flex className="product-header" align="center" gap={6} style={{ width: '100%' }}>
       <Flex align="center" gap={6}>
         <Tooltip title={selfDevEnabled ? '点击返回会话 · 双击开发 msg-agent' : '返回会话工作区'}>{brand}</Tooltip>
         {updateInfo?.hasUpdate ? (
@@ -218,7 +218,8 @@ export default function Header({ browserEnabled, browserOpen, onToggleBrowser, o
           </Tooltip>
         ) : null}
       </Flex>
-      {children || <div style={{ flex: 1 }} />}
+      {children}
+      <div className="header-drag-space" title="拖动窗口 · 双击最大化或还原" onDoubleClick={() => window.agent.toggleMaximize()} />
       <BackgroundTerminals />
       {!children && browserEnabled && <Button className="header-browser-button" type={browserOpen ? 'primary' : 'default'} icon={<GlobalOutlined />} onClick={onToggleBrowser}>浏览器</Button>}
       <Tooltip title="查看今日 Token 明细">
@@ -226,7 +227,8 @@ export default function Header({ browserEnabled, browserOpen, onToggleBrowser, o
           今日 {fmtTokens(todayTokens)} Token
         </Button>
       </Tooltip>
-      <Button className="header-settings-button" type={settingsOpen ? 'primary' : 'default'} icon={<SettingOutlined />} onClick={onToggleSettings}>设置</Button>
+      <Tooltip title={[user?.name, user?.department].filter(Boolean).join(' · ')} >{user && <Avatar className="header-user-avatar" size={26} src={user.avatarUrl || undefined}>{(user.name || user.erp || '').slice(0, 1)}</Avatar>}</Tooltip>
+      <Tooltip title="设置"><Button aria-label="设置" className="header-settings-button" type={settingsOpen ? 'primary' : 'default'} icon={<SettingOutlined />} onClick={onToggleSettings} /></Tooltip>
     </Flex>
   );
 }

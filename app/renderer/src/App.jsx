@@ -474,8 +474,9 @@ export default function App() {
           .conv-row-running::before{content:'';position:absolute;left:-1px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,var(--ant-color-primary),color-mix(in srgb,var(--ant-color-primary) 58%,white));box-shadow:0 0 10px color-mix(in srgb,var(--ant-color-primary) 36%,transparent);opacity:.82;pointer-events:none;animation:msgPulse 1.8s ease-in-out infinite}
         `}</style>
         <Layout className="app-shell" style={{ height: '100vh' }}>
-          <AntHeader className={`app-header${window.agent.platform === 'darwin' && !new URLSearchParams(window.location.search).has('window') ? ' native-mac-titlebar' : ''}`} style={{ display: 'flex', alignItems: 'center', padding: '0 18px', height: 58, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
+          <AntHeader className={`app-header${window.agent.platform === 'darwin' && !new URLSearchParams(window.location.search).has('window') ? ' native-mac-titlebar' : ''}`} style={{ display: 'flex', alignItems: 'center', padding: '0 6px', height: 44, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
             <Header
+              user={user}
               onOpenConversations={() => selectWorkspace(WORKSPACE.CHAT)}
               conversationsActive={workspace === WORKSPACE.CHAT}
               browserEnabled={browserEnabled}

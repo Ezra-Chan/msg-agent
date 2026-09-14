@@ -9,6 +9,8 @@ test('设置页提供京东账号登录和退出入口', () => {
   const preload = fs.readFileSync('app/preload.js', 'utf8');
   const controller = fs.readFileSync('app/browser/browser-controller.js', 'utf8');
   const sidebar = fs.readFileSync('app/renderer/src/components/Sidebar.jsx', 'utf8');
+  const app = fs.readFileSync('app/renderer/src/App.jsx', 'utf8');
+  const header = fs.readFileSync('app/renderer/src/components/Header.jsx', 'utf8');
 
   assert.match(settings, /\{ key: 'account', label: '账号' \}/);
   assert.match(settings, /window\.agent\.auth\.login\(\)/);
@@ -20,9 +22,9 @@ test('设置页提供京东账号登录和退出入口', () => {
   assert.match(controller, /GET_STATUS: 'auth:getStatus'/);
   assert.match(controller, /LOGIN: 'auth:login'/);
   assert.match(controller, /LOGOUT: 'auth:logout'/);
-  assert.match(sidebar, /auth\?\.getStatus\(\)/);
-  assert.match(sidebar, /refreshUserInfo\(\)/);
-  assert.doesNotMatch(sidebar, /auth\?\.getUserInfo\(\)/);
-  assert.match(sidebar, /window\.addEventListener\('focus', handleFocus\)/);
+  assert.match(app, /auth\.getStatus\(\)/);
+  assert.match(app, /window\.addEventListener\('focus', check\)/);
+  assert.doesNotMatch(sidebar, /sidebar-user|auth\?\.getUserInfo\(\)/);
+  assert.match(header, /className="header-user-avatar"/);
   assert.match(settings, /getStatus\(\)[\s\S]*?msg-agent:auth-changed/);
 });

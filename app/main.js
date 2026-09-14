@@ -245,7 +245,7 @@ function createWindow() {
     height: 760,
     minWidth: 780,
     title: 'msg-agent',
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 21 } } : {}),
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 14 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -1140,6 +1140,11 @@ function syncCodexAppProviderConfig(config = loadConfig()) {
   );
 }
 
+ipcMain.handle('window:toggleMaximize', (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  else mainWindow.maximize();
+});
 ipcMain.handle('config:get', () => loadConfig());
 ipcMain.handle('providerSecrets:status', (e, providerIds) => getProviderSecretStatus(providerIds));
 ipcMain.handle('providerSecrets:set', (e, providerId, apiKey) => setProviderApiKey(providerId, apiKey, safeStorage));

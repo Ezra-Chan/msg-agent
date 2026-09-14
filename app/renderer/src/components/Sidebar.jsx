@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Avatar, Flex, Button, Dropdown, Segmented, Input } from 'antd';
+import React, { useEffect, useRef } from 'react';
+import { Flex, Button, Dropdown, Segmented, Input } from 'antd';
 import { EditOutlined, ImportOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ConvList from './ConvList.jsx';
@@ -37,7 +37,6 @@ export default function Sidebar() {
   const convs = useStore((s) => s.convs);
   const runningByConv = useStore((s) => s.runningByConv);
   const searchRef = useRef(null);
-  const [userInfo, setUserInfo] = useState(null);
 
   useEffect(() => { refreshConvs(); }, [refreshConvs]);
   useEffect(() => {
@@ -50,30 +49,6 @@ export default function Sidebar() {
     searchRef.current?.focus({ cursor: 'all' });
   }, [focusRequest]);
 
-  useEffect(() => {
-    let active = true;
-    const refreshUserInfo = async () => {
- try {
- const status = await window.agent?.auth?.getStatus();
- if (!active) return;
- if (status?.ok && status.loggedIn && status.userInfo) {
- setUserInfo(status.userInfo);
- return;
- }
-        setUserInfo(null);
- } catch (_) {}
- };
- const handleAuthChanged = (event) => setUserInfo(event.detail?.userInfo || null);
- const handleFocus = () => refreshUserInfo();
-    refreshUserInfo();
- window.addEventListener('msg-agent:auth-changed', handleAuthChanged);
- window.addEventListener('focus', handleFocus);
-    return () => {
- active = false;
- window.removeEventListener('msg-agent:auth-changed', handleAuthChanged);
- window.removeEventListener('focus', handleFocus);
-    };
-  }, []);
 
   // 各状态计数(给过滤器加徽标)
   const counts = { active: 0, needs: 0 };
@@ -122,17 +97,6 @@ export default function Sidebar() {
       <div className="conversation-list-scroll" style={{ flex: 1, overflow: 'auto', marginInline: -4 }}>
         <ConvList />
       </div>
-      {userInfo ? (
-        <div className="sidebar-user" title={[userInfo.name, userInfo.department].filter(Boolean).join(' · ')}>
-          <Avatar className="sidebar-user__avatar" size={34} src={userInfo.avatarUrl || undefined}>
-            {userInfo.name.slice(0, 1)}
-          </Avatar>
-          <div className="sidebar-user__details">
-            <div className="sidebar-user__name">{userInfo.name}</div>
-            {userInfo.department ? <div className="sidebar-user__department">{userInfo.department}</div> : null}
-          </div>
-        </div>
-      ) : null}
     </Flex>
   );
 }

@@ -10,6 +10,7 @@ const BROWSER_DISPLAY_MODE = Object.freeze({
 // 安全桥接：只暴露需要的 API 给渲染进程
 contextBridge.exposeInMainWorld('agent', {
   platform: process.platform,
+  toggleMaximize: () => ipcRenderer.invoke('window:toggleMaximize'),
   auth: {
     getUserInfo: () => ipcRenderer.invoke('auth:getUserInfo'),
     getStatus: () => ipcRenderer.invoke('auth:getStatus'),
