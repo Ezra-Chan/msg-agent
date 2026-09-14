@@ -12,6 +12,7 @@ test('书签按文件夹递归组织，保留根书签、同名不同目录及�
   assert.equal(roots[1].isLeaf, true);
   assert.notEqual(roots[0].children[0].key, roots[2].children[0].key);
   assert.equal(roots[0].children[0].children[0].children.at(-1).url, 'https://example.com/49');
+  assert.equal(roots[1].bookmark.id, 'root');
   assert.deepEqual(bookmarkTree([]), []);
 });
 
@@ -28,12 +29,15 @@ test('标题栏紧凑，保留原生拖拽空白区，头像与图标设置在�
   assert.doesNotMatch(css, /\.product-header::after/);
 });
 
-test('书签栏溢出收纳到下拉，不再使用滚动和树形展开面板', () => {
+test('书签栏通过 Cascader 按文件夹层级展示，并保留书签编辑和删除入口', () => {
   const source = fs.readFileSync('app/renderer/src/components/BookmarkBar.jsx', 'utf8');
-  assert.match(source, /hiddenBookmarks/);
-  assert.match(source, /no-scrollbar/);
-  assert.doesNotMatch(source, /全部书签/);
+  assert.match(source, /bookmarkTree/);
+  assert.match(source, /全部书签/);
+  assert.match(source, /<Cascader/);
+  assert.match(source, /expandTrigger="hover"/);
+  assert.match(source, /bookmark-cascader-space/);
   assert.doesNotMatch(source, /<Tree/);
-  assert.doesNotMatch(source, /bookmark-folder-panel/);
-  assert.doesNotMatch(source, /scrollBy/);
+  assert.match(source, /scrollBy/);
+  assert.match(source, /onEdit/);
+  assert.match(source, /onDelete/);
 });

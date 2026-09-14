@@ -13,7 +13,13 @@ export function bookmarkTree(bookmarks) {
       }
       children = folders.get(path).children;
     });
-    children.push({ key: `bookmark:${bookmark.id}`, title: bookmark.title || bookmark.url, url: bookmark.url, isLeaf: true });
+    children.push({
+      key: `bookmark:${bookmark.id}`,
+      title: bookmark.title || bookmark.url,
+      url: bookmark.url,
+      isLeaf: true,
+      bookmark,
+    });
   }
   return roots;
 }
