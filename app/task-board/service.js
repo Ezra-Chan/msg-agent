@@ -41,6 +41,33 @@ function scheduleKey(schedule) {
   return `${system}|${version}`;
 }
 
+function ownsRole(role, erp) {
+  return role.ownerAccount === erp || role.owners?.some((owner) => owner.account === erp);
+}
+
+function userRoles(schedule, erp) {
+  const seen = new Set();
+  return (schedule.roleItems || []).filter((role) => ownsRole(role, erp)).map((role) => ({
+    key: role.roleKey || '',
+    name: role.roleName || '',
+    start: dateText(role.startDate),
+    end: dateText(role.endDate),
+    wl: role.workload || 0,
+  })).filter((role) => {
+    const key = `${role.key}|${role.start}|${role.end}|${role.wl}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).sort((left, right) => String(left.start || '9999').localeCompare(String(right.start || '9999')));
+}
+
+function scheduleStartDate(schedule, roles) {
+  return roles.find((role) => role.start)?.start
+    || dateText(schedule.frontendDevStartDate)
+    || dateText(schedule.integrationStartDate)
+    || dateText(schedule.testStartDate);
+}
+
 function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }) {
   const requirementsById = new Map(requirements.map((item) => [String(item.id), item]));
   const groups = new Map();
@@ -51,15 +78,27 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
     const requirementId = String(schedule.requirementId);
     if (!groups.has(requirementId)) groups.set(requirementId, []);
     const group = groups.get(requirementId);
-    if (!group.some((item) => scheduleKey(item) === scheduleKey(schedule))) group.push(schedule);
+    const existing = group.find((item) => scheduleKey(item) === scheduleKey(schedule));
+    if (existing) existing.roleItems = [...(existing.roleItems || []), ...(schedule.roleItems || [])];
+    else group.push({ ...schedule, roleItems: [...roles] });
   }
   for (const [requirementId, group] of groups) {
     const requirement = requirementsById.get(requirementId) || {};
     const releases = Object.fromEntries((requirement.versionSchedulePlans || []).map((item) => [item.versionId, item.scheduledOnlineTime]));
-    group.sort((left, right) => String(releases[left.versionId] || left.plannedOnlineDate || '9999').localeCompare(String(releases[right.versionId] || right.plannedOnlineDate || '9999')));
-    group.forEach((schedule, index) => {
-      const id = group.length > 1 ? `sched_${requirementId}_${index}` : `sched_${requirementId}`;
-      tasks.push({ id, platformId: requirementId, requirementCode: requirement.sequenceNumber ? `${requirement.requirementYear || new Date().getFullYear()}-${requirement.sequenceNumber}` : '', requirementName: requirement.name || schedule.requirementName || '', projectName: requirement.projectName || '', versionName: schedule.versionName || '', systemName: schedule.systemName || '', mainFunction: schedule.mainFunction || '', frontendDev: schedule.systemFrontendDev || '', backendDev: schedule.systemDevLeader || '', tester: schedule.systemTestLeader || '', mainProduct: requirement.mainDev || '', workload: schedule.frontendDevWorkload || 0, startDate: dateText(schedule.frontendDevStartDate), deadline: dateText(schedule.frontendDevEndDate), debugStartDate: dateText(schedule.integrationStartDate), debugEndDate: dateText(schedule.integrationEndDate), testStartDate: dateText(schedule.testStartDate), testEndDate: dateText(schedule.testEndDate), releaseDate: dateText(releases[schedule.versionId] || schedule.plannedOnlineDate), xqStatus: requirement.status || '' });
+    const legacyOrder = [...group].sort((left, right) => String(releases[left.versionId] || left.plannedOnlineDate || '9999').localeCompare(String(releases[right.versionId] || right.plannedOnlineDate || '9999')));
+    const legacyIndexes = new Map(legacyOrder.map((schedule, index) => [schedule, index]));
+    const ids = new Map(legacyOrder.map((schedule, index) => [schedule, group.length > 1 ? `sched_${requirementId}_${index}` : `sched_${requirementId}`]));
+    const metadata = new Map(group.map((schedule) => {
+      const myRoles = userRoles(schedule, erp);
+      return [schedule, { myRoles, sortStartDate: scheduleStartDate(schedule, myRoles) }];
+    }));
+    group.sort((left, right) => {
+      const byStart = String(metadata.get(left).sortStartDate || '9999').localeCompare(String(metadata.get(right).sortStartDate || '9999'));
+      return byStart || legacyIndexes.get(left) - legacyIndexes.get(right);
+    });
+    group.forEach((schedule) => {
+      const { myRoles, sortStartDate } = metadata.get(schedule);
+      tasks.push({ id: ids.get(schedule), platformId: requirementId, requirementCode: requirement.sequenceNumber ? `${requirement.requirementYear || new Date().getFullYear()}-${requirement.sequenceNumber}` : '', requirementName: requirement.name || schedule.requirementName || '', projectName: requirement.projectName || '', versionName: schedule.versionName || '', systemName: schedule.systemName || '', mainFunction: schedule.mainFunction || '', frontendDev: schedule.systemFrontendDev || '', backendDev: schedule.systemDevLeader || '', tester: schedule.systemTestLeader || '', mainProduct: requirement.mainDev || '', workload: schedule.frontendDevWorkload || 0, startDate: dateText(schedule.frontendDevStartDate), deadline: dateText(schedule.frontendDevEndDate), debugStartDate: dateText(schedule.integrationStartDate), debugEndDate: dateText(schedule.integrationEndDate), testStartDate: dateText(schedule.testStartDate), testEndDate: dateText(schedule.testEndDate), releaseDate: dateText(releases[schedule.versionId] || schedule.plannedOnlineDate), sortStartDate, myRoles, xqStatus: requirement.status || '' });
     });
   }
   for (const task of mineTasks) {

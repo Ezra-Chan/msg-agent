@@ -19,17 +19,35 @@ test('同一需求同一版本的多个产品分别保留并标记父子顺序',
     }],
     mineTasks: [],
     schedules: [
-      { requirementId: 988, versionId: 'pending', versionName: '待定', systemName: '京东五星享购小程序', frontendDevStartDate: '2026-09-11', roleItems: [{ ownerAccount: 'current' }] },
-      { requirementId: 988, versionId: 'pending', versionName: '待定', systemName: '有客', frontendDevStartDate: '2026-09-10', roleItems: [{ ownerAccount: 'current' }] },
+      { requirementId: 988, versionId: 'pending', versionName: '待定', systemName: '京东五星享购小程序', frontendDevStartDate: '2026-09-11', plannedOnlineDate: '2026-09-20', roleItems: [{ roleKey: 'frontend', ownerAccount: 'current', startDate: '2026-09-11' }] },
+      { requirementId: 988, versionId: 'pending', versionName: '待定', systemName: '有客', frontendDevStartDate: '2026-09-10', plannedOnlineDate: '2026-09-30', roleItems: [{ roleKey: 'frontend', ownerAccount: 'current', startDate: '2026-09-10' }] },
     ],
     localData: {},
   });
 
-  assert.deepEqual(tasks.map((task) => task.systemName), ['京东五星享购小程序', '有客']);
-  assert.deepEqual(tasks.map((task) => task.id), ['sched_988_0', 'sched_988_1']);
+  assert.deepEqual(tasks.map((task) => task.systemName), ['有客', '京东五星享购小程序']);
+  assert.deepEqual(tasks.map((task) => task.id), ['sched_988_1', 'sched_988_0']);
   assert.deepEqual(tasks.map((task) => task.gid), ['988', '988']);
   assert.deepEqual(tasks.map((task) => task.sysIdx), [0, 1]);
   assert.deepEqual(tasks.map((task) => task.sysCount), [2, 2]);
+});
+
+test('同一 XQ 的产品版本和角色按当前用户最早开始时间排序', () => {
+  const tasks = buildTasks({
+    erp: 'current',
+    name: '当前用户',
+    requirements: [{ id: 1, name: '多产品需求', status: '开发中' }],
+    mineTasks: [],
+    schedules: [
+      { requirementId: 1, systemName: '产品甲', versionName: '版本二', frontendDevStartDate: '2026-10-01', roleItems: [{ roleKey: 'test', ownerAccount: 'current', startDate: '2026-09-18' }] },
+      { requirementId: 1, systemName: '产品乙', versionName: '版本一', frontendDevStartDate: '2026-09-10', roleItems: [{ roleKey: 'frontend', ownerAccount: 'current', startDate: '2026-09-15' }, { roleKey: 'devIntegration', owners: [{ account: 'current' }], startDate: '2026-09-12' }] },
+    ],
+    localData: {},
+  });
+
+  assert.deepEqual(tasks.map((task) => task.systemName), ['产品乙', '产品甲']);
+  assert.deepEqual(tasks.map((task) => task.sortStartDate), ['2026-09-12', '2026-09-18']);
+  assert.deepEqual(tasks[0].myRoles.map((role) => role.start), ['2026-09-12', '2026-09-15']);
 });
 
 test('多产品需求保持连续排序，子产品筛选后可独立展示', async () => {

@@ -76,8 +76,8 @@ export function taskCalendarDay(date, calendar) {
 export function taskBoardDimensionSorter(dimension) {
   const fields = DATE_DIMENSIONS[dimension] || DATE_DIMENSIONS.dev;
   return (left, right) => {
-    const leftTime = dayjs(left[fields[0]]).valueOf();
-    const rightTime = dayjs(right[fields[0]]).valueOf();
+    const leftTime = dayjs(dimension === 'dev' ? left.sortStartDate || left[fields[0]] : left[fields[0]]).valueOf();
+    const rightTime = dayjs(dimension === 'dev' ? right.sortStartDate || right[fields[0]] : right[fields[0]]).valueOf();
     if (!leftTime && !rightTime) return 0;
     if (!leftTime) return 1;
     if (!rightTime) return -1;
