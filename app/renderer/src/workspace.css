@@ -75,8 +75,10 @@
 .task-grid-gantt .ant-table-body { overflow-x: auto !important; }
 .task-board-split .ant-table-body.is-scrolling,
 .task-grid-gantt .ant-table-body.is-scrolling { scrollbar-width: thin; scrollbar-color: var(--ant-color-fill-secondary) transparent; }
+.task-cockpit__activity.is-scrolling { scrollbar-width: thin; scrollbar-color: var(--ant-color-fill-secondary) transparent; }
 .task-board-split .ant-table-body:not(.is-scrolling),
-.task-grid-gantt .ant-table-body:not(.is-scrolling) { scrollbar-width: none; }
+.task-grid-gantt .ant-table-body:not(.is-scrolling),
+.task-cockpit__activity:not(.is-scrolling) { scrollbar-width: none; }
 .aligned-gantt-header { height: 47px; font-size: 11px; color: var(--ant-color-text-secondary); }
 .gantt-months, .gantt-days { display: flex; height: 24px; }
 .gantt-months { height: 23px; border-bottom: 1px solid var(--ant-color-border-secondary); }
