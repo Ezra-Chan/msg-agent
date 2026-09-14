@@ -12,5 +12,5 @@ test('浏览器右侧操作区不展示关闭和快捷验证按钮', () => {
   assert.doesNotMatch(workspace, /title="关闭浏览器"|onClick=\{onClose\}/);
   assert.doesNotMatch(workspace, /askAgentToVerify|让当前会话中的 Agent 验证页面|RobotOutlined/);
   assert.doesNotMatch(app, /onClose=\{\(\) => window\.agent\.browser\.close\(\)\}/);
-  assert.doesNotMatch(standalone, /onClose=/);
+  assert.doesNotMatch(standalone, /onClose=|onChangeDisplayMode=/);
 });

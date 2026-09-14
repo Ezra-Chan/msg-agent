@@ -248,7 +248,7 @@ export default function App() {
       window.agent.browser.close();
       return;
     }
-    window.agent?.browser?.openWindow();
+    window.agent?.browser?.embed();
   }, [browserDisplayMode]);
 
   const toggleConversationSide = useCallback(() => {
@@ -293,7 +293,7 @@ export default function App() {
       if (!url) return;
       if (shouldUseBuiltInBrowser(url, browserEnabled)) {
         try {
-          const result = await window.agent?.browser?.openWindow(url);
+          const result = await newWebTab(false, url);
           if (result?.ok) return;
         } catch (_) {}
       }
@@ -301,7 +301,7 @@ export default function App() {
     };
     window.addEventListener('app:open-link', openLink);
     return () => window.removeEventListener('app:open-link', openLink);
-  }, [browserEnabled]);
+  }, [browserEnabled, newWebTab]);
   useEffect(() => {
     const revealFile = (event) => {
       if (!useStore.getState().currentConvId) return;
@@ -534,9 +534,6 @@ export default function App() {
                   active={browserMode}
                   unified
                   onOpenLibrary={() => openLibrary()}
-                  conversationSide={conversationSide}
-                  onToggleConversationSide={toggleConversationSide}
-                  onChangeDisplayMode={() => window.agent.browser.openWindow()}
                 />
               </section>
               {user && <section className="native-workspace" style={{ display: workspace === WORKSPACE.BOARD ? 'block' : 'none' }}><TaskBoard key={user.erp || user.name} user={user} active={workspace === WORKSPACE.BOARD} /></section>}

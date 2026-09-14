@@ -23,7 +23,6 @@ export default function BrowserWindowApp() {
           <BrowserWorkspace
             active
             standalone
-            onChangeDisplayMode={() => window.agent.browser.embed()}
           />
         </main>
       </App>

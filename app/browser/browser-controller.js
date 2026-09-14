@@ -84,7 +84,7 @@ function bookmarkMenuTemplate(items, sender, depth = 0) {
 function createBrowserController({ ipcMain }) {
   let mainWindow = null;
   let browserWindow = null;
-  let displayMode = BROWSER_DISPLAY_MODE.HIDDEN;
+  let userDisplayMode = BROWSER_DISPLAY_MODE.HIDDEN;
   let destroying = false;
   const getParentWindow = () => {
     if (browserWindow && !browserWindow.isDestroyed() && browserWindow.isVisible()) return browserWindow;
@@ -98,7 +98,8 @@ function createBrowserController({ ipcMain }) {
   });
   const library = new BrowserLibrary();
   const taskBoard = new TaskBoardService(jdAuth);
-  const service = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth, library }));
+  const userService = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth, library }));
+  const agentService = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth }));
   let restored = false;
   let restoring = false;
   const restoreTabs = () => {
@@ -106,26 +107,34 @@ function createBrowserController({ ipcMain }) {
     restored = true;
     restoring = true;
     const saved = library.get().openTabs.slice(0, 18);
-    for (const tab of saved) service.createTab(tab.url).catch(() => {});
+    for (const tab of saved) userService.createTab(tab.url).catch(() => {});
     restoring = false;
   };
   const configuredBridgePort = Number(process.env.MSG_AGENT_BROWSER_BRIDGE_PORT);
-  const bridge = createBrowserBridgeServer(service, {
+  const bridge = createBrowserBridgeServer(agentService, {
     ...(Number.isInteger(configuredBridgePort) && configuredBridgePort > 0 ? { port: configuredBridgePort } : {}),
     ...(process.env.MSG_AGENT_BROWSER_BRIDGE_TOKEN ? { token: process.env.MSG_AGENT_BROWSER_BRIDGE_TOKEN } : {}),
   });
 
-  const getBrowserState = (state = service.getState()) => ({ ...state, displayMode });
-
-  const sendToRenderers = (channel, payload) => {
-    for (const window of [mainWindow, browserWindow]) {
-      if (window && !window.isDestroyed()) window.webContents.send(channel, payload);
-    }
+  const getBrowserState = (targetService, state = targetService.getState()) => ({
+    ...state,
+    displayMode: targetService === agentService
+      ? (browserWindow && !browserWindow.isDestroyed() && browserWindow.isVisible() ? BROWSER_DISPLAY_MODE.WINDOW : BROWSER_DISPLAY_MODE.HIDDEN)
+      : userDisplayMode,
+  });
+  const sendToWindow = (window, channel, payload) => {
+    if (window && !window.isDestroyed()) window.webContents.send(channel, payload);
   };
-
-  const isAllowedSender = (sender) => [mainWindow, browserWindow]
-    .some((window) => window && !window.isDestroyed() && sender === window.webContents)
-    || [...service.adapter.tabs.values()].some((tab) => tab.appPreview && tab.view.webContents === sender && !sender.isDestroyed() && sender.getURL() === tab.appPreviewUrl);
+  const ownsPreviewSender = (targetService, sender) => [...targetService.adapter.tabs.values()]
+    .some((tab) => tab.appPreview && tab.view.webContents === sender && !sender.isDestroyed() && sender.getURL() === tab.appPreviewUrl);
+  const serviceForSender = (sender) => {
+    if (browserWindow && !browserWindow.isDestroyed() && sender === browserWindow.webContents) return agentService;
+    if (ownsPreviewSender(agentService, sender)) return agentService;
+    if (mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents) return userService;
+    if (ownsPreviewSender(userService, sender)) return userService;
+    return null;
+  };
+  const isAllowedSender = (sender) => serviceForSender(sender) !== null;
 
 
   const loadBrowserRenderer = (window) => {
@@ -135,11 +144,15 @@ function createBrowserController({ ipcMain }) {
     return window.loadFile(path.join(__dirname, '../renderer/dist/index.html'), { query: { window: 'browser' } });
   };
 
-  const closeBrowser = () => {
-    displayMode = BROWSER_DISPLAY_MODE.HIDDEN;
-    const state = service.close();
+  const closeUserBrowser = () => {
+    userDisplayMode = BROWSER_DISPLAY_MODE.HIDDEN;
+    return getBrowserState(userService, userService.close());
+  };
+
+  const closeAgentBrowser = () => {
+    const state = agentService.close();
     if (browserWindow && !browserWindow.isDestroyed()) browserWindow.hide();
-    return getBrowserState(state);
+    return getBrowserState(agentService, state);
   };
 
 
@@ -163,14 +176,14 @@ function createBrowserController({ ipcMain }) {
     if (process.platform !== 'darwin') browserWindow.setMenu(null);
 
     browserWindow.once('ready-to-show', () => {
-      if (displayMode === BROWSER_DISPLAY_MODE.WINDOW && browserWindow && !browserWindow.isDestroyed()) {
+      if (agentService.getState().visible && browserWindow && !browserWindow.isDestroyed()) {
         browserWindow.show();
       }
     });
     browserWindow.on('close', (event) => {
       if (destroying) return;
       event.preventDefault();
-      closeBrowser();
+      closeAgentBrowser();
     });
     browserWindow.once('closed', () => {
       browserWindow = null;
@@ -181,39 +194,40 @@ function createBrowserController({ ipcMain }) {
     return browserWindow;
   };
 
-  const openBrowserWindow = async (url) => {
+  const openAgentWindow = async (url) => {
     const window = ensureBrowserWindow();
-    displayMode = BROWSER_DISPLAY_MODE.WINDOW;
-    service.setMainWindow(window);
+    agentService.setMainWindow(window);
     window.show();
     window.focus();
-    restoreTabs();
-    await service.open();
-    if (url) await service.createTab(url);
-    return getBrowserState();
+    await agentService.open();
+    if (url) await agentService.createTab(url);
+    return getBrowserState(agentService);
   };
 
-  service.setAgentVisibilityHandler(() => openBrowserWindow());
+  agentService.setAgentVisibilityHandler(() => openAgentWindow());
 
   const embedBrowser = async () => {
     if (!mainWindow || mainWindow.isDestroyed()) throw new Error('应用窗口尚未就绪');
-    displayMode = BROWSER_DISPLAY_MODE.EMBEDDED;
-    service.setMainWindow(mainWindow);
-    if (browserWindow && !browserWindow.isDestroyed()) browserWindow.hide();
+    userDisplayMode = BROWSER_DISPLAY_MODE.EMBEDDED;
+    userService.setMainWindow(mainWindow);
     mainWindow.show();
     mainWindow.focus();
     restoreTabs();
-    return getBrowserState(await service.open());
+    return getBrowserState(userService, await userService.open());
   };
 
-  service.setStateListener((state) => {
+  userService.setStateListener((state) => {
     if (restored && !restoring && !destroying) {
       try { library.remember(state.tabs); } catch (_) {}
     }
-    setBuiltInBrowserMcpAuthorized(state.visible && state.agentAllowed);
-    sendToRenderers('browser:state', getBrowserState(state));
+    sendToWindow(mainWindow, 'browser:state', getBrowserState(userService, state));
   });
-  service.setDebugListener((data) => sendToRenderers('browser:debug', data));
+  userService.setDebugListener((data) => sendToWindow(mainWindow, 'browser:debug', data));
+  agentService.setStateListener((state) => {
+    setBuiltInBrowserMcpAuthorized(state.visible && state.agentAllowed);
+    sendToWindow(browserWindow, 'browser:state', getBrowserState(agentService, state));
+  });
+  agentService.setDebugListener((data) => sendToWindow(browserWindow, 'browser:debug', data));
 
   const workspaceMethods = {
     'taskBoard:load': () => taskBoard.load(),
@@ -257,8 +271,9 @@ function createBrowserController({ ipcMain }) {
 
   ipcMain.handle(TAB_MENU_CHANNEL, async (event, payload) => {
     if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的页签菜单调用' };
+    const targetService = serviceForSender(event.sender);
     const tabId = String(payload?.tabId || '');
-    const tab = service.getState().tabs.find((item) => item.id === tabId && !item.appPreview);
+    const tab = targetService.getState().tabs.find((item) => item.id === tabId && !item.appPreview);
     if (!tab) return { ok: false, error: '浏览器标签页不存在' };
     const window = BrowserWindow.fromWebContents(event.sender) || getParentWindow();
     if (!window || window.isDestroyed()) return { ok: false, error: '浏览器窗口不可用' };
@@ -266,13 +281,13 @@ function createBrowserController({ ipcMain }) {
       console.error(`[browser] 页签菜单操作失败：${error.message}`);
     });
     const template = [
-      { label: '重新加载', click: () => run(() => service.reload(tabId)) },
-      { label: '复制', click: () => run(() => service.createTab({ url: tab.url === 'about:blank' ? '' : tab.url, incognito: tab.incognito })) },
-      { label: tab.pinned ? '取消固定' : '固定', click: () => run(() => service.pinTab(tabId, !tab.pinned)) },
+      { label: '重新加载', click: () => run(() => targetService.reload(tabId)) },
+      { label: '复制', click: () => run(() => targetService.createTab({ url: tab.url === 'about:blank' ? '' : tab.url, incognito: tab.incognito })) },
+      { label: tab.pinned ? '取消固定' : '固定', click: () => run(() => targetService.pinTab(tabId, !tab.pinned)) },
       { type: 'separator' },
-      { label: '关闭', click: () => run(() => service.closeTab(tabId)) },
-      { label: '关闭其他页签', click: () => run(() => service.closeOtherTabs(tabId)) },
-      { label: '关闭右侧页签', click: () => run(() => service.closeRightTabs(tabId)) },
+      { label: '关闭', click: () => run(() => targetService.closeTab(tabId)) },
+      { label: '关闭其他页签', click: () => run(() => targetService.closeOtherTabs(tabId)) },
+      { label: '关闭右侧页签', click: () => run(() => targetService.closeRightTabs(tabId)) },
     ];
     return new Promise((resolve) => {
       Menu.buildFromTemplate(template).popup({
@@ -286,16 +301,19 @@ function createBrowserController({ ipcMain }) {
 
   for (const [channel, method] of Object.entries(IPC_METHODS)) {
     ipcMain.handle(channel, async (event, ...args) => {
-      if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
+      const targetService = serviceForSender(event.sender);
+      if (!targetService) return { ok: false, error: '无效的浏览器调用' };
       try {
-        if (method === 'close') return { ok: true, state: closeBrowser() };
-        if (method === 'createTab') restoreTabs();
-        const result = await service[method](...args);
+        if (method === 'close') {
+          return { ok: true, state: targetService === agentService ? closeAgentBrowser() : closeUserBrowser() };
+        }
+        if (method === 'createTab' && targetService === userService) restoreTabs();
+        const result = await targetService[method](...args);
         return STATE_METHODS.has(method)
-          ? { ok: true, state: getBrowserState(result) }
-          : { ok: true, data: result, state: getBrowserState() };
+          ? { ok: true, state: getBrowserState(targetService, result) }
+          : { ok: true, data: result, state: getBrowserState(targetService) };
       } catch (error) {
-        return { ok: false, error: error.message, state: getBrowserState() };
+        return { ok: false, error: error.message, state: getBrowserState(targetService) };
       }
     });
   }
@@ -341,22 +359,23 @@ function createBrowserController({ ipcMain }) {
   ipcMain.handle(WINDOW_IPC_METHODS.OPEN, async (event, url) => {
     if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
     try {
-      return { ok: true, state: await openBrowserWindow(url) };
+      return { ok: true, state: await openAgentWindow(url) };
     } catch (error) {
-      return { ok: false, error: error.message, state: getBrowserState() };
+      return { ok: false, error: error.message, state: getBrowserState(agentService) };
     }
   });
   ipcMain.handle(WINDOW_IPC_METHODS.EMBED, async (event) => {
-    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
+    if (serviceForSender(event.sender) !== userService) return { ok: false, error: '验收浏览器不能移入主窗口' };
     try {
       return { ok: true, state: await embedBrowser() };
     } catch (error) {
-      return { ok: false, error: error.message, state: getBrowserState() };
+      return { ok: false, error: error.message, state: getBrowserState(userService) };
     }
   });
   ipcMain.handle(WINDOW_IPC_METHODS.CLOSE, (event) => {
-    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
-    return { ok: true, state: closeBrowser() };
+    const targetService = serviceForSender(event.sender);
+    if (!targetService) return { ok: false, error: '无效的浏览器调用' };
+    return { ok: true, state: targetService === agentService ? closeAgentBrowser() : closeUserBrowser() };
   });
 
   return {
@@ -378,12 +397,15 @@ function createBrowserController({ ipcMain }) {
     fetchJd(url, options) {
       return jdAuth.fetch(url, options);
     },
+    openAgentWindow(url) {
+      return openAgentWindow(url);
+    },
     openWindow(url) {
-      return openBrowserWindow(url);
+      return openAgentWindow(url);
     },
     setMainWindow(window) {
       mainWindow = window;
-      if (displayMode !== BROWSER_DISPLAY_MODE.WINDOW) service.setMainWindow(window);
+      userService.setMainWindow(window);
       restoreTabs();
     },
     destroy() {
@@ -392,7 +414,8 @@ function createBrowserController({ ipcMain }) {
       setBuiltInBrowserMcpAuthorized(false);
       bridge.stop().catch(() => {});
       jdAuth.destroy();
-      service.destroy();
+      userService.destroy();
+      agentService.destroy();
       if (browserWindow && !browserWindow.isDestroyed()) browserWindow.destroy();
       browserWindow = null;
       for (const channel of [

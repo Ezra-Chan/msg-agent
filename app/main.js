@@ -757,7 +757,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     effort: normalizeReasoningEffort(effEngine, conv.effort),
     multiAgentMode: normalizeMultiAgentMode(effEngine, conv.multiAgentMode),
     autoReview: () => control.autoReview,
-    ensureBuiltInBrowser: () => browserController.openWindow(),
+    ensureBuiltInBrowser: () => browserController.openAgentWindow(),
     onSteerReady: (steer) => { control.steer = steer; },
     onStage: (stage, detail) => {
       if (detail && detail.projectId) {
@@ -1927,7 +1927,7 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       effort: normalizeReasoningEffort(engine, conv.effort),
       multiAgentMode: normalizeMultiAgentMode(engine, conv.multiAgentMode),
       engine,
-      ensureBuiltInBrowser: () => browserController.openWindow(),
+      ensureBuiltInBrowser: () => browserController.openAgentWindow(),
       autoFix: true,
       allowWrite: true,
       permissionMode,
@@ -2125,7 +2125,7 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
         fixedWorkdir,
         resumeAnswer: answerText || null,
         taskContext: buildTaskAnchor((store.getConversation(convId) || {}).activeTask, { compact: true }),
-        ensureBuiltInBrowser: () => browserController.openWindow(),
+        ensureBuiltInBrowser: () => browserController.openAgentWindow(),
         onWorker: (subtaskId, patch) => {
           const normalizedPatch = patch && patch.questions
             ? { ...patch, questions: normalizeQuestions(patch.questions, { messageId: msgId, prefix: `${msgId}:${subtaskId}` }) }

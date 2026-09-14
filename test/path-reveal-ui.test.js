@@ -43,7 +43,7 @@ test('会话过程和执行结果中的文件路径可定位到系统文件夹',
   assert.match(fileIpc, /shell\.showItemInFolder\(resolvedPath\)/);
   assert.match(appSource, /window\.addEventListener\('app:open-link', openLink\)/);
   assert.match(appSource, /shouldUseBuiltInBrowser\(url, browserEnabled\)/);
-  assert.match(appSource, /await window\.agent\?\.browser\?\.openWindow\(url\)/);
+  assert.match(appSource, /await newWebTab\(false, url\)/);
   assert.match(appSource, /if \(result\?\.ok\) return/);
   assert.match(appSource, /await window\.agent\?\.openExternal\?\.\(url\)/);
   assert.match(openLinkSource, /app:open-link/);

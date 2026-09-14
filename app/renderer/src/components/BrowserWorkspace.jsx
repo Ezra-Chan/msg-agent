@@ -6,15 +6,12 @@ import {
   CloseOutlined,
   CodeOutlined,
   DeleteOutlined,
-  ExportOutlined,
-  ImportOutlined,
   LeftOutlined,
   MinusOutlined,
   PlusOutlined,
   ReloadOutlined,
   RightOutlined,
   StopOutlined,
-  SwapOutlined,
   StarFilled,
   StarOutlined,
   LockOutlined,
@@ -48,7 +45,7 @@ function formatBytes(bytes) {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-export default function BrowserWorkspace({ active, conversationSide, onToggleConversationSide, onChangeDisplayMode, standalone = false, unified = false, onOpenLibrary }) {
+export default function BrowserWorkspace({ active, standalone = false, unified = false, onOpenLibrary }) {
   const { message } = App.useApp();
   const viewportRef = useRef(null);
   const addressInputRef = useRef(null);
@@ -281,10 +278,6 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
             <Button type={debugOpen ? 'primary' : 'text'} disabled={browserState.incognito} icon={<BugOutlined />} onClick={() => setDebugOpen((value) => !value)} />
           </Badge>
         </Tooltip>
-        {!standalone && !unified && <Tooltip title="切换会话位置"><Button type="text" icon={<SwapOutlined />} onClick={onToggleConversationSide} /></Tooltip>}
-        {!unified && <Tooltip title={standalone ? '移入主窗口' : '弹出独立窗口'}>
-          <Button type="text" icon={standalone ? <ImportOutlined /> : <ExportOutlined />} onClick={onChangeDisplayMode} />
-        </Tooltip>}
       </div>
       {unified && <BookmarkBar bookmarks={bookmarks} onNavigate={(url) => invoke('navigate', url)} onEdit={openBookmarkEditor} onDelete={removeBookmark} />}
       {browserState.incognito && <div className="private-notice"><LockOutlined /> 无痕浏览 · 不保存访问历史，不同步产品登录态，不向 Agent 开放；下载和主动收藏仍会保留。</div>}

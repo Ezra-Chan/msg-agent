@@ -17,5 +17,5 @@ test('网页页签右键菜单使用 Electron 原生菜单避免被页面遮挡'
   assert.match(preload, /showTabMenu: \(payload\) => ipcRenderer\.invoke\('browser:showTabMenu', payload\)/);
   assert.match(controller, /TAB_MENU_CHANNEL = 'browser:showTabMenu'/);
   assert.match(tabMenu, /Menu\.buildFromTemplate\(template\)\.popup/);
-  assert.match(tabMenu, /service\.reload\(tabId\)/);
+  assert.match(tabMenu, /targetService\.reload\(tabId\)/);
 });
