@@ -204,7 +204,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     ? modelForEngine(effEngineSel, curModelSel, cfg?.modelCatalog)
     : modelForEngine(effEngineSel, cfg?.defaultModel || '', cfg?.modelCatalog);
   const availableEfforts = effortsForEngine(effEngineSel);
-  const currentEffort = currentConvId ? conv?.effort : pendingEffort;
+  const currentEffort = currentConvId
+    ? conv?.effort
+    : (pendingEffort !== undefined ? pendingEffort : cfg?.defaultEffort);
   const cliEffort = effortForEngine(effEngineSel, cliDefaults?.[effEngineSel]?.effort);
   const effectiveEffortSel = effortForEngine(effEngineSel, currentEffort) || cliEffort || availableEfforts[0] || '';
   const availableMultiAgentModes = multiAgentModesForEngine(effEngineSel);
