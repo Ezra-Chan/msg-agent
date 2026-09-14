@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { BrowserService, PRODUCT_PREVIEW_URL, sanitizeAgentResponseBody } = require('../app/browser/browser-service');
+const { IPC_METHODS } = require('../app/browser/browser-controller');
 const { isAllowedExternalUrl, isAllowedShellUrl, normalizeBrowserUrl } = require('../app/browser/browser-url');
 const { normalizeConsoleLevel, parseKeyInput, sanitizeHeaders, sanitizeUrl } = require('../app/browser/electron-browser-adapter');
 
@@ -23,6 +24,7 @@ class FakeBrowserAdapter {
     };
     this.listener = () => {};
     this.bounds = null;
+    this.calls = [];
   }
 
   setStateListener(listener) { this.listener = listener; }
@@ -41,6 +43,9 @@ class FakeBrowserAdapter {
     this.state.url = url || '';
   }
   closeTab(tabId) { this.state.tabs = this.state.tabs.filter((tab) => tab.id !== tabId); }
+  closeOtherTabs(tabId) { this.calls.push(['closeOtherTabs', tabId]); }
+  closeRightTabs(tabId) { this.calls.push(['closeRightTabs', tabId]); }
+  pinTab(tabId, pinned) { this.calls.push(['pinTab', tabId, pinned]); }
   selectTab(tabId) { this.state.activeTabId = tabId; }
   setAgentAllowed(allowed) { this.state.agentAllowed = allowed; }
   getConsoleLogs() { return [{ level: 'error', message: 'demo' }]; }
@@ -204,4 +209,29 @@ test('Agent 状态仅暴露当前标签页', () => {
   const service = new BrowserService(adapter);
   const state = service.getAgentState();
   assert.deepEqual(state.tabs.map((tab) => tab.id), ['tab-1']);
+});
+
+test('页签批量关闭与固定操作转发到适配层', () => {
+  const adapter = new FakeBrowserAdapter();
+  adapter.state.tabs.push({ id: 'tab-2', title: '其他页面', url: 'https://example.com' });
+  const service = new BrowserService(adapter);
+
+  service.pinTab('tab-2', true);
+  service.closeOtherTabs('tab-1');
+  service.closeRightTabs('tab-1');
+
+  assert.deepEqual(adapter.calls, [
+    ['pinTab', 'tab-2', true],
+    ['closeOtherTabs', 'tab-1'],
+    ['closeRightTabs', 'tab-1'],
+  ]);
+  assert.deepEqual(service.closeOtherTabs('tab-1').tabs.map((tab) => tab.id), ['tab-1', 'tab-2']);
+});
+
+test('浏览器 IPC 通道在服务层都有对应方法', () => {
+  const service = new BrowserService(new FakeBrowserAdapter());
+  const missing = Object.entries(IPC_METHODS)
+    .filter(([, method]) => typeof service[method] !== 'function')
+    .map(([channel]) => channel);
+  assert.deepEqual(missing, []);
 });

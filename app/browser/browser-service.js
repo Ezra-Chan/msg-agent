@@ -75,7 +75,10 @@ class BrowserService {
   }
 
   closeTab(tabId) { this.adapter.closeTab(tabId); return this.getState(); }
+  closeOtherTabs(tabId) { this.adapter.closeOtherTabs(tabId); return this.getState(); }
+  closeRightTabs(tabId) { this.adapter.closeRightTabs(tabId); return this.getState(); }
   selectTab(tabId) { this.adapter.selectTab(tabId); return this.getState(); }
+  pinTab(tabId, pinned) { this.adapter.pinTab(tabId, pinned); return this.getState(); }
 
   async navigate(input) {
     if (input === PRODUCT_PREVIEW_URL) {

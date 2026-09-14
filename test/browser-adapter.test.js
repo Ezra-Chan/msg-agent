@@ -409,3 +409,51 @@ test('Electron 浏览器适配层遇到主文档 401 或 403 时仅恢复一次�
     adapter.destroy();
   }
 });
+
+test('关闭其他页签保留固定页签，关闭右侧页签按页签栏展示顺序计算', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  await adapter.createTab('https://a.example.com/');
+  await adapter.createTab('https://b.example.com/');
+  await adapter.createTab('https://c.example.com/');
+  const [first, second, third] = adapter.getState().tabs.map((tab) => tab.id);
+
+  adapter.pinTab(third, true);
+  assert.deepEqual(adapter.getState().tabs.map((tab) => tab.id), [third, first, second]);
+
+  adapter.closeOtherTabs(first);
+  assert.deepEqual(adapter.getState().tabs.map((tab) => tab.id), [third, first]);
+
+  await adapter.createTab('https://d.example.com/');
+  const fourth = adapter.getState().activeTabId;
+  adapter.closeRightTabs(third);
+  assert.deepEqual(adapter.getState().tabs.map((tab) => tab.id), [third]);
+  adapter.destroy();
+});
+
+test('固定页签排在最后打开时，关闭右侧页签仍按展示顺序关闭其右侧页签', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  await adapter.createTab('https://a.example.com/');
+  await adapter.createTab('https://b.example.com/');
+  const [first, second] = adapter.getState().tabs.map((tab) => tab.id);
+  adapter.pinTab(second, true);
+
+  assert.deepEqual(adapter.getState().tabs.map((tab) => tab.id), [second, first]);
+  adapter.closeRightTabs(second);
+  assert.deepEqual(adapter.getState().tabs.map((tab) => tab.id), [second]);
+  adapter.destroy();
+});
+
+test('批量关闭页签不关闭产品预览页签', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  await adapter.openApp();
+  await adapter.createTab('https://example.com/');
+  const webTabId = adapter.getState().activeTabId;
+
+  adapter.closeOtherTabs(webTabId);
+  const remaining = adapter.getState().tabs;
+  assert.deepEqual(remaining.map((tab) => tab.appPreview), [true, false]);
+  adapter.destroy();
+});

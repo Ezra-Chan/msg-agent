@@ -8,6 +8,16 @@ const { WebContentsView } = require('electron');
 const { isAllowedExternalUrl, isWebUrl } = require('./browser-url');
 const { BROWSER_PARTITION, isJdLoginUrl, isJdUrl } = require('./jd-auth');
 
+function sortedTabIds(tabs) {
+  return [...tabs.values()]
+    .sort((left, right) => Number(right.pinned === true) - Number(left.pinned === true))
+    .map((tab) => tab.id);
+}
+
+function isBulkCloseProtected(tab) {
+  return !tab || tab.pinned === true || tab.appPreview === true;
+}
+
 const EMPTY_PAGE_URL = 'about:blank';
 const MAX_CONSOLE_LOGS = 500;
 const MAX_REQUESTS = 1000;
@@ -579,29 +589,37 @@ async recoverJdNavigation(tab) {
     if (history.canGoForward()) history.goForward();
   }
 
-reload(tabId = this.activeTabId) {
-  const tab = tabId ? this.tabs.get(tabId) : this.ensureActiveTab();
-  if (!tab) throw new Error('浏览器标签页不存在');
-  if (!tab.view.webContents.isDestroyed()) tab.view.webContents.reload();
-}
+  reload(tabId = this.activeTabId) {
+    const tab = tabId ? this.tabs.get(tabId) : this.ensureActiveTab();
+    if (!tab) throw new Error('浏览器标签页不存在');
+    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.reload();
+  }
 
-pinTab(tabId, pinned = true) {
-  const tab = this.tabs.get(tabId);
-  if (!tab) throw new Error('浏览器标签页不存在');
-  tab.pinned = pinned === true;
-  this.emitState();
-}
+  pinTab(tabId, pinned = true) {
+    const tab = this.tabs.get(tabId);
+    if (!tab) throw new Error('浏览器标签页不存在');
+    tab.pinned = pinned === true;
+    this.emitState();
+  }
 
-closeOtherTabs(tabId) {
-  if (!this.tabs.has(tabId)) throw new Error('浏览器标签页不存在');
-  for (const id of [...this.tabs.keys()].filter((currentId) => currentId !== tabId)) this.closeTab(id);
-}
+  // 固定页签与产品预览页签不参与批量关闭，与 Chrome 行为一致
+  closeOtherTabs(tabId) {
+    if (!this.tabs.has(tabId)) throw new Error('浏览器标签页不存在');
+    for (const id of sortedTabIds(this.tabs)) {
+      if (id === tabId || isBulkCloseProtected(this.tabs.get(id))) continue;
+      this.closeTab(id);
+    }
+  }
 
-async closeRightTabs(tabId) {
-  const index = [...this.tabs.keys()].indexOf(tabId);
-  if (index < 0) throw new Error('浏览器标签页不存在');
-  for (const id of [...this.tabs.keys()].slice(index + 1)) await this.closeTab(id);
-}
+  closeRightTabs(tabId) {
+    const order = sortedTabIds(this.tabs);
+    const index = order.indexOf(tabId);
+    if (index < 0) throw new Error('浏览器标签页不存在');
+    for (const id of order.slice(index + 1)) {
+      if (isBulkCloseProtected(this.tabs.get(id))) continue;
+      this.closeTab(id);
+    }
+  }
   stop() { this.ensureActiveTab().view.webContents.stop(); }
 
   openDevTools() {
@@ -809,6 +827,11 @@ async closeRightTabs(tabId) {
     throw new Error(`等待页面内容超时（${timeout}ms）`);
   }
 
+  // 与页签栏展示顺序一致：固定页签在前，其余保持打开顺序
+  sortedTabs() {
+    return [...this.tabs.values()].sort((left, right) => Number(right.pinned === true) - Number(left.pinned === true));
+  }
+
   getState(extra = {}) {
     const active = this.tabs.get(this.activeTabId);
     const webContents = active?.view.webContents;
@@ -818,17 +841,15 @@ async closeRightTabs(tabId) {
     return {
       visible: this.attached,
       activeTabId: this.activeTabId,
-  tabs: [...this.tabs.values()]
-    .sort((left, right) => Number(right.pinned === true) - Number(left.pinned === true))
-    .map((tab) => ({
-      id: tab.id,
-      incognito: tab.incognito,
-      appPreview: tab.appPreview,
-      title: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getTitle(),
-      url: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL(),
-      loading: !tab.view.webContents.isDestroyed() && tab.view.webContents.isLoading(),
-      pinned: tab.pinned === true,
-    })),
+      tabs: this.sortedTabs().map((tab) => ({
+        id: tab.id,
+        incognito: tab.incognito,
+        appPreview: tab.appPreview,
+        title: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getTitle(),
+        url: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL(),
+        loading: !tab.view.webContents.isDestroyed() && tab.view.webContents.isLoading(),
+        pinned: tab.pinned === true,
+      })),
       url: url === EMPTY_PAGE_URL ? '' : url,
       incognito: active?.incognito === true,
       title: available ? webContents.getTitle() : '',
