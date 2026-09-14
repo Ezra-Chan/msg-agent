@@ -35,6 +35,12 @@ function statusFor(platformStatus, startDate) {
 
 function dateText(value) { return value ? String(value).slice(0, 10) : ''; }
 
+function scheduleKey(schedule) {
+  const system = schedule.systemId || schedule.systemCode || schedule.systemName || '';
+  const version = schedule.versionId || schedule.versionName || '';
+  return `${system}|${version}`;
+}
+
 function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }) {
   const requirementsById = new Map(requirements.map((item) => [String(item.id), item]));
   const groups = new Map();
@@ -45,7 +51,7 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
     const requirementId = String(schedule.requirementId);
     if (!groups.has(requirementId)) groups.set(requirementId, []);
     const group = groups.get(requirementId);
-    if (!group.some((item) => item.systemId === schedule.systemId && (item.versionId || item.versionName) === (schedule.versionId || schedule.versionName))) group.push(schedule);
+    if (!group.some((item) => scheduleKey(item) === scheduleKey(schedule))) group.push(schedule);
   }
   for (const [requirementId, group] of groups) {
     const requirement = requirementsById.get(requirementId) || {};
@@ -63,6 +69,16 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
   for (const [id, fields] of Object.entries(localData)) {
     if (id.startsWith('custom_')) tasks.push({ ...fields, id, requirementName: fields.requirementName || fields.content || '', frontendDev: name, isCustom: true });
   }
+  const scheduleGroups = new Map();
+  tasks.forEach((task) => {
+    if (!String(task.id).startsWith('sched_')) return;
+    const gid = String(task.platformId);
+    if (!scheduleGroups.has(gid)) scheduleGroups.set(gid, []);
+    scheduleGroups.get(gid).push(task);
+  });
+  scheduleGroups.forEach((items, gid) => items.forEach((task, sysIdx) => {
+    Object.assign(task, { gid, sysIdx, sysCount: items.length });
+  }));
   return tasks.map((task) => ({ ...task, devStatus: statusFor(task.xqStatus, task.startDate), progress: statusFor(task.xqStatus, task.startDate) === STATUS.ONLINE ? 100 : 0, ...localData[task.id] }));
 }
 

@@ -68,6 +68,10 @@
 .task-board-split .ant-table-cell .ant-btn { font-size: 12px; }
 .task-board-split .task-name-link { color: var(--ant-color-text); font-weight: 500; }
 .task-board-split .task-name-link:hover { color: var(--ant-color-primary); }
+.task-board-split .task-name-link--child { color: var(--ant-color-text-secondary); font-size: 13px; }
+.task-board-split .task-name-branch { color: var(--ant-color-primary); font-weight: 600; margin-right: 6px; }
+.task-grid-table .task-hierarchy-child-row td:first-child,
+.task-grid-table .task-hierarchy-orphan-row td:first-child { border-left: 2px solid var(--ant-color-primary-border); }
 .task-board-split .ant-tag { font-size: 11px; margin: 0; }
 .task-grid-gantt .ant-table-thead > tr > th, .task-grid-gantt .ant-table-tbody > tr > td { padding: 0 !important; overflow: visible; }
 .task-grid-gantt .ant-table-body { overflow-x: auto !important; }

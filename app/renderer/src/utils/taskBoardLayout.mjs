@@ -12,9 +12,34 @@ export const INLINE_TASK_COLUMNS = new Set(['requirementCode', 'devStatus', ...L
 const RANGE_PADDING_DAYS = 7;
 const WEEKEND_DAYS = new Set([0, 6]);
 
+export function taskBoardHierarchy(tasks) {
+  const visibleParents = new Set(tasks
+    .filter((task) => Number(task.sysIdx || 0) === 0)
+    .map((task) => String(task.gid || task.id)));
+  return tasks.map((task) => {
+    const isChild = Number(task.sysIdx || 0) > 0;
+    const parentVisible = visibleParents.has(String(task.gid || task.id));
+    return { ...task, hierarchyChild: isChild && parentVisible, hierarchyOrphan: isChild && !parentVisible };
+  });
+}
+
 export function taskBoardRows(tasks, { groupBy, statuses = [], compare, order } = {}) {
   const ordered = [...tasks];
-  if (compare && order) ordered.sort((left, right) => compare(left, right) * (order === 'ascend' ? 1 : -1));
+  if (compare && order) {
+    const direction = order === 'ascend' ? 1 : -1;
+    const groupLeads = new Map();
+    ordered.forEach((task) => {
+      const groupId = String(task.gid || task.id);
+      const lead = groupLeads.get(groupId);
+      if (!lead || Number(task.sysIdx || 0) < Number(lead.sysIdx || 0)) groupLeads.set(groupId, task);
+    });
+    ordered.sort((left, right) => {
+      const leftGroup = String(left.gid || left.id);
+      const rightGroup = String(right.gid || right.id);
+      if (leftGroup === rightGroup) return Number(left.sysIdx || 0) - Number(right.sysIdx || 0);
+      return compare(groupLeads.get(leftGroup), groupLeads.get(rightGroup)) * direction;
+    });
+  }
   if (!groupBy) return ordered;
   const groups = new Map();
   for (const task of ordered) {

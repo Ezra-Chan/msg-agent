@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Empty, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
-import { DATE_DIMENSIONS, INLINE_TASK_COLUMNS, LINK_TASK_COLUMNS, taskBoardRows, taskBoardDimensionSorter, syncTaskBoardScroll, taskCalendarDay } from '../utils/taskBoardLayout.mjs';
+import { DATE_DIMENSIONS, INLINE_TASK_COLUMNS, LINK_TASK_COLUMNS, taskBoardHierarchy, taskBoardRows, taskBoardDimensionSorter, syncTaskBoardScroll, taskCalendarDay } from '../utils/taskBoardLayout.mjs';
 import calendar from '../../../task-board/holidays.json';
 
 const DAY_WIDTH = 34;
@@ -71,13 +71,19 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
     return () => cancelAnimationFrame(frame);
   }, [days, dimension, loading, start.valueOf(), todayOffset, userKey]);
 
-  const rows = useMemo(() => taskBoardRows(tasks, {
+  const hierarchicalTasks = useMemo(() => taskBoardHierarchy(tasks), [tasks]);
+  const rows = useMemo(() => taskBoardRows(hierarchicalTasks, {
     groupBy,
     statuses,
     compare: taskBoardDimensionSorter(dimension),
     order: 'ascend',
-  }), [tasks, groupBy, statuses, dimension]);
-  const rowClassName = (task) => [task.group ? 'task-group-row' : '', hoveredRow === task.id ? 'task-row-hover' : ''].filter(Boolean).join(' ');
+  }), [hierarchicalTasks, groupBy, statuses, dimension]);
+  const rowClassName = (task) => [
+    task.group ? 'task-group-row' : '',
+    task.hierarchyChild ? 'task-hierarchy-child-row' : '',
+    task.hierarchyOrphan ? 'task-hierarchy-orphan-row' : '',
+    hoveredRow === task.id ? 'task-row-hover' : '',
+  ].filter(Boolean).join(' ');
   const onRow = (task) => ({ onMouseEnter: () => setHoveredRow(task.id), onMouseLeave: () => setHoveredRow(null) });
   const calendarDays = useMemo(() => Array.from({ length: days }, (_, index) => {
     const date = start.add(index, 'day');
@@ -179,9 +185,18 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
         if (INLINE_TASK_COLUMNS.has(column.key)) return {};
         return { className: 'task-editable-cell', onClick: () => onEdit(task) };
       },
-      render: (value, task, rowIndex) => task.group
-        ? <div className="task-group-label"><span>{GROUP_LABEL[groupBy]}：{task.label}</span><Tag>{task.count}</Tag></div>
-        : column.render ? column.render(value, task, rowIndex) : value || '—',
+      render: (value, task, rowIndex) => {
+        if (task.group) return <div className="task-group-label"><span>{GROUP_LABEL[groupBy]}：{task.label}</span><Tag>{task.count}</Tag></div>;
+        if (task.hierarchyChild && column.key === 'requirementCode') return null;
+        if (task.hierarchyChild && column.key === 'requirementName') {
+          return <span className="task-name-link task-name-link--child" title={task.mainFunction || task.systemName}><span className="task-name-branch">└</span>{task.systemName || '—'}</span>;
+        }
+        if (task.hierarchyChild && column.key === 'projectName') return null;
+        if (task.hierarchyOrphan && column.key === 'requirementName') {
+          return <span className="task-name-link" title={task.requirementName}>{task.requirementName}{task.systemName ? ` · ${task.systemName}` : ''}</span>;
+        }
+        return column.render ? column.render(value, task, rowIndex) : value || '—';
+      },
     };
   });
 
