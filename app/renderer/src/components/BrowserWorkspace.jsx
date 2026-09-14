@@ -13,14 +13,12 @@ import {
   PlusOutlined,
   ReloadOutlined,
   RightOutlined,
-  RobotOutlined,
   StopOutlined,
   SwapOutlined,
   StarFilled,
   StarOutlined,
   LockOutlined,
 } from '@ant-design/icons';
-import { useStore } from '../store.js';
 import BookmarkBar from './BookmarkBar.jsx';
 import { LIBRARY_ACTION } from '../constants/workspace.js';
 
@@ -50,9 +48,8 @@ function formatBytes(bytes) {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-export default function BrowserWorkspace({ active, conversationSide, onToggleConversationSide, onChangeDisplayMode, onClose, standalone = false, unified = false, onOpenLibrary }) {
+export default function BrowserWorkspace({ active, conversationSide, onToggleConversationSide, onChangeDisplayMode, standalone = false, unified = false, onOpenLibrary }) {
   const { message } = App.useApp();
-  const currentConvId = useStore((state) => state.currentConvId);
   const viewportRef = useRef(null);
   const addressInputRef = useRef(null);
   const debugTimerRef = useRef(0);
@@ -230,21 +227,6 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
     setResponseBody('');
   }, [invoke]);
 
-  const askAgentToVerify = useCallback(() => {
-    if (!currentConvId) {
-      message.warning('请先选择一个会话');
-      return;
-    }
-    const target = browserState.url || '当前页面';
-    useStore.getState().submitMessage(
-      currentConvId,
-      `请使用内置浏览器验证当前页面（${target}）：检查主要交互、控制台错误和失败网络请求，必要时读取响应并截图，最后给出验证结论和证据。`,
-      [],
-      false,
-    );
-    message.success('已交给 Agent 验证');
-  }, [browserState.url, currentConvId, message]);
-
   return (
     <div className="browser-workspace">
       {!unified && <div className="browser-tabs">
@@ -299,12 +281,10 @@ export default function BrowserWorkspace({ active, conversationSide, onToggleCon
             <Button type={debugOpen ? 'primary' : 'text'} disabled={browserState.incognito} icon={<BugOutlined />} onClick={() => setDebugOpen((value) => !value)} />
           </Badge>
         </Tooltip>
-        {!standalone && !browserState.incognito && <Tooltip title="让当前会话中的 Agent 验证页面"><Button type="text" icon={<RobotOutlined />} onClick={askAgentToVerify} /></Tooltip>}
         {!standalone && !unified && <Tooltip title="切换会话位置"><Button type="text" icon={<SwapOutlined />} onClick={onToggleConversationSide} /></Tooltip>}
         {!unified && <Tooltip title={standalone ? '移入主窗口' : '弹出独立窗口'}>
           <Button type="text" icon={standalone ? <ImportOutlined /> : <ExportOutlined />} onClick={onChangeDisplayMode} />
         </Tooltip>}
-        <Tooltip title="关闭浏览器"><Button type="text" icon={<CloseOutlined />} onClick={onClose} /></Tooltip>
       </div>
       {unified && <BookmarkBar bookmarks={bookmarks} onNavigate={(url) => invoke('navigate', url)} onEdit={openBookmarkEditor} onDelete={removeBookmark} />}
       {browserState.incognito && <div className="private-notice"><LockOutlined /> 无痕浏览 · 不保存访问历史，不同步产品登录态，不向 Agent 开放；下载和主动收藏仍会保留。</div>}

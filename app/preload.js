@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('agent', {
     selectTab: (tabId) => ipcRenderer.invoke('browser:selectTab', tabId),
     navigate: (url) => ipcRenderer.invoke('browser:navigate', url),
     setBounds: (bounds) => ipcRenderer.invoke('browser:setBounds', bounds),
+    showTabMenu: (payload) => ipcRenderer.invoke('browser:showTabMenu', payload),
     showBookmarkMenu: (payload) => ipcRenderer.invoke('browser:showBookmarkMenu', payload),
     onBookmarkMenuAction: (callback) => {
       const listener = (event, action) => callback(action);

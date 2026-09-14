@@ -62,6 +62,7 @@ const STATE_METHODS = new Set([
 
 const BOOKMARK_MENU_CHANNEL = 'browser:showBookmarkMenu';
 const BOOKMARK_MENU_ACTIONS = new Set(['open', 'edit', 'delete']);
+const TAB_MENU_CHANNEL = 'browser:showTabMenu';
 
 function bookmarkMenuTemplate(items, sender, depth = 0) {
   if (!Array.isArray(items) || depth > 10) return [];
@@ -254,6 +255,35 @@ function createBrowserController({ ipcMain }) {
     });
   });
 
+  ipcMain.handle(TAB_MENU_CHANNEL, async (event, payload) => {
+    if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的页签菜单调用' };
+    const tabId = String(payload?.tabId || '');
+    const tab = service.getState().tabs.find((item) => item.id === tabId && !item.appPreview);
+    if (!tab) return { ok: false, error: '浏览器标签页不存在' };
+    const window = BrowserWindow.fromWebContents(event.sender) || getParentWindow();
+    if (!window || window.isDestroyed()) return { ok: false, error: '浏览器窗口不可用' };
+    const run = (action) => Promise.resolve().then(action).catch((error) => {
+      console.error(`[browser] 页签菜单操作失败：${error.message}`);
+    });
+    const template = [
+      { label: '重新加载', click: () => run(() => service.reload(tabId)) },
+      { label: '复制', click: () => run(() => service.createTab({ url: tab.url === 'about:blank' ? '' : tab.url, incognito: tab.incognito })) },
+      { label: tab.pinned ? '取消固定' : '固定', click: () => run(() => service.pinTab(tabId, !tab.pinned)) },
+      { type: 'separator' },
+      { label: '关闭', click: () => run(() => service.closeTab(tabId)) },
+      { label: '关闭其他页签', click: () => run(() => service.closeOtherTabs(tabId)) },
+      { label: '关闭右侧页签', click: () => run(() => service.closeRightTabs(tabId)) },
+    ];
+    return new Promise((resolve) => {
+      Menu.buildFromTemplate(template).popup({
+        window,
+        x: Math.max(0, Math.round(Number(payload?.x) || 0)),
+        y: Math.max(0, Math.round(Number(payload?.y) || 0)),
+        callback: () => resolve({ ok: true, data: true }),
+      });
+    });
+  });
+
   for (const [channel, method] of Object.entries(IPC_METHODS)) {
     ipcMain.handle(channel, async (event, ...args) => {
       if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的浏览器调用' };
@@ -371,6 +401,7 @@ function createBrowserController({ ipcMain }) {
         ...Object.values(AUTH_IPC_METHODS),
         ...Object.keys(workspaceMethods),
         BOOKMARK_MENU_CHANNEL,
+        TAB_MENU_CHANNEL,
       ]) {
         ipcMain.removeHandler(channel);
       }

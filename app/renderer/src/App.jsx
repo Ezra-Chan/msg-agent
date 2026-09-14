@@ -199,25 +199,6 @@ export default function App() {
     if (!result.ok) return result;
     return window.agent.browser.embed();
   }, []);
-  const handleTabAction = useCallback(async (action, tabId) => {
-    const browser = window.agent?.browser;
-    const actions = {
-      reload: () => browser.reload(tabId),
-      duplicate: async () => {
-        const tab = browserState.tabs.find((item) => item.id === tabId);
-        return newWebTab(tab?.incognito === true, tab?.url);
-      },
-      pin: async () => {
-        const tab = browserState.tabs.find((item) => item.id === tabId);
-        return browser.pinTab(tabId, tab?.pinned !== true);
-      },
-      close: () => browser.closeTab(tabId),
-      closeOther: () => browser.closeOtherTabs(tabId),
-      closeRight: () => browser.closeRightTabs(tabId),
-    };
-    return actions[action]?.();
-  }, [browserState.tabs, newWebTab]);
-
   useEffect(() => {
     const handle = (event) => {
       if (!(event.metaKey || event.ctrlKey) || !browserEnabled || settingsOpen) return;
@@ -516,7 +497,6 @@ export default function App() {
                 onNewTab={newWebTab}
                 onCloseTab={(tabId) => window.agent.browser.closeTab(tabId)}
                 onHistory={() => openLibrary(LIBRARY_VIEW.CLOSED)}
-                onTabAction={handleTabAction}
               />
             </Header>
           </AntHeader>
@@ -557,7 +537,6 @@ export default function App() {
                   conversationSide={conversationSide}
                   onToggleConversationSide={toggleConversationSide}
                   onChangeDisplayMode={() => window.agent.browser.openWindow()}
-                  onClose={() => window.agent.browser.close()}
                 />
               </section>
               {user && <section className="native-workspace" style={{ display: workspace === WORKSPACE.BOARD ? 'block' : 'none' }}><TaskBoard key={user.erp || user.name} user={user} active={workspace === WORKSPACE.BOARD} /></section>}

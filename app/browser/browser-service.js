@@ -94,7 +94,7 @@ class BrowserService {
   setBounds(bounds) { this.adapter.setBounds(bounds); return this.getState(); }
   goBack() { this.adapter.goBack(); return this.getState(); }
   goForward() { this.adapter.goForward(); return this.getState(); }
-  reload() { this.adapter.reload(); return this.getState(); }
+  reload(tabId) { this.adapter.reload(tabId); return this.getState(); }
   stop() { this.adapter.stop(); return this.getState(); }
   openDevTools() { this.adapter.openDevTools(); return this.getState(); }
   setZoomFactor(factor) { this.adapter.setZoomFactor(factor); return this.getState(); }

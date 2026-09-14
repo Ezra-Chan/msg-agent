@@ -52,7 +52,7 @@ class FakeBrowserAdapter {
   getRequests() { return [{ id: 'request-1', url: 'https://example.com' }]; }
   goBack() {}
   goForward() {}
-  reload() {}
+  reload(tabId) { this.calls.push(['reload', tabId]); }
   stop() {}
   destroy() {}
 }
@@ -217,11 +217,13 @@ test('页签批量关闭与固定操作转发到适配层', () => {
   const service = new BrowserService(adapter);
 
   service.pinTab('tab-2', true);
+  service.reload('tab-2');
   service.closeOtherTabs('tab-1');
   service.closeRightTabs('tab-1');
 
   assert.deepEqual(adapter.calls, [
     ['pinTab', 'tab-2', true],
+    ['reload', 'tab-2'],
     ['closeOtherTabs', 'tab-1'],
     ['closeRightTabs', 'tab-1'],
   ]);

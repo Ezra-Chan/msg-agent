@@ -1,5 +1,5 @@
 import React from 'react';
-import { App, Button, Dropdown, Tooltip } from 'antd';
+import { App, Button, Tooltip } from 'antd';
 import {
   CloseOutlined,
   GlobalOutlined,
@@ -8,8 +8,6 @@ import {
   PlusOutlined,
   ProjectOutlined,
   PushpinFilled,
-  PushpinOutlined,
-  ReloadOutlined,
 } from '@ant-design/icons';
 import { WORKSPACE } from '../constants/workspace.js';
 
@@ -23,7 +21,6 @@ export default function WorkspaceTabs({
   onNewTab,
   onCloseTab,
   onHistory,
-  onTabAction,
 }) {
   const { message } = App.useApp();
   const invoke = async (callback, ...args) => {
@@ -33,6 +30,14 @@ export default function WorkspaceTabs({
     } catch (error) {
       message.error(error.message);
     }
+  };
+  const showTabMenu = (event, tabId) => {
+    event.preventDefault();
+    invoke(window.agent.browser.showTabMenu, {
+      tabId,
+      x: event.clientX,
+      y: event.clientY,
+    });
   };
   return (
     <nav className="workspace-tabs" aria-label="工作台页签">
@@ -46,35 +51,22 @@ export default function WorkspaceTabs({
       </div>
       <div className="workspace-tab-list" role="tablist" aria-label="网页页签">
         {enabled && state.tabs?.filter((tab) => !tab.appPreview).map((tab) => (
-          <Dropdown
+          <div
             key={tab.id}
-            trigger={['contextMenu']}
-            menu={{
-              items: [
-                { key: 'reload', icon: <ReloadOutlined />, label: '重新加载' },
-                { key: 'duplicate', icon: <GlobalOutlined />, label: '复制' },
-                { key: 'pin', icon: tab.pinned ? <PushpinFilled /> : <PushpinOutlined />, label: tab.pinned ? '取消固定' : '固定' },
-                { type: 'divider' },
-                { key: 'close', icon: <CloseOutlined />, label: '关闭', danger: true },
-                { key: 'closeOther', label: '关闭其他页签', danger: true },
-                { key: 'closeRight', label: '关闭右侧页签', danger: true },
-              ],
-              onClick: ({ key }) => invoke(onTabAction, key, tab.id),
-            }}
+            className={`workspace-tab ${tab.incognito ? 'private' : ''} ${workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id ? 'selected' : ''}`}
+            onContextMenu={(event) => showTabMenu(event, tab.id)}
           >
-            <div className={`workspace-tab ${tab.incognito ? 'private' : ''} ${workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id ? 'selected' : ''}`}>
-              <button role="tab" aria-selected={workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id} title={tab.url || '新标签页'} onClick={() => invoke(onWebTab, tab.id)}>
-                {tab.incognito ? <LockOutlined /> : <GlobalOutlined />}
-                <span>{tab.loading ? '加载中…' : tab.title || (tab.incognito ? '无痕标签页' : '新标签页')}</span>
+            <button role="tab" aria-selected={workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id} title={tab.url || '新标签页'} onClick={() => invoke(onWebTab, tab.id)}>
+              {tab.incognito ? <LockOutlined /> : <GlobalOutlined />}
+              <span>{tab.loading ? '加载中…' : tab.title || (tab.incognito ? '无痕标签页' : '新标签页')}</span>
+            </button>
+            {!tab.pinned && (
+              <button className="workspace-tab-close" aria-label={`关闭 ${tab.title || '标签页'}`} onClick={() => invoke(onCloseTab, tab.id)}>
+                <CloseOutlined />
               </button>
-              {!tab.pinned && (
-                <button className="workspace-tab-close" aria-label={`关闭 ${tab.title || '标签页'}`} onClick={() => invoke(onCloseTab, tab.id)}>
-                  <CloseOutlined />
-                </button>
-              )}
-              {tab.pinned && <span className="workspace-tab-pin"><PushpinFilled /></span>}
-            </div>
-          </Dropdown>
+            )}
+            {tab.pinned && <span className="workspace-tab-pin"><PushpinFilled /></span>}
+          </div>
         ))}
       </div>
       <>

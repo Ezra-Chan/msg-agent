@@ -24,7 +24,6 @@ export default function BrowserWindowApp() {
             active
             standalone
             onChangeDisplayMode={() => window.agent.browser.embed()}
-            onClose={() => window.agent.browser.closeWindow()}
           />
         </main>
       </App>
