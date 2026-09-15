@@ -366,7 +366,7 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
               </span>
               <span className="browser-tab-title">{tab.loading && !tab.title ? '加载中…' : tabTitle(tab)}</span>
             </span>
-            <CloseOutlined className="browser-tab-close" onClick={(event) => { event.stopPropagation(); invoke('closeTab', tab.id); }} />
+              <span className="browser-tab-close" onClick={(event) => { event.stopPropagation(); invoke('closeTab', tab.id); }}><CloseOutlined /></span>
           </button>
         ))}
         <button type="button" className="browser-new-tab" title="新建标签页" aria-label="新建标签页" onClick={() => invoke('createTab')}>

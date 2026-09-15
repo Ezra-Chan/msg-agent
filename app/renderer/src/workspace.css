@@ -5,7 +5,7 @@
 .product-header .product-brand.is-active { background: var(--ant-color-primary-bg); border-color: var(--ant-color-primary-border); }
 .product-header .product-brand .product-mark { width: 25px; height: 25px; border-radius: 6px; }
 .product-header .product-brand .product-name { font-size: 15px; }
-.header-drag-space { flex: 0 0 24px; align-self: stretch; -webkit-app-region: drag; }
+.header-drag-space { flex: 0 0 8px; align-self: stretch; -webkit-app-region: drag; }
 .product-header { height: 100%; }
 .product-header > .ant-btn, .product-header > .ant-avatar { flex-shrink: 0; }
 .header-user-avatar { -webkit-app-region: no-drag; }
@@ -29,11 +29,11 @@
 .workspace-tab.selected { background: var(--ant-color-primary-bg); border-color: var(--ant-color-primary-border); color: var(--ant-color-primary); }
 .workspace-tab.private { color: var(--ant-color-purple); }
 .workspace-tab.fixed { container-type: normal; flex: 0 0 auto; white-space: nowrap; font-weight: 500; }
-.workspace-tab > button { display: flex; flex: 1 1 auto; gap: 6px; align-items: center; min-width: 0; overflow: hidden; padding: 0; color: inherit; border: 0; background: transparent; font: inherit; cursor: pointer; }
+.workspace-tab > button[role="tab"] { display: flex; flex: 1 1 auto; gap: 6px; align-items: center; min-width: 0; overflow: hidden; padding: 0; color: inherit; border: 0; background: transparent; font: inherit; cursor: pointer; }
 .workspace-tab-title { overflow: hidden; text-overflow: clip; white-space: nowrap; }
 .workspace-tab-icon, .browser-tab-icon { position: relative; display: inline-flex; flex: 0 0 16px; width: 16px; height: 16px; align-items: center; justify-content: center; }
 .workspace-tab-icon img, .browser-tab-icon img { position: absolute; inset: 0; width: 16px; height: 16px; object-fit: contain; }
-.workspace-tab .workspace-tab-close { padding: 4px; border-radius: 4px; font-size: 10px; }
+.workspace-tab .workspace-tab-close { display: inline-flex; flex: 0 0 18px; width: 18px; height: 18px; align-items: center; justify-content: center; padding: 0; color: inherit; border: 0; border-radius: 50%; background: transparent; font-size: 10px; cursor: pointer; }
 .workspace-tab-close:hover { background: var(--ant-color-fill-secondary); }
 @container (max-width: 72px) { .workspace-tab-title, .workspace-tab-close, .workspace-tab-pin { display: none; } }
 .native-workspace { flex: 1; min-width: 0; min-height: 0; overflow: auto; }

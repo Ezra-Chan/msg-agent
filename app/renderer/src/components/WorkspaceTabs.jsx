@@ -150,14 +150,14 @@ export default function WorkspaceTabs({
             onDragEnd={(event) => finishTabDrag(event, tab.id)}
             onContextMenu={(event) => showTabMenu(event, tab.id)}
           >
-            <button role="tab" aria-selected={workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id} title={tab.url || tab.title} onClick={() => onWebTab(tab.id)}>
+            <button type="button" role="tab" aria-selected={workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id} title={tab.url || tab.title} onClick={() => onWebTab(tab.id)}>
               <span className="workspace-tab-icon">
                 {tab.incognito ? <LockOutlined /> : <GlobalOutlined />}
                 {tab.faviconUrl && <img key={tab.faviconUrl} src={tab.faviconUrl} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
               </span>
               <span className="workspace-tab-title">{tab.loading && !tab.title ? '加载中…' : (tab.title || (tab.incognito ? '无痕页签' : '新标签页'))}</span>
             </button>
-            {!tab.pinned && <button className="workspace-tab-close" aria-label={`关闭 ${tab.title || '标签页'}`} onClick={() => onCloseTab(tab.id)}><CloseOutlined /></button>}
+            {!tab.pinned && <button type="button" className="workspace-tab-close" aria-label={`关闭 ${tab.title || '标签页'}`} onClick={() => onCloseTab(tab.id)}><CloseOutlined /></button>}
             {tab.pinned && <span className="workspace-tab-pin"><PushpinFilled /></span>}
           </div>
         ))}
