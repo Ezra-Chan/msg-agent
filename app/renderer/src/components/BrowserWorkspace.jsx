@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { App, AutoComplete, Badge, Button, Input, Modal, Segmented, Tooltip } from 'antd';
 import {
   BugOutlined,
@@ -19,6 +19,7 @@ import {
 import BookmarkBar from './BookmarkBar.jsx';
 import { LIBRARY_ACTION } from '../constants/workspace.js';
 import { hasVisibleBrowserOverlay } from '../utils/browserOverlay.mjs';
+import { BROWSER_TAB_DRAG_MIME, browserTabDragPayload, readBrowserTabDrag, reorderBrowserTabs } from '../utils/browserTabDrag.mjs';
 
 const EMPTY_BROWSER_STATE = Object.freeze({
   activeTabId: null,
@@ -49,11 +50,16 @@ function formatBytes(bytes) {
 export default function BrowserWorkspace({ active, standalone = false, unified = false, onOpenLibrary }) {
   const { message } = App.useApp();
   const navigationTooltipPlacement = standalone ? 'right' : 'top';
- const viewportRef = useRef(null);
- const addressInputRef = useRef(null);
- const debugTimerRef = useRef(0);
- const draggedTabRef = useRef(null);
+  const viewportRef = useRef(null);
+  const addressInputRef = useRef(null);
+  const debugTimerRef = useRef(0);
+  const draggedTabRef = useRef(null);
+  const droppedTabRef = useRef(false);
+  const tabNodesRef = useRef(new Map());
+  const previousTabRectsRef = useRef(new Map());
   const [browserState, setBrowserState] = useState(EMPTY_BROWSER_STATE);
+  const [previewTabs, setPreviewTabs] = useState([]);
+  const [draggingTabId, setDraggingTabId] = useState(null);
   const [address, setAddress] = useState('');
   const [debugOpen, setDebugOpen] = useState(false);
   const [debugTab, setDebugTab] = useState('console');
@@ -62,6 +68,21 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
   const [debugQuery, setDebugQuery] = useState('');
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [responseBody, setResponseBody] = useState('');
+  const renderedTabs = draggingTabId ? previewTabs : (browserState.tabs || []);
+
+  useLayoutEffect(() => {
+    const nextRects = new Map();
+    for (const [tabId, node] of tabNodesRef.current) {
+      const nextRect = node.getBoundingClientRect();
+      const previousRect = previousTabRectsRef.current.get(tabId);
+      if (previousRect && tabId !== draggingTabId) {
+        const offset = previousRect.left - nextRect.left;
+        if (Math.abs(offset) > 1) node.animate([{ transform: `translateX(${offset}px)` }, { transform: 'translateX(0)' }], { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
+      nextRects.set(tabId, nextRect);
+    }
+    previousTabRectsRef.current = nextRects;
+  }, [previewTabs, draggingTabId]);
   const [bookmarks, setBookmarks] = useState([]);
   const [bookmarkModalOpen, setBookmarkModalOpen] = useState(false);
   const [bookmarkForm, setBookmarkForm] = useState({ id: null, title: '', url: '', folder: '', createFolder: false });
@@ -260,31 +281,82 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
     setResponseBody('');
   }, [invoke]);
 
+  const browserTabPosition = (event) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return event.clientX >= bounds.left + bounds.width / 2 ? 'after' : 'before';
+  };
+
+  const startBrowserTabDrag = (event, tabId) => {
+    const payload = browserTabDragPayload(browserState, tabId);
+    draggedTabRef.current = tabId;
+    droppedTabRef.current = false;
+    setDraggingTabId(tabId);
+    setPreviewTabs(browserState.tabs || []);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(BROWSER_TAB_DRAG_MIME, payload);
+    event.dataTransfer.setData('text/plain', payload);
+  };
+
+  const previewBrowserTab = (event, targetTabId) => {
+    const payload = readBrowserTabDrag(event.dataTransfer);
+    const tabId = draggedTabRef.current || payload?.tabId;
+    if (!tabId || (!draggedTabRef.current && payload?.windowId !== browserState.windowId) || tabId === targetTabId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const next = reorderBrowserTabs(previewTabs, tabId, targetTabId, browserTabPosition(event));
+    if (next === previewTabs || next.every((tab, index) => tab.id === previewTabs[index]?.id)) return;
+    previousTabRectsRef.current = new Map([...tabNodesRef.current].map(([id, node]) => [id, node.getBoundingClientRect()]));
+    setPreviewTabs(next);
+  };
+
+  const dropBrowserTab = async (event, targetTabId, position = browserTabPosition(event)) => {
+    const payload = readBrowserTabDrag(event.dataTransfer);
+    if (!payload || payload.scope !== browserState.dragScope) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    if (payload.windowId === browserState.windowId) {
+      droppedTabRef.current = true;
+      if (payload.tabId !== targetTabId) await invoke('reorderTab', payload.tabId, targetTabId, position);
+    } else {
+      await invoke('transferTab', payload, targetTabId, position);
+    }
+    setDraggingTabId(null);
+  };
+
+  const finishBrowserTabDrag = (event, tabId) => {
+    const accepted = droppedTabRef.current || event.dataTransfer.dropEffect === 'move';
+    const hasScreenPoint = event.screenX !== 0 || event.screenY !== 0;
+    const outsideWindow = hasScreenPoint && (event.screenX < window.screenX || event.screenX > window.screenX + window.outerWidth
+      || event.screenY < window.screenY || event.screenY > window.screenY + window.outerHeight);
+    if (!accepted && outsideWindow) invoke('detachTab', tabId, { x: event.screenX, y: event.screenY });
+    draggedTabRef.current = null;
+    droppedTabRef.current = false;
+    setDraggingTabId(null);
+    setPreviewTabs(browserState.tabs || []);
+  };
+
+  const dropBrowserTabOnList = (event) => {
+    const lastTab = renderedTabs.at(-1);
+    dropBrowserTab(event, lastTab?.id || '', 'after');
+  };
+
   return (
     <div className="browser-workspace">
-      {!unified && <div className="browser-tabs">
-        {(browserState.tabs || []).map((tab) => (
+      {!unified && <div className="browser-tabs" onDragOver={(event) => { if (event.dataTransfer.types.includes(BROWSER_TAB_DRAG_MIME)) event.preventDefault(); }} onDrop={dropBrowserTabOnList}>
+        {renderedTabs.map((tab) => (
           <button
-            type="button"
-            key={tab.id}
-            draggable
-            className={`browser-tab${tab.id === browserState.activeTabId ? ' is-active' : ''}`}
+          type="button"
+          key={tab.id}
+          ref={(node) => { if (node) tabNodesRef.current.set(tab.id, node); else tabNodesRef.current.delete(tab.id); }}
+          draggable
+          className={`browser-tab${tab.id === browserState.activeTabId ? ' is-active' : ''}${draggingTabId === tab.id ? ' is-dragging' : ''}`}
             title={tab.url || tab.title}
             onClick={() => invoke('selectTab', tab.id)}
-            onDragStart={(event) => {
-              draggedTabRef.current = tab.id;
-              event.dataTransfer.effectAllowed = 'move';
-              event.dataTransfer.setData('text/plain', tab.id);
-            }}
-            onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
-            onDrop={(event) => {
-              const tabId = draggedTabRef.current;
-              if (!tabId || tabId === tab.id) return;
-              event.preventDefault();
-              const bounds = event.currentTarget.getBoundingClientRect();
-              invoke('reorderTab', tabId, tab.id, event.clientX >= bounds.left + bounds.width / 2 ? 'after' : 'before');
-            }}
-            onDragEnd={() => { draggedTabRef.current = null; }}
+          onDragStart={(event) => startBrowserTabDrag(event, tab.id)}
+          onDragOver={(event) => previewBrowserTab(event, tab.id)}
+          onDrop={(event) => dropBrowserTab(event, tab.id)}
+          onDragEnd={(event) => finishBrowserTabDrag(event, tab.id)}
           >
             <span>{tab.loading && !tab.title ? '加载中…' : tabTitle(tab)}</span>
             <CloseOutlined onClick={(event) => { event.stopPropagation(); invoke('closeTab', tab.id); }} />

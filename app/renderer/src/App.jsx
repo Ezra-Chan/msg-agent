@@ -499,6 +499,7 @@ export default function App() {
             onCloseTab={(tabId) => window.agent.browser.closeTab(tabId)}
             onReorderTab={(tabId, targetTabId, position) => window.agent.browser.reorderTab(tabId, targetTabId, position)}
             onDetachTab={(tabId, point) => window.agent.browser.detachTab(tabId, point)}
+            onTransferTab={(payload, targetTabId, position) => window.agent.browser.transferTab(payload, targetTabId, position)}
             onHistory={() => openLibrary(LIBRARY_VIEW.CLOSED)}
               />
             </Header>

@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('agent', {
     selectTab: (tabId) => ipcRenderer.invoke('browser:selectTab', tabId),
     reorderTab: (tabId, targetTabId, position) => ipcRenderer.invoke('browser:reorderTab', tabId, targetTabId, position),
     detachTab: (tabId, point) => ipcRenderer.invoke('browser:detachTab', tabId, point),
+    transferTab: (payload, targetTabId, position) => ipcRenderer.invoke('browser:transferTab', payload, targetTabId, position),
     navigate: (url) => ipcRenderer.invoke('browser:navigate', url),
     setBounds: (bounds) => ipcRenderer.invoke('browser:setBounds', bounds),
     setOverlayOpen: (open) => ipcRenderer.invoke('browser:setOverlayOpen', open),

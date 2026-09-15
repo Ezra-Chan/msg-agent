@@ -66,6 +66,7 @@ const BOOKMARK_MENU_CHANNEL = 'browser:showBookmarkMenu';
 const BOOKMARK_MENU_ACTIONS = new Set(['open', 'edit', 'delete']);
 const TAB_MENU_CHANNEL = 'browser:showTabMenu';
 const DETACH_TAB_CHANNEL = 'browser:detachTab';
+const TRANSFER_TAB_CHANNEL = 'browser:transferTab';
 
 function bookmarkMenuTemplate(items, sender, depth = 0) {
   if (!Array.isArray(items) || depth > 10) return [];
@@ -104,6 +105,7 @@ function createBrowserController({ ipcMain }) {
   const taskBoard = new TaskBoardService(jdAuth);
   const userService = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth, library }));
   const agentService = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth }));
+  const serviceScopes = new WeakMap([[userService, 'user'], [agentService, 'agent']]);
   let restored = false;
   let restoring = false;
   const restoreTabs = () => {
@@ -128,6 +130,8 @@ function createBrowserController({ ipcMain }) {
   };
   const getBrowserState = (targetService, state = targetService.getState()) => ({
     ...state,
+    windowId: windowForService(targetService)?.id || null,
+    dragScope: serviceScopes.get(targetService) || 'user',
     displayMode: targetService === userService
       ? userDisplayMode
       : (windowForService(targetService)?.isVisible() ? BROWSER_DISPLAY_MODE.WINDOW : BROWSER_DISPLAY_MODE.HIDDEN),
@@ -145,6 +149,16 @@ function createBrowserController({ ipcMain }) {
     for (const [window, service] of detachedBrowserServices) {
       if (!window.isDestroyed() && sender === window.webContents) return service;
       if (ownsPreviewSender(service, sender)) return service;
+    }
+    return null;
+  };
+  const serviceForWindowId = (windowId) => {
+    const id = Number(windowId);
+    if (!Number.isInteger(id)) return null;
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.id === id) return userService;
+    if (browserWindow && !browserWindow.isDestroyed() && browserWindow.id === id) return agentService;
+    for (const [window, service] of detachedBrowserServices) {
+      if (!window.isDestroyed() && window.id === id) return service;
     }
     return null;
   };
@@ -233,6 +247,7 @@ function createBrowserController({ ipcMain }) {
     });
     if (process.platform !== 'darwin') detachedWindow.setMenu(null);
     const detachedService = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth, library }));
+    serviceScopes.set(detachedService, serviceScopes.get(sourceService) || 'user');
     detachedBrowserServices.set(detachedWindow, detachedService);
     detachedService.setMainWindow(detachedWindow);
     detachedService.setStateListener((state) => sendToWindow(detachedWindow, 'browser:state', getBrowserState(detachedService, state)));
@@ -248,6 +263,30 @@ function createBrowserController({ ipcMain }) {
     await loadBrowserRenderer(detachedWindow);
     sourceService.closeTab(tabId, { remember: false });
     return getBrowserState(sourceService);
+  };
+
+  const transferTabToService = async (targetService, payload = {}, targetTabId = '', position = 'before') => {
+    const sourceService = serviceForWindowId(payload.windowId);
+    const tabId = String(payload.tabId || '');
+    if (!sourceService || !tabId) throw new Error('拖拽的浏览器标签页无效');
+    if (serviceScopes.get(sourceService) !== serviceScopes.get(targetService)) throw new Error('任务浏览器与日常浏览器不能互相转移页签');
+    if (sourceService === targetService) {
+      if (targetTabId && tabId !== targetTabId) sourceService.reorderTab(tabId, targetTabId, position);
+      return getBrowserState(targetService);
+    }
+    const tab = sourceService.getState().tabs.find((item) => item.id === tabId && !item.appPreview);
+    if (!tab) throw new Error('浏览器标签页不存在');
+    await targetService.createTab({ url: tab.url, incognito: tab.incognito });
+    const createdTabId = targetService.getState().activeTabId;
+    if (tab.pinned) targetService.pinTab(createdTabId, true);
+    if (targetTabId) targetService.reorderTab(createdTabId, targetTabId, position);
+    await targetService.open();
+    sourceService.closeTab(tabId, { remember: false });
+    const sourceWindow = windowForService(sourceService);
+    if (sourceWindow && detachedBrowserServices.has(sourceWindow) && sourceService.getState().tabs.length === 0) {
+      setImmediate(() => { if (!sourceWindow.isDestroyed()) sourceWindow.close(); });
+    }
+    return getBrowserState(targetService);
   };
 
   const openAgentWindow = async (url) => {
@@ -380,6 +419,12 @@ function createBrowserController({ ipcMain }) {
     try { return { ok: true, state: await detachTabToWindow(sourceService, tabId, point) }; }
     catch (error) { return { ok: false, error: error.message, state: getBrowserState(sourceService) }; }
   });
+  ipcMain.handle(TRANSFER_TAB_CHANNEL, async (event, payload, targetTabId, position) => {
+    const targetService = serviceForSender(event.sender);
+    if (!targetService) return { ok: false, error: '无效的浏览器调用' };
+    try { return { ok: true, state: await transferTabToService(targetService, payload, targetTabId, position) }; }
+    catch (error) { return { ok: false, error: error.message, state: getBrowserState(targetService) }; }
+  });
 
   ipcMain.handle(AUTH_IPC_METHODS.GET_USER_INFO, async (event) => {
     if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的登录信息调用' };
@@ -494,6 +539,7 @@ function createBrowserController({ ipcMain }) {
         BOOKMARK_MENU_CHANNEL,
         TAB_MENU_CHANNEL,
         DETACH_TAB_CHANNEL,
+        TRANSFER_TAB_CHANNEL,
       ]) {
         ipcMain.removeHandler(channel);
       }

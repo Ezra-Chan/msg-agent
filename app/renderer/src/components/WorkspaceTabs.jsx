@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, Tooltip } from 'antd';
 import {
   CloseOutlined,
@@ -10,6 +10,12 @@ import {
   PushpinFilled,
 } from '@ant-design/icons';
 import { WORKSPACE } from '../constants/workspace.js';
+import { BROWSER_TAB_DRAG_MIME, browserTabDragPayload, readBrowserTabDrag, reorderBrowserTabs } from '../utils/browserTabDrag.mjs';
+
+const tabPosition = (event) => {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  return event.clientX >= bounds.left + bounds.width / 2 ? 'after' : 'before';
+};
 
 export default function WorkspaceTabs({
   workspace,
@@ -22,52 +28,107 @@ export default function WorkspaceTabs({
   onCloseTab,
   onReorderTab,
   onDetachTab,
+  onTransferTab,
   onHistory,
 }) {
   const { message } = App.useApp();
   const draggedTabRef = useRef(null);
   const droppedRef = useRef(false);
+  const tabNodesRef = useRef(new Map());
+  const previousRectsRef = useRef(new Map());
+  const visibleTabs = useMemo(() => (state.tabs || []).filter((tab) => !tab.appPreview), [state.tabs]);
+  const [previewTabs, setPreviewTabs] = useState(visibleTabs);
+  const [draggingTabId, setDraggingTabId] = useState(null);
+  const renderedTabs = draggingTabId ? previewTabs : visibleTabs;
+
+  useLayoutEffect(() => {
+    const nextRects = new Map();
+    for (const [tabId, node] of tabNodesRef.current) {
+      const nextRect = node.getBoundingClientRect();
+      const previousRect = previousRectsRef.current.get(tabId);
+      if (previousRect && tabId !== draggingTabId) {
+        const offset = previousRect.left - nextRect.left;
+        if (Math.abs(offset) > 1) node.animate([{ transform: `translateX(${offset}px)` }, { transform: 'translateX(0)' }], { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
+      nextRects.set(tabId, nextRect);
+    }
+    previousRectsRef.current = nextRects;
+  }, [previewTabs, draggingTabId]);
+
   const invoke = async (callback, ...args) => {
     try {
       const result = await callback(...args);
       if (result && !result.ok) message.error(result.error || '页签操作失败');
+      return result;
     } catch (error) {
       message.error(error.message);
+      return null;
     }
   };
+
   const showTabMenu = (event, tabId) => {
     event.preventDefault();
-    invoke(window.agent.browser.showTabMenu, {
-      tabId,
-      x: event.clientX,
-      y: event.clientY,
-    });
+    invoke(window.agent.browser.showTabMenu, { tabId, x: event.clientX, y: event.clientY });
   };
+
   const startTabDrag = (event, tabId) => {
+    const payload = browserTabDragPayload(state, tabId);
     draggedTabRef.current = tabId;
     droppedRef.current = false;
+    setDraggingTabId(tabId);
+    setPreviewTabs(visibleTabs);
     event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', tabId);
+    event.dataTransfer.setData(BROWSER_TAB_DRAG_MIME, payload);
+    event.dataTransfer.setData('text/plain', payload);
   };
-  const dropTab = (event, targetTabId) => {
-    const tabId = draggedTabRef.current;
-    if (!tabId || tabId === targetTabId) return;
+
+  const previewTab = (event, targetTabId) => {
+    const payload = readBrowserTabDrag(event.dataTransfer);
+    const tabId = draggedTabRef.current || payload?.tabId;
+    if (!tabId || (!draggedTabRef.current && payload?.windowId !== state.windowId) || tabId === targetTabId) return;
     event.preventDefault();
-    droppedRef.current = true;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    invoke(onReorderTab, tabId, targetTabId, event.clientX >= bounds.left + bounds.width / 2 ? 'after' : 'before');
+    event.dataTransfer.dropEffect = 'move';
+    const next = reorderBrowserTabs(previewTabs, tabId, targetTabId, tabPosition(event));
+    if (next === previewTabs || next.every((tab, index) => tab.id === previewTabs[index]?.id)) return;
+    previousRectsRef.current = new Map([...tabNodesRef.current].map(([id, node]) => [id, node.getBoundingClientRect()]));
+    setPreviewTabs(next);
   };
+
+  const dropTab = async (event, targetTabId, position = tabPosition(event)) => {
+    const payload = readBrowserTabDrag(event.dataTransfer);
+    if (!payload || payload.scope !== state.dragScope) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    if (payload.windowId === state.windowId) {
+      droppedRef.current = true;
+      if (payload.tabId !== targetTabId) await invoke(onReorderTab, payload.tabId, targetTabId, position);
+    } else {
+      const result = await invoke(onTransferTab, payload, targetTabId, position);
+      if (result?.ok && result.state?.activeTabId) onWebTab(result.state.activeTabId);
+    }
+    setDraggingTabId(null);
+  };
+
   const finishTabDrag = (event, tabId) => {
+    const accepted = droppedRef.current || event.dataTransfer.dropEffect === 'move';
     const hasScreenPoint = event.screenX !== 0 || event.screenY !== 0;
     const outsideWindow = hasScreenPoint && (event.screenX < window.screenX || event.screenX > window.screenX + window.outerWidth
       || event.screenY < window.screenY || event.screenY > window.screenY + window.outerHeight);
-    if (!droppedRef.current && outsideWindow) invoke(onDetachTab, tabId, { x: event.screenX, y: event.screenY });
+    if (!accepted && outsideWindow) invoke(onDetachTab, tabId, { x: event.screenX, y: event.screenY });
     draggedTabRef.current = null;
     droppedRef.current = false;
+    setDraggingTabId(null);
+    setPreviewTabs(visibleTabs);
+  };
+
+  const dropOnList = (event) => {
+    const lastTab = renderedTabs.at(-1);
+    dropTab(event, lastTab?.id || '', 'after');
   };
 
   return (
-    <nav className="workspace-tabs" aria-label="工作台页签">
+    <nav className="workspace-tabs" aria-label="工作台页签" onDragOver={(event) => { if (event.dataTransfer.types.includes(BROWSER_TAB_DRAG_MIME)) event.preventDefault(); }} onDrop={dropOnList}>
       <div className="workspace-fixed-tabs" role="tablist" aria-label="固定页签">
         {user && (
           <button role="tab" aria-selected={workspace === WORKSPACE.BOARD} className={`workspace-tab fixed ${workspace === WORKSPACE.BOARD ? 'selected' : ''}`} onClick={() => onSelect(WORKSPACE.BOARD)}>
@@ -77,13 +138,14 @@ export default function WorkspaceTabs({
         )}
       </div>
       <div className="workspace-tab-list" role="tablist" aria-label="网页页签">
-        {enabled && state.tabs?.filter((tab) => !tab.appPreview).map((tab) => (
+        {enabled && renderedTabs.map((tab) => (
           <div
             key={tab.id}
-            className={`workspace-tab ${tab.incognito ? 'private' : ''} ${workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id ? 'selected' : ''}`}
+            ref={(node) => { if (node) tabNodesRef.current.set(tab.id, node); else tabNodesRef.current.delete(tab.id); }}
+            className={`workspace-tab ${tab.incognito ? 'private' : ''} ${workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id ? 'selected' : ''} ${draggingTabId === tab.id ? 'is-dragging' : ''}`}
             draggable
             onDragStart={(event) => startTabDrag(event, tab.id)}
-            onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+            onDragOver={(event) => previewTab(event, tab.id)}
             onDrop={(event) => dropTab(event, tab.id)}
             onDragEnd={(event) => finishTabDrag(event, tab.id)}
             onContextMenu={(event) => showTabMenu(event, tab.id)}
