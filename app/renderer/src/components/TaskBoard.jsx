@@ -301,7 +301,7 @@ export default function TaskBoard({ user, active }) {
     </Flex>
     <TaskBoardGrid tasks={filtered} columns={displayedColumns} dimension={dimension} range={range} groupBy={groupBy} statuses={statuses} loading={loading} onEdit={edit} userKey={user.erp} />
     <Modal className="task-edit-modal" open={!!editing} title={editing?.isNew ? '添加自定义任务' : editing?.isCustom ? '编辑自定义任务' : '任务详情与个人进度'} width={760} onCancel={() => setEditing(null)} onOk={save} okText="保存" confirmLoading={saving} destroyOnHidden>
-      <Form form={form} layout="vertical">
+      <Form className="task-edit-form" form={form} layout="horizontal" labelCol={{ flex: '128px' }} wrapperCol={{ flex: 1 }} colon={false}>
         <div className="task-form-grid">
           <Form.Item name="requirementCode" label="需求编号"><Input disabled={platformDisabled} placeholder="2026-XXX" /></Form.Item>
           <Form.Item name="requirementName" label={editing?.isCustom ? '任务描述' : '需求名称'} rules={[{ required: true, whitespace: true, message: '请输入任务描述' }]}><Input disabled={platformDisabled} placeholder="输入任务描述" /></Form.Item>
@@ -325,7 +325,7 @@ export default function TaskBoard({ user, active }) {
           <Form.Item name="priority" label="优先级"><Select allowClear options={PRIORITIES} /></Form.Item>
           <Form.Item name="product" label="产品"><Input /></Form.Item>
         </div>
-        {[['docLink', '需求文档链接'], ['apiDocLink', '接口文档链接'], ['highFidelityLink', '设计稿链接']].map(([field, label]) => <Form.Item key={field} name={field} label={`${label}（每行一个）`}><Input.TextArea rows={2} placeholder="每行一个 HTTP/HTTPS 链接" /></Form.Item>)}
+        {[['docLink', '需求文档链接'], ['apiDocLink', '接口文档链接'], ['highFidelityLink', '设计稿链接']].map(([field, label]) => <Form.Item key={field} name={field} label={label}><Input.TextArea rows={2} placeholder="每行一个 HTTP/HTTPS 链接" /></Form.Item>)}
         <Form.Item name="remark" label="备注"><Input.TextArea rows={4} /></Form.Item>
       </Form>
       {editing?.isCustom && !editing?.isNew && <Button danger onClick={() => modal.confirm({

@@ -37,6 +37,10 @@
 .task-name-link { max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; display: block; }
 .task-column-options { display: grid; grid-template-columns: repeat(3, 110px); gap: 12px; }
 .task-form-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+.task-edit-form .ant-form-item { margin-bottom: 8px; }
+.task-edit-form .ant-form-item-row { flex-wrap: nowrap; }
+.task-edit-form .ant-form-item-label { padding: 0 10px 0 0; }
+.task-edit-form .ant-form-item-control { min-width: 0; }
 .workspace-bookmarks { display: flex; align-items: center; height: 30px; min-width: 0; padding: 0 6px; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .workspace-bookmarks .ant-btn { flex-shrink: 0; max-width: 160px; overflow: hidden; }
 .bookmark-area { position: relative; flex-shrink: 0; min-width: 0; background: transparent; }
@@ -148,8 +152,8 @@
 .task-column-drag-handle { color: var(--ant-color-text-tertiary); }
 .task-form-grid .task-form-wide { grid-column: 1 / -1; }
 .task-form-section-title {
-  margin: 4px 0 16px;
-  padding-top: 16px;
+  margin: 2px 0 8px;
+  padding-top: 8px;
   border-top: 1px solid var(--ant-color-border-secondary);
   color: var(--ant-color-text-secondary);
   font-weight: 600;

@@ -27,6 +27,17 @@ test('个人任务看板支持新版编辑、列配置和甘特交互', () => {
   assert.match(css, /border-start-start-radius: 0 !important/);
 });
 
+test('任务编辑弹窗使用紧凑横向表单', () => {
+  const source = fs.readFileSync('app/renderer/src/components/TaskBoard.jsx', 'utf8');
+  const css = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+
+  assert.match(source, /<Form className="task-edit-form"[\s\S]*?layout="horizontal"[\s\S]*?labelCol=\{\{ flex: '128px' \}\}[\s\S]*?wrapperCol=\{\{ flex: 1 \}\}/);
+  assert.doesNotMatch(source, /<Form form=\{form\} layout="vertical"/);
+  assert.match(css, /\.task-edit-form \.ant-form-item \{ margin-bottom: 8px; \}/);
+  assert.match(css, /\.task-edit-form \.ant-form-item-row \{ flex-wrap: nowrap; \}/);
+  assert.match(css, /\.task-form-section-title \{[\s\S]*?margin: 2px 0 8px;[\s\S]*?padding-top: 8px;/);
+});
+
 test('产品字段可以写入个人任务本地数据', () => {
   const { sanitizeLocalData } = require('../app/task-board/service');
   assert.equal(sanitizeLocalData({ custom_1: { product: '零售产品', ignored: 'x' } }).custom_1.product, '零售产品');
