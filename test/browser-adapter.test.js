@@ -483,3 +483,47 @@ test('批量关闭页签不关闭产品预览页签', async () => {
   assert.deepEqual(remaining.map((tab) => tab.appPreview), [true, false]);
   adapter.destroy();
 });
+
+test('跨窗口迁移复用原始页签视图并将事件切换到目标适配器', async () => {
+  const source = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  const target = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  const sourceWindow = createMainWindow();
+  const targetWindow = createMainWindow();
+  source.setMainWindow(sourceWindow);
+  target.setMainWindow(targetWindow);
+  await source.createTab('https://example.com/form');
+  source.show();
+
+  const tab = source.ensureActiveTab();
+  const originalView = tab.view;
+  const originalHistory = tab.view.webContents.navigationHistory;
+  tab.view.webContents.runtimeState = { formValue: '未提交内容', scrollTop: 640 };
+  let sourceStateChanges = 0;
+  let targetStateChanges = 0;
+  source.setStateListener(() => { sourceStateChanges += 1; });
+  target.setStateListener(() => { targetStateChanges += 1; });
+
+  source.transferTabTo(target, tab.id);
+  target.show();
+
+  assert.equal(source.getState().tabs.length, 0);
+  assert.equal(target.ensureActiveTab().view, originalView);
+  assert.equal(target.ensureActiveTab().view.webContents.navigationHistory, originalHistory);
+  assert.deepEqual(target.ensureActiveTab().view.webContents.runtimeState, { formValue: '未提交内容', scrollTop: 640 });
+  assert.equal(sourceWindow.contentView.children.has(originalView), false);
+  assert.equal(targetWindow.contentView.children.has(originalView), true);
+
+  const sourceChangesBeforeTitle = sourceStateChanges;
+  const targetChangesBeforeTitle = targetStateChanges;
+  originalView.webContents.emit('page-title-updated');
+  assert.equal(sourceStateChanges, sourceChangesBeforeTitle);
+  assert.equal(targetStateChanges, targetChangesBeforeTitle + 1);
+
+  const targetChangesBeforeDebugger = targetStateChanges;
+  originalView.webContents.debugger.emit('detach');
+  assert.equal(sourceStateChanges, sourceChangesBeforeTitle);
+  assert.equal(targetStateChanges, targetChangesBeforeDebugger + 1);
+
+  source.destroy();
+  target.destroy();
+});

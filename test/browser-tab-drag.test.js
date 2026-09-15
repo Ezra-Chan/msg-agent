@@ -29,8 +29,11 @@ test('浏览器页签支持实时拖拽排序、跨窗口转移和拖出应用',
   assert.match(controller, /serviceForWindowId\(payload\.windowId\)/);
   assert.match(controller, /serviceScopes\.get\(sourceService\) !== serviceScopes\.get\(targetService\)/);
   assert.match(controller, /new BrowserService\(new ElectronBrowserAdapter/);
-  assert.match(controller, /sourceService\.closeTab\(tabId, \{ remember: false \}\)/);
+  assert.match(controller, /sourceService\.transferTabTo\(detachedService, tabId\)/);
+  assert.match(controller, /sourceService\.transferTabTo\(targetService, tabId, targetTabId, position\)/);
+  assert.doesNotMatch(controller, /createTab\(\{ url: tab\.url, incognito: tab\.incognito \}\)/);
   assert.match(adapter, /reorderTab\(tabId, targetTabId, position = 'before'\)/);
+  assert.match(adapter, /transferTabTo\(targetAdapter, tabId, targetTabId = '', position = 'before'\)/);
 });
 
 test('浏览器页签拖拽预览按目标位置实时重排', async () => {

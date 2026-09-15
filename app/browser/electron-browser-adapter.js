@@ -158,6 +158,9 @@ class ElectronBrowserAdapter {
       incognito,
       lastError: '',
       debuggerListenersBound: false,
+      viewListeners: [],
+      debuggerListeners: [],
+      partition: incognito ? this.privatePartition : BROWSER_PARTITION,
       jdNavigationAllowed: false,
       jdNavigationTarget: '',
       jdAuthRecoveryAttempted: false,
@@ -182,9 +185,13 @@ class ElectronBrowserAdapter {
   bindView(tab) {
     const { view } = tab;
     const webContents = view.webContents;
+    const on = (event, listener) => {
+      webContents.on(event, listener);
+      tab.viewListeners.push([event, listener]);
+    };
     view.setBackgroundColor('#ffffff');
     this.configureSession(webContents.session);
-    webContents.on('before-input-event', (event, input) => {
+    on('before-input-event', (event, input) => {
       if (tab.appPreview || input.type !== 'keyDown' || !(input.meta || input.control)) return;
       const key = String(input.key).toLowerCase();
       if (key === 'l') {
@@ -234,14 +241,14 @@ class ElectronBrowserAdapter {
       event.preventDefault();
       if (isAllowedExternalUrl(url)) this.shell.openExternal(url).catch(() => {});
     };
-    webContents.on('will-navigate', guardNavigation);
-    webContents.on('will-redirect', guardNavigation);
-    webContents.on('did-start-loading', () => {
+    on('will-navigate', guardNavigation);
+    on('will-redirect', guardNavigation);
+    on('did-start-loading', () => {
       tab.lastError = '';
       tab.snapshotRefs.clear();
       this.emitState();
     });
-    webContents.on('did-stop-loading', () => {
+    on('did-stop-loading', () => {
       if (this.attached && this.activeTabId === tab.id) this.attachActiveView();
       this.emitState();
     });
@@ -252,19 +259,19 @@ class ElectronBrowserAdapter {
       }
       this.emitState();
     };
-    webContents.on('did-navigate', recordVisit);
-    webContents.on('did-navigate-in-page', recordVisit);
-    webContents.on('page-title-updated', () => this.emitState());
-    webContents.on('render-process-gone', (_event, details) => {
+    on('did-navigate', recordVisit);
+    on('did-navigate-in-page', recordVisit);
+    on('page-title-updated', () => this.emitState());
+    on('render-process-gone', (_event, details) => {
       tab.lastError = `页面进程异常退出：${details.reason}`;
       this.emitState();
     });
-    webContents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+    on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
       if (!isMainFrame || code === -3) return;
       tab.lastError = `页面加载失败：${description}`;
       this.emitState();
     });
-    webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    on('console-message', (_event, level, message, line, sourceId) => {
       if (tab.incognito) return;
       const details = typeof level === 'object' ? level : { level, message, lineNumber: line, sourceId };
       boundedPush(tab.consoleLogs, {
@@ -277,13 +284,22 @@ class ElectronBrowserAdapter {
       }, MAX_CONSOLE_LOGS);
       this.emitDebug(tab);
     });
-    webContents.on('devtools-closed', () => this.attachDebugger(tab));
-    webContents.on('destroyed', () => {
+    on('devtools-closed', () => this.attachDebugger(tab));
+    on('destroyed', () => {
       if (this.activeTabId === tab.id) this.activeTabId = null;
       this.tabs.delete(tab.id);
       this.emitState();
     });
     this.attachDebugger(tab);
+  }
+
+  unbindView(tab) {
+    const webContents = tab.view.webContents;
+    for (const [event, listener] of tab.viewListeners || []) webContents.removeListener(event, listener);
+    for (const [event, listener] of tab.debuggerListeners || []) webContents.debugger.removeListener(event, listener);
+    tab.viewListeners = [];
+    tab.debuggerListeners = [];
+    tab.debuggerListenersBound = false;
   }
 
   configureSession(browserSession) {
@@ -310,18 +326,23 @@ class ElectronBrowserAdapter {
   attachDebugger(tab) {
     if (tab.incognito) return;
     const webContents = tab.view.webContents;
-    if (webContents.isDestroyed() || webContents.debugger.isAttached()) return;
+    if (webContents.isDestroyed()) return;
     try {
-      webContents.debugger.attach('1.3');
-      webContents.debugger.sendCommand('Network.enable', {
-        maxTotalBufferSize: NETWORK_TOTAL_BUFFER_BYTES,
-        maxResourceBufferSize: MAX_RESPONSE_BODY_BYTES,
-      }).catch(() => {});
-      webContents.debugger.sendCommand('Page.enable').catch(() => {});
+      if (!webContents.debugger.isAttached()) {
+        webContents.debugger.attach('1.3');
+        webContents.debugger.sendCommand('Network.enable', {
+          maxTotalBufferSize: NETWORK_TOTAL_BUFFER_BYTES,
+          maxResourceBufferSize: MAX_RESPONSE_BODY_BYTES,
+        }).catch(() => {});
+        webContents.debugger.sendCommand('Page.enable').catch(() => {});
+      }
       if (!tab.debuggerListenersBound) {
         tab.debuggerListenersBound = true;
-        webContents.debugger.on('message', (_event, method, params) => this.handleDebuggerMessage(tab, method, params));
-        webContents.debugger.on('detach', () => this.emitState());
+        const messageListener = (_event, method, params) => this.handleDebuggerMessage(tab, method, params);
+        const detachListener = () => this.emitState();
+        tab.debuggerListeners = [['message', messageListener], ['detach', detachListener]];
+        webContents.debugger.on('message', messageListener);
+        webContents.debugger.on('detach', detachListener);
       }
     } catch (_) {}
   }
@@ -561,6 +582,46 @@ async recoverJdNavigation(tab) {
     this.emitState();
   }
 
+  transferTabTo(targetAdapter, tabId, targetTabId = '', position = 'before') {
+    if (!targetAdapter || targetAdapter === this) {
+      if (targetTabId && tabId !== targetTabId) this.reorderTab(tabId, targetTabId, position);
+      return this.getState();
+    }
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.appPreview) throw new Error('浏览器标签页不存在');
+    targetAdapter.ensureWindow();
+    if (targetAdapter.tabs.size >= MAX_TABS) throw new Error(`最多只能打开 ${MAX_TABS} 个标签页`);
+    if (targetTabId && !targetAdapter.tabs.has(targetTabId)) throw new Error('目标浏览器标签页不存在');
+
+    this.unbindView(tab);
+    try { this.mainWindow?.contentView.removeChildView(tab.view); } catch (_) {}
+    this.tabs.delete(tabId);
+    if (this.activeTabId === tabId) this.activeTabId = this.tabs.keys().next().value || null;
+    if (tab.incognito && this.privatePartition === tab.partition
+      && ![...this.tabs.values()].some((item) => item.partition === tab.partition)) this.privatePartition = null;
+    if (this.attached && this.tabs.size) this.attachActiveView();
+
+    if (targetAdapter.tabs.has(tab.id)) {
+      do { tab.id = `tab-${Date.now()}-${++targetAdapter.tabSequence}`; } while (targetAdapter.tabs.has(tab.id));
+    }
+    targetAdapter.tabs.set(tab.id, tab);
+    if (tab.incognito && !targetAdapter.privatePartition) targetAdapter.privatePartition = tab.partition;
+    targetAdapter.bindView(tab);
+    const order = sortedTabIds(targetAdapter.tabs).filter((id) => id !== tab.id);
+    if (targetTabId) {
+      const targetIndex = order.indexOf(targetTabId);
+      order.splice(targetIndex + (position === 'after' ? 1 : 0), 0, tab.id);
+    } else {
+      order.push(tab.id);
+    }
+    targetAdapter.tabs = new Map(order.map((id) => [id, targetAdapter.tabs.get(id)]));
+    targetAdapter.activeTabId = tab.id;
+    if (targetAdapter.attached) targetAdapter.attachActiveView();
+    this.emitState();
+    targetAdapter.emitState();
+    return targetAdapter.getState();
+  }
+
   closeTab(tabId = this.activeTabId, options = {}) {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
@@ -570,11 +631,11 @@ async recoverJdNavigation(tab) {
     }
     try { this.mainWindow?.contentView.removeChildView(tab.view); } catch (_) {}
     this.tabs.delete(tabId);
-    if (tab.incognito && ![...this.tabs.values()].some((item) => item.incognito)) {
-      this.privatePartition = null;
+    if (tab.incognito && ![...this.tabs.values()].some((item) => item.incognito && item.view.webContents.session === tab.view.webContents.session)) {
       const privateSession = tab.view.webContents.session;
       Promise.all([privateSession.clearStorageData?.(), privateSession.clearCache?.(), privateSession.closeAllConnections?.()]).catch(() => {});
     }
+    if (tab.incognito && ![...this.tabs.values()].some((item) => item.incognito)) this.privatePartition = null;
     if (tabId === this.appPreviewTabId) this.appPreviewTabId = null;
     if (wasActive) this.activeTabId = this.tabs.keys().next().value || null;
     if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();

@@ -257,11 +257,9 @@ function createBrowserController({ ipcMain }) {
       detachedBrowserServices.delete(detachedWindow);
       detachedService.destroy();
     });
-    await detachedService.createTab({ url: tab.url, incognito: tab.incognito });
-    if (tab.pinned) detachedService.pinTab(detachedService.getState().activeTabId, true);
-    await detachedService.open();
     await loadBrowserRenderer(detachedWindow);
-    sourceService.closeTab(tabId, { remember: false });
+    sourceService.transferTabTo(detachedService, tabId);
+    await detachedService.open();
     return getBrowserState(sourceService);
   };
 
@@ -274,14 +272,8 @@ function createBrowserController({ ipcMain }) {
       if (targetTabId && tabId !== targetTabId) sourceService.reorderTab(tabId, targetTabId, position);
       return getBrowserState(targetService);
     }
-    const tab = sourceService.getState().tabs.find((item) => item.id === tabId && !item.appPreview);
-    if (!tab) throw new Error('浏览器标签页不存在');
-    await targetService.createTab({ url: tab.url, incognito: tab.incognito });
-    const createdTabId = targetService.getState().activeTabId;
-    if (tab.pinned) targetService.pinTab(createdTabId, true);
-    if (targetTabId) targetService.reorderTab(createdTabId, targetTabId, position);
+    sourceService.transferTabTo(targetService, tabId, targetTabId, position);
     await targetService.open();
-    sourceService.closeTab(tabId, { remember: false });
     const sourceWindow = windowForService(sourceService);
     if (sourceWindow && detachedBrowserServices.has(sourceWindow) && sourceService.getState().tabs.length === 0) {
       setImmediate(() => { if (!sourceWindow.isDestroyed()) sourceWindow.close(); });
