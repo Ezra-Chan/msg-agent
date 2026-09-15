@@ -19,7 +19,7 @@ export function useTaskEvents() {
 
     window.agent.onTaskStart((d) => {
       finishedTaskIds.delete(d.id);
-      s().clearPending(d.convId);   // task:start 已到，解除竞态守卫
+      s().acknowledgePending(d.convId); // task:start 已到，确认主进程已持久化并从待执行队列移除
       s().setConvRunning(d.convId, d.id);
       s().setTaskStage(d.id, null);
       s().startLive(d.id, { convId: d.convId, msgId: d.msgId, source: d.source, message: d.message, attachments: d.attachments || [], autoReview: d.autoReview === true });
@@ -65,7 +65,13 @@ export function useTaskEvents() {
             startedAt: task.startedAt,
           });
         }
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => {
+        const state = s();
+        Object.keys(state.queueByConv).forEach((convId) => state.pump(convId));
+      });
+    } else {
+      const state = s();
+      Object.keys(state.queueByConv).forEach((convId) => state.pump(convId));
     }
   }, []);
 }

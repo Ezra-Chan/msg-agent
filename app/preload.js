@@ -121,6 +121,8 @@ contextBridge.exposeInMainWorld('agent', {
   cliDefaults: () => ipcRenderer.invoke('cli:defaults'),
   // 发消息（新签名：{message, convId, attachments, orchestrate}）
   sendMessage: (payload) => ipcRenderer.invoke('msg:send', payload),
+  loadPendingQueue: () => ipcRenderer.sendSync('queue:load'),
+  savePendingQueue: (queue) => ipcRenderer.sendSync('queue:save', queue),
   confirmRoute: (payload) => ipcRenderer.invoke('route:confirm', payload),
   steerMessage: (payload) => ipcRenderer.invoke('msg:steer', payload),
   // 编排：确认 plan 后开始执行 / 从中断子任务续跑

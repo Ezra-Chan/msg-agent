@@ -88,7 +88,9 @@ const {
   mergeManagedCatalog,
 } = require('./jd-model-gateway');
 const { dataPath, ensureDir } = require('../lib/paths');
+const { PendingMessageQueue } = require('./pending-message-queue');
 const store = require('../lib/store');
+const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));
 const { buildConversationContext } = require('../lib/conversation-context');
 const { resolveFollowUpTaskType } = require('../lib/task-types');
 const {
@@ -1146,6 +1148,23 @@ ipcMain.handle('window:toggleMaximize', (event) => {
   else mainWindow.maximize();
 });
 ipcMain.handle('config:get', () => loadConfig());
+ipcMain.on('queue:load', (event) => {
+  event.returnValue = mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents
+    ? { ok: true, data: pendingMessageQueue.load() }
+    : { ok: false, data: {}, error: '无效的队列读取请求' };
+});
+ipcMain.on('queue:save', (event, queue) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    event.returnValue = { ok: false, error: '无效的队列保存请求' };
+    return;
+  }
+  try {
+    pendingMessageQueue.save(queue);
+    event.returnValue = { ok: true };
+  } catch (error) {
+    event.returnValue = { ok: false, error: error.message };
+  }
+});
 ipcMain.handle('providerSecrets:status', (e, providerIds) => getProviderSecretStatus(providerIds));
 ipcMain.handle('providerSecrets:set', (e, providerId, apiKey) => setProviderApiKey(providerId, apiKey, safeStorage));
 ipcMain.handle('jdGateway:syncModels', async () => {

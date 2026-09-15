@@ -9,6 +9,15 @@ let queueSeq = 0;
 const STEER_SEND_DELAY_MS = 500;
 const steerTimers = new Map();
 
+function loadPendingQueue() {
+  try {
+    const result = window.agent?.loadPendingQueue?.();
+    return result?.ok && result.data && typeof result.data === 'object' ? result.data : {};
+  } catch (_) {
+    return {};
+  }
+}
+
 // 全局 UI 状态（收件箱模型）。
 // convs = 收件箱条目列表(扁平，每项一条消息线)，按 lastStatus 分组展示。
 // 无父子树、无折叠。
@@ -39,7 +48,7 @@ export const useStore = create((set, get) => ({
   runningByConv: {},         // convId -> taskId（串行：每会话同时只有一个在跑）
   taskStageById: {},         // taskId -> 最新任务阶段，用于列表展示执行中或验收中
   liveProgress: {},          // taskId -> { convId, msgId, source, message, events:[], startedAt }
-  queueByConv: {},           // convId -> [{ message, attachments:[{name,path}] }]（排队中的消息）
+  queueByConv: loadPendingQueue(), // convId -> [{ message, attachments:[{name,path}] }]（排队中的消息）
   pendingByConv: {},         // convId -> true（已 sendMessage 但 task:start 未到，防并发竞态）
   pendingAttachmentsByConv: {},
   setPendingAttachments: (convId, list) => set((state) => ({
@@ -152,6 +161,19 @@ export const useStore = create((set, get) => ({
     const next = { ...s.pendingByConv }; delete next[convId];
     return { pendingByConv: next };
   }),
+  acknowledgePending: (convId) => set((s) => {
+    const pending = { ...s.pendingByConv };
+    delete pending[convId];
+    const queue = { ...s.queueByConv };
+    const current = queue[convId] || [];
+    const sendingIndex = current.findIndex((item) => item.sending);
+    if (sendingIndex >= 0) {
+      const rest = current.filter((_, index) => index !== sendingIndex);
+      if (rest.length) queue[convId] = rest;
+      else delete queue[convId];
+    }
+    return { pendingByConv: pending, queueByConv: queue };
+  }),
   enqueue: (convId, item) => set((s) => ({
     queueByConv: { ...s.queueByConv, [convId]: [...(s.queueByConv[convId] || []), item] },
   })),
@@ -245,14 +267,26 @@ export const useStore = create((set, get) => ({
     const q = s.queueByConv[convId] || [];
     if (!q.length) return;
     if (q[0].sending) return;
-    const [item, ...rest] = q;
+    const [item] = q;
     set((st) => ({
-      queueByConv: { ...st.queueByConv, [convId]: rest },
+      queueByConv: {
+        ...st.queueByConv,
+        [convId]: (st.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, sending: true } : entry),
+      },
       pendingByConv: { ...st.pendingByConv, [convId]: true },
     }));
     if (!window.agent) return;
     window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext, replyContext: item.replyContext || null })
-      .catch(() => { useStore.getState().clearPending(convId); useStore.getState().pump(convId); });
+      .catch(() => {
+        set((current) => ({
+          queueByConv: {
+            ...current.queueByConv,
+            [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, sending: false } : entry),
+          },
+        }));
+        useStore.getState().clearPending(convId);
+        useStore.getState().pump(convId);
+      });
   },
   // 运行中支持补充当前目标、加入当前批次；显式排队则等待当前任务结束后执行。
   submitMessage: async (convId, message, attachments, orchestrate, replyContext = null, deliveryMode = DELIVERY_MODE.QUEUE) => {
@@ -332,6 +366,12 @@ export const useStore = create((set, get) => ({
     if (conv) set({ currentConv: conv });
   },
 }));
+
+useStore.subscribe((state, previous) => {
+  if (state.queueByConv === previous.queueByConv || !window.agent?.savePendingQueue) return;
+  const result = window.agent.savePendingQueue(state.queueByConv);
+  if (result && !result.ok) console.error(`保存待执行消息队列失败：${result.error || '未知错误'}`);
+});
 
 // 开发期暴露 store 给 CDP 验证用；打包(生产)不挂，避免污染 window。
 if (import.meta.env && import.meta.env.DEV) {

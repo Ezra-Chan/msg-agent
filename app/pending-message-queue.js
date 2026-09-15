@@ -1,0 +1,63 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const MAX_CONVERSATIONS = 500;
+const MAX_ITEMS_PER_CONVERSATION = 500;
+
+function normalizeQueue(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const result = {};
+  for (const [convId, items] of Object.entries(input).slice(0, MAX_CONVERSATIONS)) {
+    if (!convId || !Array.isArray(items)) continue;
+    const normalized = items.slice(0, MAX_ITEMS_PER_CONVERSATION).flatMap((item) => {
+      if (!item || typeof item !== 'object' || !String(item.message || '').trim()) return [];
+      return [{
+        ...item,
+        id: String(item.id || `restored-${Date.now()}`),
+        message: String(item.message),
+        attachments: Array.isArray(item.attachments) ? item.attachments : [],
+        sending: false,
+      }];
+    });
+    if (normalized.length) result[String(convId)] = normalized;
+  }
+  return result;
+}
+
+class PendingMessageQueue {
+  constructor(file) {
+    this.file = file;
+  }
+
+  load() {
+    try {
+      if (!fs.existsSync(this.file)) return {};
+      return normalizeQueue(JSON.parse(fs.readFileSync(this.file, 'utf8')));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  save(queue) {
+    const normalized = normalizeQueue(queue);
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const temporary = `${this.file}.tmp`;
+    const descriptor = fs.openSync(temporary, 'w', 0o600);
+    try {
+      fs.writeFileSync(descriptor, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8');
+      fs.fsyncSync(descriptor);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+    fs.renameSync(temporary, this.file);
+    try {
+      const directory = fs.openSync(path.dirname(this.file), 'r');
+      try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
+    } catch (_) {}
+    return normalized;
+  }
+}
+
+module.exports = { PendingMessageQueue, normalizeQueue };
