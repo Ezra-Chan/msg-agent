@@ -25,6 +25,7 @@ const IPC_METHODS = Object.freeze({
   'browser:reorderTab': 'reorderTab',
   'browser:navigate': 'navigate',
   'browser:setBounds': 'setBounds',
+  'browser:setOverlayOpen': 'setOverlayOpen',
   'browser:back': 'goBack',
   'browser:forward': 'goForward',
   'browser:reload': 'reload',
@@ -57,7 +58,7 @@ const AUTH_IPC_METHODS = Object.freeze({
 });
 
 const STATE_METHODS = new Set([
-  'open', 'close', 'createTab', 'closeTab', 'pinTab', 'selectTab', 'reorderTab', 'navigate', 'setBounds', 'goBack', 'goForward',
+  'open', 'close', 'createTab', 'closeTab', 'pinTab', 'selectTab', 'reorderTab', 'navigate', 'setBounds', 'setOverlayOpen', 'goBack', 'goForward',
   'reload', 'closeOtherTabs', 'closeRightTabs', 'stop', 'getState', 'openDevTools', 'setZoomFactor', 'setAgentAllowed', 'clearDebugData',
 ]);
 

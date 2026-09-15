@@ -18,6 +18,7 @@ import {
 } from '@ant-design/icons';
 import BookmarkBar from './BookmarkBar.jsx';
 import { LIBRARY_ACTION } from '../constants/workspace.js';
+import { hasVisibleBrowserOverlay } from '../utils/browserOverlay.mjs';
 
 const EMPTY_BROWSER_STATE = Object.freeze({
   activeTabId: null,
@@ -68,6 +69,28 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
   useEffect(() => {
     if (!active) return undefined;
     return window.agent.browser.onFocusAddress(() => addressInputRef.current?.focus({ cursor: 'all' }));
+  }, [active]);
+  useEffect(() => {
+    if (!active || !window.agent?.browser?.setOverlayOpen) return undefined;
+    let frame = 0;
+    let previous = false;
+    const sync = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const next = hasVisibleBrowserOverlay();
+        if (next === previous) return;
+        previous = next;
+        window.agent.browser.setOverlayOpen(next);
+      });
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    sync();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      if (previous) window.agent.browser.setOverlayOpen(false);
+    };
   }, [active]);
   useEffect(() => {
     if (active && unified) window.agent.browser.library().then((result) => { if (result.ok) setBookmarks(result.data.bookmarks); });

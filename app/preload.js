@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('agent', {
     detachTab: (tabId, point) => ipcRenderer.invoke('browser:detachTab', tabId, point),
     navigate: (url) => ipcRenderer.invoke('browser:navigate', url),
     setBounds: (bounds) => ipcRenderer.invoke('browser:setBounds', bounds),
+    setOverlayOpen: (open) => ipcRenderer.invoke('browser:setOverlayOpen', open),
     showTabMenu: (payload) => ipcRenderer.invoke('browser:showTabMenu', payload),
     showBookmarkMenu: (payload) => ipcRenderer.invoke('browser:showBookmarkMenu', payload),
     onBookmarkMenuAction: (callback) => {

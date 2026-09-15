@@ -93,6 +93,7 @@ class BrowserService {
   }
 
   setBounds(bounds) { this.adapter.setBounds(bounds); return this.getState(); }
+  setOverlayOpen(open) { this.adapter.setOverlayOpen(open); return this.getState(); }
   goBack() { this.adapter.goBack(); return this.getState(); }
   goForward() { this.adapter.goForward(); return this.getState(); }
   reload(tabId) { this.adapter.reload(tabId); return this.getState(); }

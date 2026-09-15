@@ -118,8 +118,9 @@ class ElectronBrowserAdapter {
     mainWindow?.once('closed', () => {
       if (this.mainWindow !== mainWindow) return;
       this.detachViews();
-      this.mainWindow = null;
-      this.attached = false;
+    this.mainWindow = null;
+    this.attached = false;
+    this.overlayOpen = false;
       this.emitState();
     });
     if (this.attached) this.attachActiveView();
@@ -430,6 +431,7 @@ class ElectronBrowserAdapter {
     const tab = this.ensureActiveTab();
     if (!this.attached) return tab;
     this.detachViews();
+    if (this.overlayOpen) return tab;
     if (!tab.view.webContents.getURL() || tab.view.webContents.getURL() === EMPTY_PAGE_URL) return tab;
     this.mainWindow.contentView.addChildView(tab.view);
     if (this.bounds) tab.view.setBounds(this.bounds);
@@ -453,6 +455,12 @@ class ElectronBrowserAdapter {
   hide() {
     this.detachViews();
     this.attached = false;
+    this.emitState();
+  }
+
+  setOverlayOpen(open) {
+    this.overlayOpen = open === true;
+    if (this.attached) this.attachActiveView();
     this.emitState();
   }
 
