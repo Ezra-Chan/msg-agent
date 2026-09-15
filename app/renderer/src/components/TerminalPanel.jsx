@@ -61,6 +61,20 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
     window.dispatchEvent(new CustomEvent('workspace-terminals-changed'));
   }, [convId]);
 
+  const closeTerminal = useCallback(async () => {
+    const result = await window.agent.workspaceTerminalStop(convId);
+    if (!result?.ok) {
+      terminalRef.current?.writeln(`\r\n${result?.error || '终端关闭失败'}`);
+      return;
+    }
+    startedRef.current = false;
+    setRunning(false);
+    setCwd('');
+    terminalRef.current?.reset();
+    window.dispatchEvent(new CustomEvent('workspace-terminals-changed'));
+    onClose();
+  }, [convId, onClose]);
+
   useEffect(() => {
     const host = terminalHostRef.current;
     if (!host) return undefined;
@@ -155,7 +169,7 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
         </Tooltip>
 
         <Tooltip title="关闭终端">
-          <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
+          <Button type="text" size="small" icon={<CloseOutlined />} onClick={closeTerminal} />
         </Tooltip>
       </header>
       <div ref={terminalHostRef} className="code-terminal-output" />

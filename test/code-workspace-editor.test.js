@@ -118,8 +118,12 @@ test('内置编辑器支持位图预览和 SVG 代码预览双栏', () => {
   assert.match(styles, /\.code-editor-spinner[\s\S]*?width: 100%[\s\S]*?height: 100%/);
 });
 
-test('终端面板关闭按钮使用关闭终端提示', () => {
+test('终端面板关闭按钮停止进程后关闭面板', () => {
   const terminal = fs.readFileSync('app/renderer/src/components/TerminalPanel.jsx', 'utf8');
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   assert.match(terminal, /<Tooltip title="关闭终端">[\s\S]*?<CloseOutlined \/>/);
+  assert.match(terminal, /const closeTerminal = useCallback\(async \(\) => \{[\s\S]*?workspaceTerminalStop\(convId\)[\s\S]*?startedRef\.current = false;[\s\S]*?setRunning\(false\);[\s\S]*?setCwd\(''\);[\s\S]*?terminalRef\.current\?\.reset\(\);[\s\S]*?onClose\(\);/);
+  assert.match(terminal, /<CloseOutlined \/>[\s\S]*?onClick=\{closeTerminal\}/);
   assert.doesNotMatch(terminal, /<Tooltip title="隐藏终端">/);
+  assert.match(workspace, /<Tooltip title=\{terminalOpen \? '隐藏终端' : '打开终端'\}>[\s\S]*?setTerminalOpen\(\(value\) => !value\)/);
 });
