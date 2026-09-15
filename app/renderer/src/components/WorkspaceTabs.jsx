@@ -58,8 +58,9 @@ export default function WorkspaceTabs({
     invoke(onReorderTab, tabId, targetTabId, event.clientX >= bounds.left + bounds.width / 2 ? 'after' : 'before');
   };
   const finishTabDrag = (event, tabId) => {
-    const outsideWindow = event.screenX < window.screenX || event.screenX > window.screenX + window.outerWidth
-      || event.screenY < window.screenY || event.screenY > window.screenY + window.outerHeight;
+    const hasScreenPoint = event.screenX !== 0 || event.screenY !== 0;
+    const outsideWindow = hasScreenPoint && (event.screenX < window.screenX || event.screenX > window.screenX + window.outerWidth
+      || event.screenY < window.screenY || event.screenY > window.screenY + window.outerHeight);
     if (!droppedRef.current && outsideWindow) invoke(onDetachTab, tabId, { x: event.screenX, y: event.screenY });
     draggedTabRef.current = null;
     droppedRef.current = false;

@@ -14,6 +14,7 @@ test('浏览器页签支持拖拽排序和拖出应用创建独立窗口', () =>
   assert.match(tabs, /draggable/);
   assert.match(tabs, /onDrop=.*dropTab/);
   assert.match(tabs, /onDragEnd=.*finishTabDrag/);
+  assert.match(tabs, /const hasScreenPoint = event\.screenX !== 0 \|\| event\.screenY !== 0/);
   assert.match(standalone, /invoke\('reorderTab'/);
   assert.match(preload, /reorderTab:.*browser:reorderTab/);
   assert.match(preload, /detachTab:.*browser:detachTab/);
