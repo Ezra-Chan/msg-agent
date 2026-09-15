@@ -29,7 +29,7 @@
 .workspace-tab.private { color: var(--ant-color-purple); }
 .workspace-tab.fixed { white-space: nowrap; font-weight: 500; }
 .workspace-tab > button { display: flex; gap: 7px; align-items: center; min-width: 0; padding: 0; color: inherit; border: 0; background: transparent; font: inherit; cursor: pointer; }
-.workspace-tab > button span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-tab > button span:last-child { overflow: hidden; text-overflow: clip; white-space: nowrap; }
 .workspace-tab .workspace-tab-close { padding: 4px; border-radius: 4px; font-size: 10px; }
 .workspace-tab-close:hover { background: var(--ant-color-fill-secondary); }
 .native-workspace { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
