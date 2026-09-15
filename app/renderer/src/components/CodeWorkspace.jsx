@@ -448,7 +448,8 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const [changesOpen, setChangesOpen] = useState(true);
   const [filesOpen, setFilesOpen] = useState(true);
   const [stageBusy, setStageBusy] = useState('');
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalOpenConvId, setTerminalOpenConvId] = useState('');
+  const terminalOpen = !!convId && terminalOpenConvId === convId;
   const [treeData, setTreeData] = useState([]);
   const [expandedKeys, setExpandedKeys] = useState([]);
   const [loadedKeys, setLoadedKeys] = useState([]);
@@ -551,7 +552,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setUndoDepth(0);
     setSearchOpen(false);
     setSearchQuery('');
-    setTerminalOpen(false);
+    setTerminalOpenConvId('');
   }, [convId]);
 
   useEffect(() => {
@@ -563,7 +564,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   useEffect(() => {
     const focusTextSearch = () => textSearchRef.current?.focus();
     const openFileSearch = () => setFileSearchOpen(true);
-    const openTerminal = () => setTerminalOpen(true);
+    const openTerminal = () => setTerminalOpenConvId(convId);
     window.addEventListener('code-workspace:focus-text-search', focusTextSearch);
     window.addEventListener('code-workspace:open-file-search', openFileSearch);
     window.addEventListener('code-workspace:open-terminal', openTerminal);
@@ -572,7 +573,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       window.removeEventListener('code-workspace:open-file-search', openFileSearch);
       window.removeEventListener('code-workspace:open-terminal', openTerminal);
     };
-  }, []);
+  }, [convId]);
 
   useEffect(() => {
     if (!active || !convId || !textQuery.trim()) {
@@ -1171,7 +1172,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
               type={terminalOpen ? 'primary' : 'text'}
               size="small"
               icon={<CodeOutlined />}
-              onClick={() => setTerminalOpen((value) => !value)}
+              onClick={() => setTerminalOpenConvId((value) => value === convId ? '' : convId)}
             />
           </Tooltip>
           <Tooltip title="关闭内置编辑器">
@@ -1497,7 +1498,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
         <TerminalPanel
           convId={convId}
           open={terminalOpen}
-          onClose={() => setTerminalOpen(false)}
+          onClose={() => setTerminalOpenConvId('')}
           panelRef={terminal.panelRef}
           height={terminal.height}
         />

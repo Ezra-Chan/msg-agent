@@ -125,5 +125,14 @@ test('终端面板关闭按钮停止进程后关闭面板', () => {
   assert.match(terminal, /const closeTerminal = useCallback\(async \(\) => \{[\s\S]*?workspaceTerminalStop\(convId\)[\s\S]*?startedRef\.current = false;[\s\S]*?setRunning\(false\);[\s\S]*?setCwd\(''\);[\s\S]*?terminalRef\.current\?\.reset\(\);[\s\S]*?onClose\(\);/);
   assert.match(terminal, /<CloseOutlined \/>[\s\S]*?onClick=\{closeTerminal\}/);
   assert.doesNotMatch(terminal, /<Tooltip title="隐藏终端">/);
-  assert.match(workspace, /<Tooltip title=\{terminalOpen \? '隐藏终端' : '打开终端'\}>[\s\S]*?setTerminalOpen\(\(value\) => !value\)/);
+  assert.match(workspace, /<Tooltip title=\{terminalOpen \? '隐藏终端' : '打开终端'\}>[\s\S]*?setTerminalOpenConvId\(\(value\) => value === convId \? '' : convId\)/);
+});
+
+test('切换会话后终端保持关闭直到用户主动打开', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  assert.match(workspace, /const \[terminalOpenConvId, setTerminalOpenConvId\] = useState\(''\);/);
+  assert.match(workspace, /const terminalOpen = !!convId && terminalOpenConvId === convId;/);
+  assert.match(workspace, /setTerminalOpenConvId\(''\);\n  \}, \[convId\]\);/);
+  assert.match(workspace, /const openTerminal = \(\) => setTerminalOpenConvId\(convId\);/);
+  assert.match(workspace, /<TerminalPanel[\s\S]*?convId=\{convId\}[\s\S]*?open=\{terminalOpen\}/);
 });
