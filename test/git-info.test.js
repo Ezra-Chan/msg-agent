@@ -16,6 +16,7 @@ const {
   gitHistory,
   gitInfo,
   gitStage,
+  switchBranch,
 } = require('../lib/git-info');
 
 function git(cwd, ...args) {
@@ -230,4 +231,32 @@ test('抓取远端更新但不修改当前工作区', async (t) => {
   assert.equal(gitOutput(root, 'rev-parse', 'HEAD'), localHead);
   assert.equal(gitOutput(root, 'rev-parse', 'origin/main'), gitOutput(peer, 'rev-parse', 'HEAD'));
   assert.equal(fs.readFileSync(path.join(root, 'sample.txt'), 'utf8'), 'first\nsecond\n');
+});
+
+test('工作区分支列表包含远端分支并可创建本地跟踪分支', async (t) => {
+  const root = createRepository();
+  const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-git-remote-'));
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(remote, { recursive: true, force: true });
+  });
+
+  git(remote, 'init', '--bare', '-q');
+  git(root, 'remote', 'add', 'origin', remote);
+  git(root, 'checkout', '-qb', 'feature/remote-only');
+  fs.writeFileSync(path.join(root, 'remote.txt'), 'remote\n');
+  git(root, 'add', 'remote.txt');
+  git(root, 'commit', '-qm', 'remote branch');
+  git(root, 'push', '-qu', 'origin', 'feature/remote-only');
+  git(root, 'checkout', '-q', '-');
+  git(root, 'branch', '-D', 'feature/remote-only');
+
+  const info = await gitInfo(root);
+  assert.ok(info.branches.includes('origin/feature/remote-only'));
+
+  const result = await switchBranch(root, 'origin/feature/remote-only');
+  assert.equal(result.ok, true);
+  assert.equal(result.branch, 'feature/remote-only');
+  assert.equal(gitOutput(root, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/remote-only');
+  assert.equal(gitOutput(root, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feature/remote-only');
 });
