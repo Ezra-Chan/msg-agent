@@ -133,7 +133,7 @@ export default function WorkspaceTabs({
         {user && (
           <button role="tab" aria-selected={workspace === WORKSPACE.BOARD} className={`workspace-tab fixed ${workspace === WORKSPACE.BOARD ? 'selected' : ''}`} onClick={() => onSelect(WORKSPACE.BOARD)}>
             <ProjectOutlined />
-            <span>个人任务看板</span>
+            <span>任务</span>
           </button>
         )}
       </div>
@@ -151,8 +151,11 @@ export default function WorkspaceTabs({
             onContextMenu={(event) => showTabMenu(event, tab.id)}
           >
             <button role="tab" aria-selected={workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id} title={tab.url || tab.title} onClick={() => onWebTab(tab.id)}>
-              {tab.incognito ? <LockOutlined /> : <GlobalOutlined />}
-              <span>{tab.loading && !tab.title ? '加载中…' : (tab.title || (tab.incognito ? '无痕页签' : '新标签页'))}</span>
+              <span className="workspace-tab-icon">
+                {tab.incognito ? <LockOutlined /> : <GlobalOutlined />}
+                {tab.faviconUrl && <img key={tab.faviconUrl} src={tab.faviconUrl} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+              </span>
+              <span className="workspace-tab-title">{tab.loading && !tab.title ? '加载中…' : (tab.title || (tab.incognito ? '无痕页签' : '新标签页'))}</span>
             </button>
             {!tab.pinned && <button className="workspace-tab-close" aria-label={`关闭 ${tab.title || '标签页'}`} onClick={() => onCloseTab(tab.id)}><CloseOutlined /></button>}
             {tab.pinned && <span className="workspace-tab-pin"><PushpinFilled /></span>}

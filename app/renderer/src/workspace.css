@@ -1,4 +1,4 @@
-.workspace-tabs { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; gap: 2px; -webkit-app-region: no-drag; }
+.workspace-tabs { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; gap: 0; -webkit-app-region: no-drag; }
 .app-header.native-mac-titlebar { padding-left: 78px !important; }
 .product-header > .ant-flex:first-child { flex-shrink: 0; }
 .product-header .product-brand { min-width: 0; height: 32px; padding: 2px 6px; border-radius: 7px; background: transparent; color: var(--ant-color-text); font: inherit; gap: 6px; }
@@ -11,8 +11,8 @@
 .header-user-avatar { -webkit-app-region: no-drag; }
 .product-header .ant-btn { height: 28px; }
 .workspace-fixed-tabs { display: flex; gap: 4px; flex-shrink: 0; }
-.workspace-tabs > .ant-btn { flex-shrink: 0; }
-.workspace-tab-list { display: flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.workspace-tabs > .ant-btn { flex: 0 0 28px; width: 28px; height: 28px; padding: 0; }
+.workspace-tab-list { display: flex; flex: 1 1 auto; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
 .workspace-tab-pin { display: inline-flex; padding: 4px; color: var(--ant-color-primary); font-size: 10px; }
 .compact-bookmarks .bookmark-strip { overflow: hidden; scrollbar-width: none; }
 .compact-bookmarks .bookmark-item { min-width: 108px; max-width: 150px; }
@@ -23,16 +23,19 @@
 .bookmark-menu-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bookmark-edit-form { display: grid; gap: 12px; }
 .bookmark-edit-form label { display: grid; gap: 5px; color: var(--ant-color-text-secondary); font-size: 12px; }
-.workspace-tab { display: flex; align-items: center; flex: 0 0 auto; gap: 6px; height: 30px; max-width: 205px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; transition: background .15s, opacity .15s; will-change: transform; }
+.workspace-tab { container-type: inline-size; display: flex; align-items: center; flex: 1 1 180px; gap: 4px; min-width: 34px; max-width: 205px; height: 30px; padding: 0 6px; overflow: hidden; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; transition: background .15s, opacity .15s, flex-basis .15s; will-change: transform; }
 .workspace-tab.is-dragging { opacity: .42; }
 .workspace-tab:hover { background: var(--ant-color-fill-tertiary); }
 .workspace-tab.selected { background: var(--ant-color-primary-bg); border-color: var(--ant-color-primary-border); color: var(--ant-color-primary); }
 .workspace-tab.private { color: var(--ant-color-purple); }
-.workspace-tab.fixed { white-space: nowrap; font-weight: 500; }
-.workspace-tab > button { display: flex; gap: 7px; align-items: center; min-width: 0; padding: 0; color: inherit; border: 0; background: transparent; font: inherit; cursor: pointer; }
-.workspace-tab > button span:last-child { overflow: hidden; text-overflow: clip; white-space: nowrap; }
+.workspace-tab.fixed { container-type: normal; flex: 0 0 auto; white-space: nowrap; font-weight: 500; }
+.workspace-tab > button { display: flex; flex: 1 1 auto; gap: 6px; align-items: center; min-width: 0; overflow: hidden; padding: 0; color: inherit; border: 0; background: transparent; font: inherit; cursor: pointer; }
+.workspace-tab-title { overflow: hidden; text-overflow: clip; white-space: nowrap; }
+.workspace-tab-icon, .browser-tab-icon { position: relative; display: inline-flex; flex: 0 0 16px; width: 16px; height: 16px; align-items: center; justify-content: center; }
+.workspace-tab-icon img, .browser-tab-icon img { position: absolute; inset: 0; width: 16px; height: 16px; object-fit: contain; }
 .workspace-tab .workspace-tab-close { padding: 4px; border-radius: 4px; font-size: 10px; }
 .workspace-tab-close:hover { background: var(--ant-color-fill-secondary); }
+@container (max-width: 72px) { .workspace-tab-title, .workspace-tab-close, .workspace-tab-pin { display: none; } }
 .native-workspace { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .task-board, .browser-library { max-width: 1800px; margin: auto; padding: 28px 32px; color: var(--ant-color-text); }
 .task-name-link { max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; display: block; }

@@ -1,0 +1,38 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+test('浏览器页签弹性收缩并在窄宽度只显示网页图标', () => {
+  const tabs = fs.readFileSync('app/renderer/src/components/WorkspaceTabs.jsx', 'utf8');
+  const standalone = fs.readFileSync('app/renderer/src/components/BrowserWorkspace.jsx', 'utf8');
+  const workspaceCss = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.match(tabs, /tab\.faviconUrl && <img/);
+  assert.match(standalone, /tab\.faviconUrl && <img/);
+  assert.match(workspaceCss, /\.workspace-tab-list \{[^}]*overflow: hidden;/);
+  assert.match(workspaceCss, /\.workspace-tab \{[^}]*flex: 1 1 180px;[^}]*min-width: 34px;/);
+  assert.match(workspaceCss, /@container \(max-width: 72px\) \{ \.workspace-tab-title, \.workspace-tab-close, \.workspace-tab-pin \{ display: none;/);
+  assert.match(styles, /\.browser-tabs \{[^}]*overflow: hidden;/);
+  assert.match(styles, /\.browser-tab \{[^}]*flex: 1 1 190px;[^}]*min-width: 34px;/);
+  assert.match(styles, /@container \(max-width: 72px\) \{ \.browser-tab-title, \.browser-tab-close \{ display: none;/);
+});
+
+test('浏览器页签操作按钮更紧凑且任务入口使用短名称', () => {
+  const tabs = fs.readFileSync('app/renderer/src/components/WorkspaceTabs.jsx', 'utf8');
+  const workspaceCss = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+
+  assert.match(tabs, /<span>任务<\/span>/);
+  assert.doesNotMatch(tabs, /个人任务看板/);
+  assert.match(workspaceCss, /\.workspace-tabs > \.ant-btn \{[^}]*flex: 0 0 28px;[^}]*width: 28px;/);
+});
+
+test('浏览器状态同步网页 favicon 并在主导航时清空旧图标', () => {
+  const adapter = fs.readFileSync('app/browser/electron-browser-adapter.js', 'utf8');
+
+  assert.match(adapter, /on\('page-favicon-updated',[\s\S]*?tab\.faviconUrl/);
+  assert.match(adapter, /on\('did-start-navigation',[\s\S]*?tab\.faviconUrl = ''/);
+  assert.match(adapter, /faviconUrl: tab\.faviconUrl \|\| ''/);
+});

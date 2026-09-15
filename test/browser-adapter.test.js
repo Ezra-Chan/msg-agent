@@ -155,6 +155,20 @@ test('Electron 浏览器适配层默认允许 Agent 操作标签页', async () =
   adapter.destroy();
 });
 
+test('Electron 浏览器适配层同步网页 favicon 并在主导航时清空', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  await adapter.createTab('https://example.com/');
+  const webContents = adapter.ensureActiveTab().view.webContents;
+
+  webContents.emit('page-favicon-updated', {}, ['https://example.com/favicon.ico']);
+  assert.equal(adapter.getState().tabs[0].faviconUrl, 'https://example.com/favicon.ico');
+
+  webContents.emit('did-start-navigation', {}, 'https://example.org/', false, true);
+  assert.equal(adapter.getState().tabs[0].faviconUrl, '');
+  adapter.destroy();
+});
+
 test('浏览器标签页使用 Command+N，新建无痕标签页使用 Command+Shift+N', async () => {
   const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
   adapter.setMainWindow(createMainWindow());

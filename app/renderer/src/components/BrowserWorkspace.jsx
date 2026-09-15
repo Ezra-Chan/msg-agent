@@ -14,6 +14,7 @@ import {
   StopOutlined,
   StarFilled,
   StarOutlined,
+  GlobalOutlined,
   LockOutlined,
 } from '@ant-design/icons';
 import BookmarkBar from './BookmarkBar.jsx';
@@ -358,8 +359,14 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
           onDrop={(event) => dropBrowserTab(event, tab.id)}
           onDragEnd={(event) => finishBrowserTabDrag(event, tab.id)}
           >
-            <span>{tab.loading && !tab.title ? '加载中…' : tabTitle(tab)}</span>
-            <CloseOutlined onClick={(event) => { event.stopPropagation(); invoke('closeTab', tab.id); }} />
+            <span className="browser-tab-content">
+              <span className="browser-tab-icon">
+                {tab.incognito ? <LockOutlined /> : <GlobalOutlined />}
+                {tab.faviconUrl && <img key={tab.faviconUrl} src={tab.faviconUrl} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+              </span>
+              <span className="browser-tab-title">{tab.loading && !tab.title ? '加载中…' : tabTitle(tab)}</span>
+            </span>
+            <CloseOutlined className="browser-tab-close" onClick={(event) => { event.stopPropagation(); invoke('closeTab', tab.id); }} />
           </button>
         ))}
         <button type="button" className="browser-new-tab" title="新建标签页" aria-label="新建标签页" onClick={() => invoke('createTab')}>

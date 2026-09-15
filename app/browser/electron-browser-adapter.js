@@ -167,6 +167,7 @@ class ElectronBrowserAdapter {
       jdAuthRecoveryPromise: null,
       appPreview,
       appPreviewUrl: '',
+      faviconUrl: '',
     };
     this.tabs.set(id, tab);
     this.bindView(tab);
@@ -248,6 +249,11 @@ class ElectronBrowserAdapter {
       tab.snapshotRefs.clear();
       this.emitState();
     });
+    on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+      if (isMainFrame === false || isInPlace) return;
+      tab.faviconUrl = '';
+      this.emitState();
+    });
     on('did-stop-loading', () => {
       if (this.attached && this.activeTabId === tab.id) this.attachActiveView();
       this.emitState();
@@ -262,6 +268,10 @@ class ElectronBrowserAdapter {
     on('did-navigate', recordVisit);
     on('did-navigate-in-page', recordVisit);
     on('page-title-updated', () => this.emitState());
+    on('page-favicon-updated', (_event, favicons) => {
+      tab.faviconUrl = Array.isArray(favicons) ? String(favicons.find(Boolean) || '') : '';
+      this.emitState();
+    });
     on('render-process-gone', (_event, details) => {
       tab.lastError = `页面进程异常退出：${details.reason}`;
       this.emitState();
@@ -923,6 +933,7 @@ async recoverJdNavigation(tab) {
         appPreview: tab.appPreview,
         title: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getTitle(),
         url: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL(),
+        faviconUrl: tab.faviconUrl || '',
         loading: !tab.view.webContents.isDestroyed() && tab.view.webContents.isLoading(),
         pinned: tab.pinned === true,
       })),
