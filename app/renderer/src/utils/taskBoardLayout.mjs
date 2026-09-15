@@ -84,3 +84,10 @@ export function taskBoardDimensionSorter(dimension) {
     return leftTime - rightTime;
   };
 }
+
+export function ganttOverflowDirection(barStart, barEnd, viewportStart, viewportEnd) {
+  if (![barStart, barEnd, viewportStart, viewportEnd].every(Number.isFinite)) return null;
+  if (barEnd <= viewportStart) return 'left';
+  if (barStart >= viewportEnd) return 'right';
+  return null;
+}

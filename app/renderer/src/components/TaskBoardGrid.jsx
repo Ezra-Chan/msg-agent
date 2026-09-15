@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Empty, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
-import { DATE_DIMENSIONS, INLINE_TASK_COLUMNS, LINK_TASK_COLUMNS, taskBoardHierarchy, taskBoardRows, taskBoardDimensionSorter, syncTaskBoardScroll, taskCalendarDay } from '../utils/taskBoardLayout.mjs';
+import { DATE_DIMENSIONS, INLINE_TASK_COLUMNS, LINK_TASK_COLUMNS, ganttOverflowDirection, taskBoardHierarchy, taskBoardRows, taskBoardDimensionSorter, syncTaskBoardScroll, taskCalendarDay } from '../utils/taskBoardLayout.mjs';
 import calendar from '../../../task-board/holidays.json';
 
 const DAY_WIDTH = 34;
@@ -35,6 +35,7 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
   const [columnWidths, setColumnWidths] = useState(() => readColumnWidths(userKey));
   const [hoveredRow, setHoveredRow] = useState(null);
   const [hoveredDay, setHoveredDay] = useState(null);
+  const [timelineViewport, setTimelineViewport] = useState({ left: 0, width: 0 });
   const fields = DATE_DIMENSIONS[dimension] || DATE_DIMENSIONS.dev;
   const start = (range?.[0] || dayjs()).startOf('day');
   const days = range ? Math.max(1, range[1].startOf('day').diff(start, 'day') + 1) : 1;
@@ -70,6 +71,23 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
     });
     return () => cancelAnimationFrame(frame);
   }, [days, dimension, loading, start.valueOf(), todayOffset, userKey]);
+
+  useEffect(() => {
+    const body = rightRef.current?.querySelector('.ant-table-body');
+    if (!body) return undefined;
+    const update = () => setTimelineViewport((current) => {
+      const next = { left: body.scrollLeft, width: body.clientWidth };
+      return current.left === next.left && current.width === next.width ? current : next;
+    });
+    const observer = new ResizeObserver(update);
+    observer.observe(body);
+    body.addEventListener('scroll', update, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      body.removeEventListener('scroll', update);
+    };
+  }, [days, loading, split]);
 
   const hierarchicalTasks = useMemo(() => taskBoardHierarchy(tasks), [tasks]);
   const rows = useMemo(() => taskBoardRows(hierarchicalTasks, {
@@ -161,14 +179,19 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
     const valid = startDate?.isValid() && endDate?.isValid() && !endDate.isBefore(startDate, 'day');
     const offset = valid ? startDate.diff(start, 'day') : 0;
     const duration = valid ? endDate.diff(startDate, 'day') + 1 : 0;
+    const rawStart = offset * DAY_WIDTH;
+    const rawEnd = (offset + duration) * DAY_WIDTH;
     const clippedStart = Math.max(0, offset);
     const clippedEnd = Math.min(days, offset + duration);
     const visible = valid && clippedEnd > clippedStart;
+    const overflowDirection = valid && timelineViewport.width
+      ? ganttOverflowDirection(rawStart, rawEnd, timelineViewport.left, timelineViewport.left + timelineViewport.width)
+      : null;
     const status = statuses.find((item) => item.value === task.devStatus);
     return <div className="aligned-gantt-cell" style={{ width: timelineWidth }} onMouseMove={hoverDay} onClick={() => onEdit(task)}>
       {calendarColumns}
       {todayOffset >= 0 && todayOffset < days && <div className="gantt-today-line" style={{ left: todayOffset * DAY_WIDTH + DAY_WIDTH / 2 }} />}
-      {visible ? <button className={`aligned-gantt-bar gantt-tone-${status?.color || 'default'}`} style={{ left: clippedStart * DAY_WIDTH + 3, width: Math.max(8, (clippedEnd - clippedStart) * DAY_WIDTH - 6) }} title={`${task.requirementName}\n${startDate.format('YYYY-MM-DD')} → ${endDate.format('YYYY-MM-DD')} · ${status?.label || ''}`}><span>{task.requirementName}{task.systemName ? ` · ${task.systemName}` : ''} [{task.workload || duration}天]</span></button> : <span className="gantt-no-date">{valid ? '排期在当前日期范围外' : '未排期'}</span>}
+      {overflowDirection ? <button className={`gantt-overflow-indicator is-${overflowDirection}`} style={{ left: overflowDirection === 'left' ? timelineViewport.left + 4 : timelineViewport.left + timelineViewport.width - 30 }} title={`${task.requirementName}在当前可视区域${overflowDirection === 'left' ? '左侧' : '右侧'}`} aria-label={`${task.requirementName}在当前可视区域${overflowDirection === 'left' ? '左侧' : '右侧'}`}>{overflowDirection === 'left' ? '←' : '→'}</button> : visible ? <button className={`aligned-gantt-bar gantt-tone-${status?.color || 'default'}`} style={{ left: clippedStart * DAY_WIDTH + 3, width: Math.max(8, (clippedEnd - clippedStart) * DAY_WIDTH - 6) }} title={`${task.requirementName}\n${startDate.format('YYYY-MM-DD')} → ${endDate.format('YYYY-MM-DD')} · ${status?.label || ''}`}><span>{task.requirementName}{task.systemName ? ` · ${task.systemName}` : ''} [{task.workload || duration}天]</span></button> : <span className="gantt-no-date">未排期</span>}
     </div>;
   };
 
