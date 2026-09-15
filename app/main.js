@@ -1,8 +1,11 @@
 'use strict';
-const { app, BrowserWindow, Notification, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut } = require('electron');
+const { app, BrowserWindow, Notification, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut, protocol } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createCapabilities } = require('./capabilities');
+const { registerAppPreviewScheme } = require('./browser/app-preview-protocol');
+
+registerAppPreviewScheme(protocol);
 
 // 开发模式(Vite HMR 需 unsafe-eval,必然触发 Electron 的 CSP 安全警告)关掉这个开发者警告。
 // 打包版不用 unsafe-eval,本就无此警告,不受影响。

@@ -1,8 +1,7 @@
 'use strict';
 
 const { normalizeBrowserUrl } = require('./browser-url');
-
-const PRODUCT_PREVIEW_URL = 'msg-agent://app';
+const { PRODUCT_PREVIEW_URL } = require('./app-preview-protocol');
 
 const SENSITIVE_FIELD = /(?:token|password|passwd|secret|authorization|cookie|api[_-]?key|access[_-]?key)/i;
 const REDACTED = '[已脱敏]';

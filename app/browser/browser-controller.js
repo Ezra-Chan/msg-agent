@@ -10,6 +10,7 @@ const { ElectronBrowserAdapter } = require('./electron-browser-adapter');
 const { BROWSER_DISPLAY_MODE } = require('./browser-display-mode');
 const { createBrowserBridgeServer } = require('./browser-bridge-server');
 const { BROWSER_PARTITION, JD_AUTH_PARTITION, JdAuthManager } = require('./jd-auth');
+const { installAppPreviewProtocol } = require('./app-preview-protocol');
 const {
   setBuiltInBrowserMcpAuthorized,
   setBuiltInBrowserMcpConnection,
@@ -480,9 +481,11 @@ function createBrowserController({ ipcMain }) {
 
   return {
     async start() {
+      const browserSession = session.fromPartition(BROWSER_PARTITION);
+      await installAppPreviewProtocol(browserSession);
       jdAuth.setSessions({
         authSession: session.fromPartition(JD_AUTH_PARTITION),
-        browserSession: session.fromPartition(BROWSER_PARTITION),
+        browserSession,
       });
       await jdAuth.start();
       const info = await bridge.start();

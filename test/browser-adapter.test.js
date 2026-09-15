@@ -232,13 +232,13 @@ test('Electron 浏览器适配层用独立受控标签加载真实产品页', as
   const appTab = adapter.ensureActiveTab();
   assert.equal(appTab.appPreview, true);
   assert.match(appTab.view.options.webPreferences.preload, /app\/preload\.js$/);
-  assert.match(appTab.view.webContents.getURL(), /renderer\/dist\/index\.html\?window=app-preview$/);
+  assert.equal(appTab.view.webContents.getURL(), 'msg-agent://app/?window=app-preview');
 
   await adapter.navigate('https://example.com/');
   const webTab = adapter.ensureActiveTab();
   assert.equal(webTab.appPreview, false);
   assert.equal(webTab.view.options.webPreferences.preload, undefined);
-  assert.equal(appTab.view.webContents.getURL().startsWith('file:'), true);
+  assert.equal(appTab.view.webContents.getURL().startsWith('msg-agent:'), true);
   adapter.destroy();
 });
 

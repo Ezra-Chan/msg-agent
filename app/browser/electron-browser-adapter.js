@@ -3,10 +3,10 @@
 const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('node:crypto');
-const { pathToFileURL } = require('url');
 const { WebContentsView } = require('electron');
 const { isAllowedExternalUrl, isWebUrl } = require('./browser-url');
 const { BROWSER_PARTITION, isJdLoginUrl, isJdUrl } = require('./jd-auth');
+const { PRODUCT_PREVIEW_RENDERER_URL } = require('./app-preview-protocol');
 
 function sortedTabIds(tabs) {
   return [...tabs.values()]
@@ -558,7 +558,7 @@ async recoverJdNavigation(tab) {
     if (this.attached) this.attachActiveView();
     const url = process.env.MSG_AGENT_DEV
       ? 'http://localhost:5173/index.html?window=app-preview'
-      : `${pathToFileURL(path.join(__dirname, '../renderer/dist/index.html')).href}?window=app-preview`;
+      : PRODUCT_PREVIEW_RENDERER_URL;
     tab.appPreviewUrl = url;
     if (tab.view.webContents.getURL() !== url) await this.loadTabUrl(tab, url);
     this.emitState();
