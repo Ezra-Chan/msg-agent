@@ -12,6 +12,7 @@ import { ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFOR
 import { DELIVERY_MODE } from '../constants/deliveryModes.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 import { SLASH_COMMAND, matchingSlashCommands, parseSlashCommand } from '../utils/slashCommands.mjs';
+import { navigateMessageHistory, sentMessageHistory } from '../utils/composerHistory.mjs';
 
 const DEFAULT_MODEL_OPTION = '__default_model__';
 const EMPTY_QUEUE = Object.freeze([]);
@@ -129,6 +130,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const clearSelfDev = useStore((s) => s.clearSelfDev);
   const scrollRef = useRef(null);
   const composerRef = useRef(null);
+  const composerHistoryIndexRef = useRef(-1);
+  const composerHistoryDraftRef = useRef('');
   const slashMenuRef = useRef(null);
   const [fileDragging, setFileDragging] = useState(false);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
@@ -143,6 +146,10 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     if (focusRequest.target !== 'composer') return;
     requestAnimationFrame(() => composerRef.current?.focus());
   }, [focusRequest]);
+  useEffect(() => {
+    composerHistoryIndexRef.current = -1;
+    composerHistoryDraftRef.current = '';
+  }, [currentConvId]);
   const [orchestrate, setOrchestrate] = useState(false);   // "拆分执行"开关：把大任务拆成子任务逐个 fresh worker 执行
 
   const [projects, setProjects] = useState([]);
@@ -395,6 +402,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   }
 
   const messages = (conv && conv.messages) || [];
+  const messageHistory = useMemo(() => sentMessageHistory(messages), [messages]);
   const quickMessages = Array.isArray(cfg?.quickMessages) ? cfg.quickMessages.filter(Boolean) : [];
 
   const scrollToBottom = useCallback(() => {
@@ -500,6 +508,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   async function doSend(deliveryMode = running ? DELIVERY_MODE.BATCH : DELIVERY_MODE.QUEUE) {
     const msg = inputValue.trim();
     if (!msg && !pendingAttachments.length) return;
+    composerHistoryIndexRef.current = -1;
+    composerHistoryDraftRef.current = '';
     const slashCommand = pendingAttachments.length ? null : parseSlashCommand(msg);
     if (slashCommand) {
       setInputValue('');
@@ -555,6 +565,28 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         event.preventDefault();
         setDismissedSlashValue(inputValue);
         return;
+      }
+    }
+
+    if (!event.nativeEvent.isComposing && !composingRef.current && !event.altKey && !event.metaKey && !event.ctrlKey
+      && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      const input = event.currentTarget;
+      const atFirstLine = !input.value.slice(0, input.selectionStart).includes('\n');
+      const atLastLine = !input.value.slice(input.selectionEnd).includes('\n');
+      const direction = event.key === 'ArrowUp' ? -1 : 1;
+      if ((direction < 0 && atFirstLine) || (direction > 0 && atLastLine)) {
+        if (composerHistoryIndexRef.current < 0) composerHistoryDraftRef.current = inputValue;
+        const next = navigateMessageHistory(messageHistory, composerHistoryIndexRef.current, composerHistoryDraftRef.current, direction);
+        if (next.index !== composerHistoryIndexRef.current) {
+          event.preventDefault();
+          composerHistoryIndexRef.current = next.index;
+          setInputValue(next.value);
+          requestAnimationFrame(() => {
+            const element = composerRef.current?.nativeElement || composerRef.current?.resizableTextArea?.textArea;
+            element?.setSelectionRange(next.value.length, next.value.length);
+          });
+          return;
+        }
       }
     }
 
@@ -947,6 +979,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             value={inputValue}
           onChange={(e) => {
             setInputValue(e.target.value);
+            composerHistoryIndexRef.current = -1;
+            composerHistoryDraftRef.current = e.target.value;
             setDismissedSlashValue(null);
             setSlashCommandIndex(0);
           }}
