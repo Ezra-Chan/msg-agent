@@ -89,7 +89,7 @@ export default function WorkspaceTabs({
           >
             <button role="tab" aria-selected={workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id} title={tab.url || tab.title} onClick={() => onWebTab(tab.id)}>
               {tab.incognito ? <LockOutlined /> : <GlobalOutlined />}
-              <span>{tab.loading ? '加载中…' : (tab.title || (tab.incognito ? '无痕页签' : '新标签页'))}</span>
+              <span>{tab.loading && !tab.title ? '加载中…' : (tab.title || (tab.incognito ? '无痕页签' : '新标签页'))}</span>
             </button>
             {!tab.pinned && <button className="workspace-tab-close" aria-label={`关闭 ${tab.title || '标签页'}`} onClick={() => onCloseTab(tab.id)}><CloseOutlined /></button>}
             {tab.pinned && <span className="workspace-tab-pin"><PushpinFilled /></span>}

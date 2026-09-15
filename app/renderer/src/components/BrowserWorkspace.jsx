@@ -286,7 +286,7 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
             }}
             onDragEnd={() => { draggedTabRef.current = null; }}
           >
-            <span>{tab.loading ? '加载中…' : tabTitle(tab)}</span>
+            <span>{tab.loading && !tab.title ? '加载中…' : tabTitle(tab)}</span>
             <CloseOutlined onClick={(event) => { event.stopPropagation(); invoke('closeTab', tab.id); }} />
           </button>
         ))}
