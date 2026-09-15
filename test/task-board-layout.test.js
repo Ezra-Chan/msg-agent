@@ -92,8 +92,11 @@ test('编号和状态保持行内操作，链接列根据内容决定点击行�
   const grid = fs.readFileSync('app/renderer/src/components/TaskBoardGrid.jsx', 'utf8');
   assert.equal((grid.match(/rowClassName=\{rowClassName\} onRow=\{onRow\}/g) || []).length, 2);
   assert.match(grid, /height: gridHeight/);
+  assert.match(grid, /className="task-board-divider" style=\{\{ height: gridHeight \|\| undefined \}\}/);
   assert.match(grid, /table\.offsetHeight/);
   assert.match(grid, /onMouseMove=\{hoverDay\}/);
+  const css = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+  assert.match(css, /\.task-board-divider \{[^}]*align-self: flex-start/);
 });
 
 test('甘特条自身底色与文字的对比度达标，不依赖白色文字底板', () => {

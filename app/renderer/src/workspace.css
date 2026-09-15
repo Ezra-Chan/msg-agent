@@ -60,7 +60,7 @@
 .task-board-split { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .task-grid-table { flex-shrink: 0; min-width: 0; overflow: hidden; }
 .task-grid-gantt { flex: 1; min-width: 0; overflow: hidden; }
-.task-board-divider { flex: 0 0 6px; cursor: col-resize; touch-action: none; background: var(--ant-color-fill-secondary); }
+.task-board-divider { flex: 0 0 6px; align-self: flex-start; cursor: col-resize; touch-action: none; background: var(--ant-color-fill-secondary); }
 .task-board-divider:hover, .task-board-divider:focus { background: var(--ant-color-primary-border); outline: none; }
 .task-board-split .ant-table-thead > tr > th { height: var(--task-header-height); padding: 0 8px !important; box-sizing: border-box; font-size: 12px; white-space: nowrap; background: var(--ant-color-fill-quaternary); border-radius: 0 !important; }
 .task-board-split .ant-table-tbody > tr > td { height: var(--task-row-height); padding: 0 8px !important; box-sizing: border-box; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
