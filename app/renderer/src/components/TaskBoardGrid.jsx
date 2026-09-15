@@ -28,6 +28,7 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
   const centeredRangeRef = useRef('');
   const [height, setHeight] = useState(480);
   const [gridHeight, setGridHeight] = useState(0);
+  const [dividerHeight, setDividerHeight] = useState(0);
   const [split, setSplit] = useState(() => {
     const saved = Number(localStorage.getItem(`task-board-split:${userKey}`));
     return saved >= 30 && saved <= 75 ? saved : 56;
@@ -54,7 +55,14 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
 
   useEffect(() => {
     const tables = [leftRef, rightRef].map((reference) => reference.current?.querySelector('.ant-table-container')).filter(Boolean);
-    const updateHeight = () => setGridHeight(Math.max(0, ...tables.map((table) => table.offsetHeight)));
+    const updateHeight = () => {
+      setGridHeight(Math.max(0, ...tables.map((table) => table.offsetHeight)));
+      setDividerHeight(Math.max(0, ...tables.map((table) => {
+        const body = table.querySelector('.ant-table-body');
+        const scrollbarHeight = body ? Math.max(0, body.offsetHeight - body.clientHeight) : 0;
+        return table.offsetHeight - scrollbarHeight;
+      })));
+    };
     updateHeight();
     const observer = new ResizeObserver(updateHeight);
     tables.forEach((table) => observer.observe(table));
@@ -225,7 +233,7 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
 
   return <div ref={containerRef} className="task-board-split" style={{ '--task-row-height': `${ROW_HEIGHT}px`, '--task-header-height': `${HEADER_HEIGHT}px`, '--day-width': `${DAY_WIDTH}px` }}>
     <div ref={leftRef} className="task-grid-table" style={{ width: `${split}%` }}><Table size="small" rowKey="id" tableLayout="fixed" loading={loading} columns={tableColumns} dataSource={rows} pagination={false} scroll={{ x: tableColumns.reduce((sum, column) => sum + column.width, 0), y: height }} onScroll={(event) => syncScroll(event.currentTarget, rightRef)} locale={{ emptyText: <Empty description="当前筛选下暂无任务" /> }} rowClassName={rowClassName} onRow={onRow} /></div>
-    <div role="separator" aria-label="调整表格和甘特图宽度" aria-orientation="vertical" aria-valuenow={Math.round(split)} tabIndex={0} className="task-board-divider" style={{ height: gridHeight || undefined }} onPointerDown={resize} onKeyDown={(event) => { if (event.key === 'ArrowLeft') setSplit((value) => Math.max(30, value - 2)); if (event.key === 'ArrowRight') setSplit((value) => Math.min(75, value + 2)); }} />
+    <div role="separator" aria-label="调整表格和甘特图宽度" aria-orientation="vertical" aria-valuenow={Math.round(split)} tabIndex={0} className="task-board-divider" style={{ height: dividerHeight || undefined }} onPointerDown={resize} onKeyDown={(event) => { if (event.key === 'ArrowLeft') setSplit((value) => Math.max(30, value - 2)); if (event.key === 'ArrowRight') setSplit((value) => Math.min(75, value + 2)); }} />
     <div ref={rightRef} className="task-grid-gantt" style={{ height: gridHeight || undefined }}><Table size="small" rowKey="id" tableLayout="fixed" loading={loading} columns={[{ key: 'gantt', title, width: timelineWidth, render: renderGantt }]} dataSource={rows} pagination={false} scroll={{ x: timelineWidth, y: height }} onScroll={(event) => syncScroll(event.currentTarget, leftRef)} locale={{ emptyText: <Empty description="任务与排期逐行对齐" /> }} rowClassName={rowClassName} onRow={onRow} /></div>
   </div>;
 }
