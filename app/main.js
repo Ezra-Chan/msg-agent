@@ -763,6 +763,10 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     multiAgentMode: normalizeMultiAgentMode(effEngine, conv.multiAgentMode),
     autoReview: () => control.autoReview,
     ensureBuiltInBrowser: () => browserController.openAgentWindow(),
+    ...(!isSelfDev ? {
+      loadTaskBoard: () => browserController.loadTaskBoard(),
+      taskBoardQueryMessage: message,
+    } : {}),
     onSteerReady: (steer) => { control.steer = steer; },
     onStage: (stage, detail) => {
       if (detail && detail.projectId) {
@@ -785,7 +789,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       if (stage === 'dispatching' && detail && detail.workdir && detail.projectId && !isSelfDev) {
         try { store.setProjectWorkdir(convId, detail.projectId, detail.workdir); } catch (e) {}
       }
-      // warn/todos/usage/text 是瞬时或已单独持久化，不进 stages；其余(路由/执行阶段/activity)落库供回放
+      // warn/usage/text 是瞬时或已单独持久化，不进 stages；todos 需要落库供任务完成后继续展示
       if (stage === 'session' && detail && detail.sessionId) {
         try {
         if (isSelfDev) {
@@ -815,7 +819,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
           }
         } catch (e) {}
       }
-      if (stage !== 'warn' && stage !== 'todos' && stage !== 'usage' && stage !== 'text' && stage !== 'session'
+      if (stage !== 'warn' && stage !== 'usage' && stage !== 'text' && stage !== 'session'
         && !(stage === 'activity' && detail && detail.transient)) {
         store.appendStage(convId, agentMsg.id, stage, detail);
       }

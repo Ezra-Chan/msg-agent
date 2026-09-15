@@ -19,8 +19,10 @@ function normalizeQueue(input) {
       let suffix = index + 1;
       while (!id || usedIds.has(id)) id = `restored-${restoredAt}-${suffix++}`;
       usedIds.add(id);
+      const persistedItem = { ...item };
+      delete persistedItem.deliveryStarted;
       return [{
-        ...item,
+        ...persistedItem,
         id,
         message: String(item.message),
         attachments: Array.isArray(item.attachments) ? item.attachments : [],

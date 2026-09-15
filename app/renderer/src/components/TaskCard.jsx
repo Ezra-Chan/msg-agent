@@ -13,6 +13,7 @@ import {
 import { enhanceMarkdownLocalPaths, mdInline, mdBlock, isLocalPath } from '../utils/markdown.js';
 import { fmtDuration, fmtTokens } from '../utils/format.js';
 import { openLink } from '../utils/openLink.js';
+import { normalizeTodoItems } from '../utils/taskTodos.mjs';
 import { useStore } from '../store.js';
 
 const STAGE_LABEL = {
@@ -138,7 +139,7 @@ function reduceEvents(events) {
     }
     if (stage === 'warn') { warn = detail.text || '接近超时上限，仍在执行中…'; continue; }
     if (stage === 'todos') {
-      const items = detail.items || [];
+      const items = normalizeTodoItems(detail.items);
       if (items.length) todos = { items, done: items.filter((i) => i.status === 'completed').length };
       continue;
     }
@@ -893,7 +894,7 @@ function TaskCard({ live, msg, taskId }) {
   const todoItems = todos?.items?.length
     ? todos.items
     : (orch?.plan || []);
-  const todoDone = todoItems.filter((item) => item.isCompleted || item.status === 'done' || item.status === 'completed').length;
+  const todoDone = todoItems.filter((item) => item.completed || item.isCompleted || item.status === 'done' || item.status === 'completed').length;
   const todoTotal = todoItems.length;
   const liveConversation = enhanceMarkdownLocalPaths(stripMarkers(live?.liveText || msg?.liveText || ''));
   const eventWorkdir = msg?.workdir || live?.workdir || [...source].reverse().find((item) => item.detail?.workdir)?.detail?.workdir || '';
@@ -1099,7 +1100,7 @@ function TaskCard({ live, msg, taskId }) {
           {hasExecutionPanel ? (
               <TaskCollapsibleSection
                 className="task-cockpit__panel task-cockpit__plan-panel"
-                title={orch ? '任务编排' : '执行清单'}
+                title={orch ? '任务编排' : '待办清单'}
                 count={todoTotal ? `${todoDone}/${todoTotal}` : undefined}
                 expanded={planExpanded}
                 onToggle={() => setPlanExpanded((expanded) => !expanded)}
@@ -1107,11 +1108,11 @@ function TaskCard({ live, msg, taskId }) {
               {todos ? (
                 <div className="task-cockpit__todos">
                   {todos.items.map((item, index) => (
-                    <div className={`task-todo task-todo--${item.status || 'pending'}`} key={`${item.content || item.text}-${index}`}>
+                    <div className={`task-todo task-todo--${item.status || 'pending'}`} key={item.id || `${item.content}-${index}`}>
                       <span className="task-todo__icon">
                         {item.status === 'completed' ? <CheckOutlined /> : item.status === 'in_progress' ? <LoadingOutlined spin /> : index + 1}
                       </span>
-                      <span>{item.content || item.text}</span>
+                      <span>{item.content}</span>
                     </div>
                   ))}
                 </div>

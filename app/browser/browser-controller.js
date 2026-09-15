@@ -500,6 +500,9 @@ function createBrowserController({ ipcMain }) {
     fetchJd(url, options) {
       return jdAuth.fetch(url, options);
     },
+    loadTaskBoard() {
+      return taskBoard.load();
+    },
     openAgentWindow(url) {
       return openAgentWindow(url);
     },

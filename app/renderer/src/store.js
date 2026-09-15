@@ -215,7 +215,7 @@ export const useStore = create((set, get) => ({
           queueByConv: {
             ...current.queueByConv,
             [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id
-              ? { ...entry, deliveryMode: DELIVERY_MODE.QUEUE, sending: false }
+              ? { ...entry, deliveryMode: DELIVERY_MODE.QUEUE, sending: false, deliveryStarted: false }
               : entry),
           },
         }));
@@ -226,7 +226,7 @@ export const useStore = create((set, get) => ({
         steeringByConv: { ...current.steeringByConv, [convId]: true },
         queueByConv: {
           ...current.queueByConv,
-          [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, sending: true } : entry),
+          [convId]: setPendingQueueItemSending(current.queueByConv[convId] || [], item.id, true),
         },
       }));
       let delivered = false;

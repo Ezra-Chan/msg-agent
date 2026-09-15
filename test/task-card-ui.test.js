@@ -20,6 +20,14 @@ test('待办清单在浅色模式使用可读的正文颜色', () => {
   assert.match(styles, /\.task-todo--completed \{ color: var\(--ant-color-text-secondary\); \}/);
 });
 
+test('待办清单事件会持久化供任务完成后展示', () => {
+  const taskCard = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  assert.match(taskCard, /title=\{orch \? '任务编排' : '待办清单'\}/);
+  assert.doesNotMatch(main, /stage !== 'todos'/);
+  assert.match(main, /todos 需要落库供任务完成后继续展示/);
+});
+
 test('验收停止后保留执行结果并恢复轻量验收入口', () => {
   const taskCard = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
   const main = fs.readFileSync('app/main.js', 'utf8');

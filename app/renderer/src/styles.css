@@ -624,28 +624,6 @@ textarea {
   text-decoration: underline;
 }
 
-.attachment-preview .ant-modal-body {
-  display: flex;
-  max-height: 78vh;
-  align-items: center;
-  justify-content: center;
-  overflow: auto;
-}
-
-.attachment-preview img {
-  display: block;
-  max-width: 100%;
-  max-height: 74vh;
-  object-fit: contain;
-}
-
-.attachment-preview .ant-image {
-  display: flex;
-  max-width: 100%;
-  align-items: center;
-  justify-content: center;
-}
-
 .composer-context-bar {
   width: 100%;
   margin: 0 auto 8px !important;

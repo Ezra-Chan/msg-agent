@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+const { ensureOwnerCodeSigningIdentity } = require('./owner-code-signing');
 
 const root = path.join(__dirname, '..');
 const profilePath = path.join(root, 'app', 'product-profile.json');
@@ -35,8 +36,9 @@ function findMacApp(targetArch) {
 
 function sealMacApp(targetArch) {
   const appPath = findMacApp(targetArch);
+  const signingIdentity = edition === 'owner' ? ensureOwnerCodeSigningIdentity() : '-';
   run('xattr', ['-cr', appPath]);
-  run('codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', appPath]);
+  run('codesign', ['--force', '--deep', '--sign', signingIdentity, '--timestamp=none', appPath]);
   run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', appPath]);
 }
 

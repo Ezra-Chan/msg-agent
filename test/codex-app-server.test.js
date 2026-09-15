@@ -3,7 +3,25 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createCodexUsageTracker, buildTurnOverrides, isActiveWriterError, resumeCodexThread } = require('../lib/codex-app-server');
+const {
+  createCodexUsageTracker,
+  buildTurnOverrides,
+  isActiveWriterError,
+  resumeCodexThread,
+  codexPlanToTodos,
+} = require('../lib/codex-app-server');
+
+test('Codex 计划更新转换为会话待办清单', () => {
+  assert.deepEqual(codexPlanToTodos([
+    { step: '定位问题', status: 'completed' },
+    { step: '修复代码', status: 'inProgress' },
+    { step: '运行测试', status: 'pending' },
+  ]), [
+    { content: '定位问题', status: 'completed' },
+    { content: '修复代码', status: 'in_progress' },
+    { content: '运行测试', status: 'pending' },
+  ]);
+});
 
 test('Codex App Server 通过 ultra 推理强度启用协同模式', () => {
   assert.deepEqual(buildTurnOverrides({ model: 'GPT-5.6-Sol-joybuilder', effort: 'max', multiAgentMode: 'ultra' }), {

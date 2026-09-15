@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Select, Segmented, Modal } from 'antd';
+import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Select, Segmented } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
@@ -11,6 +11,7 @@ import ExternalSessionImportModal from './ExternalSessionImportModal.jsx';
 import { ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
 import { DELIVERY_MODE } from '../constants/deliveryModes.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
+import { hasPendingQueueItemDeliveryStarted } from '../utils/pendingQueue.mjs';
 import { SLASH_COMMAND, matchingSlashCommands, parseSlashCommand } from '../utils/slashCommands.mjs';
 import { navigateMessageHistory, sentMessageHistory } from '../utils/composerHistory.mjs';
 
@@ -19,11 +20,12 @@ const EMPTY_QUEUE = Object.freeze([]);
 const EMPTY_ATTACHMENTS = Object.freeze([]);
 
 function queueDeliveryLabel(item) {
+  const deliveryStarted = hasPendingQueueItemDeliveryStarted(item);
   if (item.deliveryMode === DELIVERY_MODE.SUPPLEMENT) {
-    return item.sending ? '↗ 正在补充当前任务' : '⏳ 等待补充当前任务';
+    return deliveryStarted ? '↗ 正在补充当前任务' : '⏳ 等待补充当前任务';
   }
   if (item.deliveryMode === DELIVERY_MODE.BATCH) {
-    return item.sending ? '↗ 正在加入当前批次' : '⏳ 等待加入当前批次';
+    return deliveryStarted ? '↗ 正在加入当前批次' : '⏳ 等待加入当前批次';
   }
   return null;
 }
@@ -847,8 +849,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             text={item.message}
             attachments={item.attachments}
             queued
-              queueLabel={queueDeliveryLabel(item)}
-            cancelable={!item.sending}
+            queueLabel={queueDeliveryLabel(item)}
+            cancelable={!hasPendingQueueItemDeliveryStarted(item)}
             onCancel={() => dequeue(currentConvId, i)}
             onOpenAttachment={openAttachment}
           />
@@ -1134,32 +1136,27 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           </div>
         </div>
       </div>
-      <Modal
-        className="attachment-preview"
-        open={!!attachmentPreview}
-        title={attachmentPreview?.name}
-        footer={null}
-        width="min(900px, 92vw)"
-        centered
-        destroyOnHidden
-        onCancel={() => setAttachmentPreview(null)}
-      >
-        {attachmentPreview ? (
-          <Dropdown
-            trigger={['contextMenu']}
-            menu={{
-              items: [{ key: 'copy-image', icon: <CopyOutlined />, label: '复制图片' }],
-              onClick: ({ key }) => { if (key === 'copy-image') copyPreviewImage(); },
-            }}
-          >
-            <Image
-              src={attachmentPreview.dataUrl}
-              alt={attachmentPreview.name}
-              preview={{ scaleStep: 0.25 }}
-            />
-          </Dropdown>
-        ) : null}
-      </Modal>
+      {attachmentPreview ? (
+        <Image.PreviewGroup
+          items={[{ src: attachmentPreview.dataUrl, alt: attachmentPreview.name }]}
+          preview={{
+            open: true,
+            scaleStep: 0.25,
+            onOpenChange: (open) => { if (!open) setAttachmentPreview(null); },
+            imageRender: (originalNode) => (
+              <Dropdown
+                trigger={['contextMenu']}
+                menu={{
+                  items: [{ key: 'copy-image', icon: <CopyOutlined />, label: '复制图片' }],
+                  onClick: ({ key }) => { if (key === 'copy-image') copyPreviewImage(); },
+                }}
+              >
+                {originalNode}
+              </Dropdown>
+            ),
+          }}
+        />
+      ) : null}
       <NewProjectModal
         open={newProjectOpen}
         existingIds={projects.map((project) => project.id)}
