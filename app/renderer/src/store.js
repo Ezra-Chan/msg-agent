@@ -1,11 +1,11 @@
 import { create } from 'zustand';
 import { DELIVERY_MODE, isImmediateDeliveryMode } from './constants/deliveryModes.js';
+import { preparePendingQueueItem, setPendingQueueItemSending } from './utils/pendingQueue.mjs';
 
 // reloadCurrent 并发守卫：多处(切引擎/模型、task:start、task:done)会并发触发 reloadCurrent，
 // 各自 await getConversation 期间无顺序保证。用单调递增的序号，只让最后发起的那次生效，
 // 防止读到旧快照的慢请求覆盖刚切换的 engine/model(表现为"切了又跳回默认")。
 let reloadSeq = 0;
-let queueSeq = 0;
 const STEER_SEND_DELAY_MS = 500;
 const steerTimers = new Map();
 
@@ -175,7 +175,10 @@ export const useStore = create((set, get) => ({
     return { pendingByConv: pending, queueByConv: queue };
   }),
   enqueue: (convId, item) => set((s) => ({
-    queueByConv: { ...s.queueByConv, [convId]: [...(s.queueByConv[convId] || []), item] },
+    queueByConv: {
+      ...s.queueByConv,
+      [convId]: [...(s.queueByConv[convId] || []), preparePendingQueueItem(item)],
+    },
   })),
   clearQueue: (convId) => set((s) => {
     if (!s.queueByConv[convId]) return {};
@@ -271,7 +274,7 @@ export const useStore = create((set, get) => ({
     set((st) => ({
       queueByConv: {
         ...st.queueByConv,
-        [convId]: (st.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, sending: true } : entry),
+        [convId]: setPendingQueueItemSending(st.queueByConv[convId] || [], item.id, true),
       },
       pendingByConv: { ...st.pendingByConv, [convId]: true },
     }));
@@ -281,7 +284,7 @@ export const useStore = create((set, get) => ({
         set((current) => ({
           queueByConv: {
             ...current.queueByConv,
-            [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, sending: false } : entry),
+            [convId]: setPendingQueueItemSending(current.queueByConv[convId] || [], item.id, false),
           },
         }));
         useStore.getState().clearPending(convId);
@@ -295,7 +298,6 @@ export const useStore = create((set, get) => ({
     const normalizedDeliveryMode = deliveryMode === 'steer' ? DELIVERY_MODE.SUPPLEMENT : deliveryMode;
     if (isImmediateDeliveryMode(normalizedDeliveryMode) && taskId && !orchestrate && !replyContext && window.agent && window.agent.steerMessage) {
       useStore.getState().enqueue(convId, {
-        id: `${normalizedDeliveryMode}-${Date.now()}-${++queueSeq}`,
         message,
         attachments: attachments || [],
         orchestrate: false,

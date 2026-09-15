@@ -12,6 +12,9 @@ test('浏览器页签弹性收缩并在窄宽度只显示网页图标', () => {
 
   assert.match(tabs, /tab\.faviconUrl && <img/);
   assert.match(standalone, /tab\.faviconUrl && <img/);
+  assert.match(workspaceCss, /\.workspace-tabs \{[^}]*flex: 1 1 auto;/);
+  assert.match(workspaceCss, /\.workspace-tab-list \{[^}]*flex: 1 1 auto;/);
+  assert.match(workspaceCss, /\.header-drag-space \{[^}]*flex: 0 0 24px;/);
   assert.match(workspaceCss, /\.workspace-tab-list \{[^}]*overflow: hidden;/);
   assert.match(workspaceCss, /\.workspace-tab \{[^}]*flex: 1 1 180px;[^}]*min-width: 34px;/);
   assert.match(workspaceCss, /@container \(max-width: 72px\) \{ \.workspace-tab-title, \.workspace-tab-close, \.workspace-tab-pin \{ display: none;/);

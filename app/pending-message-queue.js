@@ -11,11 +11,17 @@ function normalizeQueue(input) {
   const result = {};
   for (const [convId, items] of Object.entries(input).slice(0, MAX_CONVERSATIONS)) {
     if (!convId || !Array.isArray(items)) continue;
-    const normalized = items.slice(0, MAX_ITEMS_PER_CONVERSATION).flatMap((item) => {
+    const usedIds = new Set();
+    const restoredAt = Date.now();
+    const normalized = items.slice(0, MAX_ITEMS_PER_CONVERSATION).flatMap((item, index) => {
       if (!item || typeof item !== 'object' || !String(item.message || '').trim()) return [];
+      let id = String(item.id || '');
+      let suffix = index + 1;
+      while (!id || usedIds.has(id)) id = `restored-${restoredAt}-${suffix++}`;
+      usedIds.add(id);
       return [{
         ...item,
-        id: String(item.id || `restored-${Date.now()}`),
+        id,
         message: String(item.message),
         attachments: Array.isArray(item.attachments) ? item.attachments : [],
         sending: false,
