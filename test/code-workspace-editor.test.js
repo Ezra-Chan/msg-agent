@@ -117,3 +117,9 @@ test('内置编辑器支持位图预览和 SVG 代码预览双栏', () => {
   assert.match(styles, /\.code-svg-workspace[\s\S]*?grid-template-columns: repeat\(2/);
   assert.match(styles, /\.code-editor-spinner[\s\S]*?width: 100%[\s\S]*?height: 100%/);
 });
+
+test('终端面板关闭按钮使用关闭终端提示', () => {
+  const terminal = fs.readFileSync('app/renderer/src/components/TerminalPanel.jsx', 'utf8');
+  assert.match(terminal, /<Tooltip title="关闭终端">[\s\S]*?<CloseOutlined \/>/);
+  assert.doesNotMatch(terminal, /<Tooltip title="隐藏终端">/);
+});

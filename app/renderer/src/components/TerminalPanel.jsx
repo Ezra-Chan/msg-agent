@@ -154,7 +154,7 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
           <Button type="text" size="small" icon={<ReloadOutlined />} onClick={() => start(true)} />
         </Tooltip>
 
-        <Tooltip title="隐藏终端">
+        <Tooltip title="关闭终端">
           <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
         </Tooltip>
       </header>
