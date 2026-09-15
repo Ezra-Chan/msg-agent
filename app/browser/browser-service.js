@@ -74,10 +74,11 @@ class BrowserService {
     return this.getState();
   }
 
-  closeTab(tabId) { this.adapter.closeTab(tabId); return this.getState(); }
+  closeTab(tabId, options) { this.adapter.closeTab(tabId, options); return this.getState(); }
   closeOtherTabs(tabId) { this.adapter.closeOtherTabs(tabId); return this.getState(); }
   closeRightTabs(tabId) { this.adapter.closeRightTabs(tabId); return this.getState(); }
   selectTab(tabId) { this.adapter.selectTab(tabId); return this.getState(); }
+  reorderTab(tabId, targetTabId, position) { this.adapter.reorderTab(tabId, targetTabId, position); return this.getState(); }
   pinTab(tabId, pinned) { this.adapter.pinTab(tabId, pinned); return this.getState(); }
 
   async navigate(input) {

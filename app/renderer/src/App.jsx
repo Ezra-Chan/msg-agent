@@ -495,9 +495,11 @@ export default function App() {
                 enabled={browserEnabled}
                 onSelect={selectWorkspace}
                 onWebTab={selectWebTab}
-                onNewTab={newWebTab}
-                onCloseTab={(tabId) => window.agent.browser.closeTab(tabId)}
-                onHistory={() => openLibrary(LIBRARY_VIEW.CLOSED)}
+            onNewTab={newWebTab}
+            onCloseTab={(tabId) => window.agent.browser.closeTab(tabId)}
+            onReorderTab={(tabId, targetTabId, position) => window.agent.browser.reorderTab(tabId, targetTabId, position)}
+            onDetachTab={(tabId, point) => window.agent.browser.detachTab(tabId, point)}
+            onHistory={() => openLibrary(LIBRARY_VIEW.CLOSED)}
               />
             </Header>
           </AntHeader>

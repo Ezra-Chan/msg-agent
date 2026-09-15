@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { BrowserLibrary, parseBookmarkHtml, IMPORT_LIMIT } = require('./browser-library');
 const { TaskBoardService } = require('../task-board/service');
-const { BrowserWindow, Menu, dialog, safeStorage, session, shell } = require('electron');
+const { BrowserWindow, Menu, dialog, safeStorage, screen, session, shell } = require('electron');
 const { BrowserService } = require('./browser-service');
 const { ElectronBrowserAdapter } = require('./electron-browser-adapter');
 const { BROWSER_DISPLAY_MODE } = require('./browser-display-mode');
@@ -22,6 +22,7 @@ const IPC_METHODS = Object.freeze({
   'browser:closeTab': 'closeTab',
   'browser:pinTab': 'pinTab',
   'browser:selectTab': 'selectTab',
+  'browser:reorderTab': 'reorderTab',
   'browser:navigate': 'navigate',
   'browser:setBounds': 'setBounds',
   'browser:back': 'goBack',
@@ -56,13 +57,14 @@ const AUTH_IPC_METHODS = Object.freeze({
 });
 
 const STATE_METHODS = new Set([
-  'open', 'close', 'createTab', 'closeTab', 'pinTab', 'selectTab', 'navigate', 'setBounds', 'goBack', 'goForward',
+  'open', 'close', 'createTab', 'closeTab', 'pinTab', 'selectTab', 'reorderTab', 'navigate', 'setBounds', 'goBack', 'goForward',
   'reload', 'closeOtherTabs', 'closeRightTabs', 'stop', 'getState', 'openDevTools', 'setZoomFactor', 'setAgentAllowed', 'clearDebugData',
 ]);
 
 const BOOKMARK_MENU_CHANNEL = 'browser:showBookmarkMenu';
 const BOOKMARK_MENU_ACTIONS = new Set(['open', 'edit', 'delete']);
 const TAB_MENU_CHANNEL = 'browser:showTabMenu';
+const DETACH_TAB_CHANNEL = 'browser:detachTab';
 
 function bookmarkMenuTemplate(items, sender, depth = 0) {
   if (!Array.isArray(items) || depth > 10) return [];
@@ -84,6 +86,7 @@ function bookmarkMenuTemplate(items, sender, depth = 0) {
 function createBrowserController({ ipcMain }) {
   let mainWindow = null;
   let browserWindow = null;
+  const detachedBrowserServices = new Map();
   let userDisplayMode = BROWSER_DISPLAY_MODE.HIDDEN;
   let destroying = false;
   const getParentWindow = () => {
@@ -116,11 +119,17 @@ function createBrowserController({ ipcMain }) {
     ...(process.env.MSG_AGENT_BROWSER_BRIDGE_TOKEN ? { token: process.env.MSG_AGENT_BROWSER_BRIDGE_TOKEN } : {}),
   });
 
+  const windowForService = (targetService) => {
+    if (targetService === agentService) return browserWindow;
+    if (targetService === userService) return mainWindow;
+    for (const [window, service] of detachedBrowserServices) if (service === targetService) return window;
+    return null;
+  };
   const getBrowserState = (targetService, state = targetService.getState()) => ({
     ...state,
-    displayMode: targetService === agentService
-      ? (browserWindow && !browserWindow.isDestroyed() && browserWindow.isVisible() ? BROWSER_DISPLAY_MODE.WINDOW : BROWSER_DISPLAY_MODE.HIDDEN)
-      : userDisplayMode,
+    displayMode: targetService === userService
+      ? userDisplayMode
+      : (windowForService(targetService)?.isVisible() ? BROWSER_DISPLAY_MODE.WINDOW : BROWSER_DISPLAY_MODE.HIDDEN),
   });
   const sendToWindow = (window, channel, payload) => {
     if (window && !window.isDestroyed()) window.webContents.send(channel, payload);
@@ -132,6 +141,10 @@ function createBrowserController({ ipcMain }) {
     if (ownsPreviewSender(agentService, sender)) return agentService;
     if (mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents) return userService;
     if (ownsPreviewSender(userService, sender)) return userService;
+    for (const [window, service] of detachedBrowserServices) {
+      if (!window.isDestroyed() && sender === window.webContents) return service;
+      if (ownsPreviewSender(service, sender)) return service;
+    }
     return null;
   };
   const isAllowedSender = (sender) => serviceForSender(sender) !== null;
@@ -192,6 +205,48 @@ function createBrowserController({ ipcMain }) {
       console.error(`[browser] 独立窗口加载失败：${error.message}`);
     });
     return browserWindow;
+  };
+
+  const detachTabToWindow = async (sourceService, tabId, point = {}) => {
+    const tab = sourceService.getState().tabs.find((item) => item.id === tabId && !item.appPreview);
+    if (!tab) throw new Error('浏览器标签页不存在');
+    const display = screen.getDisplayNearestPoint({ x: Math.round(Number(point.x) || 0), y: Math.round(Number(point.y) || 0) });
+    const workArea = display.workArea;
+    const width = Math.min(1200, workArea.width);
+    const height = Math.min(820, workArea.height);
+    const detachedWindow = new BrowserWindow({
+      x: Math.max(workArea.x, Math.min(Math.round(Number(point.x) || workArea.x) - 120, workArea.x + workArea.width - width)),
+      y: Math.max(workArea.y, Math.min(Math.round(Number(point.y) || workArea.y) - 20, workArea.y + workArea.height - height)),
+      width,
+      height,
+      minWidth: 760,
+      minHeight: 520,
+      title: tab.title || '内置浏览器',
+      show: false,
+      webPreferences: {
+        preload: path.join(__dirname, '../preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    if (process.platform !== 'darwin') detachedWindow.setMenu(null);
+    const detachedService = new BrowserService(new ElectronBrowserAdapter({ shell, dialog, jdAuth, library }));
+    detachedBrowserServices.set(detachedWindow, detachedService);
+    detachedService.setMainWindow(detachedWindow);
+    detachedService.setStateListener((state) => sendToWindow(detachedWindow, 'browser:state', getBrowserState(detachedService, state)));
+    detachedService.setDebugListener((data) => sendToWindow(detachedWindow, 'browser:debug', data));
+    detachedWindow.once('ready-to-show', () => detachedWindow.show());
+    detachedWindow.once('closed', () => {
+      detachedBrowserServices.delete(detachedWindow);
+      detachedService.destroy();
+    });
+    await detachedService.createTab({ url: tab.url, incognito: tab.incognito });
+    if (tab.pinned) detachedService.pinTab(detachedService.getState().activeTabId, true);
+    await detachedService.open();
+    await loadBrowserRenderer(detachedWindow);
+    sourceService.closeTab(tabId, { remember: false });
+    return getBrowserState(sourceService);
   };
 
   const openAgentWindow = async (url) => {
@@ -318,6 +373,13 @@ function createBrowserController({ ipcMain }) {
     });
   }
 
+  ipcMain.handle(DETACH_TAB_CHANNEL, async (event, tabId, point) => {
+    const sourceService = serviceForSender(event.sender);
+    if (!sourceService) return { ok: false, error: '无效的浏览器调用' };
+    try { return { ok: true, state: await detachTabToWindow(sourceService, tabId, point) }; }
+    catch (error) { return { ok: false, error: error.message, state: getBrowserState(sourceService) }; }
+  });
+
   ipcMain.handle(AUTH_IPC_METHODS.GET_USER_INFO, async (event) => {
     if (!isAllowedSender(event.sender)) return { ok: false, error: '无效的登录信息调用' };
     try {
@@ -416,6 +478,11 @@ function createBrowserController({ ipcMain }) {
       jdAuth.destroy();
       userService.destroy();
       agentService.destroy();
+      for (const [window, service] of detachedBrowserServices) {
+        service.destroy();
+        if (!window.isDestroyed()) window.destroy();
+      }
+      detachedBrowserServices.clear();
       if (browserWindow && !browserWindow.isDestroyed()) browserWindow.destroy();
       browserWindow = null;
       for (const channel of [
@@ -425,6 +492,7 @@ function createBrowserController({ ipcMain }) {
         ...Object.keys(workspaceMethods),
         BOOKMARK_MENU_CHANNEL,
         TAB_MENU_CHANNEL,
+        DETACH_TAB_CHANNEL,
       ]) {
         ipcMain.removeHandler(channel);
       }

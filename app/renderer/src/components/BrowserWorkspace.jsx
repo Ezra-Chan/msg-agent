@@ -48,9 +48,10 @@ function formatBytes(bytes) {
 export default function BrowserWorkspace({ active, standalone = false, unified = false, onOpenLibrary }) {
   const { message } = App.useApp();
   const navigationTooltipPlacement = standalone ? 'right' : 'top';
-  const viewportRef = useRef(null);
-  const addressInputRef = useRef(null);
-  const debugTimerRef = useRef(0);
+ const viewportRef = useRef(null);
+ const addressInputRef = useRef(null);
+ const debugTimerRef = useRef(0);
+ const draggedTabRef = useRef(null);
   const [browserState, setBrowserState] = useState(EMPTY_BROWSER_STATE);
   const [address, setAddress] = useState('');
   const [debugOpen, setDebugOpen] = useState(false);
@@ -243,9 +244,24 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
           <button
             type="button"
             key={tab.id}
+            draggable
             className={`browser-tab${tab.id === browserState.activeTabId ? ' is-active' : ''}`}
             title={tab.url || tab.title}
             onClick={() => invoke('selectTab', tab.id)}
+            onDragStart={(event) => {
+              draggedTabRef.current = tab.id;
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('text/plain', tab.id);
+            }}
+            onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+            onDrop={(event) => {
+              const tabId = draggedTabRef.current;
+              if (!tabId || tabId === tab.id) return;
+              event.preventDefault();
+              const bounds = event.currentTarget.getBoundingClientRect();
+              invoke('reorderTab', tabId, tab.id, event.clientX >= bounds.left + bounds.width / 2 ? 'after' : 'before');
+            }}
+            onDragEnd={() => { draggedTabRef.current = null; }}
           >
             <span>{tab.loading ? '加载中…' : tabTitle(tab)}</span>
             <CloseOutlined onClick={(event) => { event.stopPropagation(); invoke('closeTab', tab.id); }} />

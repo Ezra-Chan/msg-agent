@@ -543,11 +543,21 @@ async recoverJdNavigation(tab) {
     this.emitState();
   }
 
-  closeTab(tabId = this.activeTabId) {
+  reorderTab(tabId, targetTabId, position = 'before') {
+    if (!this.tabs.has(tabId) || !this.tabs.has(targetTabId)) throw new Error('浏览器标签页不存在');
+    if (tabId === targetTabId) return;
+    const order = sortedTabIds(this.tabs).filter((id) => id !== tabId);
+    const targetIndex = order.indexOf(targetTabId);
+    order.splice(targetIndex + (position === 'after' ? 1 : 0), 0, tabId);
+    this.tabs = new Map(order.map((id) => [id, this.tabs.get(id)]));
+    this.emitState();
+  }
+
+  closeTab(tabId = this.activeTabId, options = {}) {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
     const wasActive = this.activeTabId === tabId;
-    if (!tab.incognito && !tab.appPreview) {
+    if (options.remember !== false && !tab.incognito && !tab.appPreview) {
       try { this.library?.closed({ url: tab.view.webContents.getURL(), title: tab.view.webContents.getTitle() }); } catch (_) {}
     }
     try { this.mainWindow?.contentView.removeChildView(tab.view); } catch (_) {}
