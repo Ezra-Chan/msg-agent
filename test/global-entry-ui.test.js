@@ -33,6 +33,10 @@ test('全局助理分发后停留在全局会话并使用轻量卡片', () => {
   assert.match(events, /d\.originConvId[\s\S]*?reloadCurrent\(\)/);
   assert.doesNotMatch(events, /d\.originConvId[\s\S]{0,100}openConv\(d\.convId\)/);
   assert.match(chat, /conv\?\.globalEntry[\s\S]*?<GlobalAssistantMessage/);
+  assert.match(chat, /!isEmpty && !conv\?\.globalEntry \? <WorkspacePanel/);
+  assert.match(card, /processing \? '处理中'/);
+  assert.match(card, /正在查询任务看板…/);
+  assert.match(card, /global-assistant-message__processing/);
   assert.match(card, /查看项目会话/);
   assert.match(card, /确认并分发/);
   assert.match(card, /确认并分发全部/);

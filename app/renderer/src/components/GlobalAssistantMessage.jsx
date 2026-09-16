@@ -33,6 +33,7 @@ export default function GlobalAssistantMessage({ msg, live }) {
   const [confirming, setConfirming] = useState(false);
   const data = msg?.assistantData || {};
   const kind = msg?.assistantKind || live?.assistantKind || 'reply';
+  const processing = Boolean(live);
   const text = live?.liveText || msg?.result || msg?.liveText || msg?.text || '';
   const childId = data.conversationId;
   const child = childId ? convs.find((item) => item.id === childId) : null;
@@ -79,7 +80,9 @@ export default function GlobalAssistantMessage({ msg, live }) {
     <section className={`global-assistant-message global-assistant-message--${kind}`}>
       <header className="global-assistant-message__header">
         <span className="global-assistant-message__identity"><RobotOutlined /> 全局助理</span>
-        <Tag bordered={false}>{KIND_LABEL[kind] || KIND_LABEL.reply}</Tag>
+        <Tag bordered={false} icon={processing ? <LoadingOutlined spin /> : null}>
+          {processing ? '处理中' : (KIND_LABEL[kind] || KIND_LABEL.reply)}
+        </Tag>
       </header>
       {kind === 'dispatch' ? (
         <div className="global-assistant-dispatch">
@@ -93,6 +96,12 @@ export default function GlobalAssistantMessage({ msg, live }) {
         </div>
       ) : null}
       {body ? <div className="md-body global-assistant-message__body" onClick={handleBodyClick} dangerouslySetInnerHTML={{ __html: body }} /> : null}
+      {processing && !body ? (
+        <div className="global-assistant-message__processing">
+          <LoadingOutlined spin />
+          <span>{kind === 'board_query' ? '正在查询任务看板…' : '正在处理你的请求…'}</span>
+        </div>
+      ) : null}
       {kind === 'dispatch' && data.resultSummary ? <p className="global-assistant-message__summary">{data.resultSummary}</p> : null}
       <footer className="global-assistant-message__actions">
         {kind === 'batch_confirm' && data.pendingBatchDispatch && !data.resolved ? (

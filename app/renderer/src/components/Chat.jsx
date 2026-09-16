@@ -779,7 +779,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           松开鼠标添加文件
         </div>
       ) : null}
-      {!isEmpty ? <WorkspacePanel convId={currentConvId} /> : null}
+      {!isEmpty && !conv?.globalEntry ? <WorkspacePanel convId={currentConvId} /> : null}
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 16px' }}>
         {conv?.selfDev ? (
           <Banner

@@ -207,6 +207,15 @@ textarea {
   margin-top: 4px;
 }
 
+.global-assistant-message__processing {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 28px;
+  color: var(--ant-color-text-secondary);
+  font-size: 13px;
+}
+
 .global-assistant-message__summary {
   margin: 8px 0 0;
   color: var(--ant-color-text-secondary);

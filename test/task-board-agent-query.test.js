@@ -38,6 +38,8 @@ test('看板查询支持明天、前几天和指定日期范围', () => {
     label: '未来 3 天',
   });
   assert.equal(isTaskBoardQuery('明天有哪些任务'), true);
+  assert.equal(isTaskBoardQuery('本周有哪些安排'), true);
+  assert.equal(isTaskBoardQuery('这周有哪些安排'), true);
   const result = formatTaskBoardQuery({ tasks: [{ requirementName: '明日任务', devStatus: 'dev', startDate: '2026-09-17', deadline: '2026-09-18' }] }, '明天有哪些任务', now);
   assert.match(result, /明天（2026-09-17）共有 1 个任务/);
   assert.match(result, /个人状态：开发中/);
@@ -132,6 +134,18 @@ test('消息管线直接读取看板回答，不进入项目路由', async () =>
   assert.deepEqual(result.assistantData.taskIds, ['pipeline-task']);
   assert.match(result.result, /管线任务/);
   assert.match(result.result, /今日阶段：上线/);
+});
+
+test('本周安排通过消息管线直接读取看板', async () => {
+  const today = localDateText();
+  const result = await processMessage('本周有哪些安排', {
+    loadTaskBoard: async () => ({ tasks: [{ id: 'weekly-task', requirementName: '本周任务', releaseDate: today }] }),
+  });
+
+  assert.equal(result.status, 'chat');
+  assert.equal(result.decision.intent, 'task_board');
+  assert.deepEqual(result.assistantData.taskIds, ['weekly-task']);
+  assert.match(result.result, /本周共有 1 个任务/);
 });
 
 test('会话目标包装消息后仍按用户原话识别今日任务查询', async () => {
