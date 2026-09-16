@@ -632,12 +632,6 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     if (error) message.error(`打开文件失败：${error}`);
   }
 
-  async function copyPreviewImage() {
-    const result = await window.agent.copyImage(attachmentPreview?.dataUrl);
-    if (result?.ok) message.success('图片已复制');
-    else message.error(`复制图片失败：${result?.error || '未知错误'}`);
-  }
-
   async function removePendingAttachment(attachment) {
     const current = useStore.getState().pendingAttachmentsByConv[currentConvId || ''] || [];
     setPendingAttachments(currentConvId, current.filter((item) => item.path !== attachment.path));
@@ -1142,18 +1136,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           preview={{
             open: true,
             scaleStep: 0.25,
+            minScale: 0.25,
+            maxScale: 8,
             onOpenChange: (open) => { if (!open) setAttachmentPreview(null); },
-            imageRender: (originalNode) => (
-              <Dropdown
-                trigger={['contextMenu']}
-                menu={{
-                  items: [{ key: 'copy-image', icon: <CopyOutlined />, label: '复制图片' }],
-                  onClick: ({ key }) => { if (key === 'copy-image') copyPreviewImage(); },
-                }}
-              >
-                {originalNode}
-              </Dropdown>
-            ),
           }}
         />
       ) : null}

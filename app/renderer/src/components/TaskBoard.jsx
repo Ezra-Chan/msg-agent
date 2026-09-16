@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, App, Button, Checkbox, DatePicker, Flex, Form, Input, InputNumber, Modal, Popover, Progress, Select, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Dropdown, Flex, Form, Input, InputNumber, Modal, Popover, Progress, Select, Space, Tag, Typography } from 'antd';
 import { DownloadOutlined, HolderOutlined, LinkOutlined, PlusOutlined, ReloadOutlined, SettingOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import statuses from '../../../task-board/statuses.json';
@@ -11,6 +11,7 @@ const { RangePicker } = DatePicker;
 const STATUS = Object.freeze(Object.fromEntries(statuses.map((item) => [item.value.toUpperCase(), item.value])));
 const DIMENSION = Object.freeze({ DEV: 'dev', DEBUG: 'debug', TEST: 'test', RELEASE: 'release' });
 const PRIORITIES = Object.freeze(['P0', 'P1', 'P2', 'P3'].map((value) => ({ value, label: value })));
+const MAX_VISIBLE_LINKS = 2;
 const DEFAULT_COLUMNS = ['requirementCode', 'requirementName', 'docLink', 'workload', 'devStatus', 'apiDocLink', 'systemName', 'releaseDate'];
 const ALL_COLUMN_KEYS = [
   'requirementCode', 'requirementName', 'docLink', 'workload', 'devStatus', 'apiDocLink', 'highFidelityLink',
@@ -222,9 +223,29 @@ export default function TaskBoard({ user, active }) {
       width: 95,
       render: (_, task) => {
         const links = linksOf(task[key]);
-        return links.length ? <Space size={2}>{links.map((url, index) => (
+        if (!links.length) return <Text type="secondary">—</Text>;
+        if (links.length > MAX_VISIBLE_LINKS) {
+          return (
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: links.map((url, index) => ({
+                  key: String(index),
+                  label: <span className="task-link-menu-item" title={url}>{url}</span>,
+                })),
+                onClick: ({ key: itemKey, domEvent }) => {
+                  domEvent.stopPropagation();
+                  openUrl(links[Number(itemKey)]);
+                },
+              }}
+            >
+              <Button className="task-link-dropdown" type="text" size="small" icon={<LinkOutlined />} aria-label={`${title}，共${links.length}个链接`} onClick={(event) => event.stopPropagation()}>{links.length}</Button>
+            </Dropdown>
+          );
+        }
+        return <Space size={2}>{links.map((url, index) => (
           <Button key={`${url}-${index}`} className="task-link-icon" type="text" size="small" icon={<LinkOutlined />} aria-label={`${title}链接${index + 1}`} title={url} onClick={(event) => { event.stopPropagation(); openUrl(url); }} />
-        ))}</Space> : <Text type="secondary">—</Text>;
+        ))}</Space>;
       },
     })),
     ...[['projectName', '项目'], ['versionName', '版本'], ['systemName', '系统'], ['mainFunction', '主要功能'], ['frontendDev', '前端'], ['backendDev', '后端'], ['tester', '测试'], ['mainProduct', '一号位'], ['xqStatus', '平台状态'], ['workload', '工作量'], ['priority', '优先级'], ['product', '产品']].map(([key, title]) => ({ key, dataIndex: key, title, width: 130, render: dateLabel })),

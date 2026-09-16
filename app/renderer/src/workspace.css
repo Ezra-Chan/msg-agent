@@ -164,9 +164,18 @@
   color: var(--ant-color-text-secondary);
   font-weight: 600;
 }
-.task-link-icon {
+.task-link-icon,
+.task-link-dropdown {
   color: var(--ant-color-primary);
   background: var(--ant-color-primary-bg);
+}
+
+.task-link-menu-item {
+  display: block;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .task-column-title {
   position: relative;

@@ -15,6 +15,9 @@ test('个人任务看板支持新版编辑、列配置和甘特交互', () => {
   assert.match(source, /<RangePicker disabled=\{platformDisabled\}/);
   assert.match(source, /name="workload"[\s\S]*?<InputNumber disabled=\{platformDisabled\}[\s\S]*?width: '100%'/);
   assert.match(source, /LinkOutlined/);
+  assert.match(source, /const MAX_VISIBLE_LINKS = 2/);
+  assert.match(source, /links\.length > MAX_VISIBLE_LINKS[\s\S]*?<Dropdown[\s\S]*?items: links\.map/);
+  assert.match(source, /aria-label=\{`\$\{title\}，共\$\{links\.length\}个链接`\}/);
   assert.match(source, /task-board-column-order:/);
   assert.match(source, /draggable onDragStart=/);
   assert.match(grid, /taskBoardDimensionSorter\(dimension\)/);

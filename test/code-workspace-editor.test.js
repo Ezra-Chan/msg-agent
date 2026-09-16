@@ -113,8 +113,9 @@ test('内置编辑器支持位图预览和 SVG 代码预览双栏', () => {
   assert.match(workspace, /className="code-svg-workspace"[\s\S]*?className="code-svg-source"[\s\S]*?className="code-svg-preview"/);
   assert.match(workspace, /preview=\{\{ scaleStep: 0\.25 \}\}/);
   assert.match(chat, /import \{[\s\S]*?Image[\s\S]*?\} from 'antd'/);
-  assert.match(chat, /<Image\.PreviewGroup[\s\S]*?items=\{\[\{ src: attachmentPreview\.dataUrl, alt: attachmentPreview\.name \}\]\}[\s\S]*?open: true[\s\S]*?scaleStep: 0\.25/);
+  assert.match(chat, /<Image\.PreviewGroup[\s\S]*?items=\{\[\{ src: attachmentPreview\.dataUrl, alt: attachmentPreview\.name \}\]\}[\s\S]*?open: true[\s\S]*?scaleStep: 0\.25,[\s\S]*?minScale: 0\.25,[\s\S]*?maxScale: 8/);
   assert.match(chat, /onOpenChange: \(open\) => \{ if \(!open\) setAttachmentPreview\(null\); \}/);
+  assert.doesNotMatch(chat, /imageRender:/);
   assert.doesNotMatch(chat, /className="attachment-preview"/);
   assert.match(styles, /\.code-svg-workspace[\s\S]*?grid-template-columns: repeat\(2/);
   assert.match(styles, /\.code-editor-spinner[\s\S]*?width: 100%[\s\S]*?height: 100%/);
