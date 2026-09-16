@@ -4,12 +4,54 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {
+  formatTaskBoardQuery,
   formatTodayTasks,
+  isTaskBoardQuery,
   isTodayTaskQuery,
   localDateText,
+  selectTaskBoardTasks,
+  taskBoardPeriod,
   taskStagesOnDate,
   tasksOnDate,
 } = require('../lib/task-board-query');
+
+test('看板查询支持明天、前几天和指定日期范围', () => {
+  const now = new Date(2026, 8, 16);
+  assert.deepEqual(taskBoardPeriod('明天有哪些任务', now), {
+    startDate: '2026-09-17',
+    endDate: '2026-09-17',
+    label: '明天（2026-09-17）',
+  });
+  assert.deepEqual(taskBoardPeriod('查看前几天的任务', now), {
+    startDate: '2026-09-13',
+    endDate: '2026-09-15',
+    label: '前几天',
+  });
+  assert.deepEqual(taskBoardPeriod('查询9月18日到20日的排期', now), {
+    startDate: '2026-09-18',
+    endDate: '2026-09-20',
+    label: '2026-09-18 至 2026-09-20',
+  });
+  assert.deepEqual(taskBoardPeriod('查看未来3天的任务', now), {
+    startDate: '2026-09-17',
+    endDate: '2026-09-19',
+    label: '未来 3 天',
+  });
+  assert.equal(isTaskBoardQuery('明天有哪些任务'), true);
+  const result = formatTaskBoardQuery({ tasks: [{ requirementName: '明日任务', startDate: '2026-09-17', deadline: '2026-09-18' }] }, '明天有哪些任务', now);
+  assert.match(result, /明天（2026-09-17）共有 1 个任务/);
+});
+
+test('看板查询返回稳定任务顺序供后续自然语言引用', () => {
+  const selection = selectTaskBoardTasks({
+    tasks: [
+      { id: 'first', startDate: '2026-09-17', deadline: '2026-09-17' },
+      { id: 'second', startDate: '2026-09-17', deadline: '2026-09-18' },
+      { id: 'other', startDate: '2026-09-18', deadline: '2026-09-18' },
+    ],
+  }, '明天有哪些任务', new Date(2026, 8, 16));
+  assert.deepEqual(selection.matches.map(({ task }) => task.id), ['first', 'second']);
+});
 const { processMessage } = require('../lib/pipeline');
 
 test('识别用户直接查询今日任务的自然语言', () => {
@@ -65,8 +107,8 @@ test('主进程将看板读取能力提供给普通 Agent 会话', () => {
   const main = fs.readFileSync('app/main.js', 'utf8');
   const pipeline = fs.readFileSync('lib/pipeline.js', 'utf8');
 
-  assert.match(controller, /loadTaskBoard\(\)\s*\{\s*return taskBoard\.load\(\)/);
-  assert.match(main, /loadTaskBoard: \(\) => browserController\.loadTaskBoard\(\)/);
+  assert.match(controller, /loadTaskBoard\(options\)\s*\{\s*return taskBoard\.load\(options\)/);
+  assert.match(main, /loadTaskBoard: \(\) => browserController\.loadTaskBoard\(/);
   assert.match(main, /taskBoardQueryMessage: message/);
   assert.match(pipeline, /isTodayTaskQuery\(taskBoardMessage\)/);
 });
@@ -85,6 +127,7 @@ test('消息管线直接读取看板回答，不进入项目路由', async () =>
 
   assert.equal(result.status, 'chat');
   assert.equal(result.decision.intent, 'task_board');
+  assert.deepEqual(result.assistantData.taskIds, ['pipeline-task']);
   assert.match(result.result, /管线任务/);
   assert.match(result.result, /今日阶段：上线/);
 });

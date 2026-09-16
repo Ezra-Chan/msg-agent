@@ -110,6 +110,14 @@ export const useStore = create((set, get) => ({
     get().requestFocus('composer');
     return conv;
   },
+  clearGlobalEntry: async () => {
+    if (!window.agent) return;
+    const conv = await window.agent.openGlobalConversation();
+    await window.agent.clearConversation(conv.id);
+    const fresh = await window.agent.getConversation(conv.id);
+    set({ currentConv: fresh, currentConvId: fresh ? fresh.id : null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    await get().refreshConvs();
+  },
 
   newConv: async () => {
     if (!window.agent) return;

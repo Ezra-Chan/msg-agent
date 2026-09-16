@@ -193,7 +193,7 @@ export default function Header({ user, browserEnabled, browserOpen, onToggleBrow
       type="button"
       role="tab"
       aria-selected={conversationsActive}
-      aria-label="全局任务入口"
+      aria-label="切换到会话页签"
       className={`product-brand${conversationsActive ? ' is-active' : ''}`}
       onClick={onOpenConversations}
       onDoubleClick={selfDevEnabled ? openSelfDev : undefined}
@@ -211,7 +211,7 @@ export default function Header({ user, browserEnabled, browserOpen, onToggleBrow
   return (
     <Flex className="product-header" align="center" gap={6} style={{ width: '100%' }}>
       <Flex align="center" gap={6}>
-        <Tooltip title={selfDevEnabled ? '点击打开全局任务入口 · 双击开发 msg-agent' : '打开全局任务入口'}>{brand}</Tooltip>
+        <Tooltip title={selfDevEnabled ? '点击切换到会话页签 · 双击开发 msg-agent' : '切换到会话页签'}>{brand}</Tooltip>
         {updateInfo?.hasUpdate ? (
           <Tooltip title={`发现新版本 ${updateInfo.latestVersion || ''}，点击更新`}>
             <Button className="header-update-button" type="primary" ghost size="small" loading={updating} onClick={performUpdate}>有更新</Button>

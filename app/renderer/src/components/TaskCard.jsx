@@ -829,7 +829,7 @@ function TaskCard({ live, msg, taskId }) {
   const activityRef = useRef(null);
   const conversationRef = useRef(null);
   const resultRef = useRef(null);
-  const [planExpanded, setPlanExpanded] = useState(true);
+  const [planExpanded, setPlanExpanded] = useState(Boolean(live));
   const [activityExpanded, setActivityExpanded] = useState(Boolean(live));
   const [conversationExpanded, setConversationExpanded] = useState(Boolean(live || msg?.status === 'aborted'));
   const [resultExpanded, setResultExpanded] = useState(true);
@@ -840,6 +840,12 @@ function TaskCard({ live, msg, taskId }) {
   useEffect(() => {
     setAutoReview(Boolean(msg?.autoReview ?? live?.autoReview ?? false));
   }, [live?.autoReview, msg?.autoReview, msg?.id]);
+
+  useEffect(() => {
+    if (live) return;
+    setPlanExpanded(false);
+    setActivityExpanded(false);
+  }, [live, msg?.id]);
   const [nowTick, setNowTick] = useState(Date.now());
   const done = Boolean(msg && msg.status && msg.status !== 'running');
   const source = live

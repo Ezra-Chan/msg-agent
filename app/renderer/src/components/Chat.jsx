@@ -3,6 +3,7 @@ import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Se
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
+import GlobalAssistantMessage from './GlobalAssistantMessage.jsx';
 import ContextRing from './ContextRing.jsx';
 import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
@@ -130,6 +131,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const externalSessionOpen = useStore((s) => s.externalSessionImportOpen);
   const closeExternalSessionImport = useStore((s) => s.closeExternalSessionImport);
   const clearSelfDev = useStore((s) => s.clearSelfDev);
+  const clearGlobalEntry = useStore((s) => s.clearGlobalEntry);
   const scrollRef = useRef(null);
   const composerRef = useRef(null);
   const composerHistoryIndexRef = useRef(-1);
@@ -518,14 +520,16 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       await executeSlashCommand(slashCommand);
       return;
     }
+    if (!currentConvId && !selectedProjectId) {
+      message.warning('请先选择项目，再发起新任务');
+      return;
+    }
     if (!await ensureRuntime(effEngineSel, { modal, message })) return;
     scrollToBottom();
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;
     if (!cid) {
-      const c = selectedProjectId
-        ? await window.agent.createConversation(selectedProjectId, selectedWorkspace, currentPermissionMode)
-        : await window.agent.openGlobalConversation();
+      const c = await window.agent.createConversation(selectedProjectId, selectedWorkspace, currentPermissionMode);
       cid = c.id;
       // 应用空会话期间暂存的引擎/模型/推理强度(必须在 openConv 前写盘，openConv 读回的 conv 才带上；
       // 且 openConv 会清 pending)。undefined=未暂存则不动，沿用全局默认。
@@ -748,6 +752,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const isEmpty = !messages.length && !conv?.selfDev && !liveIds.length;
   const composerPlaceholder = conv?.selfDev
     ? '说需求改 msg-agent 自身…'
+    : conv?.globalEntry
+      ? '告诉助理要查询、补充或分发什么…'
     : (running ? '任务执行中：回车加入当前批次；⌥回车补充当前任务…'
       : (conv && messages.length ? '继续追问（自动接着这个项目对话）…' : '输入消息，回车发送…'));
 
@@ -788,10 +794,12 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               <span className="empty-core"><ThunderboltFilled /></span>
             </div>
             <div className="empty-eyebrow"><SafetyCertificateOutlined /> 多项目任务智能路由</div>
-            <h1>{conv?.importedSession ? '继续这个外部会话' : '今天想推进什么？'}</h1>
+            <h1>{conv?.globalEntry ? '我是你的全局助理' : conv?.importedSession ? '继续这个外部会话' : '今天想推进什么？'}</h1>
             <p>{conv?.importedSession
               ? `已关联 ${conv.importedSession.engine === 'codex' ? 'Codex' : 'Claude Code'} Session，发送下一条消息即可从原上下文继续。`
-              : '描述目标或直接拖入文件，我会识别项目、规划步骤，并启动合适的 Agent 执行。'}</p>
+              : conv?.globalEntry
+                ? '可以直接问问题、查询或补充任务看板，也可以让我把工作分发到对应项目会话。'
+                : '选择项目并描述目标，我会在该项目中规划步骤并启动 Agent 执行。'}</p>
             <div className="prompt-grid">
               {[
                 ['排查线上问题', '分析报错与日志，定位根因'],
@@ -804,7 +812,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                 </button>
               ))}
             </div>
-            <span className="empty-hint">支持文件拖入 · 自动匹配项目 · 全程可打断</span>
+            <span className="empty-hint">{conv?.globalEntry ? '查询看板 · 分发任务 · 跟踪状态' : '支持文件拖入 · 明确项目归档 · 全程可打断'}</span>
           </div>
         ) : null}
 
@@ -823,6 +831,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             />
           );
           if (m.id && liveMsgIds.has(m.id)) return null;   // 正在 live 的，用下方进度卡渲染
+          if (conv?.globalEntry) return <GlobalAssistantMessage key={m.id} msg={m} />;
           return (
             <Dropdown
               key={m.id}
@@ -837,7 +846,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           );
         })}
 
-        {liveIds.map((tid) => <TaskCard key={tid} taskId={tid} live={liveProgress[tid]} />)}
+        {liveIds.map((tid) => conv?.globalEntry
+          ? <GlobalAssistantMessage key={tid} live={liveProgress[tid]} />
+          : <TaskCard key={tid} taskId={tid} live={liveProgress[tid]} />)}
 
         {queue.map((item, i) => (
           <UserMsg
@@ -891,7 +902,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               showSearch
               variant="borderless"
               optionFilterProp="label"
-              placeholder="自动识别项目"
+              placeholder="请选择项目"
               value={selectedProjectId}
               onChange={(projectId) => {
                 setSelectedProjectId(projectId);
@@ -935,7 +946,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                 ]}
               />
               ) : (
-                <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 12, paddingRight: 4 }}>不选则自动判断</span>
+                <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 12, paddingRight: 4 }}>发送前必须选择项目</span>
               )}
               {selectedProjectId ? (
                 <Tag icon={<BranchesOutlined />} style={{ marginInlineEnd: 0, flexShrink: 0 }}>
@@ -992,7 +1003,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         />
           <div className="composer-toolbar">
             <div className="composer-toolbar__left">
-              {conv?.selfDev ? (
+              {conv?.selfDev || conv?.globalEntry ? (
                 <Tooltip title={running ? '任务执行中，暂不能新开会话' : '新开会话：清空当前对话并丢弃上下文'}>
                   <span className="composer-action-tooltip-anchor">
                     <Popconfirm
@@ -1002,7 +1013,11 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                       cancelText="取消"
                       okButtonProps={{ danger: true }}
                       disabled={!!running}
-                      onConfirm={async () => { await clearSelfDev(); message.success('已新开会话，上下文已丢弃'); }}
+                      onConfirm={async () => {
+                        if (conv?.globalEntry) await clearGlobalEntry();
+                        else await clearSelfDev();
+                        message.success('已新开会话，上下文已丢弃');
+                      }}
                     >
                       <Button
                         className="composer-state-button composer-new-conversation is-available"

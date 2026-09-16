@@ -168,6 +168,73 @@ textarea {
   font-weight: 650;
 }
 
+.global-assistant-entry {
+  border-color: color-mix(in srgb, var(--ant-color-primary) 28%, var(--ant-color-border));
+  background: color-mix(in srgb, var(--ant-color-primary-bg) 55%, var(--ant-color-bg-container));
+  font-weight: 600;
+}
+
+.global-assistant-message {
+  width: min(720px, calc(100% - 44px));
+  margin: 0 auto 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 14px;
+  background: var(--ant-color-bg-container);
+  box-shadow: 0 4px 16px rgb(15 23 42 / 5%);
+}
+
+.global-assistant-message__header,
+.global-assistant-message__actions,
+.global-assistant-dispatch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.global-assistant-message__header {
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.global-assistant-message__identity {
+  color: var(--ant-color-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.global-assistant-message__body {
+  margin-top: 4px;
+}
+
+.global-assistant-message__summary {
+  margin: 8px 0 0;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+}
+
+.global-assistant-message__actions {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.global-assistant-dispatch {
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ant-color-fill-quaternary);
+}
+
+.global-assistant-dispatch > div {
+  display: grid;
+  gap: 2px;
+}
+
+.global-assistant-dispatch span {
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+}
+
 .conversation-search {
   height: 36px;
   border-color: transparent !important;
@@ -1721,7 +1788,7 @@ textarea {
 
 .task-cockpit__workspace--split {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
+  align-items: stretch;
 }
 
 .task-cockpit__panel {

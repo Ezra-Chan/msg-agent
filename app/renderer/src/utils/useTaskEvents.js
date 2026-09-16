@@ -23,8 +23,8 @@ export function useTaskEvents() {
       s().acknowledgePending(sourceConvId); // task:start 已到，确认主进程已持久化并从待执行队列移除
       s().setConvRunning(d.convId, d.id);
       s().setTaskStage(d.id, null);
-      s().startLive(d.id, { convId: d.convId, msgId: d.msgId, source: d.source, message: d.message, attachments: d.attachments || [], autoReview: d.autoReview === true });
-      if (d.originConvId && s().currentConvId === d.originConvId) s().openConv(d.convId);
+      s().startLive(d.id, { convId: d.convId, msgId: d.msgId, source: d.source, message: d.message, attachments: d.attachments || [], autoReview: d.autoReview === true, assistantKind: d.assistantKind || null });
+      if (d.originConvId && s().currentConvId === d.originConvId) s().reloadCurrent();
       else if (d.convId && d.convId === s().currentConvId) s().reloadCurrent();
       s().refreshConvs();
     });
@@ -47,6 +47,12 @@ export function useTaskEvents() {
       // 语音播报：按配置念结果/需拍板(失败静默，不阻断)
       const cfg = s().cfg;
       if (cfg && cfg.voice) speakTask(d, cfg.voice);
+    });
+
+    window.agent.onConversationUpdated?.((d) => {
+      s().refreshConvs();
+      if (d.convId === s().currentConvId) s().reloadCurrent();
+      if (d.assistantKind === 'board_update') window.dispatchEvent(new CustomEvent('task-board:updated'));
     });
     if (window.agent.listRunningTasks) {
       window.agent.listRunningTasks().then((tasks) => {

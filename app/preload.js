@@ -19,7 +19,10 @@ contextBridge.exposeInMainWorld('agent', {
   },
   taskBoard: {
     load: () => ipcRenderer.invoke('taskBoard:load'),
-    save: (payload) => ipcRenderer.invoke('taskBoard:save', payload),
+    updateLocalFields: (payload) => ipcRenderer.invoke('taskBoard:updateLocalFields', payload),
+    upsertCustomTask: (payload) => ipcRenderer.invoke('taskBoard:upsertCustomTask', payload),
+    deleteCustomTask: (payload) => ipcRenderer.invoke('taskBoard:deleteCustomTask', payload),
+    importLocalData: (payload) => ipcRenderer.invoke('taskBoard:importLocalData', payload),
   },
   browser: {
     onFocusAddress: (callback) => {
@@ -122,6 +125,7 @@ contextBridge.exposeInMainWorld('agent', {
   cliDefaults: () => ipcRenderer.invoke('cli:defaults'),
   // 发消息（新签名：{message, convId, attachments, orchestrate}）
   sendMessage: (payload) => ipcRenderer.invoke('msg:send', payload),
+  confirmGlobalDispatch: (payload) => ipcRenderer.invoke('global:confirmDispatch', payload),
   loadPendingQueue: () => ipcRenderer.sendSync('queue:load'),
   savePendingQueue: (queue) => ipcRenderer.sendSync('queue:save', queue),
   confirmRoute: (payload) => ipcRenderer.invoke('route:confirm', payload),
@@ -252,6 +256,7 @@ contextBridge.exposeInMainWorld('agent', {
   onTaskStart: (cb) => ipcRenderer.on('task:start', (e, d) => cb(d)),
   onTaskStage: (cb) => ipcRenderer.on('task:stage', (e, d) => cb(d)),
   onTaskDone: (cb) => ipcRenderer.on('task:done', (e, d) => cb(d)),
+  onConversationUpdated: (cb) => ipcRenderer.on('conv:updated', (e, d) => cb(d)),
   onInboxStatus: (cb) => ipcRenderer.on('inbox:status', (e, d) => cb(d)),
   onUpdateAvailable: (callback) => {
     const listener = (event, data) => callback(data);

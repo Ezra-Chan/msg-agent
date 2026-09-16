@@ -318,8 +318,11 @@ function createBrowserController({ ipcMain }) {
   agentService.setDebugListener((data) => sendToWindow(browserWindow, 'browser:debug', data));
 
   const workspaceMethods = {
-    'taskBoard:load': () => taskBoard.load(),
-    'taskBoard:save': (payload) => taskBoard.save(payload),
+    'taskBoard:load': () => taskBoard.load({ force: true }),
+    'taskBoard:updateLocalFields': (payload) => taskBoard.updateLocalFields(payload),
+    'taskBoard:upsertCustomTask': (payload) => taskBoard.upsertCustomTask(payload),
+    'taskBoard:deleteCustomTask': (payload) => taskBoard.deleteCustomTask(payload),
+    'taskBoard:importLocalData': (payload) => taskBoard.importLocalData(payload),
     'browser:library': () => library.get(),
     'browser:updateLibrary': (payload) => library.update(payload),
     'browser:chromeProfiles': () => library.profiles(),
@@ -500,8 +503,11 @@ function createBrowserController({ ipcMain }) {
     fetchJd(url, options) {
       return jdAuth.fetch(url, options);
     },
-    loadTaskBoard() {
-      return taskBoard.load();
+    loadTaskBoard(options) {
+      return taskBoard.load(options);
+    },
+    updateTaskBoardLocalFields(payload) {
+      return taskBoard.updateLocalFields(payload);
     },
     openAgentWindow(url) {
       return openAgentWindow(url);

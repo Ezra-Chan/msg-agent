@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Flex, Button, Dropdown, Segmented, Input } from 'antd';
-import { EditOutlined, ImportOutlined, SearchOutlined } from '@ant-design/icons';
+import { EditOutlined, ImportOutlined, RobotOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import ConvList from './ConvList.jsx';
 
@@ -26,6 +26,7 @@ function FilterLabel({ text, count, color }) {
 // 「开发 msg-agent」入口移到顶部 logo 双击。
 export default function Sidebar() {
   const openGlobalEntry = useStore((s) => s.openGlobalEntry);
+  const backToInbox = useStore((s) => s.backToInbox);
   const openExternalSessionImport = useStore((s) => s.openExternalSessionImport);
   const refreshConvs = useStore((s) => s.refreshConvs);
   const statusFilter = useStore((s) => s.statusFilter);
@@ -84,9 +85,15 @@ export default function Sidebar() {
           icon={<EditOutlined />}
           block
           title="点击发起新任务；右键可续接外部会话"
-          onClick={() => { openGlobalEntry(); requestFocus('composer'); }}
+          onClick={() => { backToInbox(); requestFocus('composer'); }}
         >发起新任务</Button>
       </Dropdown>
+      <Button
+        className="global-assistant-entry"
+        icon={<RobotOutlined />}
+        block
+        onClick={() => { openGlobalEntry(); requestFocus('composer'); }}
+      >全局助理</Button>
       <Input
         ref={searchRef}
         className="conversation-search" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}

@@ -5,12 +5,59 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { dataPath } = require('../../lib/paths');
 const STATUSES = require('./statuses.json');
+const TASK_BOARD_FIELDS = require('./fields.json');
 const STATUS = Object.freeze(Object.fromEntries(STATUSES.map((item) => [item.value.toUpperCase(), item.value])));
 const PLATFORM_STATUS = Object.freeze({ ONLINE: '已上线', DONE: '已完成', TESTING: '测试中', TEST_DONE: '测试完成', HOLD: '挂起', CANCELED: '已取消', DEVELOPING: '开发中' });
 const API_BASE = 'http://xq.5.jd.com/api/xqmgmt/';
 const AUTH_FAILURE = new Set([401, 403]);
 const SUCCESS_CODES = new Set([0, 200, '0', '200']);
 const LOCAL_FIELDS = new Set(['requirementName', 'content', 'projectName', 'versionName', 'systemName', 'mainFunction', 'mainProduct', 'frontendDev', 'backendDev', 'tester', 'workload', 'startDate', 'deadline', 'debugStartDate', 'debugEndDate', 'testStartDate', 'testEndDate', 'releaseDate', 'devStatus', 'progress', 'docLink', 'apiDocLink', 'highFidelityLink', 'remark', 'priority', 'product', 'requirementCode', 'platformId', 'xqLinked', 'xqStatus']);
+const PERSONAL_FIELDS = new Set(TASK_BOARD_FIELDS.personal);
+const REQUIREMENT_SHARED_FIELDS = new Set(TASK_BOARD_FIELDS.requirementShared);
+const LINK_FIELDS = new Set(TASK_BOARD_FIELDS.links);
+const PRIORITIES = new Set(['P0', 'P1', 'P2', 'P3']);
+const REQUIREMENT_DATA_PREFIX = 'requirement:';
+
+function requirementDataKey(platformId) {
+  return platformId === undefined || platformId === null || platformId === ''
+    ? ''
+    : `${REQUIREMENT_DATA_PREFIX}${platformId}`;
+}
+
+function normalizeLinks(value) {
+  const links = String(value || '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  if (links.some((item) => !/^https?:\/\//i.test(item))) throw new Error('文档链接只支持 HTTP 或 HTTPS 地址');
+  return [...new Set(links)].join('\n');
+}
+
+function sanitizePersonalPatch(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('看板更新字段格式不正确');
+  const entries = Object.entries(input);
+  if (!entries.length) throw new Error('没有可更新的看板字段');
+  const forbidden = entries.find(([field]) => !PERSONAL_FIELDS.has(field));
+  if (forbidden) throw new Error(`字段 ${forbidden[0]} 来自 XQ 或不在本地字段白名单中，不能写回`);
+  const fields = Object.fromEntries(entries.map(([field, rawValue]) => {
+    if (!['string', 'number', 'boolean'].includes(typeof rawValue) && rawValue !== null) throw new Error(`字段 ${field} 的值格式不正确`);
+    let value = rawValue === null ? '' : rawValue;
+    if (LINK_FIELDS.has(field)) value = normalizeLinks(value);
+    if (field === 'progress') {
+      value = Number(value);
+      if (!Number.isFinite(value) || value < 0 || value > 100) throw new Error('进度必须是 0 到 100 的数字');
+    }
+    if (field === 'devStatus' && value && !STATUSES.some((item) => item.value === value)) throw new Error('未知任务状态');
+    if (field === 'priority' && value && !PRIORITIES.has(value)) throw new Error('优先级必须是 P0、P1、P2 或 P3');
+    return [field, value];
+  }));
+  return fields;
+}
+
+function personalFieldsOf(input) {
+  return Object.fromEntries(Object.entries(input || {}).filter(([field]) => PERSONAL_FIELDS.has(field)));
+}
+
+function requirementFieldsOf(input) {
+  return Object.fromEntries(Object.entries(input || {}).filter(([field]) => REQUIREMENT_SHARED_FIELDS.has(field)));
+}
 
 function sanitizeLocalData(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('本地数据格式不正确');
@@ -21,6 +68,15 @@ function sanitizeLocalData(input) {
     if (fields.devStatus && !STATUSES.some((item) => item.value === fields.devStatus)) throw new Error('未知任务状态');
     if (fields.progress !== undefined) fields.progress = Math.max(0, Math.min(100, Number(fields.progress) || 0));
     return [key, fields];
+  }));
+}
+
+function sanitizeImportedLocalData(input) {
+  const data = sanitizeLocalData(input);
+  return Object.fromEntries(Object.entries(data).map(([key, fields]) => {
+    if (key.startsWith('custom_')) return [key, fields];
+    if (key.startsWith(REQUIREMENT_DATA_PREFIX)) return [key, requirementFieldsOf(fields)];
+    return [key, personalFieldsOf(fields)];
   }));
 }
 
@@ -118,11 +174,22 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
   scheduleGroups.forEach((items, gid) => items.forEach((task, sysIdx) => {
     Object.assign(task, { gid, sysIdx, sysCount: items.length });
   }));
-  return tasks.map((task) => ({ ...task, devStatus: statusFor(task.xqStatus, task.startDate), progress: statusFor(task.xqStatus, task.startDate) === STATUS.ONLINE ? 100 : 0, ...localData[task.id] }));
+  return tasks.map((task) => ({
+    ...task,
+    devStatus: statusFor(task.xqStatus, task.startDate),
+    progress: statusFor(task.xqStatus, task.startDate) === STATUS.ONLINE ? 100 : 0,
+    ...(task.isCustom ? (localData[task.id] || {}) : personalFieldsOf(localData[task.id])),
+    ...requirementFieldsOf(localData[requirementDataKey(task.platformId)]),
+  }));
 }
 
 class TaskBoardService {
-  constructor(auth, directory = dataPath('task-board')) { this.auth = auth; this.directory = directory; }
+  constructor(auth, directory = dataPath('task-board')) {
+    this.auth = auth;
+    this.directory = directory;
+    this.writeQueues = new Map();
+    this.cache = null;
+  }
   async identity(expectedErp) {
     const status = await this.auth.getStatus();
     if (!status.loggedIn) throw new Error('产品尚未登录，请在设置中登录');
@@ -136,14 +203,86 @@ class TaskBoardService {
     try { return sanitizeLocalData(JSON.parse(fs.readFileSync(this.file(erp), 'utf8'))); }
     catch (error) { if (error.code === 'ENOENT') return {}; throw error; }
   }
-  async save({ erp, localData }) {
-    await this.identity(erp);
+  write(erp, localData) {
     const data = sanitizeLocalData(localData);
     fs.mkdirSync(this.directory, { recursive: true });
     const target = this.file(erp);
     fs.writeFileSync(`${target}.tmp`, JSON.stringify(data), { mode: 0o600 });
     fs.renameSync(`${target}.tmp`, target);
+    this.cache = null;
     return data;
+  }
+  async enqueueWrite(erp, operation) {
+    const queueKey = String(erp || '');
+    const previous = this.writeQueues.get(queueKey) || Promise.resolve();
+    const update = previous.catch(() => {}).then(operation);
+    this.writeQueues.set(queueKey, update);
+    try { return await update; }
+    finally { if (this.writeQueues.get(queueKey) === update) this.writeQueues.delete(queueKey); }
+  }
+  async save({ erp, localData }) {
+    return this.enqueueWrite(erp, async () => {
+      const user = await this.identity(erp);
+      return this.write(user.erp, localData);
+    });
+  }
+  async upsertCustomTask({ erp, taskId, task }) {
+    if (!String(taskId || '').startsWith('custom_')) throw new Error('个人任务 ID 格式不正确');
+    return this.enqueueWrite(erp, async () => {
+      const user = await this.identity(erp);
+      const current = this.read(user.erp);
+      const record = sanitizeLocalData({ [taskId]: task })[taskId];
+      current[taskId] = record;
+      return { erp: user.erp, taskId: String(taskId), localData: this.write(user.erp, current) };
+    });
+  }
+  async deleteCustomTask({ erp, taskId }) {
+    if (!String(taskId || '').startsWith('custom_')) throw new Error('只能删除个人任务');
+    return this.enqueueWrite(erp, async () => {
+      const user = await this.identity(erp);
+      const current = this.read(user.erp);
+      delete current[taskId];
+      return { erp: user.erp, taskId: String(taskId), localData: this.write(user.erp, current) };
+    });
+  }
+  async importLocalData({ erp, localData }) {
+    const patch = sanitizeImportedLocalData(localData);
+    return this.enqueueWrite(erp, async () => {
+      const user = await this.identity(erp);
+      const current = this.read(user.erp);
+      for (const [key, fields] of Object.entries(patch)) {
+        current[key] = { ...(current[key] || {}), ...fields };
+      }
+      return { erp: user.erp, localData: this.write(user.erp, current) };
+    });
+  }
+  async updateLocalFields({ erp, taskId, platformId, fields }) {
+    if (!taskId) throw new Error('缺少要更新的任务 ID');
+    const patch = sanitizePersonalPatch(fields);
+    return this.enqueueWrite(erp, async () => {
+      const user = await this.identity(erp);
+      const current = this.read(user.erp);
+      const rowFields = Object.fromEntries(Object.entries(patch).filter(([field]) => !REQUIREMENT_SHARED_FIELDS.has(field)));
+      const sharedFields = Object.fromEntries(Object.entries(patch).filter(([field]) => REQUIREMENT_SHARED_FIELDS.has(field)));
+      const targets = [];
+      if (Object.keys(rowFields).length) targets.push([String(taskId), rowFields]);
+      if (Object.keys(sharedFields).length) {
+        const sharedKey = requirementDataKey(platformId) || String(taskId);
+        targets.push([sharedKey, sharedFields]);
+      }
+      const before = {};
+      const after = {};
+      for (const [key, targetPatch] of targets) {
+        const existing = current[key] || {};
+        for (const [field, value] of Object.entries(targetPatch)) {
+          before[field] = existing[field] ?? '';
+          after[field] = value;
+        }
+        current[key] = { ...existing, ...targetPatch };
+      }
+      const data = this.write(user.erp, current);
+      return { erp: user.erp, taskId: String(taskId), platformId: platformId ? String(platformId) : null, before, after, localData: data };
+    });
   }
   async request(endpoint, params = {}) {
     const url = new URL(endpoint, API_BASE);
@@ -156,10 +295,23 @@ class TaskBoardService {
     if (payload.data === undefined) throw new Error('需求平台返回了无法识别的数据');
     return payload.data;
   }
-  async load() {
+  async load(options = {}) {
     const user = await this.identity();
+    if (!options.force && this.cache?.erp === user.erp && Date.now() - this.cache.savedAt < 5 * 60 * 1000) {
+      return { ...this.cache.data, cached: true, cachedAt: new Date(this.cache.savedAt).toISOString() };
+    }
     const localData = this.read(user.erp);
-    const [userRequirements, requirements, mineTasks] = await Promise.all([this.request('value-dashboard-user-requirements', { account: user.erp }), this.request('requirements'), this.request('requirement-tasks', { mine: 1 })]);
+    let userRequirements;
+    let requirements;
+    let mineTasks;
+    try {
+      [userRequirements, requirements, mineTasks] = await Promise.all([this.request('value-dashboard-user-requirements', { account: user.erp }), this.request('requirements'), this.request('requirement-tasks', { mine: 1 })]);
+    } catch (error) {
+      if (this.cache?.erp === user.erp) {
+        return { ...this.cache.data, cached: true, cachedAt: new Date(this.cache.savedAt).toISOString(), cacheReason: error.message };
+      }
+      throw error;
+    }
     if (![userRequirements, requirements, mineTasks].every(Array.isArray)) throw new Error('需求平台列表格式不正确');
     const requirementsById = new Map(requirements.map((item) => [String(item.id), item]));
     const projects = new Map();
@@ -170,13 +322,30 @@ class TaskBoardService {
       projects.set(projectId, [...(projects.get(projectId) || []), item.id]);
     }
     const schedules = [];
-    for (const [projectId, ids] of projects) {
-      const result = await this.request('schedule-batch-query', { projectId, requirementIds: ids.join(',') });
-      schedules.push(...(result.schedules || []));
+    try {
+      for (const [projectId, ids] of projects) {
+        const result = await this.request('schedule-batch-query', { projectId, requirementIds: ids.join(',') });
+        schedules.push(...(result.schedules || []));
+      }
+    } catch (error) {
+      if (this.cache?.erp === user.erp) {
+        return { ...this.cache.data, cached: true, cachedAt: new Date(this.cache.savedAt).toISOString(), cacheReason: error.message };
+      }
+      throw error;
     }
     await this.identity(user.erp);
-    return { user, localData, tasks: buildTasks({ requirements, mineTasks, schedules, erp: user.erp, name: user.name, localData }) };
+    const data = { user, localData, tasks: buildTasks({ requirements, mineTasks, schedules, erp: user.erp, name: user.name, localData }) };
+    this.cache = { erp: user.erp, savedAt: Date.now(), data };
+    return data;
   }
 }
 
-module.exports = { TaskBoardService, buildTasks, sanitizeLocalData, STATUS };
+module.exports = {
+  TaskBoardService,
+  buildTasks,
+  requirementDataKey,
+  sanitizeLocalData,
+  sanitizePersonalPatch,
+  PERSONAL_FIELDS,
+  STATUS,
+};

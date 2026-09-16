@@ -4,16 +4,38 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-test('Logo 和新任务按钮都进入全局会话，分流后切换到项目会话', () => {
+test('普通新任务与全局助理使用独立入口', () => {
   const app = fs.readFileSync('app/renderer/src/App.jsx', 'utf8');
   const sidebar = fs.readFileSync('app/renderer/src/components/Sidebar.jsx', 'utf8');
   const header = fs.readFileSync('app/renderer/src/components/Header.jsx', 'utf8');
+  const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+
+  assert.match(sidebar, /发起新任务[\s\S]*?backToInbox\(\)/);
+  assert.match(sidebar, /global-assistant-entry[\s\S]*?全局助理/);
+  assert.match(sidebar, /openGlobalEntry\(\)/);
+  assert.match(header, /aria-label="切换到会话页签"/);
+  assert.doesNotMatch(app, /onOpenConversations=\{\(\) => \{[\s\S]{0,120}openGlobalEntry\(\)/);
+  assert.match(app, /shortcuts\.newConversation[\s\S]*?backToInbox\(\)/);
+  assert.match(chat, /请先选择项目，再发起新任务/);
+  assert.doesNotMatch(chat, /selectedProjectId[\s\S]{0,100}openGlobalConversation\(\)/);
+  assert.match(pkg.scripts.prestart, /build:app/);
+  assert.match(pkg.scripts['prestart:owner'], /build:app/);
+  assert.match(pkg.scripts['build:app'], /build:renderer/);
+});
+
+test('全局助理分发后停留在全局会话并使用轻量卡片', () => {
   const events = fs.readFileSync('app/renderer/src/utils/useTaskEvents.js', 'utf8');
+  const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+  const card = fs.readFileSync('app/renderer/src/components/GlobalAssistantMessage.jsx', 'utf8');
   const list = fs.readFileSync('app/renderer/src/components/ConvList.jsx', 'utf8');
 
-  assert.match(app, /onOpenConversations=\{\(\) => \{[\s\S]*openGlobalEntry\(\)/);
-  assert.match(sidebar, /onClick=\{\(\) => \{ openGlobalEntry\(\)/);
-  assert.match(header, /aria-label="全局任务入口"/);
-  assert.match(events, /d\.originConvId[\s\S]*s\(\)\.openConv\(d\.convId\)/);
+  assert.match(events, /d\.originConvId[\s\S]*?reloadCurrent\(\)/);
+  assert.doesNotMatch(events, /d\.originConvId[\s\S]{0,100}openConv\(d\.convId\)/);
+  assert.match(chat, /conv\?\.globalEntry[\s\S]*?<GlobalAssistantMessage/);
+  assert.match(card, /查看项目会话/);
+  assert.match(card, /确认并分发/);
+  assert.match(card, /确认并分发全部/);
+  assert.match(card, /pendingBatchDispatch/);
   assert.match(list, /!conversation\.globalEntry/);
 });

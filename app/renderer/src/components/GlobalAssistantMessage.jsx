@@ -1,0 +1,111 @@
+import React, { useMemo, useState } from 'react';
+import { Button, Tag } from 'antd';
+import { AppstoreOutlined, ArrowRightOutlined, CheckOutlined, ClockCircleOutlined, LoadingOutlined, RobotOutlined } from '@ant-design/icons';
+import { useStore } from '../store.js';
+import { enhanceMarkdownLocalPaths, mdBlock } from '../utils/markdown.js';
+import { openLink } from '../utils/openLink.js';
+
+const KIND_LABEL = Object.freeze({
+  reply: '助理回复',
+  board_query: '看板查询',
+  board_update: '看板更新',
+  batch_confirm: '确认分发',
+  project_confirm: '确认项目',
+  dispatch: '任务分发',
+  status: '任务状态',
+});
+
+const STATUS_LABEL = Object.freeze({
+  running: '执行中',
+  needs_input: '需拍板',
+  executed: '已完成',
+  dispatch_error: '失败',
+  aborted: '已停止',
+});
+
+export default function GlobalAssistantMessage({ msg, live }) {
+  const currentConvId = useStore((state) => state.currentConvId);
+  const convs = useStore((state) => state.convs);
+  const runningByConv = useStore((state) => state.runningByConv);
+  const openConv = useStore((state) => state.openConv);
+  const reloadCurrent = useStore((state) => state.reloadCurrent);
+  const refreshConvs = useStore((state) => state.refreshConvs);
+  const [confirming, setConfirming] = useState(false);
+  const data = msg?.assistantData || {};
+  const kind = msg?.assistantKind || live?.assistantKind || 'reply';
+  const text = live?.liveText || msg?.result || msg?.liveText || msg?.text || '';
+  const childId = data.conversationId;
+  const child = childId ? convs.find((item) => item.id === childId) : null;
+  const childStatus = childId && runningByConv[childId] ? 'running' : (child?.lastStatus || data.status);
+  const body = useMemo(() => mdBlock(enhanceMarkdownLocalPaths(text)), [text]);
+
+  const confirmDispatch = async () => {
+    const pending = data.pendingDispatch;
+    if (!pending || confirming) return;
+    setConfirming(true);
+    try {
+      await window.agent.confirmGlobalDispatch({
+        originConversationId: currentConvId,
+        confirmationMessageId: msg.id,
+        ...pending,
+      });
+      await reloadCurrent();
+      await refreshConvs();
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const confirmBatchDispatch = async () => {
+    if (!data.pendingBatchDispatch || confirming) return;
+    setConfirming(true);
+    try {
+      await window.agent.sendMessage({ message: '确认分发', convId: currentConvId, attachments: [] });
+      await reloadCurrent();
+      await refreshConvs();
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const handleBodyClick = (event) => {
+    const anchor = event.target.closest?.('a[data-href]');
+    if (!anchor) return;
+    event.preventDefault();
+    openLink(anchor.dataset.href);
+  };
+
+  return (
+    <section className={`global-assistant-message global-assistant-message--${kind}`}>
+      <header className="global-assistant-message__header">
+        <span className="global-assistant-message__identity"><RobotOutlined /> 全局助理</span>
+        <Tag bordered={false}>{KIND_LABEL[kind] || KIND_LABEL.reply}</Tag>
+      </header>
+      {kind === 'dispatch' ? (
+        <div className="global-assistant-dispatch">
+          <div>
+            <strong>{data.title || '项目任务'}</strong>
+            <span>{data.projectName || data.projectId || '目标项目'}</span>
+          </div>
+          <Tag icon={childStatus === 'running' ? <LoadingOutlined /> : childStatus === 'executed' ? <CheckOutlined /> : <ClockCircleOutlined />}>
+            {STATUS_LABEL[childStatus] || '已分发'}
+          </Tag>
+        </div>
+      ) : null}
+      {body ? <div className="md-body global-assistant-message__body" onClick={handleBodyClick} dangerouslySetInnerHTML={{ __html: body }} /> : null}
+      {kind === 'dispatch' && data.resultSummary ? <p className="global-assistant-message__summary">{data.resultSummary}</p> : null}
+      <footer className="global-assistant-message__actions">
+        {kind === 'batch_confirm' && data.pendingBatchDispatch && !data.resolved ? (
+          <Button type="primary" size="small" loading={confirming} onClick={confirmBatchDispatch}>确认并分发全部</Button>
+        ) : null}
+        {kind === 'project_confirm' && data.pendingDispatch?.projectId && !data.resolved ? (
+          <Button type="primary" size="small" loading={confirming} onClick={confirmDispatch}>确认并分发</Button>
+        ) : null}
+        {childId ? <Button size="small" icon={<ArrowRightOutlined />} onClick={() => openConv(childId)}>查看项目会话</Button> : null}
+        {['board_query', 'board_update'].includes(kind) ? (
+          <Button size="small" icon={<AppstoreOutlined />} onClick={() => window.dispatchEvent(new CustomEvent('workspace:open-task-board'))}>打开任务看板</Button>
+        ) : null}
+      </footer>
+    </section>
+  );
+}

@@ -1,0 +1,113 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  buildBoardTaskPrompt,
+  formatDispatchedStatus,
+  isBoardUpdateConfirmation,
+  isCompleteTodayCommand,
+  isResetGlobalContextCommand,
+  parseBoardUpdate,
+  pendingBatchDispatch,
+  recentBoardQuery,
+  resolveBoardChoice,
+  resolveBoardUpdate,
+  todayStartTasks,
+} = require('../lib/global-assistant');
+
+test('识别本地字段更新并拒绝 XQ 字段写回', () => {
+  assert.deepEqual(parseBoardUpdate('把需求 A 的接口文档更新为 https://example.com/api'), {
+    fields: { apiDocLink: 'https://example.com/api' },
+    explicitOverride: false,
+  });
+  assert.equal(parseBoardUpdate('把需求名称改成新名称').forbidden, true);
+  assert.equal(isBoardUpdateConfirmation('确认覆盖'), true);
+});
+
+test('看板字段冲突要求确认，明确覆盖则直接更新', () => {
+  const board = { tasks: [{ id: 'task-1', platformId: 'req-1', requirementName: '需求 A', apiDocLink: 'https://old.example.com' }] };
+  const pending = resolveBoardUpdate('需求 A 的接口文档更新为 https://new.example.com', board);
+  assert.equal(pending.task.id, 'task-1');
+  assert.equal(pending.conflicts.length, 1);
+
+  const overwrite = resolveBoardUpdate('把需求 A 的接口文档覆盖为 https://new.example.com', board);
+  assert.equal(overwrite.explicitOverride, true);
+});
+
+test('完成今天任务只选择今天开始的需求并组装完整资料', () => {
+  const tasks = todayStartTasks({ tasks: [
+    { id: 'today', requirementName: '今日需求', startDate: '2026-09-16', systemName: '系统 A', apiDocLink: 'https://api.example.com' },
+    { id: 'old', requirementName: '旧需求', startDate: '2026-09-15' },
+  ] }, new Date(2026, 8, 16));
+  assert.deepEqual(tasks.map((task) => task.id), ['today']);
+  assert.equal(isCompleteTodayCommand('完成今天的任务'), true);
+  assert.equal(isResetGlobalContextCommand('丢弃上下文'), true);
+  assert.match(buildBoardTaskPrompt(tasks[0]), /所属系统：系统 A/);
+  assert.match(buildBoardTaskPrompt(tasks[0]), /接口文档：https:\/\/api\.example\.com/);
+  assert.match(buildBoardTaskPrompt(tasks[0]), /高保真链接：未提供/);
+});
+
+test('全局助理汇总已分发项目会话状态', () => {
+  const result = formatDispatchedStatus([
+    { title: '需求 A', lastStatus: 'running', lastProject: 'project-a' },
+    { title: '需求 B', lastStatus: 'executed', lastProject: 'project-b' },
+  ]);
+  assert.match(result, /需求 A · 执行中 · project-a/);
+  assert.match(result, /需求 B · 已完成 · project-b/);
+});
+
+test('看板更新可引用最近查询结果和序号', () => {
+  const board = {
+    tasks: [
+      { id: 'task-1', requirementName: '需求 A', progress: 10 },
+      { id: 'task-2', requirementName: '需求 B', progress: 20 },
+    ],
+  };
+  const context = recentBoardQuery([{
+    role: 'agent',
+    assistantKind: 'board_query',
+    assistantData: { taskIds: ['task-2', 'task-1'] },
+  }]);
+  const update = resolveBoardUpdate('第 1 个任务进度改成 60%', board, context);
+  assert.equal(update.task.id, 'task-2');
+  assert.equal(update.fields.progress, 60);
+  assert.equal(update.conflicts.length, 1);
+
+  const single = resolveBoardUpdate('刚才那个需求的高保真补充为 https://example.com/design', board, { taskIds: ['task-1'] });
+  assert.equal(single.task.id, 'task-1');
+  assert.equal(single.fields.highFidelityLink, 'https://example.com/design');
+});
+
+test('多候选看板更新可按后续序号继续', () => {
+  const board = {
+    tasks: [
+      { id: 'task-1', projectName: '项目 A', requirementName: '需求 A' },
+      { id: 'task-2', projectName: '项目 A', requirementName: '需求 B' },
+    ],
+  };
+  const pending = resolveBoardUpdate('项目 A 的进度改成 30%', board);
+  assert.equal(pending.candidates.length, 2);
+  const selected = resolveBoardChoice('第 2 个', {
+    candidateIds: pending.candidates.map((item) => item.id),
+    fields: pending.fields,
+    explicitOverride: pending.explicitOverride,
+  }, board);
+  assert.equal(selected.task.id, 'task-2');
+  assert.equal(selected.fields.progress, 30);
+});
+
+test('批量分发确认只读取最近未解决的确认卡', () => {
+  const pending = pendingBatchDispatch([{
+    id: 'message-1',
+    role: 'agent',
+    assistantKind: 'batch_confirm',
+    assistantData: { pendingBatchDispatch: { message: '完成今天的任务' } },
+  }]);
+  assert.deepEqual(pending, { messageId: 'message-1', message: '完成今天的任务' });
+  assert.equal(pendingBatchDispatch([{
+    role: 'agent',
+    assistantKind: 'batch_confirm',
+    assistantData: { resolved: true, pendingBatchDispatch: { message: '完成今天的任务' } },
+  }]), null);
+});

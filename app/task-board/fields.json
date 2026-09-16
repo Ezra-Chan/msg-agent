@@ -1,0 +1,29 @@
+{
+  "personal": [
+    "devStatus",
+    "progress",
+    "priority",
+    "product",
+    "docLink",
+    "apiDocLink",
+    "highFidelityLink",
+    "remark"
+  ],
+  "requirementShared": [
+    "docLink",
+    "apiDocLink",
+    "highFidelityLink",
+    "remark"
+  ],
+  "taskRow": [
+    "devStatus",
+    "progress",
+    "priority",
+    "product"
+  ],
+  "links": [
+    "docLink",
+    "apiDocLink",
+    "highFidelityLink"
+  ]
+}

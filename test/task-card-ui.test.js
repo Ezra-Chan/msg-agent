@@ -26,7 +26,15 @@ test('待办清单和执行明细宽屏左右布局且窄屏回退单列', () =>
 
   assert.match(source, /hasExecutionPanel && activity\.length \? ' task-cockpit__workspace--split' : ''/);
   assert.match(styles, /\.task-cockpit__workspace--split \{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(styles, /\.task-cockpit__workspace--split \{[\s\S]*?align-items: stretch/);
   assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.task-cockpit__workspace--split \{ grid-template-columns: 1fr; \}/);
+});
+
+test('任务结束后待办清单和执行明细一起收起', () => {
+  const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+
+  assert.match(source, /const \[planExpanded, setPlanExpanded\] = useState\(Boolean\(live\)\)/);
+  assert.match(source, /if \(live\) return;[\s\S]*?setPlanExpanded\(false\);[\s\S]*?setActivityExpanded\(false\);/);
 });
 
 test('待办清单和会话过程共用内容区左右间距', () => {

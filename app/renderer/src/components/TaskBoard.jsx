@@ -3,6 +3,7 @@ import { Alert, App, Button, Checkbox, DatePicker, Dropdown, Flex, Form, Input, 
 import { DownloadOutlined, HolderOutlined, LinkOutlined, PlusOutlined, ReloadOutlined, SettingOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import statuses from '../../../task-board/statuses.json';
+import taskBoardFields from '../../../task-board/fields.json';
 import TaskBoardGrid from './TaskBoardGrid.jsx';
 import { taskBoardDateRange } from '../utils/taskBoardLayout.mjs';
 
@@ -20,7 +21,8 @@ const ALL_COLUMN_KEYS = [
   'testEndDate', 'releaseDate', 'progress', 'priority', 'product', 'remark',
 ];
 const FINISHED = new Set([STATUS.ONLINE, STATUS.ONHOLD]);
-const PERSONAL_FIELDS = ['devStatus', 'progress', 'priority', 'product', 'docLink', 'apiDocLink', 'highFidelityLink', 'remark'];
+const REQUIREMENT_SHARED_FIELDS = taskBoardFields.requirementShared;
+const TASK_ROW_FIELDS = taskBoardFields.taskRow;
 const RANGE_FIELDS = Object.freeze([
   { name: 'devRange', label: '开发排期', start: 'startDate', end: 'deadline' },
   { name: 'debugRange', label: '联调排期', start: 'debugStartDate', end: 'debugEndDate' },
@@ -95,6 +97,12 @@ export default function TaskBoard({ user, active }) {
   }, [user.erp]);
 
   useEffect(() => {
+    const refresh = () => load();
+    window.addEventListener('task-board:updated', refresh);
+    return () => window.removeEventListener('task-board:updated', refresh);
+  }, [load]);
+
+  useEffect(() => {
     if (active && !loaded && !loading) load();
   }, [active, loaded, loading, load]);
 
@@ -126,16 +134,29 @@ export default function TaskBoard({ user, active }) {
     });
   };
 
-  const persist = async (localData) => {
-    const result = await window.agent.taskBoard.save({ erp: user.erp, localData });
+  const invokeWrite = async (method, payload) => {
+    const result = await window.agent.taskBoard[method]({ erp: user.erp, ...payload });
     if (!result.ok) throw new Error(result.error);
     return result.data;
   };
 
+  const updatePersonalFields = (task, fields) => invokeWrite('updateLocalFields', {
+    taskId: task.id,
+    platformId: task.platformId || null,
+    fields,
+  });
+
+  const upsertCustomTask = (task) => invokeWrite('upsertCustomTask', { taskId: task.id, task });
+  const deleteCustomTask = (taskId) => invokeWrite('deleteCustomTask', { taskId });
+  const importLocalData = (localData) => invokeWrite('importLocalData', { localData });
+
   const changeStatus = async (task, devStatus) => {
     setSaving(true);
     try {
-      const localData = await persist({ ...data.localData, [task.id]: { ...data.localData[task.id], devStatus } });
+      const result = task.isCustom
+        ? await upsertCustomTask({ ...task, devStatus })
+        : await updatePersonalFields(task, { devStatus });
+      const { localData } = result;
       setData((current) => ({ ...current, localData, tasks: current.tasks.map((item) => item.id === task.id ? { ...item, devStatus } : item) }));
     } catch (failure) {
       message.error(failure.message);
@@ -158,8 +179,12 @@ export default function TaskBoard({ user, active }) {
       }
       task.releaseDate = editing.isCustom ? values.releaseDate?.format('YYYY-MM-DD') || '' : editing.releaseDate;
       delete task.isNew;
-      const localRecord = editing.isCustom ? task : Object.fromEntries(PERSONAL_FIELDS.map((field) => [field, task[field]]));
-      const localData = await persist({ ...data.localData, [editing.id]: localRecord });
+      const result = editing.isCustom
+        ? await upsertCustomTask(task)
+        : await updatePersonalFields(editing, Object.fromEntries(
+          [...TASK_ROW_FIELDS, ...REQUIREMENT_SHARED_FIELDS].map((field) => [field, task[field] ?? '']),
+        ));
+      const { localData } = result;
       setData((current) => ({
         ...current,
         localData,
@@ -199,7 +224,7 @@ export default function TaskBoard({ user, active }) {
         title: '导入个人任务数据',
         content: `将合并 ${Object.keys(payload.localData).length} 条本地记录，同名任务的个人修改将被覆盖。`,
         onOk: async () => {
-          await persist({ ...data.localData, ...payload.localData });
+          await importLocalData(payload.localData);
           message.success('导入成功');
           await load();
         },
@@ -352,9 +377,7 @@ export default function TaskBoard({ user, active }) {
       {editing?.isCustom && !editing?.isNew && <Button danger onClick={() => modal.confirm({
         title: '删除这条个人任务？',
         onOk: async () => {
-          const next = { ...data.localData };
-          delete next[editing.id];
-          const localData = await persist(next);
+          const { localData } = await deleteCustomTask(editing.id);
           setData((current) => ({ ...current, localData, tasks: current.tasks.filter((task) => task.id !== editing.id) }));
           setEditing(null);
         },
