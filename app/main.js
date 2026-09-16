@@ -77,6 +77,13 @@ const {
   projectBindingMode,
   resolvePinnedWorkdir,
 } = require('../lib/conversation-project-binding');
+const {
+  buildPinnedProjectDispatch,
+  createConversationForGlobalTask,
+  isGlobalConversation,
+  isRoutableProjectDecision,
+  pinConversationToProject,
+} = require('../lib/global-conversation');
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig, DEFAULTS } = require('./config');
 const { electronAccelerator, isModifierShortcut } = require('../lib/modifier-shortcuts');
@@ -387,6 +394,50 @@ function resolvePendingReply(pendingQuestion, replyContext = {}) {
   };
 }
 
+function getGlobalConversation() {
+  const cfg = loadConfig();
+  return store.getOrCreateGlobalConversation({
+    engine: cfg.defaultEngine,
+    model: cfg.defaultModel,
+    effort: normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort),
+    permissionMode: normalizePermissionMode(cfg.defaultPermissionMode),
+  });
+}
+
+async function handleGlobalMessage(message, source, entryConversation, attachmentPaths, execOverride, extraOpts) {
+  const { route } = require('../lib/router');
+  const cfg = loadConfig();
+  const engine = entryConversation.engine || cfg.defaultEngine || 'claude';
+  let decision = null;
+  try {
+    decision = await route(message, {
+      engine,
+      model: entryConversation.model || null,
+      effort: normalizeReasoningEffort(engine, entryConversation.effort),
+    });
+  } catch (_) {}
+
+  const conversation = createConversationForGlobalTask(
+    store,
+    entryConversation,
+    message,
+    decision,
+    resolveProjectWorkdir,
+  );
+  const routed = isRoutableProjectDecision(decision);
+  return handleMessage(message, source, conversation.id, attachmentPaths, execOverride, {
+    ...extraOpts,
+    fromGlobalEntry: true,
+    originConversationId: entryConversation.id,
+    ...(routed ? {
+      confirmedProjectId: decision.projectId,
+      confirmedTaskType: decision.taskType,
+      confirmedIsWrite: decision.isWrite,
+      routedDecision: decision,
+    } : {}),
+  });
+}
+
 async function handleMessage(message, source, convId, attachmentPaths, execOverride = null, extraOpts = {}) {
   const cfg = loadConfig();
   let executionMessage = appendEditorContext(message, extraOpts.editorContext);
@@ -409,6 +460,9 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     });
   }
   convId = conv.id;
+  if (isGlobalConversation(conv) && !extraOpts.fromGlobalEntry) {
+    return handleGlobalMessage(message, source, conv, attachmentPaths, execOverride, extraOpts);
+  }
   if (conv.goal) {
     executionMessage = `【当前会话持续目标】\n${conv.goal}\n\n【本次请求】\n${executionMessage}`;
   }
@@ -452,14 +506,12 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       conv.initialWorkdir = pinnedWorkdir;
       store.saveConversation(conv);
     }
-    directDispatch = {
+    directDispatch = buildPinnedProjectDispatch(
       project,
-      projectId: project.id,
-      taskType: resolveFollowUpTaskType(followUpAgent),
-      taskDescription: message,
-      isWrite: true,
-      confidence: 1,
-    };
+      message,
+      resolveFollowUpTaskType(followUpAgent),
+      extraOpts.routedDecision,
+    );
   } else if (extraOpts && extraOpts.confirmedProjectId) {
     const { loadProjects } = require('../lib/router');
     const project = loadProjects().find((item) => item.id === extraOpts.confirmedProjectId);
@@ -576,7 +628,17 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     requestMessageId: userMsg ? userMsg.id : (extraOpts.requestMessageId || activeTask.requestMessageId || null),
   });
 
-  send('task:start', { id, convId, msgId: agentMsg.id, message, source, attachments, autoReview: true });
+  send('task:start', {
+    id,
+    convId,
+    originConvId: extraOpts.originConversationId || null,
+    remoteDeliveryId: extraOpts.remoteDeliveryId || null,
+    msgId: agentMsg.id,
+    message,
+    source,
+    attachments,
+    autoReview: true,
+  });
 
   const ac = new AbortController();
   const control = {
@@ -1263,6 +1325,10 @@ ipcMain.handle('route:confirm', (e, payload) => {
   if (!convId || !toProjectId) throw new Error('缺少路由确认参数');
   const conversation = store.getConversation(convId);
   if (!conversation) throw new Error('会话不存在');
+  if (conversation.originConversationId && !conversation.initialProjectId) {
+    pinConversationToProject(conversation, toProjectId, resolveProjectWorkdir);
+    store.saveConversation(conversation);
+  }
   const routeMessage = replyToMessageId
     ? (conversation.messages || []).find((item) => item.id === replyToMessageId && item.role === 'agent')
     : null;
@@ -1375,7 +1441,11 @@ function getJoyAnywhereBridge() {
     saveConversation: store.saveConversation,
     resolveWorkdir: (convId) => resolveConvWorkdir(convId).cwd,
     deliverMessage: deliverJoyAnywhereMessage,
-    inspectDelivery: ({ convId, clientMsgId }) => inspectDeliveryRecovery(store.getConversation(convId), clientMsgId),
+    inspectDelivery: ({ convId, targetConvId, clientMsgId }) => inspectDeliveryRecovery(
+      store.getConversation(targetConvId || convId),
+      clientMsgId,
+    ),
+    globalConversationId: () => getGlobalConversation().id,
     audit,
     onStatus: (status) => send('joyanywhere:status', status),
   });
@@ -1509,6 +1579,11 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode) => {
   if (initialWorkspace === WORKSPACE_MODE.BACKUP && !backupPath) throw new Error(`项目未配置副本：${projectId}`);
   const initialWorkdir = resolveProjectWorkdir(project.id, pinnedWorkspaceMode({ initialWorkspace })).cwd;
   return store.createConversation(null, { ...defaults, initialProjectId: project.id, initialWorkspace, initialWorkdir });
+});
+ipcMain.handle('conv:global', async () => {
+  const conversation = getGlobalConversation();
+  getJoyAnywhereBridge().ensureConversation(conversation.id).catch(() => {});
+  return conversation;
 });
 // 元会话(开发 agent 自身)：全局唯一，存在则复用，否则新建
 ipcMain.handle('conv:branch', (e, id, throughMessageId) => store.branchConversation(id, throughMessageId));

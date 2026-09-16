@@ -64,6 +64,7 @@ test('渲染层在 task:start 确认前不会提前移除持久化队首', () =>
   const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
   assert.match(store, /setPendingQueueItemSending\(current\.queueByConv\[convId\] \|\| \[\], item\.id, true\)/);
   assert.match(store, /acknowledgePending: \(convId\)/);
-  assert.match(events, /acknowledgePending\(d\.convId\)/);
+  assert.match(events, /const sourceConvId = d\.originConvId \|\| d\.convId/);
+  assert.match(events, /acknowledgePending\(sourceConvId\)/);
   assert.match(chat, /hasPendingQueueItemDeliveryStarted\(item\)/);
 });

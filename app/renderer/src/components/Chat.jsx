@@ -523,7 +523,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;
     if (!cid) {
-      const c = await window.agent.createConversation(selectedProjectId, selectedWorkspace, currentPermissionMode);
+      const c = selectedProjectId
+        ? await window.agent.createConversation(selectedProjectId, selectedWorkspace, currentPermissionMode)
+        : await window.agent.openGlobalConversation();
       cid = c.id;
       // 应用空会话期间暂存的引擎/模型/推理强度(必须在 openConv 前写盘，openConv 读回的 conv 才带上；
       // 且 openConv 会清 pending)。undefined=未暂存则不动，沿用全局默认。

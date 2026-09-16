@@ -143,6 +143,7 @@ contextBridge.exposeInMainWorld('agent', {
   listConversations: (query) => ipcRenderer.invoke('conv:list', query),
   getConversation: (id) => ipcRenderer.invoke('conv:get', id),
   createConversation: (projectId, workspaceMode, permissionMode) => ipcRenderer.invoke('conv:create', projectId, workspaceMode, permissionMode),
+  openGlobalConversation: () => ipcRenderer.invoke('conv:global'),
   branchConversation: (id, throughMessageId) => ipcRenderer.invoke('conv:branch', id, throughMessageId),
   openSelfDev: () => ipcRenderer.invoke('conv:selfdev'),
   getCapabilities: () => ipcRenderer.invoke('app:capabilities'),

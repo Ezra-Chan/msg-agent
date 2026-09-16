@@ -102,6 +102,15 @@ export const useStore = create((set, get) => ({
   // 回到收件箱(不选中任何条目)。清空引擎/模型/推理强度暂存，下一个新会话从全局默认起。
   backToInbox: () => set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined }),
 
+  openGlobalEntry: async () => {
+    if (!window.agent) return null;
+    const conv = await window.agent.openGlobalConversation();
+    await get().refreshConvs();
+    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    get().requestFocus('composer');
+    return conv;
+  },
+
   newConv: async () => {
     if (!window.agent) return;
     const conv = await window.agent.createConversation();

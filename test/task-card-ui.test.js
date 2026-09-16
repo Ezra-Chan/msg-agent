@@ -29,6 +29,13 @@ test('待办清单和执行明细宽屏左右布局且窄屏回退单列', () =>
   assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.task-cockpit__workspace--split \{ grid-template-columns: 1fr; \}/);
 });
 
+test('待办清单和会话过程共用内容区左右间距', () => {
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.match(styles, /\.task-cockpit__content \{[\s\S]*?padding: 0 20px 18px/);
+  assert.match(styles, /\.task-cockpit__workspace > \.task-cockpit__section \{[\s\S]*?margin: 0/);
+});
+
 test('待办清单事件会持久化供任务完成后展示', () => {
   const taskCard = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
   const main = fs.readFileSync('app/main.js', 'utf8');

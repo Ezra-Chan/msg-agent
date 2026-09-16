@@ -388,7 +388,7 @@ export default function App() {
 
       if (matchesShortcut(e, shortcuts.newConversation, trackedShortcut)) {
         e.preventDefault();
-        st.backToInbox();
+        st.openGlobalEntry();
         st.requestFocus('composer');
         return;
       }
@@ -479,7 +479,10 @@ export default function App() {
           <AntHeader className={`app-header${window.agent.platform === 'darwin' && !new URLSearchParams(window.location.search).has('window') ? ' native-mac-titlebar' : ''}`} style={{ display: 'flex', alignItems: 'center', padding: '0 6px', height: 44, lineHeight: 'normal', background: 'var(--ant-color-bg-container)', borderBottom: '1px solid var(--ant-color-border)' }}>
             <Header
               user={user}
-              onOpenConversations={() => selectWorkspace(WORKSPACE.CHAT)}
+              onOpenConversations={() => {
+                selectWorkspace(WORKSPACE.CHAT);
+                useStore.getState().openGlobalEntry();
+              }}
               conversationsActive={workspace === WORKSPACE.CHAT}
               browserEnabled={browserEnabled}
               browserOpen={browserOpen}

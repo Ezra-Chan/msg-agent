@@ -61,7 +61,7 @@ export default function ConvList() {
   const projectFolder = (projectId) => projectMeta[projectId]?.folder || projectId;
 
   const items = (convs || [])
-    .filter((conversation) => !conversation.selfDev)
+    .filter((conversation) => !conversation.selfDev && !conversation.globalEntry)
     .map((conversation) => ({
       ...conversation,
       _state: deriveState(!!runningByConv[conversation.id], conversation.lastStatus, conversation.manuallyDone, taskStageById[runningByConv[conversation.id]]),

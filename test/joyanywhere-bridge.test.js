@@ -223,3 +223,59 @@ test('重启时无 session 的运行中任务保留人工恢复状态', async ()
   await bridge.stop();
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('启动时发布全局入口，并记录移动任务分流后的目标会话', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-joy-global-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const queuePath = path.join(root, 'deliveries.jsonl');
+  const queue = new DeliveryQueue(queuePath);
+  const conversations = new Map([
+    ['global-1', { id: 'global-1', globalEntry: true, engine: 'claude', messages: [] }],
+    ['child-1', { id: 'child-1', initialProjectId: 'project-a', engine: 'claude', messages: [] }],
+  ]);
+  const startedSessions = [];
+  const transport = {
+    async start() {},
+    async stop() {},
+    async sessionStart(payload) {
+      startedSessions.push(payload.sessionId);
+      return { agentId: `agent-${startedSessions.length}` };
+    },
+    async sessionEnd() {},
+    async connectSession() {},
+    async reportMessage() {},
+    async pullMessages() { return []; },
+    async ackMessage() {},
+  };
+  const bridge = createJoyAnywhereBridge({
+    queue,
+    transport,
+    inspectRuntime: runtime,
+    getConfig: () => ({ joyAnywhere: { enabled: true } }),
+    getConversation: (id) => conversations.get(id),
+    listConversations: () => [],
+    saveConversation: (conversation) => conversations.set(conversation.id, conversation),
+    resolveWorkdir: () => '/tmp/project-a',
+    globalConversationId: () => 'global-1',
+  });
+
+  await bridge.start();
+  assert.ok(startedSessions.includes('msg-agent:global-1'));
+
+  queue.enqueue({
+    clientMsgId: 'mobile-global-1',
+    serverId: 'delivery-global-1',
+    convId: 'global-1',
+    text: '修复项目问题',
+  });
+  await bridge.handleTaskEvent('task:start', {
+    convId: 'child-1',
+    originConvId: 'global-1',
+    remoteDeliveryId: 'mobile-global-1',
+    source: 'joyanywhere',
+  });
+
+  assert.equal(queue.get('mobile-global-1').targetConvId, 'child-1');
+  assert.ok(startedSessions.includes('msg-agent:child-1'));
+  await bridge.stop();
+});

@@ -49,7 +49,7 @@ test('Logo 替代会话页签且 macOS 窗口控制与页签共用标题栏', ()
   const tabs = fs.readFileSync('app/renderer/src/components/WorkspaceTabs.jsx', 'utf8');
   const main = fs.readFileSync('app/main.js', 'utf8');
   assert.match(header, /onClick=\{onOpenConversations\}/);
-  assert.match(header, /aria-label="msg-agent 会话工作区"/);
+  assert.match(header, /aria-label="全局任务入口"/);
   assert.doesNotMatch(tabs, />会话/);
   assert.match(main, /titleBarStyle: 'hiddenInset'/);
   assert.doesNotMatch(main, /browserController\.ensureJdLogin\(\)/);

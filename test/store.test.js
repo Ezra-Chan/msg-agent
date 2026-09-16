@@ -35,6 +35,16 @@ test('会话和索引以完整 JSON 落盘', () => {
   );
 });
 
+test('全局任务入口保持唯一并写入索引标记', () => {
+  const first = store.getOrCreateGlobalConversation({ engine: 'codex' });
+  const second = store.getOrCreateGlobalConversation({ engine: 'claude' });
+
+  assert.equal(second.id, first.id);
+  assert.equal(second.engine, 'codex');
+  assert.equal(second.globalEntry, true);
+  assert.equal(store.listConversations().find((item) => item.id === first.id).globalEntry, true);
+});
+
 test('外部渠道消息保留来源和远程投递 ID', () => {
   const conversation = store.createConversation('外部消息');
   const message = store.appendMessage(conversation.id, {

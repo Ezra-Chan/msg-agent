@@ -25,7 +25,7 @@ function FilterLabel({ text, count, color }) {
 // 左侧栏：写新消息 + 搜索 + 收件箱(状态过滤 + 条目列表)。
 // 「开发 msg-agent」入口移到顶部 logo 双击。
 export default function Sidebar() {
-  const backToInbox = useStore((s) => s.backToInbox);
+  const openGlobalEntry = useStore((s) => s.openGlobalEntry);
   const openExternalSessionImport = useStore((s) => s.openExternalSessionImport);
   const refreshConvs = useStore((s) => s.refreshConvs);
   const statusFilter = useStore((s) => s.statusFilter);
@@ -69,7 +69,7 @@ export default function Sidebar() {
     <Flex className="sidebar-inner" vertical style={{ height: '100%', padding: 14, boxSizing: 'border-box' }} gap={10}>
       <div className="sidebar-section-heading">
         <span>工作收件箱</span>
-        <span className="sidebar-count">{convs.filter((conv) => !conv.selfDev).length}</span>
+        <span className="sidebar-count">{convs.filter((conv) => !conv.selfDev && !conv.globalEntry).length}</span>
       </div>
       <Dropdown
         trigger={['contextMenu']}
@@ -84,7 +84,7 @@ export default function Sidebar() {
           icon={<EditOutlined />}
           block
           title="点击发起新任务；右键可续接外部会话"
-          onClick={() => { backToInbox(); requestFocus('composer'); }}
+          onClick={() => { openGlobalEntry(); requestFocus('composer'); }}
         >发起新任务</Button>
       </Dropdown>
       <Input
