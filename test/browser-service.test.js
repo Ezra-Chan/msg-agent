@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { BrowserService, PRODUCT_PREVIEW_URL, sanitizeAgentResponseBody } = require('../app/browser/browser-service');
-const { IPC_METHODS } = require('../app/browser/browser-controller');
+const { IPC_METHODS, scaleBrowserBounds } = require('../app/browser/browser-controller');
 const { isAllowedExternalUrl, isAllowedShellUrl, normalizeBrowserUrl } = require('../app/browser/browser-url');
 const { normalizeConsoleLevel, parseKeyInput, sanitizeHeaders, sanitizeUrl } = require('../app/browser/electron-browser-adapter');
 
@@ -109,6 +109,21 @@ test('浏览器服务通过适配层打开和导航', async () => {
   assert.deepEqual(adapter.bounds, { x: 10, y: 20, width: 800, height: 600 });
 
   assert.equal(service.close().visible, false);
+});
+
+test('内置浏览器边界随 App 缩放比例换算为原生坐标', () => {
+  assert.deepEqual(scaleBrowserBounds({ x: 10, y: 50, width: 1000, height: 600 }, 1.25), {
+    x: 12.5,
+    y: 62.5,
+    width: 1250,
+    height: 750,
+  });
+  assert.deepEqual(scaleBrowserBounds({ x: 10, y: 50, width: 1000, height: 600 }, 0), {
+    x: 10,
+    y: 50,
+    width: 1000,
+    height: 600,
+  });
 });
 
 test('Agent 默认可操作已打开的内置浏览器', async () => {

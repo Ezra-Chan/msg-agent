@@ -20,7 +20,7 @@ export function useTaskEvents() {
     window.agent.onTaskStart((d) => {
       finishedTaskIds.delete(d.id);
       const sourceConvId = d.originConvId || d.convId;
-      s().acknowledgePending(sourceConvId); // task:start 已到，确认主进程已持久化并从待执行队列移除
+      if (d.pendingQueueId) s().acknowledgePending(sourceConvId, d.pendingQueueId); // task:start 已到，确认主进程已持久化并从待执行队列移除
       s().setConvRunning(d.convId, d.id);
       s().setTaskStage(d.id, null);
       s().startLive(d.id, { convId: d.convId, msgId: d.msgId, source: d.source, message: d.message, attachments: d.attachments || [], autoReview: d.autoReview === true, assistantKind: d.assistantKind || null });

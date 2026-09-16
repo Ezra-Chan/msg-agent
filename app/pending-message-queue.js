@@ -34,6 +34,29 @@ function normalizeQueue(input) {
   return result;
 }
 
+function queueItemAccepted(item, messages) {
+  const userMessages = (Array.isArray(messages) ? messages : []).filter((message) => message.role === 'user');
+  if (item.id && userMessages.some((message) => message.pendingQueueId === item.id)) return true;
+  const match = /^queue-(\d+)-/.exec(String(item.id || ''));
+  if (!match) return false;
+  const enqueuedAt = Number(match[1]);
+  return userMessages.some((message) => {
+    const messageTime = typeof message.ts === 'number' ? message.ts : Date.parse(message.ts);
+    return message.text === item.message && Number.isFinite(messageTime) && messageTime >= enqueuedAt;
+  });
+}
+
+function reconcileQueue(input, getConversation) {
+  const queue = normalizeQueue(input);
+  const result = {};
+  for (const [convId, items] of Object.entries(queue)) {
+    const messages = getConversation(convId)?.messages || [];
+    const pending = items.filter((item) => !queueItemAccepted(item, messages));
+    if (pending.length) result[convId] = pending;
+  }
+  return result;
+}
+
 class PendingMessageQueue {
   constructor(file) {
     this.file = file;
@@ -68,4 +91,4 @@ class PendingMessageQueue {
   }
 }
 
-module.exports = { PendingMessageQueue, normalizeQueue };
+module.exports = { PendingMessageQueue, normalizeQueue, queueItemAccepted, reconcileQueue };

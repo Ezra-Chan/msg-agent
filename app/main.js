@@ -86,6 +86,7 @@ const {
 } = require('../lib/global-conversation');
 const {
   ASSISTANT_KIND,
+  GENERAL_PROJECT_ID,
   buildBoardTaskPrompt,
   fieldLabel,
   formatDispatchedStatus,
@@ -95,6 +96,7 @@ const {
   isProjectWorkRequest,
   isResetGlobalContextCommand,
   isTaskStatusQuery,
+  matchBoardTaskConversations,
   parseBoardUpdate,
   pendingBatchDispatch,
   pendingBoardChoice,
@@ -103,6 +105,7 @@ const {
   recentBoardQuery,
   resolveBoardChoice,
   resolveBoardUpdate,
+  resolveStatusBoardTasks,
   todayStartTasks,
 } = require('../lib/global-assistant');
 const { isTaskBoardQuery } = require('../lib/task-board-query');
@@ -120,7 +123,7 @@ const {
   mergeManagedCatalog,
 } = require('./jd-model-gateway');
 const { dataPath, ensureDir } = require('../lib/paths');
-const { PendingMessageQueue } = require('./pending-message-queue');
+const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue');
 const store = require('../lib/store');
 const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));
 const { buildConversationContext } = require('../lib/conversation-context');
@@ -433,6 +436,7 @@ function appendGlobalExchange(entryConversation, message, source, reply, assista
       text: message,
       source,
       remoteDeliveryId: options.remoteDeliveryId || null,
+      pendingQueueId: options.pendingQueueId || null,
     });
   }
   const agentMessage = store.appendMessage(entryConversation.id, {
@@ -450,7 +454,7 @@ function appendGlobalExchange(entryConversation, message, source, reply, assista
 function dispatchedConversations(entryConversationId) {
   return store.listConversations()
     .map((summary) => ({ ...summary, detail: store.getConversation(summary.id) }))
-    .filter((item) => item.detail?.originConversationId === entryConversationId)
+    .filter((item) => item.detail?.originConversationId === entryConversationId && item.lastProject !== GENERAL_PROJECT_ID)
     .sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || '')));
 }
 
@@ -612,6 +616,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
       text: message,
       source,
       remoteDeliveryId: extraOpts.remoteDeliveryId || null,
+      pendingQueueId: extraOpts.pendingQueueId || null,
     });
     store.updateMessage(entryConversation.id, pendingBatch.messageId, {
       status: 'executed',
@@ -682,10 +687,30 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
   }
 
   if (isTaskStatusQuery(message)) {
-    const items = dispatchedConversations(entryConversation.id);
-    return appendGlobalExchange(entryConversation, message, source, formatDispatchedStatus(items, message), ASSISTANT_KIND.STATUS, {
+    const context = recentBoardQuery(entryConversation.messages);
+    let items = [];
+    let reply = null;
+    if (context?.taskIds?.length) {
+      try {
+        const boardData = await browserController.loadTaskBoard();
+        const tasks = resolveStatusBoardTasks(message, boardData, context);
+        if (!tasks.length) {
+          reply = '最近查询包含多项任务，请说明需求名称、编号或序号后再查询状态。';
+        } else {
+          const conversations = store.listConversations()
+            .map((summary) => ({ ...summary, detail: store.getConversation(summary.id) }));
+          items = matchBoardTaskConversations(conversations, tasks);
+          if (!items.length) reply = '没有找到该任务对应的项目会话。';
+        }
+      } catch (_) {
+        reply = '暂时无法读取最近的看板任务，请稍后重试。';
+      }
+    } else {
+      items = dispatchedConversations(entryConversation.id);
+    }
+    return appendGlobalExchange(entryConversation, message, source, reply || formatDispatchedStatus(items, message), ASSISTANT_KIND.STATUS, {
       conversations: items.map((item) => ({ id: item.id, title: item.title, status: item.lastStatus, project: item.lastProject })),
-    });
+    }, { pendingQueueId: extraOpts.pendingQueueId, remoteDeliveryId: extraOpts.remoteDeliveryId });
   }
 
   if (isCompleteTodayCommand(message)) {
@@ -962,7 +987,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       attachments: [],
       source,
       remoteDeliveryId: extraOpts.remoteDeliveryId || null,
-   replyToMessageId: pendingQuestion ? pendingQuestion.message.id : null,
+      pendingQueueId: extraOpts.pendingQueueId || null,
+      replyToMessageId: pendingQuestion ? pendingQuestion.message.id : null,
       questionId: replyContext.questionId || (selectedQuestion && selectedQuestion.id) || null,
       answers: replyContext.answers || null,
     });
@@ -1024,6 +1050,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     convId,
     originConvId: extraOpts.originConversationId || null,
     remoteDeliveryId: extraOpts.remoteDeliveryId || null,
+    pendingQueueId: extraOpts.pendingQueueId || null,
     msgId: agentMsg.id,
     message,
     source,
@@ -1612,9 +1639,13 @@ ipcMain.handle('window:toggleMaximize', (event) => {
 });
 ipcMain.handle('config:get', () => loadConfig());
 ipcMain.on('queue:load', (event) => {
-  event.returnValue = mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents
-    ? { ok: true, data: pendingMessageQueue.load() }
-    : { ok: false, data: {}, error: '无效的队列读取请求' };
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    event.returnValue = { ok: false, data: {}, error: '无效的队列读取请求' };
+    return;
+  }
+  const queue = reconcileQueue(pendingMessageQueue.load(), (convId) => store.getConversation(convId));
+  pendingMessageQueue.save(queue);
+  event.returnValue = { ok: true, data: queue };
 });
 ipcMain.on('queue:save', (event, queue) => {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
@@ -1711,8 +1742,13 @@ ipcMain.handle('config:set', async (e, patch) => {
 ipcMain.handle('msg:send', (e, payload) => {
   // 兼容旧签名(纯字符串)与新签名({message, convId, attachments, orchestrate})
   if (typeof payload === 'string') return handleMessage(payload, 'chat');
-  const { message, convId, attachments, orchestrate, editorContext, replyContext } = payload || {};
-  return handleMessage(message, 'chat', convId || null, attachments || [], null, { orchestrate: !!orchestrate, editorContext, replyContext });
+  const { message, convId, attachments, orchestrate, editorContext, replyContext, pendingQueueId } = payload || {};
+  return handleMessage(message, 'chat', convId || null, attachments || [], null, {
+    orchestrate: !!orchestrate,
+    editorContext,
+    replyContext,
+    pendingQueueId: pendingQueueId || null,
+  });
 });
 ipcMain.handle('global:confirmDispatch', async (e, payload) => {
   const { originConversationId, message, projectId, taskType, isWrite, dispatchMeta, confirmationMessageId } = payload || {};

@@ -38,8 +38,10 @@ test('看板查询支持明天、前几天和指定日期范围', () => {
     label: '未来 3 天',
   });
   assert.equal(isTaskBoardQuery('明天有哪些任务'), true);
-  const result = formatTaskBoardQuery({ tasks: [{ requirementName: '明日任务', startDate: '2026-09-17', deadline: '2026-09-18' }] }, '明天有哪些任务', now);
+  const result = formatTaskBoardQuery({ tasks: [{ requirementName: '明日任务', devStatus: 'dev', startDate: '2026-09-17', deadline: '2026-09-18' }] }, '明天有哪些任务', now);
   assert.match(result, /明天（2026-09-17）共有 1 个任务/);
+  assert.match(result, /个人状态：开发中/);
+  assert.doesNotMatch(result, /个人状态：dev/);
 });
 
 test('看板查询返回稳定任务顺序供后续自然语言引用', () => {

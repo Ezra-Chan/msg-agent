@@ -20,6 +20,12 @@ test('待办清单在浅色模式使用可读的正文颜色', () => {
   assert.match(styles, /\.task-todo--completed \{ color: var\(--ant-color-text-secondary\); \}/);
 });
 
+test('待办清单状态框和文字垂直居中对齐', () => {
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.match(styles, /\.task-todo \{[\s\S]*?align-items: center/);
+});
+
 test('待办清单和执行明细宽屏左右布局且窄屏回退单列', () => {
   const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');

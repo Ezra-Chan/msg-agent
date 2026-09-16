@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { PendingMessageQueue } = require('../app/pending-message-queue');
+const { PendingMessageQueue, reconcileQueue } = require('../app/pending-message-queue');
 
 test('排队项始终具有唯一标识且发送状态在重试期间保持稳定', async () => {
   const { hasPendingQueueItemDeliveryStarted, preparePendingQueueItem, setPendingQueueItemSending } = await import('../app/renderer/src/utils/pendingQueue.mjs');
@@ -58,13 +58,41 @@ test('恢复旧队列时会补齐并修复重复标识', () => {
   assert.deepEqual(normalized.conversation.map((item) => item.sending), [false, false, false]);
 });
 
-test('渲染层在 task:start 确认前不会提前移除持久化队首', () => {
+test('启动时移除已经持久化的队列消息并保留真正待发送消息', () => {
+  const queuedAt = Date.parse('2026-09-16T10:00:00.000Z');
+  const queue = {
+    conversation: [
+      { id: 'queue-confirmed', message: '已确认消息' },
+      { id: `queue-${queuedAt}-1`, message: '旧格式已确认消息' },
+      { id: `queue-${queuedAt + 2000}-2`, message: '相同文本' },
+      { id: 'queue-pending', message: '真正待发送消息' },
+    ],
+  };
+  const conversation = {
+    messages: [
+      { role: 'user', text: '已确认消息', pendingQueueId: 'queue-confirmed', ts: '2026-09-16T10:00:01.000Z' },
+      { role: 'user', text: '旧格式已确认消息', ts: '2026-09-16T10:00:01.000Z' },
+      { role: 'user', text: '相同文本', ts: '2026-09-16T10:00:01.000Z' },
+    ],
+  };
+
+  const reconciled = reconcileQueue(queue, () => conversation);
+
+  assert.deepEqual(reconciled.conversation.map((item) => item.id), [
+    `queue-${queuedAt + 2000}-2`,
+    'queue-pending',
+  ]);
+});
+
+test('渲染层按唯一队列标识确认消息，同步回复也会继续发送下一条', () => {
   const store = fs.readFileSync('app/renderer/src/store.js', 'utf8');
   const events = fs.readFileSync('app/renderer/src/utils/useTaskEvents.js', 'utf8');
   const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
   assert.match(store, /setPendingQueueItemSending\(current\.queueByConv\[convId\] \|\| \[\], item\.id, true\)/);
-  assert.match(store, /acknowledgePending: \(convId\)/);
+  assert.match(store, /acknowledgePending: \(convId, itemId = null\)/);
+  assert.match(store, /pendingQueueId: item\.id/);
+  assert.match(store, /\.then\(async \(result\) => \{[\s\S]*?acknowledgePending\(convId, item\.id\)[\s\S]*?pump\(convId\)/);
   assert.match(events, /const sourceConvId = d\.originConvId \|\| d\.convId/);
-  assert.match(events, /acknowledgePending\(sourceConvId\)/);
+  assert.match(events, /if \(d\.pendingQueueId\) s\(\)\.acknowledgePending\(sourceConvId, d\.pendingQueueId\)/);
   assert.match(chat, /hasPendingQueueItemDeliveryStarted\(item\)/);
 });

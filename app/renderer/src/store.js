@@ -178,17 +178,17 @@ export const useStore = create((set, get) => ({
     const next = { ...s.pendingByConv }; delete next[convId];
     return { pendingByConv: next };
   }),
-  acknowledgePending: (convId) => set((s) => {
+  acknowledgePending: (convId, itemId = null) => set((s) => {
     const pending = { ...s.pendingByConv };
-    delete pending[convId];
     const queue = { ...s.queueByConv };
     const current = queue[convId] || [];
-    const sendingIndex = current.findIndex((item) => item.sending);
-    if (sendingIndex >= 0) {
-      const rest = current.filter((_, index) => index !== sendingIndex);
+    const pendingItemId = itemId || pending[convId] || current.find((item) => item.sending)?.id;
+    const rest = pendingItemId ? current.filter((item) => item.id !== pendingItemId) : current;
+    if (rest.length !== current.length) {
       if (rest.length) queue[convId] = rest;
       else delete queue[convId];
     }
+    if (!itemId || pending[convId] === itemId) delete pending[convId];
     return { pendingByConv: pending, queueByConv: queue };
   }),
   enqueue: (convId, item) => set((s) => ({
@@ -293,10 +293,17 @@ export const useStore = create((set, get) => ({
         ...st.queueByConv,
         [convId]: setPendingQueueItemSending(st.queueByConv[convId] || [], item.id, true),
       },
-      pendingByConv: { ...st.pendingByConv, [convId]: true },
+      pendingByConv: { ...st.pendingByConv, [convId]: item.id },
     }));
     if (!window.agent) return;
-    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext, replyContext: item.replyContext || null })
+    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext, replyContext: item.replyContext || null, pendingQueueId: item.id })
+      .then(async (result) => {
+        if (result?.ok === false) throw new Error(result.error || '消息发送失败');
+        useStore.getState().acknowledgePending(convId, item.id);
+        if (convId === useStore.getState().currentConvId) await useStore.getState().reloadCurrent();
+        await useStore.getState().refreshConvs();
+        useStore.getState().pump(convId);
+      })
       .catch(() => {
         set((current) => ({
           queueByConv: {
@@ -304,7 +311,7 @@ export const useStore = create((set, get) => ({
             [convId]: setPendingQueueItemSending(current.queueByConv[convId] || [], item.id, false),
           },
         }));
-        useStore.getState().clearPending(convId);
+        if (useStore.getState().pendingByConv[convId] === item.id) useStore.getState().clearPending(convId);
         useStore.getState().pump(convId);
       });
   },

@@ -69,6 +69,17 @@ const TAB_MENU_CHANNEL = 'browser:showTabMenu';
 const DETACH_TAB_CHANNEL = 'browser:detachTab';
 const TRANSFER_TAB_CHANNEL = 'browser:transferTab';
 
+function scaleBrowserBounds(bounds, zoomFactor) {
+  const scale = Number(zoomFactor);
+  const factor = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  return {
+    x: Number(bounds?.x || 0) * factor,
+    y: Number(bounds?.y || 0) * factor,
+    width: Number(bounds?.width || 0) * factor,
+    height: Number(bounds?.height || 0) * factor,
+  };
+}
+
 function bookmarkMenuTemplate(items, sender, depth = 0) {
   if (!Array.isArray(items) || depth > 10) return [];
   return items.slice(0, 500).flatMap((item) => {
@@ -399,7 +410,10 @@ function createBrowserController({ ipcMain }) {
           return { ok: true, state: targetService === agentService ? closeAgentBrowser() : closeUserBrowser() };
         }
         if (method === 'createTab' && targetService === userService) restoreTabs();
-        const result = await targetService[method](...args);
+        const methodArgs = method === 'setBounds'
+          ? [scaleBrowserBounds(args[0], event.sender.getZoomFactor?.())]
+          : args;
+        const result = await targetService[method](...methodArgs);
         return STATE_METHODS.has(method)
           ? { ok: true, state: getBrowserState(targetService, result) }
           : { ok: true, data: result, state: getBrowserState(targetService) };
@@ -551,4 +565,4 @@ function createBrowserController({ ipcMain }) {
   };
 }
 
-module.exports = { AUTH_IPC_METHODS, createBrowserController, IPC_METHODS, WINDOW_IPC_METHODS };
+module.exports = { AUTH_IPC_METHODS, createBrowserController, IPC_METHODS, scaleBrowserBounds, WINDOW_IPC_METHODS };

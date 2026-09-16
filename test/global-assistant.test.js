@@ -8,11 +8,13 @@ const {
   isBoardUpdateConfirmation,
   isCompleteTodayCommand,
   isResetGlobalContextCommand,
+  matchBoardTaskConversations,
   parseBoardUpdate,
   pendingBatchDispatch,
   recentBoardQuery,
   resolveBoardChoice,
   resolveBoardUpdate,
+  resolveStatusBoardTasks,
   todayStartTasks,
 } = require('../lib/global-assistant');
 
@@ -110,4 +112,49 @@ test('批量分发确认只读取最近未解决的确认卡', () => {
     assistantKind: 'batch_confirm',
     assistantData: { resolved: true, pendingBatchDispatch: { message: '完成今天的任务' } },
   }]), null);
+});
+
+test('看板任务状态可匹配手动创建的项目会话并排除闲聊会话', () => {
+  const tasks = [{ id: 'sched_1256', requirementName: '京东家装数据对接有数' }];
+  const conversations = [
+    {
+      id: 'project-conversation',
+      title: '开始做明天有数的一个需求：京东家装数据对接有数',
+      lastProject: 'youshu-web',
+      lastStatus: 'executed',
+      detail: { messages: [{ role: 'user', text: '开始处理京东家装数据对接有数' }] },
+    },
+    {
+      id: 'general-conversation',
+      title: '💬 闲聊 · 今天和明天的任务是什么',
+      lastProject: '__general__',
+      lastStatus: 'executed',
+      detail: { messages: [{ role: 'user', text: '京东家装数据对接有数现在是什么状态' }] },
+    },
+  ];
+
+  assert.deepEqual(matchBoardTaskConversations(conversations, tasks).map((item) => item.id), ['project-conversation']);
+});
+
+test('状态查询先按当前提问限定看板任务且多任务指代不明确时不猜测', () => {
+  const boardData = { tasks: [
+    { id: 'task-a', requirementName: '需求 A' },
+    { id: 'task-b', requirementName: '需求 B' },
+    { id: 'task-c', requirementName: '需求 C' },
+  ] };
+  const context = { taskIds: ['task-b', 'task-a'] };
+
+  assert.deepEqual(resolveStatusBoardTasks('需求 A 现在是什么状态', boardData, context).map((task) => task.id), ['task-a']);
+  assert.deepEqual(resolveStatusBoardTasks('第 1 个任务现在是什么状态', boardData, context).map((task) => task.id), ['task-b']);
+  assert.deepEqual(resolveStatusBoardTasks('这些任务分别是什么状态', boardData, context).map((task) => task.id), ['task-b', 'task-a']);
+  assert.deepEqual(resolveStatusBoardTasks('这个任务现在是什么状态', boardData, context), []);
+  assert.deepEqual(resolveStatusBoardTasks('这个任务现在是什么状态', boardData, { taskIds: ['task-c'] }).map((task) => task.id), ['task-c']);
+});
+
+test('有最近看板上下文时状态查询不回退全部历史分发会话', () => {
+  const mainSource = require('node:fs').readFileSync('app/main.js', 'utf8');
+  const statusBranch = mainSource.slice(mainSource.indexOf('if (isTaskStatusQuery(message))'), mainSource.indexOf('if (isCompleteTodayCommand(message))'));
+  assert.match(statusBranch, /if \(context\?\.taskIds\?\.length\)/);
+  assert.match(statusBranch, /else \{\s*items = dispatchedConversations\(entryConversation\.id\);\s*\}/);
+  assert.doesNotMatch(statusBranch, /if \(!items\.length\) items = dispatchedConversations/);
 });
