@@ -323,7 +323,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     }] : []),
   ];
 
-  const currentPermissionMode = conv?.selfDev
+  const fixedFullAccess = conv?.selfDev || conv?.globalEntry;
+  const currentPermissionMode = fixedFullAccess
     ? 'bypassPermissions'
     : (currentConvId ? (conv?.permissionMode || 'acceptEdits') : (pendingPermissionMode || cfg?.defaultPermissionMode || 'acceptEdits'));
   const currentPermission = PERMISSION_OPTIONS.find((option) => option.value === currentPermissionMode)
@@ -389,7 +390,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   }
 
   async function selectPermissionMode(permissionMode, notify = true) {
-    if (conv?.selfDev || running) return false;
+    if (fixedFullAccess || running) return false;
     if (!currentConvId) {
       setPendingPermissionMode(permissionMode);
       return true;
@@ -1036,12 +1037,12 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                 <Button icon={<PaperClipOutlined />} onClick={pickFiles} aria-label="添加附件" />
               </Tooltip>
               <MicButton />
-            <Tooltip title={conv?.selfDev ? 'selfDev 会话固定为完全访问' : (running ? '任务运行中不可切换权限' : `${currentConvId ? '当前会话' : '新会话'}权限：${currentPermission.label}`)}>
+              <Tooltip title={fixedFullAccess ? `${conv?.selfDev ? 'selfDev' : '全局助理'}会话固定为完全访问` : (running ? '任务运行中不可切换权限' : `${currentConvId ? '当前会话' : '新会话'}权限：${currentPermission.label}`)}>
                   <span className="composer-action-tooltip-anchor">
                     <Dropdown
                       trigger={['click']}
                       placement="topLeft"
-                      disabled={conv?.selfDev || running}
+                      disabled={fixedFullAccess || running}
                       menu={{
                         items: PERMISSION_OPTIONS.map((option) => ({
                           key: option.value,
@@ -1054,7 +1055,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                     >
                       <Button
                         icon={React.createElement(currentPermission.icon)}
-                        disabled={conv?.selfDev || running}
+                        disabled={fixedFullAccess || running}
                         aria-label={`切换${currentConvId ? '当前会话' : '新会话'}权限，当前为${currentPermission.label}`}
                       />
                     </Dropdown>

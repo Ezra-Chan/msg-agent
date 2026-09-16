@@ -34,6 +34,8 @@ test('全局助理分发后停留在全局会话并使用轻量卡片', () => {
   assert.doesNotMatch(events, /d\.originConvId[\s\S]{0,100}openConv\(d\.convId\)/);
   assert.match(chat, /conv\?\.globalEntry[\s\S]*?<GlobalAssistantMessage/);
   assert.match(chat, /!isEmpty && !conv\?\.globalEntry \? <WorkspacePanel/);
+  assert.match(chat, /const fixedFullAccess = conv\?\.selfDev \|\| conv\?\.globalEntry/);
+  assert.match(chat, /全局助理'\}会话固定为完全访问/);
   assert.match(card, /processing \? '处理中'/);
   assert.match(card, /正在查询任务看板…/);
   assert.match(card, /global-assistant-message__processing/);

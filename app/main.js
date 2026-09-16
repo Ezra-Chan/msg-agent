@@ -425,7 +425,7 @@ function getGlobalConversation() {
     engine: cfg.defaultEngine,
     model: cfg.defaultModel,
     effort: normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort),
-    permissionMode: normalizePermissionMode(cfg.defaultPermissionMode),
+    permissionMode: PERMISSION_MODE.FULL_ACCESS,
   });
 }
 
@@ -883,7 +883,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   }
 
   const isSelfDev = !!conv.selfDev;
-  const permissionMode = isSelfDev
+  const permissionMode = isSelfDev || conv.globalEntry
     ? PERMISSION_MODE.FULL_ACCESS
     : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
   const codexSandbox = codexPermissionOptions(permissionMode).sandbox;
@@ -2109,7 +2109,7 @@ ipcMain.handle('conv:setMultiAgentMode', (e, id, mode) => {
 ipcMain.handle('conv:setPermission', (e, id, permissionMode) => {
   const conv = store.getConversation(id);
   if (!conv) return { ok: false, error: '会话不存在' };
-  if (conv.selfDev) return { ok: false, error: 'selfDev 会话固定为完全访问' };
+  if (conv.selfDev || conv.globalEntry) return { ok: false, error: `${conv.selfDev ? 'selfDev' : '全局助理'}会话固定为完全访问` };
   if (!Object.values(PERMISSION_MODE).includes(permissionMode)) return { ok: false, error: '无效的权限模式' };
   conv.permissionMode = permissionMode;
   store.saveConversation(conv);
@@ -2240,7 +2240,7 @@ ipcMain.handle('conv:compact', async (e, id) => {
   }
   if (!sess) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
   const selectedEngine = conv.engine || loadConfig().defaultEngine || 'claude';
-  const compactPermissionMode = conv.selfDev
+  const compactPermissionMode = conv.selfDev || conv.globalEntry
     ? PERMISSION_MODE.FULL_ACCESS
     : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
   const compactCompatibility = {
@@ -2426,7 +2426,7 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
 
   try {
     const engine = conv.engine || loadConfig().defaultEngine || 'claude';
-    const permissionMode = conv.selfDev
+    const permissionMode = conv.selfDev || conv.globalEntry
       ? PERMISSION_MODE.FULL_ACCESS
       : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
     const projectSession = store.getProjectSession(convId, projectId) || null;

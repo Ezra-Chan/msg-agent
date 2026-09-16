@@ -102,6 +102,7 @@ test('全局任务创建锁定所属项目的新会话', () => {
   assert.equal(created.initialWorkdir, '/tmp/project-a');
   assert.equal(created.engine, 'codex');
   assert.equal(created.model, 'gpt-test');
+  assert.equal(created.permissionMode, 'bypassPermissions');
 });
 
 test('低置信度路由创建未锁定会话等待确认', () => {

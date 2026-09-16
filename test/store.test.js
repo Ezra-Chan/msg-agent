@@ -36,12 +36,19 @@ test('会话和索引以完整 JSON 落盘', () => {
 });
 
 test('全局任务入口保持唯一并写入索引标记', () => {
+  const legacy = store.createConversation('旧全局入口', {
+    engine: 'codex',
+    globalEntry: true,
+    permissionMode: 'acceptEdits',
+  });
   const first = store.getOrCreateGlobalConversation({ engine: 'codex' });
   const second = store.getOrCreateGlobalConversation({ engine: 'claude' });
 
+  assert.equal(first.id, legacy.id);
   assert.equal(second.id, first.id);
   assert.equal(second.engine, 'codex');
   assert.equal(second.globalEntry, true);
+  assert.equal(second.permissionMode, 'bypassPermissions');
   assert.equal(store.listConversations().find((item) => item.id === first.id).globalEntry, true);
 });
 
