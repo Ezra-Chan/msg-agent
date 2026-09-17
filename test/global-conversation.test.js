@@ -93,6 +93,7 @@ test('全局任务创建锁定所属项目的新会话', () => {
     '修复项目问题',
     decision,
     () => ({ cwd: '/tmp/project-a' }),
+    { engine: 'claude', model: 'sonnet', effort: 'medium' },
   );
 
   assert.equal(conversation.id, 'child-1');
@@ -100,8 +101,10 @@ test('全局任务创建锁定所属项目的新会话', () => {
   assert.equal(created.initialProjectId, 'project-a');
   assert.equal(created.initialWorkspace, 'main');
   assert.equal(created.initialWorkdir, '/tmp/project-a');
-  assert.equal(created.engine, 'codex');
-  assert.equal(created.model, 'gpt-test');
+  assert.equal(created.engine, 'claude');
+  assert.equal(created.model, 'sonnet');
+  assert.equal(created.effort, 'medium');
+  assert.equal(created.multiAgentMode, undefined);
   assert.equal(created.permissionMode, 'bypassPermissions');
 });
 

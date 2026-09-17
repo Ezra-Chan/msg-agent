@@ -80,6 +80,7 @@ const {
   resolvePinnedWorkdir,
 } = require('../lib/conversation-project-binding');
 const {
+  buildGlobalDispatchExecutionMessage,
   buildPinnedProjectDispatch,
   createConversationForGlobalTask,
   isGlobalConversation,
@@ -110,6 +111,7 @@ const {
   recentBoardQuery,
   resolveBoardChoice,
   resolveBoardUpdate,
+  resolveDispatchBoardTask,
   resolveStatusBoardTasks,
   todayStartTasks,
 } = require('../lib/global-assistant');
@@ -564,7 +566,20 @@ async function dispatchUpdatedBoardTask(entryConversation, source, update, attac
 }
 
 async function dispatchFromGlobal(entryConversation, message, source, decision, attachmentPaths, execOverride, extraOpts, options = {}) {
-  const conversation = createConversationForGlobalTask(store, entryConversation, message, decision, resolveProjectWorkdir);
+  const cfg = loadConfig();
+  const conversation = createConversationForGlobalTask(
+    store,
+    entryConversation,
+    message,
+    decision,
+    resolveProjectWorkdir,
+    {
+      engine: cfg.defaultEngine,
+      model: cfg.defaultModel,
+      effort: normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort),
+    },
+  );
+  const executionMessage = buildGlobalDispatchExecutionMessage(message, entryConversation);
   const projectName = decision.project?.name || decision.project?.label || decision.projectId;
   const dispatchRecord = appendGlobalExchange(entryConversation, options.globalUserMessage || message, source, `已分发到 ${projectName}，将在独立项目会话中执行。`, ASSISTANT_KIND.DISPATCH, {
     conversationId: conversation.id,
@@ -582,6 +597,7 @@ async function dispatchFromGlobal(entryConversation, message, source, decision, 
   try {
     const result = await handleMessage(message, source, conversation.id, attachmentPaths, execOverride, {
       ...extraOpts,
+      executionMessage,
       fromGlobalEntry: true,
       originConversationId: entryConversation.id,
       confirmedProjectId: decision.projectId,
@@ -874,13 +890,11 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
   const boardContext = recentBoardQuery(entryConversation.messages);
   let dispatchMessage = message;
   let referencedBoardTask = null;
-  if (boardContext?.taskIds?.length) {
-    try {
-      const boardData = await browserController.loadTaskBoard();
-      [referencedBoardTask] = resolveStatusBoardTasks(message, boardData, boardContext);
-      if (referencedBoardTask) dispatchMessage = buildBoardDispatchPrompt(referencedBoardTask, message);
-    } catch (_) {}
-  }
+  try {
+    const boardData = await browserController.loadTaskBoard();
+    referencedBoardTask = resolveDispatchBoardTask(message, boardData, boardContext);
+    if (referencedBoardTask) dispatchMessage = buildBoardDispatchPrompt(referencedBoardTask, message);
+  } catch (_) {}
   let decision = null;
   try {
     decision = await route(dispatchMessage, {
