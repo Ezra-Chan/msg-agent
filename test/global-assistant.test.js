@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  buildBoardAnalysisPrompt,
   buildBoardTaskPrompt,
   formatDispatchedStatus,
   isBoardUpdateConfirmation,
@@ -48,6 +49,22 @@ test('完成今天任务只选择今天开始的需求并组装完整资料', ()
   assert.match(buildBoardTaskPrompt(tasks[0]), /所属系统：系统 A/);
   assert.match(buildBoardTaskPrompt(tasks[0]), /接口文档：https:\/\/api\.example\.com/);
   assert.match(buildBoardTaskPrompt(tasks[0]), /高保真链接：未提供/);
+});
+
+test('看板字段溯源问题携带匹配任务数据进入完整分析', () => {
+  const prompt = buildBoardAnalysisPrompt(
+    '为什么这个需求的联调时间会到9月22号，从哪里获取的数据',
+    { cachedAt: '2026-09-17T10:00:00.000Z', cacheReason: 'remote' },
+    [{ requirementName: '十一黄金月观星台看板', debugEndDate: '2026-09-22', platformId: 'xq-1' }],
+    '/Users/example/msg-agent',
+  );
+
+  assert.match(prompt, /用户原始问题/);
+  assert.match(prompt, /十一黄金月观星台看板/);
+  assert.match(prompt, /debugEndDate/);
+  assert.match(prompt, /不是按日期列出任务/);
+  assert.match(prompt, /不要只返回该日期有哪些任务/);
+  assert.match(prompt, /\/Users\/example\/msg-agent/);
 });
 
 test('全局助理汇总已分发项目会话状态', () => {

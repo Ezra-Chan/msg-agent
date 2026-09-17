@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const {
   formatTaskBoardQuery,
   formatTodayTasks,
+  isTaskBoardAnalysisRequest,
   isTaskBoardQuery,
   isTodayTaskQuery,
   localDateText,
@@ -40,6 +41,10 @@ test('看板查询支持明天、前几天和指定日期范围', () => {
   assert.equal(isTaskBoardQuery('明天有哪些任务'), true);
   assert.equal(isTaskBoardQuery('本周有哪些安排'), true);
   assert.equal(isTaskBoardQuery('这周有哪些安排'), true);
+  assert.equal(isTaskBoardQuery('9月22号有哪些任务'), true);
+  const analysisQuestion = '看下个人任务看板里，为什么会查出来【十一黄金月观星台看板】这个需求的联调时间会到9月22号，从哪里获取的数据';
+  assert.equal(isTaskBoardAnalysisRequest(analysisQuestion), true);
+  assert.equal(isTaskBoardQuery(analysisQuestion), false);
   const result = formatTaskBoardQuery({ tasks: [{ requirementName: '明日任务', devStatus: 'dev', startDate: '2026-09-17', deadline: '2026-09-18' }] }, '明天有哪些任务', now);
   assert.match(result, /明天（2026-09-17）共有 1 个任务/);
   assert.match(result, /个人状态：开发中/);
@@ -114,6 +119,8 @@ test('主进程将看板读取能力提供给普通 Agent 会话', () => {
   assert.match(controller, /loadTaskBoard\(options\)\s*\{\s*return taskBoard\.load\(options\)/);
   assert.match(main, /loadTaskBoard: \(\) => browserController\.loadTaskBoard\(/);
   assert.match(main, /taskBoardQueryMessage: message/);
+  assert.match(main, /isTaskBoardAnalysisRequest\(message\)[\s\S]*?buildBoardAnalysisPrompt\(message, boardData, matchedTasks, CODE_ROOT\)/);
+  assert.match(main, /executionMessage: analysisPrompt[\s\S]*?intent: 'task'[\s\S]*?taskType: 'query'/);
   assert.match(pipeline, /isTodayTaskQuery\(taskBoardMessage\)/);
 });
 

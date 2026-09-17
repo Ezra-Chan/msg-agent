@@ -87,6 +87,7 @@ const {
 const {
   ASSISTANT_KIND,
   GENERAL_PROJECT_ID,
+  buildBoardAnalysisPrompt,
   buildBoardDispatchPrompt,
   buildBoardTaskPrompt,
   fieldLabel,
@@ -98,6 +99,7 @@ const {
   isResetGlobalContextCommand,
   isTaskStatusQuery,
   matchBoardTaskConversations,
+  matchBoardTasks,
   parseBoardUpdate,
   pendingBatchDispatch,
   pendingBoardChoice,
@@ -109,7 +111,7 @@ const {
   resolveStatusBoardTasks,
   todayStartTasks,
 } = require('../lib/global-assistant');
-const { isTaskBoardQuery } = require('../lib/task-board-query');
+const { isTaskBoardAnalysisRequest, isTaskBoardQuery } = require('../lib/task-board-query');
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig, DEFAULTS } = require('./config');
 const { electronAccelerator, isModifierShortcut } = require('../lib/modifier-shortcuts');
@@ -695,6 +697,32 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
     }
   }
 
+  if (isTaskBoardAnalysisRequest(message)) {
+    let boardData = null;
+    let matchedTasks = [];
+    try {
+      boardData = await browserController.loadTaskBoard();
+      matchedTasks = matchBoardTasks(message, boardData?.tasks);
+    } catch (_) {}
+    const analysisPrompt = buildBoardAnalysisPrompt(message, boardData, matchedTasks, CODE_ROOT);
+    return handleMessage(message, source, entryConversation.id, attachmentPaths, execOverride, {
+      ...extraOpts,
+      fromGlobalEntry: true,
+      executionMessage: analysisPrompt,
+      globalAssistantKind: ASSISTANT_KIND.REPLY,
+      globalRouteDecision: {
+        projectId: null,
+        project: null,
+        intent: 'task',
+        taskType: 'query',
+        isWrite: false,
+        confidence: 1,
+        taskDescription: analysisPrompt,
+        originalRequest: message,
+      },
+    });
+  }
+
   if (isTaskBoardQuery(message)) {
     return handleMessage(message, source, entryConversation.id, attachmentPaths, execOverride, {
       ...extraOpts,
@@ -887,7 +915,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
 
 async function handleMessage(message, source, convId, attachmentPaths, execOverride = null, extraOpts = {}) {
   const cfg = loadConfig();
-  let executionMessage = appendEditorContext(message, extraOpts.editorContext);
+  let executionMessage = appendEditorContext(extraOpts.executionMessage || message, extraOpts.editorContext);
   // 所有渠道统一执行并允许写入。
   const execute = true;
   const allowWrite = true;
