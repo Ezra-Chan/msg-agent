@@ -20,8 +20,12 @@ const DEFAULT_MODEL_OPTION = '__default_model__';
 const EMPTY_QUEUE = Object.freeze([]);
 const EMPTY_ATTACHMENTS = Object.freeze([]);
 
-function queueDeliveryLabel(item) {
+function queueDeliveryLabel(item, globalEntry = false) {
   const deliveryStarted = hasPendingQueueItemDeliveryStarted(item);
+  if (globalEntry) {
+    if (item.sending) return '↗ 已发送，正在处理';
+    return deliveryStarted ? '⏳ 正在重新发送' : '⏳ 待发送';
+  }
   if (item.deliveryMode === DELIVERY_MODE.SUPPLEMENT) {
     return deliveryStarted ? '↗ 正在补充当前任务' : '⏳ 等待补充当前任务';
   }
@@ -857,7 +861,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             text={item.message}
             attachments={item.attachments}
             queued
-            queueLabel={queueDeliveryLabel(item)}
+            queueLabel={queueDeliveryLabel(item, conv?.globalEntry)}
             cancelable={!hasPendingQueueItemDeliveryStarted(item)}
             onCancel={() => dequeue(currentConvId, i)}
             onOpenAttachment={openAttachment}
