@@ -1102,7 +1102,7 @@ function TaskCard({ live, msg, taskId }) {
         ) : null}
 
       {(hasExecutionPanel || activity.length) ? (
-        <div className={`task-cockpit__workspace${hasExecutionPanel && activity.length ? ' task-cockpit__workspace--split' : ''}`}>
+          <div className={`task-cockpit__workspace${hasExecutionPanel && activity.length ? ` task-cockpit__workspace--split${planExpanded && activityExpanded ? ' task-cockpit__workspace--equal' : ''}` : ''}`}>
           {hasExecutionPanel ? (
               <TaskCollapsibleSection
                 className="task-cockpit__panel task-cockpit__plan-panel"

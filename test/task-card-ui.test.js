@@ -30,10 +30,20 @@ test('待办清单和执行明细宽屏左右布局且窄屏回退单列', () =>
   const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
 
-  assert.match(source, /hasExecutionPanel && activity\.length \? ' task-cockpit__workspace--split' : ''/);
+  assert.match(source, /hasExecutionPanel && activity\.length/);
+  assert.match(source, /task-cockpit__workspace--split/);
   assert.match(styles, /\.task-cockpit__workspace--split \{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
-  assert.match(styles, /\.task-cockpit__workspace--split \{[\s\S]*?align-items: stretch/);
+  assert.match(styles, /\.task-cockpit__workspace--split \{[\s\S]*?align-items: start/);
   assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.task-cockpit__workspace--split \{ grid-template-columns: 1fr; \}/);
+});
+
+test('待办清单和执行明细仅在双方展开时保持等高', () => {
+  const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.match(source, /planExpanded && activityExpanded \? ' task-cockpit__workspace--equal' : ''/);
+  assert.match(styles, /\.task-cockpit__workspace--split \{[\s\S]*?align-items: start/);
+  assert.match(styles, /\.task-cockpit__workspace--equal \{[\s\S]*?align-items: stretch/);
 });
 
 test('任务结束后待办清单和执行明细一起收起', () => {

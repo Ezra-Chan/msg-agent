@@ -99,3 +99,72 @@ test('看板新增表单通过安全 IPC 自动同步 XQ 字段', () => {
   assert.match(board, /name="requirementCode"[\s\S]*?onBlur=[\s\S]*?syncRequirementCode/);
   assert.match(board, /editing\?\.isNew && requirementCode \? await syncRequirementCode\(requirementCode\)/);
 });
+
+test('同步到已关联的 XQ 任务后将个人任务转换为平台任务', async (context) => {
+  const { erp, service } = createService(context);
+  await service.upsertCustomTask({
+    erp,
+    taskId: 'custom_linked',
+    task: {
+      platformId: '1394',
+      xqLinked: true,
+      requirementCode: '2026-1327',
+      requirementName: '个人任务旧名称',
+      systemName: '个人任务旧系统',
+      devStatus: 'testing',
+      progress: 60,
+      apiDocLink: 'https://example.com/api',
+      remark: '保留个人备注',
+    },
+  });
+  service.request = async (endpoint) => {
+    if (endpoint === 'value-dashboard-user-requirements') return [{ id: 1394 }];
+    if (endpoint === 'requirements') return [{ id: 1394, projectId: 7, requirementYear: 2026, sequenceNumber: 1327, name: 'XQ 平台名称', projectName: 'XQ 平台项目', status: '开发中' }];
+    if (endpoint === 'requirement-tasks') return [];
+    if (endpoint === 'schedule-batch-query') return { schedules: [{ requirementId: 1394, systemId: 8, systemName: 'XQ 平台系统', systemFrontendAccount: erp }] };
+    throw new Error(`未知接口：${endpoint}`);
+  };
+
+  const result = await service.load({ force: true });
+
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].id, 'sched_1394');
+  assert.equal(result.tasks[0].isCustom, undefined);
+  assert.equal(result.tasks[0].requirementName, 'XQ 平台名称');
+  assert.equal(result.tasks[0].systemName, 'XQ 平台系统');
+  assert.equal(result.tasks[0].devStatus, 'testing');
+  assert.equal(result.tasks[0].progress, 60);
+  assert.equal(result.tasks[0].apiDocLink, 'https://example.com/api');
+  assert.equal(result.tasks[0].remark, '保留个人备注');
+  assert.equal(result.localData.custom_linked, undefined);
+  assert.deepEqual(result.localData.sched_1394, { devStatus: 'testing', progress: 60 });
+  assert.deepEqual(result.localData['requirement:1394'], { apiDocLink: 'https://example.com/api', remark: '保留个人备注' });
+  assert.deepEqual(service.read(erp), result.localData);
+});
+
+test('XQ 尚未把关联需求分配给当前用户时保留个人任务', async (context) => {
+  const { erp, service } = createService(context);
+  await service.upsertCustomTask({ erp, taskId: 'custom_waiting', task: { platformId: '1394', xqLinked: true, requirementCode: '2026-1327', requirementName: '等待排期' } });
+  service.request = async (endpoint) => {
+    if (endpoint === 'value-dashboard-user-requirements' || endpoint === 'requirement-tasks') return [];
+    if (endpoint === 'requirements') return [{ id: 1394, requirementYear: 2026, sequenceNumber: 1327, name: 'XQ 平台名称' }];
+    throw new Error(`未知接口：${endpoint}`);
+  };
+
+  const result = await service.load({ force: true });
+
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].id, 'custom_waiting');
+  assert.equal(result.tasks[0].isCustom, true);
+  assert.ok(result.localData.custom_waiting);
+});
+
+test('个人任务删除操作与取消保存按钮位于同一弹窗底栏', () => {
+  const board = fs.readFileSync('app/renderer/src/components/TaskBoard.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+
+  assert.match(board, /footer=\{editing\?\.isCustom && !editing\?\.isNew \? \[[\s\S]*?task-edit-modal__delete[\s\S]*?>取消<\/Button>[\s\S]*?>保存<\/Button>/);
+  assert.doesNotMatch(board, /<\/Form>\s*\{editing\?\.isCustom && !editing\?\.isNew && <Button danger/);
+  assert.match(styles, /\.task-edit-modal \.ant-modal-footer \{ display: flex; align-items: center; justify-content: flex-end; \}/);
+  assert.match(styles, /\.task-edit-modal__delete \{ margin-right: auto; \}/);
+});

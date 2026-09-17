@@ -45,6 +45,8 @@
 .task-edit-form .ant-form-item-row { flex-wrap: nowrap; }
 .task-edit-form .ant-form-item-label { padding: 0 10px 0 0; }
 .task-edit-form .ant-form-item-control { min-width: 0; }
+.task-edit-modal .ant-modal-footer { display: flex; align-items: center; justify-content: flex-end; }
+.task-edit-modal__delete { margin-right: auto; }
 .workspace-bookmarks { display: flex; align-items: center; height: 30px; min-width: 0; padding: 0 6px; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .workspace-bookmarks .ant-btn { flex-shrink: 0; max-width: 160px; overflow: hidden; }
 .bookmark-area { position: relative; flex-shrink: 0; min-width: 0; background: transparent; }

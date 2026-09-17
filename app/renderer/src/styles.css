@@ -1882,6 +1882,10 @@ textarea {
 
 .task-cockpit__workspace--split {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.task-cockpit__workspace--equal {
   align-items: stretch;
 }
 

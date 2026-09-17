@@ -86,7 +86,7 @@ test('编号和状态保持行内操作，链接列根据内容决定点击行�
   const { INLINE_TASK_COLUMNS } = await import('../app/renderer/src/utils/taskBoardLayout.mjs');
   assert.deepEqual([...INLINE_TASK_COLUMNS], ['requirementCode', 'devStatus', 'docLink', 'apiDocLink', 'highFidelityLink']);
   const source = fs.readFileSync('app/renderer/src/components/TaskBoard.jsx', 'utf8');
-  assert.match(source, /<Modal className="task-edit-modal"/);
+  assert.match(source, /<Modal\s+[\s\S]*?className="task-edit-modal"/);
   assert.doesNotMatch(source, /<Drawer/);
   assert.match(source, /onChange=\{\(value\) => changeStatus\(task, value\)\}/);
   const grid = fs.readFileSync('app/renderer/src/components/TaskBoardGrid.jsx', 'utf8');

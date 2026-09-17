@@ -194,6 +194,15 @@ export default function TaskBoard({ user, active }) {
   const deleteCustomTask = (taskId) => invokeWrite('deleteCustomTask', { taskId });
   const importLocalData = (localData) => invokeWrite('importLocalData', { localData });
 
+  const confirmDeleteCustomTask = () => modal.confirm({
+    title: '删除这条个人任务？',
+    onOk: async () => {
+      const { localData } = await deleteCustomTask(editing.id);
+      setData((current) => ({ ...current, localData, tasks: current.tasks.filter((task) => task.id !== editing.id) }));
+      setEditing(null);
+    },
+  });
+
   const changeStatus = async (task, devStatus) => {
     setSaving(true);
     try {
@@ -392,7 +401,22 @@ export default function TaskBoard({ user, active }) {
       </Space>
     </Flex>
     <TaskBoardGrid tasks={filtered} columns={displayedColumns} dimension={dimension} range={range} groupBy={groupBy} statuses={statuses} loading={loading} onEdit={edit} userKey={user.erp} />
-    <Modal className="task-edit-modal" open={!!editing} title={editing?.isNew ? '添加自定义任务' : editing?.isCustom ? '编辑自定义任务' : '任务详情与个人进度'} width={760} onCancel={() => setEditing(null)} onOk={save} okText="保存" confirmLoading={saving || syncingRequirement} destroyOnHidden>
+    <Modal
+      className="task-edit-modal"
+      open={!!editing}
+      title={editing?.isNew ? '添加自定义任务' : editing?.isCustom ? '编辑自定义任务' : '任务详情与个人进度'}
+      width={760}
+      onCancel={() => setEditing(null)}
+      onOk={save}
+      okText="保存"
+      confirmLoading={saving || syncingRequirement}
+      footer={editing?.isCustom && !editing?.isNew ? [
+        <Button className="task-edit-modal__delete" key="delete" danger onClick={confirmDeleteCustomTask}>删除个人任务</Button>,
+        <Button key="cancel" onClick={() => setEditing(null)}>取消</Button>,
+        <Button key="save" type="primary" loading={saving || syncingRequirement} onClick={save}>保存</Button>,
+      ] : undefined}
+      destroyOnHidden
+    >
       <Form className="task-edit-form" form={form} layout="horizontal" labelCol={{ flex: '128px' }} wrapperCol={{ flex: 1 }} colon={false}>
         <div className="task-form-grid">
           <Form.Item name="requirementCode" label="需求编号" extra={editing?.isNew ? '输入 XQ 编码后自动同步需求信息' : null}><Input disabled={platformDisabled} placeholder="2026-XXX" suffix={syncingRequirement ? <LoadingOutlined spin /> : null} onBlur={(event) => { if (editing?.isNew) syncRequirementCode(event.target.value).catch((failure) => message.error(failure.message)); }} /></Form.Item>
@@ -420,14 +444,6 @@ export default function TaskBoard({ user, active }) {
         {[['docLink', '需求文档链接'], ['apiDocLink', '接口文档链接'], ['highFidelityLink', '设计稿链接']].map(([field, label]) => <Form.Item key={field} name={field} label={label}><Input.TextArea rows={2} placeholder="每行一个 HTTP/HTTPS 链接" /></Form.Item>)}
         <Form.Item name="remark" label="备注"><Input.TextArea rows={4} /></Form.Item>
       </Form>
-      {editing?.isCustom && !editing?.isNew && <Button danger onClick={() => modal.confirm({
-        title: '删除这条个人任务？',
-        onOk: async () => {
-          const { localData } = await deleteCustomTask(editing.id);
-          setData((current) => ({ ...current, localData, tasks: current.tasks.filter((task) => task.id !== editing.id) }));
-          setEditing(null);
-        },
-      })}>删除个人任务</Button>}
     </Modal>
   </main>;
 }

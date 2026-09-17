@@ -15,6 +15,7 @@ const XQ_SYNC_FIELDS = Object.freeze(['requirementCode', 'requirementName', 'pro
 const LOCAL_FIELDS = new Set(['requirementName', 'content', 'projectName', 'versionName', 'systemName', 'mainFunction', 'mainProduct', 'frontendDev', 'backendDev', 'tester', 'workload', 'startDate', 'deadline', 'debugStartDate', 'debugEndDate', 'testStartDate', 'testEndDate', 'releaseDate', 'devStatus', 'progress', 'docLink', 'apiDocLink', 'highFidelityLink', 'remark', 'priority', 'product', 'requirementCode', 'platformId', 'xqLinked', 'xqStatus']);
 const PERSONAL_FIELDS = new Set(TASK_BOARD_FIELDS.personal);
 const REQUIREMENT_SHARED_FIELDS = new Set(TASK_BOARD_FIELDS.requirementShared);
+const TASK_ROW_FIELDS = new Set(TASK_BOARD_FIELDS.taskRow);
 const LINK_FIELDS = new Set(TASK_BOARD_FIELDS.links);
 const PRIORITIES = new Set(['P0', 'P1', 'P2', 'P3']);
 const REQUIREMENT_DATA_PREFIX = 'requirement:';
@@ -208,7 +209,7 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
   }
   for (const task of mineTasks) {
     if (groups.has(String(task.requirementId || task.id))) continue;
-    tasks.push({ ...task, id: String(task.id), requirementName: task.requirementName || task.content || '', requirementCode: task.sequenceNumber ? `${task.requirementYear || new Date().getFullYear()}-${task.sequenceNumber}` : '', frontendDev: name, workload: task.plannedDays || 0, startDate: dateText(task.startDate), deadline: dateText(task.deadline), xqStatus: task.requirementStatus || '' });
+    tasks.push({ ...task, id: String(task.id), platformId: String(task.requirementId || task.id), requirementName: task.requirementName || task.content || '', requirementCode: task.sequenceNumber ? `${task.requirementYear || new Date().getFullYear()}-${task.sequenceNumber}` : '', frontendDev: name, workload: task.plannedDays || 0, startDate: dateText(task.startDate), deadline: dateText(task.deadline), xqStatus: task.requirementStatus || '' });
   }
   for (const [id, fields] of Object.entries(localData)) {
     if (id.startsWith('custom_')) tasks.push({ ...fields, id, requirementName: fields.requirementName || fields.content || '', frontendDev: name, isCustom: true });
@@ -237,6 +238,45 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
     ...(task.isCustom ? (localData[task.id] || {}) : personalFieldsOf(localData[task.id])),
     ...requirementFieldsOf(localData[requirementDataKey(task.platformId)]),
   }));
+}
+
+function normalizeRequirementCode(value) {
+  const match = String(value || '').trim().match(/^(?:\d{4}-)?(\d+)$/);
+  return match ? String(Number(match[1])) : '';
+}
+
+function migrateLinkedCustomTasks({ requirements, mineTasks, schedules, erp, name, localData }) {
+  const customEntries = Object.entries(localData).filter(([id, fields]) => id.startsWith('custom_') && fields.xqLinked);
+  if (!customEntries.length) return { localData, changed: false };
+  const platformLocalData = Object.fromEntries(Object.entries(localData).filter(([id]) => !id.startsWith('custom_')));
+  const platformTasks = buildTasks({ requirements, mineTasks, schedules, erp, name, localData: platformLocalData });
+  const next = { ...localData };
+  let changed = false;
+
+  for (const [customId, custom] of customEntries) {
+    const platformId = String(custom.platformId || '');
+    const requirementCode = normalizeRequirementCode(custom.requirementCode);
+    const matches = platformTasks.filter((task) => (
+      (platformId && String(task.platformId || '') === platformId)
+      || (requirementCode && normalizeRequirementCode(task.requirementCode) === requirementCode)
+    ));
+    if (!matches.length) continue;
+    const target = matches.find((task) => (
+      (!custom.systemName || task.systemName === custom.systemName)
+      && (!custom.versionName || task.versionName === custom.versionName)
+    )) || matches[0];
+    const personal = personalFieldsOf(custom);
+    const rowFields = Object.fromEntries(Object.entries(personal).filter(([field]) => TASK_ROW_FIELDS.has(field)));
+    const sharedFields = Object.fromEntries(Object.entries(personal).filter(([field]) => REQUIREMENT_SHARED_FIELDS.has(field)));
+    if (Object.keys(rowFields).length) next[target.id] = { ...rowFields, ...(next[target.id] || {}) };
+    if (Object.keys(sharedFields).length) {
+      const sharedKey = requirementDataKey(target.platformId);
+      next[sharedKey] = { ...sharedFields, ...(next[sharedKey] || {}) };
+    }
+    delete next[customId];
+    changed = true;
+  }
+  return { localData: next, changed };
 }
 
 class TaskBoardService {
@@ -376,7 +416,6 @@ class TaskBoardService {
     if (!options.force && this.cache?.erp === user.erp && Date.now() - this.cache.savedAt < 5 * 60 * 1000) {
       return { ...this.cache.data, cached: true, cachedAt: new Date(this.cache.savedAt).toISOString() };
     }
-    const localData = this.read(user.erp);
     let userRequirements;
     let requirements;
     let mineTasks;
@@ -410,6 +449,11 @@ class TaskBoardService {
       throw error;
     }
     await this.identity(user.erp);
+    const localData = await this.enqueueWrite(user.erp, async () => {
+      const current = this.read(user.erp);
+      const migrated = migrateLinkedCustomTasks({ requirements, mineTasks, schedules, erp: user.erp, name: user.name, localData: current });
+      return migrated.changed ? this.write(user.erp, migrated.localData) : current;
+    });
     const data = { user, localData, tasks: buildTasks({ requirements, mineTasks, schedules, erp: user.erp, name: user.name, localData }) };
     this.cache = { erp: user.erp, savedAt: Date.now(), data };
     return data;
