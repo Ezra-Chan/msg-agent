@@ -11,6 +11,7 @@ const PLATFORM_STATUS = Object.freeze({ ONLINE: '已上线', DONE: '已完成', 
 const API_BASE = 'http://xq.5.jd.com/api/xqmgmt/';
 const AUTH_FAILURE = new Set([401, 403]);
 const SUCCESS_CODES = new Set([0, 200, '0', '200']);
+const XQ_SYNC_FIELDS = Object.freeze(['requirementCode', 'requirementName', 'projectName', 'versionName', 'systemName', 'mainFunction', 'mainProduct', 'frontendDev', 'backendDev', 'tester', 'workload', 'startDate', 'deadline', 'debugStartDate', 'debugEndDate', 'testStartDate', 'testEndDate', 'releaseDate', 'xqStatus', 'platformId']);
 const LOCAL_FIELDS = new Set(['requirementName', 'content', 'projectName', 'versionName', 'systemName', 'mainFunction', 'mainProduct', 'frontendDev', 'backendDev', 'tester', 'workload', 'startDate', 'deadline', 'debugStartDate', 'debugEndDate', 'testStartDate', 'testEndDate', 'releaseDate', 'devStatus', 'progress', 'docLink', 'apiDocLink', 'highFidelityLink', 'remark', 'priority', 'product', 'requirementCode', 'platformId', 'xqLinked', 'xqStatus']);
 const PERSONAL_FIELDS = new Set(TASK_BOARD_FIELDS.personal);
 const REQUIREMENT_SHARED_FIELDS = new Set(TASK_BOARD_FIELDS.requirementShared);
@@ -90,6 +91,46 @@ function statusFor(platformStatus, startDate) {
 }
 
 function dateText(value) { return value ? String(value).slice(0, 10) : ''; }
+
+function parseRequirementCode(value) {
+  const text = String(value || '').trim();
+  const match = text.match(/^(?:(\d{4})-)?(\d+)$/);
+  if (!match) throw new Error('XQ 编码格式不正确，请输入如 2026-1234');
+  return { year: match[1] || '', sequence: String(Number(match[2])) };
+}
+
+function requirementCodeOf(requirement, fallbackYear = '') {
+  if (requirement.sequenceNumber === undefined || requirement.sequenceNumber === null) return '';
+  return `${requirement.requirementYear || fallbackYear || new Date().getFullYear()}-${requirement.sequenceNumber}`;
+}
+
+function matchesRequirementCode(requirement, query) {
+  if (String(Number(requirement.sequenceNumber)) !== query.sequence) return false;
+  return !query.year || !requirement.requirementYear || String(requirement.requirementYear) === query.year;
+}
+
+function syncedTaskFields(task) {
+  return {
+    ...Object.fromEntries(XQ_SYNC_FIELDS.map((field) => [field, task[field]]).filter(([, value]) => value !== undefined && value !== null)),
+    platformId: String(task.platformId || task.requirementId || task.id),
+    xqLinked: true,
+  };
+}
+
+function syncedRequirementFields(requirement, fallbackYear = '') {
+  const releaseDate = (requirement.versionSchedulePlans || []).find((item) => item.scheduledOnlineTime)?.scheduledOnlineTime;
+  return {
+    platformId: String(requirement.id),
+    xqLinked: true,
+    requirementCode: requirementCodeOf(requirement, fallbackYear),
+    requirementName: requirement.name || '',
+    projectName: requirement.projectName || '',
+    mainProduct: requirement.mainDev || '',
+    tester: requirement.mainTester || '',
+    releaseDate: dateText(releaseDate),
+    xqStatus: requirement.status || '',
+  };
+}
 
 function scheduleKey(schedule) {
   const system = schedule.systemId || schedule.systemCode || schedule.systemName || '';
@@ -299,6 +340,26 @@ class TaskBoardService {
       return { erp: user.erp, taskId: String(taskId), platformId: platformId ? String(platformId) : null, before, after, localData: data };
     });
   }
+  async lookupRequirement({ erp, requirementCode }) {
+    const user = await this.identity(erp);
+    const query = parseRequirementCode(requirementCode);
+    const cachedTask = this.cache?.erp === user.erp
+      ? this.cache.data.tasks?.find((task) => !task.isCustom && matchesRequirementCode({
+        sequenceNumber: String(task.requirementCode || '').split('-').at(-1),
+        requirementYear: String(task.requirementCode || '').match(/^(\d{4})-/)?.[1],
+      }, query))
+      : null;
+    if (cachedTask) return syncedTaskFields(cachedTask);
+
+    const requirements = await this.request('requirements');
+    if (!Array.isArray(requirements)) throw new Error('需求平台列表格式不正确');
+    const requirement = requirements
+      .filter((item) => matchesRequirementCode(item, query))
+      .sort((left, right) => Number(right.requirementYear || 0) - Number(left.requirementYear || 0))[0];
+    if (!requirement) throw new Error(`未找到 XQ 需求：${String(requirementCode || '').trim()}`);
+    return syncedRequirementFields(requirement, query.year);
+  }
+
   async request(endpoint, params = {}) {
     const url = new URL(endpoint, API_BASE);
     url.search = new URLSearchParams(params).toString();

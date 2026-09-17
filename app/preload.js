@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('agent', {
   },
   taskBoard: {
     load: () => ipcRenderer.invoke('taskBoard:load'),
+    lookupRequirement: (payload) => ipcRenderer.invoke('taskBoard:lookupRequirement', payload),
     updateLocalFields: (payload) => ipcRenderer.invoke('taskBoard:updateLocalFields', payload),
     upsertCustomTask: (payload) => ipcRenderer.invoke('taskBoard:upsertCustomTask', payload),
     deleteCustomTask: (payload) => ipcRenderer.invoke('taskBoard:deleteCustomTask', payload),

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, App, Button, Checkbox, DatePicker, Dropdown, Flex, Form, Input, InputNumber, Modal, Popover, Progress, Select, Space, Tag, Typography } from 'antd';
-import { DownloadOutlined, HolderOutlined, LinkOutlined, PlusOutlined, ReloadOutlined, SettingOutlined, UploadOutlined } from '@ant-design/icons';
+import { DownloadOutlined, HolderOutlined, LinkOutlined, LoadingOutlined, PlusOutlined, ReloadOutlined, SettingOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import statuses from '../../../task-board/statuses.json';
 import taskBoardFields from '../../../task-board/fields.json';
@@ -43,6 +43,16 @@ const dateRange = (start, end) => {
   const endDate = dateValue(end);
   return startDate && endDate ? [startDate, endDate] : null;
 };
+
+const taskFormValues = (task) => ({
+  ...task,
+  releaseDate: dateValue(task.releaseDate),
+  ...Object.fromEntries(RANGE_FIELDS.map(({ name, start, end }) => [name, dateRange(task[start], task[end])])),
+});
+
+const hasFormValue = (value) => Array.isArray(value)
+  ? value.some(Boolean)
+  : value !== undefined && value !== null && value !== '';
 const storedArray = (key, fallback) => {
   try {
     const value = JSON.parse(localStorage.getItem(key));
@@ -69,10 +79,12 @@ export default function TaskBoard({ user, active }) {
   const [groupBy, setGroupBy] = useState('');
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [syncingRequirement, setSyncingRequirement] = useState(false);
   const [columnsShown, setColumnsShown] = useState(() => storedArray(`task-board-columns:${user.erp}`, DEFAULT_COLUMNS));
   const [columnOrder, setColumnOrder] = useState(() => normalizedOrder(storedArray(`task-board-column-order:${user.erp}`, ALL_COLUMN_KEYS)));
   const [draggingColumn, setDraggingColumn] = useState('');
   const importRef = useRef(null);
+  const requirementLookupRef = useRef(null);
   const alive = useRef(true);
 
   useEffect(() => () => { alive.current = false; }, []);
@@ -125,19 +137,51 @@ export default function TaskBoard({ user, active }) {
 
   const edit = (task) => {
     const next = task || { id: `custom_${crypto.randomUUID()}`, isCustom: true, isNew: true, devStatus: STATUS.TODO, progress: 0 };
+    requirementLookupRef.current = null;
+    setSyncingRequirement(false);
     setEditing(next);
     form.resetFields();
-    form.setFieldsValue({
-      ...next,
-      releaseDate: dateValue(next.releaseDate),
-      ...Object.fromEntries(RANGE_FIELDS.map(({ name, start, end }) => [name, dateRange(next[start], next[end])])),
-    });
+    form.setFieldsValue(taskFormValues(next));
   };
 
   const invokeWrite = async (method, payload) => {
     const result = await window.agent.taskBoard[method]({ erp: user.erp, ...payload });
     if (!result.ok) throw new Error(result.error);
     return result.data;
+  };
+
+  const syncRequirementCode = async (value) => {
+    if (!editing?.isNew) return null;
+    const requirementCode = String(value || '').trim();
+    if (!requirementCode) return null;
+    if (requirementLookupRef.current?.code === requirementCode) return requirementLookupRef.current.promise;
+
+    setSyncingRequirement(true);
+    const lookup = window.agent.taskBoard.lookupRequirement({ erp: user.erp, requirementCode }).then((result) => {
+      if (!result.ok) throw new Error(result.error);
+      return result.data;
+    });
+    const pending = { code: requirementCode, promise: lookup };
+    requirementLookupRef.current = pending;
+    try {
+      const synced = await lookup;
+      if (requirementLookupRef.current !== pending) return synced;
+      const currentValues = form.getFieldsValue(true);
+      const nextValues = taskFormValues(synced);
+      form.setFieldsValue(Object.fromEntries(Object.entries(nextValues).filter(([field, fieldValue]) => (
+        hasFormValue(fieldValue) && !hasFormValue(currentValues[field])
+      ))));
+      setEditing((current) => current?.isNew ? { ...current, platformId: synced.platformId, xqLinked: true } : current);
+      return synced;
+    } catch (failure) {
+      if (requirementLookupRef.current === pending) {
+        requirementLookupRef.current = null;
+        setSyncingRequirement(false);
+      }
+      throw failure;
+    } finally {
+      if (requirementLookupRef.current === pending) setSyncingRequirement(false);
+    }
   };
 
   const updatePersonalFields = (task, fields) => invokeWrite('updateLocalFields', {
@@ -168,8 +212,10 @@ export default function TaskBoard({ user, active }) {
   const save = async () => {
     setSaving(true);
     try {
+      const requirementCode = form.getFieldValue('requirementCode');
+      const synced = editing?.isNew && requirementCode ? await syncRequirementCode(requirementCode) : null;
       const values = await form.validateFields();
-      const task = { ...editing, ...values };
+      const task = { ...editing, ...(synced ? { platformId: synced.platformId, xqLinked: true } : {}), ...values };
       for (const { name, start, end } of RANGE_FIELDS) {
         if (editing.isCustom) {
           task[start] = values[name]?.[0]?.format('YYYY-MM-DD') || '';
@@ -346,10 +392,10 @@ export default function TaskBoard({ user, active }) {
       </Space>
     </Flex>
     <TaskBoardGrid tasks={filtered} columns={displayedColumns} dimension={dimension} range={range} groupBy={groupBy} statuses={statuses} loading={loading} onEdit={edit} userKey={user.erp} />
-    <Modal className="task-edit-modal" open={!!editing} title={editing?.isNew ? '添加自定义任务' : editing?.isCustom ? '编辑自定义任务' : '任务详情与个人进度'} width={760} onCancel={() => setEditing(null)} onOk={save} okText="保存" confirmLoading={saving} destroyOnHidden>
+    <Modal className="task-edit-modal" open={!!editing} title={editing?.isNew ? '添加自定义任务' : editing?.isCustom ? '编辑自定义任务' : '任务详情与个人进度'} width={760} onCancel={() => setEditing(null)} onOk={save} okText="保存" confirmLoading={saving || syncingRequirement} destroyOnHidden>
       <Form className="task-edit-form" form={form} layout="horizontal" labelCol={{ flex: '128px' }} wrapperCol={{ flex: 1 }} colon={false}>
         <div className="task-form-grid">
-          <Form.Item name="requirementCode" label="需求编号"><Input disabled={platformDisabled} placeholder="2026-XXX" /></Form.Item>
+          <Form.Item name="requirementCode" label="需求编号" extra={editing?.isNew ? '输入 XQ 编码后自动同步需求信息' : null}><Input disabled={platformDisabled} placeholder="2026-XXX" suffix={syncingRequirement ? <LoadingOutlined spin /> : null} onBlur={(event) => { if (editing?.isNew) syncRequirementCode(event.target.value).catch((failure) => message.error(failure.message)); }} /></Form.Item>
           <Form.Item name="requirementName" label={editing?.isCustom ? '任务描述' : '需求名称'} rules={[{ required: true, whitespace: true, message: '请输入任务描述' }]}><Input disabled={platformDisabled} placeholder="输入任务描述" /></Form.Item>
           <Form.Item name="projectName" label="所属项目"><Input disabled={platformDisabled} placeholder="项目名称" /></Form.Item>
           <Form.Item name="versionName" label="版本"><Input disabled={platformDisabled} placeholder="如 9.22版本" /></Form.Item>
