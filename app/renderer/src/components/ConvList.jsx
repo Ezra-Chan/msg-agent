@@ -127,6 +127,7 @@ export default function ConvList() {
     menuItems.push(
       { key: 'alias', label: '别名' },
       { key: 'resume', label: '复制到终端续接' },
+      { key: 'batch', label: '批量管理', icon: <CheckSquareOutlined /> },
       { key: 'del', label: runningByConv[conversation.id] ? '任务执行中，暂不能删除' : '删除', danger: true, disabled: !!runningByConv[conversation.id] },
     );
     return {
@@ -188,6 +189,9 @@ export default function ConvList() {
           const result = await window.agent.resumeCmd(conversation.id);
           if (result && result.ok) await copyToClipboard(result.cmd, '已复制续接命令，终端粘贴即可继续对话');
           else message.warning((result && result.error) || '无法生成续接命令');
+        } else if (key === 'batch') {
+          setSelectedIds(new Set());
+          setBatchMode(true);
         } else if (key === 'del') {
           modal.confirm({
             title: '确认删除',
@@ -284,7 +288,7 @@ export default function ConvList() {
 
   return (
     <div className="conversation-list">
-      <div className="conversation-list__toolbar">
+      {batchMode || showCount ? <div className="conversation-list__toolbar">
         {batchMode ? (
           <>
             <Checkbox
@@ -298,12 +302,9 @@ export default function ConvList() {
             <Button size="small" danger type="primary" icon={<DeleteOutlined />} disabled={!selectedCount} onClick={confirmBatchDelete}>删除</Button>
           </>
         ) : (
-          <>
-            {showCount ? <span className="conversation-list__count">{countLabel}</span> : <span />}
-            <Button size="small" type="text" icon={<CheckSquareOutlined />} onClick={() => setBatchMode(true)}>批量管理</Button>
-          </>
+          <span className="conversation-list__count">{countLabel}</span>
         )}
-      </div>
+      </div> : null}
       {groups.map((group) => {
         const collapsed = !!collapsedGroups[group.id];
         const visibleCount = visibleByGroup[group.id] || INITIAL_VISIBLE;

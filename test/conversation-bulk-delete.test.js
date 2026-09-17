@@ -35,7 +35,10 @@ test('批量删除链路暴露 IPC 并在列表提供选择和确认交互', () 
   assert.match(main, /运行中的会话不能删除/);
   assert.match(preload, /deleteConversations: \(ids\) => ipcRenderer\.invoke\('conv:deleteMany', ids\)/);
   assert.match(rendererStore, /deleteConvs: async \(ids\)/);
-  assert.match(list, />批量管理<\/Button>/);
+  assert.match(list, /\{ key: 'batch', label: '批量管理', icon: <CheckSquareOutlined \/> \}/);
+  assert.match(list, /key === 'batch'[\s\S]*?setBatchMode\(true\)/);
+  assert.doesNotMatch(list, />批量管理<\/Button>/);
+  assert.match(list, /batchMode \|\| showCount \? <div className="conversation-list__toolbar">/);
   assert.match(list, /删除选中的 \$\{targets\.length\} 个会话/);
   assert.match(list, /disabled=\{selectionDisabled\}/);
 });
