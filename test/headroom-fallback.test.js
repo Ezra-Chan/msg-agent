@@ -137,3 +137,29 @@ test('Headroom 中 Codex 执行工具后遇到 429 会续接原会话重试', as
   assert.deepEqual(resumeSessionIds, [null, 'thread-429']);
   assert.equal(discarded, 0);
 });
+
+test('Codex 遇到高负载流式断开时自动重试', async () => {
+  let calls = 0;
+  const statuses = [];
+  const { callEngine } = loadDispatcher({
+    acquire: async () => null,
+    callClaude: async () => ({ result: 'unused', isError: false }),
+    callCodex: async () => {
+      calls += 1;
+      if (calls === 1) {
+        const error = new Error('stream disconnected before completion: The system is currently experiencing high demand and cannot process your request. Your request exceeds the maximum usage size allowed during peak load.');
+        error.retryAfterMs = 1;
+        throw error;
+      }
+      return { result: 'retry ok', isError: false, usage: null };
+    },
+  });
+
+  const result = await callEngine('codex', 'hello', {
+    onEvent: (event) => statuses.push(event.label || ''),
+  });
+
+  assert.equal(result.result, 'retry ok');
+  assert.equal(calls, 2);
+  assert.ok(statuses.some((label) => label.includes('临时请求错误')));
+});

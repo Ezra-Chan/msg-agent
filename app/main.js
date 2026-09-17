@@ -87,6 +87,7 @@ const {
 const {
   ASSISTANT_KIND,
   GENERAL_PROJECT_ID,
+  buildBoardDispatchPrompt,
   buildBoardTaskPrompt,
   fieldLabel,
   formatDispatchedStatus,
@@ -447,7 +448,18 @@ function appendGlobalExchange(entryConversation, message, source, reply, assista
     assistantKind,
     assistantData,
   });
-  send('conv:updated', { convId: entryConversation.id, msgId: agentMessage.id, assistantKind });
+  send('conv:updated', {
+    convId: entryConversation.id,
+    msgId: agentMessage.id,
+    assistantKind,
+    pendingQueueId: options.pendingQueueId || null,
+  });
+  getJoyAnywhereBridge().syncConversationExchange(entryConversation.id, {
+    source,
+    user: options.skipUserMessage ? '' : message,
+    assistant: reply,
+    syncedAt: agentMessage.ts,
+  }).catch((error) => console.warn(`[joyanywhere] 全局会话同步失败：${error.message}`));
   return { status: 'chat', result: reply, convId: entryConversation.id, msgId: agentMessage.id };
 }
 
@@ -548,7 +560,12 @@ async function dispatchFromGlobal(entryConversation, message, source, decision, 
     title: conversation.title,
     dispatchedAt: new Date().toISOString(),
     ...(options.dispatchMeta || {}),
-  }, { ...options, status: 'dispatched', remoteDeliveryId: extraOpts.remoteDeliveryId });
+  }, {
+    ...options,
+    status: 'dispatched',
+    remoteDeliveryId: extraOpts.remoteDeliveryId,
+    pendingQueueId: extraOpts.pendingQueueId || options.pendingQueueId || null,
+  });
   try {
     const result = await handleMessage(message, source, conversation.id, attachmentPaths, execOverride, {
       ...extraOpts,
@@ -815,9 +832,19 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
 
   const cfg = loadConfig();
   const engine = entryConversation.engine || cfg.defaultEngine || 'claude';
+  const boardContext = recentBoardQuery(entryConversation.messages);
+  let dispatchMessage = message;
+  let referencedBoardTask = null;
+  if (boardContext?.taskIds?.length) {
+    try {
+      const boardData = await browserController.loadTaskBoard();
+      [referencedBoardTask] = resolveStatusBoardTasks(message, boardData, boardContext);
+      if (referencedBoardTask) dispatchMessage = buildBoardDispatchPrompt(referencedBoardTask, message);
+    } catch (_) {}
+  }
   let decision = null;
   try {
-    decision = await route(message, {
+    decision = await route(dispatchMessage, {
       engine,
       model: entryConversation.model || null,
       effort: normalizeReasoningEffort(engine, entryConversation.effort),
@@ -825,14 +852,19 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
   } catch (_) {}
 
   const routed = isRoutableProjectDecision(decision);
-  if (routed) return dispatchFromGlobal(entryConversation, message, source, decision, attachmentPaths, execOverride, extraOpts);
+  if (routed) return dispatchFromGlobal(entryConversation, dispatchMessage, source, decision, attachmentPaths, execOverride, extraOpts, {
+    globalUserMessage: message,
+    ...(referencedBoardTask ? {
+      dispatchMeta: { sourceTaskId: String(referencedBoardTask.platformId || referencedBoardTask.id), source: 'board_context' },
+    } : {}),
+  });
   if (decision?.project && decision.intent !== 'chat' && !decision.project.selfDev) {
     const projectName = decision.project.name || decision.project.label || decision.projectId;
     return appendGlobalExchange(entryConversation, message, source, `我判断这项任务可能属于 ${projectName}，确认后会创建独立项目会话执行。`, ASSISTANT_KIND.PROJECT_CONFIRM, {
       projectId: decision.projectId,
       projectName,
       pendingDispatch: {
-        message,
+        message: dispatchMessage,
         projectId: decision.projectId,
         taskType: decision.taskType,
         isWrite: decision.isWrite,
@@ -842,7 +874,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
   if (isProjectWorkRequest(message)) {
     return appendGlobalExchange(entryConversation, message, source, '我还不能确定这项工作属于哪个项目。请补充项目名称或所属系统，确认后我再创建项目会话执行。', ASSISTANT_KIND.PROJECT_CONFIRM, {
       needsProject: true,
-      pendingDispatch: { message, projectId: null, taskType: decision?.taskType || 'code', isWrite: decision?.isWrite !== false },
+      pendingDispatch: { message: dispatchMessage, projectId: null, taskType: decision?.taskType || 'code', isWrite: decision?.isWrite !== false },
     }, { status: 'needs_input', remoteDeliveryId: extraOpts.remoteDeliveryId });
   }
   return handleMessage(message, source, entryConversation.id, attachmentPaths, execOverride, {

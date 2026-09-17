@@ -49,8 +49,12 @@ export function useTaskEvents() {
       if (cfg && cfg.voice) speakTask(d, cfg.voice);
     });
 
-    window.agent.onConversationUpdated?.((d) => {
-      s().refreshConvs();
+  window.agent.onConversationUpdated?.((d) => {
+    if (d.pendingQueueId) {
+      s().acknowledgePending(d.convId, d.pendingQueueId);
+      s().pump(d.convId);
+    }
+    s().refreshConvs();
       if (d.convId === s().currentConvId) s().reloadCurrent();
       if (d.assistantKind === 'board_update') window.dispatchEvent(new CustomEvent('task-board:updated'));
     });
