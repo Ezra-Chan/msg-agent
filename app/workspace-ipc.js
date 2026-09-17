@@ -79,6 +79,48 @@ const WORKSPACE_OPENERS = Object.freeze([
     windowsCommands: windowsIdeaCommands(),
   },
   {
+    id: 'wechat-devtools',
+    label: '微信开发者工具',
+    actionLabel: '用微信开发者工具打开',
+    appNames: ['wechatwebdevtools', '微信开发者工具'],
+    windowsCommands: [
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, '微信开发者工具', '微信开发者工具.exe'),
+      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Tencent', '微信开发者工具', '微信开发者工具.exe'),
+      process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'Tencent', '微信web开发者工具', '微信开发者工具.exe'),
+    ],
+  },
+  {
+    id: 'android-studio',
+    label: 'Android Studio',
+    actionLabel: '用Android Studio打开',
+    appName: 'Android Studio',
+    command: 'studio',
+    windowsCommands: [
+      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Android', 'Android Studio', 'bin', 'studio64.exe'),
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Android Studio', 'bin', 'studio64.exe'),
+      'studio64.exe',
+      'studio',
+    ],
+  },
+  {
+    id: 'xcode',
+    label: 'Xcode',
+    actionLabel: '用Xcode打开',
+    appName: 'Xcode',
+  },
+  {
+    id: 'joycode',
+    label: 'JoyCode',
+    actionLabel: '用JoyCode打开',
+    appName: 'JoyCode',
+    command: 'joycode',
+    windowsCommands: [
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'JoyCode', 'JoyCode.exe'),
+      process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'JoyCode', 'JoyCode.exe'),
+      'joycode',
+    ],
+  },
+  {
     id: 'sourcetree',
     label: 'SourceTree',
     appName: 'Sourcetree',
@@ -278,4 +320,4 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
   };
 }
 
-module.exports = { registerWorkspaceIpc };
+module.exports = { WORKSPACE_OPENERS, registerWorkspaceIpc };
