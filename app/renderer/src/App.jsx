@@ -188,6 +188,9 @@ export default function App() {
     setCodeMode(false);
     setWorkspace(next);
   }, []);
+  useEffect(() => window.agent.onOpenConversations?.(() => {
+    selectWorkspace(WORKSPACE.CHAT);
+  }), [selectWorkspace]);
   useEffect(() => {
     const openTaskBoard = () => { if (user) selectWorkspace(WORKSPACE.BOARD); };
     window.addEventListener('workspace:open-task-board', openTaskBoard);

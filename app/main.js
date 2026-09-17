@@ -5,6 +5,8 @@ const fs = require('fs');
 const { createCapabilities } = require('./capabilities');
 const { registerAppPreviewScheme } = require('./browser/app-preview-protocol');
 
+const APP_OPEN_CONVERSATIONS_CHANNEL = 'app:open-conversations';
+
 registerAppPreviewScheme(protocol);
 
 // 开发模式(Vite HMR 需 unsafe-eval,必然触发 Electron 的 CSP 安全警告)关掉这个开发者警告。
@@ -328,6 +330,15 @@ function showMainWindow() {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+}
+
+function showConversationWorkspace() {
+  showMainWindow();
+  const openConversations = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(APP_OPEN_CONVERSATIONS_CHANNEL);
+  };
+  if (mainWindow.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', openConversations);
+  else openConversations();
 }
 
 function toggleMainWindow() {
@@ -2821,7 +2832,7 @@ app.whenReady().then(async () => {
   createWindow();
   syncShowAppShortcut();
   notchController = createNotchController({
-    openMainWindow: showMainWindow,
+    openMainWindow: showConversationWorkspace,
   });
   notchController.setEnabled(loadConfig().showNotch !== false);
   syncInboxWatch();

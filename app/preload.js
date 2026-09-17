@@ -1,6 +1,8 @@
 'use strict';
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+const APP_OPEN_CONVERSATIONS_CHANNEL = 'app:open-conversations';
+
 const BROWSER_DISPLAY_MODE = Object.freeze({
   HIDDEN: 'hidden',
   EMBEDDED: 'embedded',
@@ -259,6 +261,11 @@ contextBridge.exposeInMainWorld('agent', {
   onTaskDone: (cb) => ipcRenderer.on('task:done', (e, d) => cb(d)),
   onConversationUpdated: (cb) => ipcRenderer.on('conv:updated', (e, d) => cb(d)),
   onInboxStatus: (cb) => ipcRenderer.on('inbox:status', (e, d) => cb(d)),
+  onOpenConversations: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on(APP_OPEN_CONVERSATIONS_CHANNEL, listener);
+    return () => ipcRenderer.removeListener(APP_OPEN_CONVERSATIONS_CHANNEL, listener);
+  },
   onUpdateAvailable: (callback) => {
     const listener = (event, data) => callback(data);
     ipcRenderer.on('update:available', listener);
