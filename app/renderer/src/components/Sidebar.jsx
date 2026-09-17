@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Flex, Button, Dropdown, Segmented, Input } from 'antd';
 import { EditOutlined, ImportOutlined, RobotOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
+import { isGlobalAssistantProcessing, isInboxConversation } from '../utils/conversationListState.mjs';
 import ConvList from './ConvList.jsx';
 
 // 状态过滤项的 label：文字 + 右上角绝对定位的数字徽标。
@@ -36,7 +37,10 @@ export default function Sidebar() {
   const focusRequest = useStore((s) => s.focusRequest);
   const requestFocus = useStore((s) => s.requestFocus);
   const convs = useStore((s) => s.convs);
+  const currentConv = useStore((s) => s.currentConv);
   const runningByConv = useStore((s) => s.runningByConv);
+  const pendingByConv = useStore((s) => s.pendingByConv);
+  const liveProgress = useStore((s) => s.liveProgress);
   const searchRef = useRef(null);
 
   useEffect(() => { refreshConvs(); }, [refreshConvs]);
@@ -54,10 +58,17 @@ export default function Sidebar() {
   // 各状态计数(给过滤器加徽标)
   const counts = { active: 0, needs: 0 };
   for (const c of convs) {
-    if (c.selfDev) continue;
+    if (!isInboxConversation(c)) continue;
     if (runningByConv[c.id]) counts.active++;
     else if (c.lastStatus === 'needs_input') counts.needs++;
   }
+  const globalAssistantProcessing = isGlobalAssistantProcessing({
+    conversations: convs,
+    currentConversation: currentConv,
+    runningByConv,
+    pendingByConv,
+    liveProgress,
+  });
 
   const filterOptions = [
     { label: '全部', value: 'all' },
@@ -70,7 +81,7 @@ export default function Sidebar() {
     <Flex className="sidebar-inner" vertical style={{ height: '100%', padding: 14, boxSizing: 'border-box' }} gap={10}>
       <div className="sidebar-section-heading">
         <span>工作收件箱</span>
-        <span className="sidebar-count">{convs.filter((conv) => !conv.selfDev && !conv.globalEntry).length}</span>
+        <span className="sidebar-count">{convs.filter(isInboxConversation).length}</span>
       </div>
       <Dropdown
         trigger={['contextMenu']}
@@ -89,11 +100,15 @@ export default function Sidebar() {
         >发起新任务</Button>
       </Dropdown>
       <Button
-        className="global-assistant-entry"
-        icon={<RobotOutlined />}
+        className={`global-assistant-entry${globalAssistantProcessing ? ' is-processing' : ''}`}
+        icon={<RobotOutlined className="global-assistant-entry__icon" />}
         block
+        title={globalAssistantProcessing ? '全局助理正在处理' : '打开全局助理'}
         onClick={() => { openGlobalEntry(); requestFocus('composer'); }}
-      >全局助理</Button>
+      >
+        <span>全局助理</span>
+        {globalAssistantProcessing ? <span className="global-assistant-entry__status" role="status"><i />处理中</span> : null}
+      </Button>
       <Input
         ref={searchRef}
         className="conversation-search" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}

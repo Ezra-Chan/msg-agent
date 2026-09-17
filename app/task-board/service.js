@@ -108,6 +108,8 @@ function userRoles(schedule, erp) {
     name: role.roleName || '',
     start: dateText(role.startDate),
     end: dateText(role.endDate),
+    integrationStart: dateText(role.integrationStartDate),
+    integrationEnd: dateText(role.integrationEndDate),
     wl: role.workload || 0,
   })).filter((role) => {
     const key = `${role.key}|${role.start}|${role.end}|${role.wl}`;
@@ -115,6 +117,12 @@ function userRoles(schedule, erp) {
     seen.add(key);
     return true;
   }).sort((left, right) => String(left.start || '9999').localeCompare(String(right.start || '9999')));
+}
+
+function roleIntegrationRange(roles) {
+  const starts = roles.map((role) => role.integrationStart).filter(Boolean).sort();
+  const ends = roles.map((role) => role.integrationEnd).filter(Boolean).sort();
+  return { start: starts[0] || '', end: ends.at(-1) || '' };
 }
 
 function scheduleStartDate(schedule, roles) {
@@ -164,6 +172,13 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
   for (const [id, fields] of Object.entries(localData)) {
     if (id.startsWith('custom_')) tasks.push({ ...fields, id, requirementName: fields.requirementName || fields.content || '', frontendDev: name, isCustom: true });
   }
+  for (const task of tasks) {
+    if (!String(task.id).startsWith('sched_')) continue;
+    const integrationRange = roleIntegrationRange(task.myRoles || []);
+    task.debugStartDate = integrationRange.start;
+    task.debugEndDate = integrationRange.end;
+  }
+
   const scheduleGroups = new Map();
   tasks.forEach((task) => {
     if (!String(task.id).startsWith('sched_')) return;

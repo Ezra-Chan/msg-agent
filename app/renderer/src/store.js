@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { DELIVERY_MODE, isImmediateDeliveryMode } from './constants/deliveryModes.js';
+import { DELIVERY_MODE, deliveryModeForTaskStage, isImmediateDeliveryMode } from './constants/deliveryModes.js';
 import { preparePendingQueueItem, setPendingQueueItemSending } from './utils/pendingQueue.mjs';
 
 // reloadCurrent 并发守卫：多处(切引擎/模型、task:start、task:done)会并发触发 reloadCurrent，
@@ -319,7 +319,8 @@ export const useStore = create((set, get) => ({
   submitMessage: async (convId, message, attachments, orchestrate, replyContext = null, deliveryMode = DELIVERY_MODE.QUEUE) => {
     const state = useStore.getState();
     const taskId = state.runningByConv[convId];
-    const normalizedDeliveryMode = deliveryMode === 'steer' ? DELIVERY_MODE.SUPPLEMENT : deliveryMode;
+    const requestedDeliveryMode = deliveryMode === 'steer' ? DELIVERY_MODE.SUPPLEMENT : deliveryMode;
+    const normalizedDeliveryMode = deliveryModeForTaskStage(requestedDeliveryMode, state.taskStageById[taskId]);
     if (isImmediateDeliveryMode(normalizedDeliveryMode) && taskId && !orchestrate && !replyContext && window.agent && window.agent.steerMessage) {
       useStore.getState().enqueue(convId, {
         message,

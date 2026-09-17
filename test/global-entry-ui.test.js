@@ -14,6 +14,13 @@ test('普通新任务与全局助理使用独立入口', () => {
   assert.match(sidebar, /发起新任务[\s\S]*?backToInbox\(\)/);
   assert.match(sidebar, /global-assistant-entry[\s\S]*?全局助理/);
   assert.match(sidebar, /openGlobalEntry\(\)/);
+  assert.match(sidebar, /if \(!isInboxConversation\(c\)\) continue/);
+  assert.match(sidebar, /isGlobalAssistantProcessing\(\{[\s\S]*?liveProgress/);
+  assert.match(sidebar, /global-assistant-entry__status[\s\S]*?处理中/);
+  assert.match(sidebar, /globalAssistantProcessing \? ' is-processing'/);
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+  assert.match(styles, /global-assistant-entry\.is-processing[\s\S]*?global-assistant-icon-pulse/);
+  assert.match(styles, /global-assistant-entry__status i[\s\S]*?global-assistant-dot-pulse/);
   assert.match(header, /aria-label="切换到会话页签"/);
   assert.doesNotMatch(app, /onOpenConversations=\{\(\) => \{[\s\S]{0,120}openGlobalEntry\(\)/);
   assert.match(app, /shortcuts\.newConversation[\s\S]*?backToInbox\(\)/);
@@ -45,5 +52,5 @@ test('全局助理分发后停留在全局会话并使用轻量卡片', () => {
   assert.match(card, /确认并分发/);
   assert.match(card, /确认并分发全部/);
   assert.match(card, /pendingBatchDispatch/);
-  assert.match(list, /!conversation\.globalEntry/);
+  assert.match(list, /filter\(isInboxConversation\)/);
 });

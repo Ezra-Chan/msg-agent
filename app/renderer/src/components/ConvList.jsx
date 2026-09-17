@@ -4,6 +4,7 @@ import { DownOutlined, FolderOutlined, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
+import { isInboxConversation } from '../utils/conversationListState.mjs';
 
 const INITIAL_VISIBLE = 5;
 const LOAD_MORE_STEP = 5;
@@ -61,7 +62,7 @@ export default function ConvList() {
   const projectFolder = (projectId) => projectMeta[projectId]?.folder || projectId;
 
   const items = (convs || [])
-    .filter((conversation) => !conversation.selfDev && !conversation.globalEntry)
+    .filter(isInboxConversation)
     .map((conversation) => ({
       ...conversation,
       _state: deriveState(!!runningByConv[conversation.id], conversation.lastStatus, conversation.manuallyDone, taskStageById[runningByConv[conversation.id]]),

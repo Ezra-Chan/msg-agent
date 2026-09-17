@@ -10,7 +10,7 @@ import WorkspacePanel from './WorkspacePanel.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
 import ExternalSessionImportModal from './ExternalSessionImportModal.jsx';
 import { ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
-import { DELIVERY_MODE } from '../constants/deliveryModes.js';
+import { DELIVERY_MODE, deliveryModeForTaskStage } from '../constants/deliveryModes.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 import { hasPendingQueueItemDeliveryStarted } from '../utils/pendingQueue.mjs';
 import { SLASH_COMMAND, matchingSlashCommands, parseSlashCommand } from '../utils/slashCommands.mjs';
@@ -113,6 +113,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const branchConv = useStore((s) => s.branchConv);
   const liveProgress = useStore((s) => s.liveProgress);
   const runningByConv = useStore((s) => s.runningByConv);
+  const taskStageById = useStore((s) => s.taskStageById);
   const queue = useStore((s) => s.queueByConv[currentConvId] || EMPTY_QUEUE);
   const dequeue = useStore((s) => s.dequeue);
   const inputValue = useStore((s) => s.draftByConv[s.currentConvId || ''] || '');
@@ -207,6 +208,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
   const liveMsgIds = new Set(liveIds.map((tid) => liveProgress[tid].msgId));
   const running = currentConvId && runningByConv[currentConvId];
+  const currentTaskStage = running ? taskStageById[running] : null;
 
   // 引擎/模型选择器的当前值：空会话读暂存(pending，未设为 undefined)，有会话读 conv。
   // '' 是合法值(claude 的"CLI默认")，故用 undefined 区分"未选择"；?? '' 归一成选中 key。
@@ -514,7 +516,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     }
   }
 
-  async function doSend(deliveryMode = running ? DELIVERY_MODE.BATCH : DELIVERY_MODE.QUEUE) {
+  async function doSend(deliveryMode = running
+    ? deliveryModeForTaskStage(DELIVERY_MODE.BATCH, currentTaskStage)
+    : DELIVERY_MODE.QUEUE) {
     const msg = inputValue.trim();
     if (!msg && !pendingAttachments.length) return;
     composerHistoryIndexRef.current = -1;
@@ -759,7 +763,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     ? '说需求改 msg-agent 自身…'
     : conv?.globalEntry
       ? '告诉助理要查询、补充或分发什么…'
-    : (running ? '任务执行中：回车加入当前批次；⌥回车补充当前任务…'
+    : (running ? (currentTaskStage === 'reviewing'
+      ? '任务验收中：回车将在验收结束后发送…'
+      : '任务执行中：回车加入当前批次；⌥回车补充当前任务…')
       : (conv && messages.length ? '继续追问（自动接着这个项目对话）…' : '输入消息，回车发送…'));
 
   return (
