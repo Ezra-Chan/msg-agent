@@ -150,6 +150,17 @@ export const useStore = create((set, get) => ({
     await get().refreshConvs();
   },
 
+  deleteConvs: async (ids) => {
+    if (!window.agent) return;
+    const targets = [...new Set((ids || []).filter(Boolean))];
+    if (!targets.length) return;
+    await window.agent.deleteConversations(targets);
+    if (targets.includes(get().currentConvId)) {
+      set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    }
+    await get().refreshConvs();
+  },
+
   clearSelfDev: async () => {
     if (!window.agent) return;
     const conv = await window.agent.openSelfDev();

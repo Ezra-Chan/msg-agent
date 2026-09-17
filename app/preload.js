@@ -152,6 +152,7 @@ contextBridge.exposeInMainWorld('agent', {
   openSelfDev: () => ipcRenderer.invoke('conv:selfdev'),
   getCapabilities: () => ipcRenderer.invoke('app:capabilities'),
   deleteConversation: (id) => ipcRenderer.invoke('conv:delete', id),
+  deleteConversations: (ids) => ipcRenderer.invoke('conv:deleteMany', ids),
   setConversationAlias: (id, alias) => ipcRenderer.invoke('conv:setAlias', id, alias),
   clearConversation: (id) => ipcRenderer.invoke('conv:clear', id),
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),

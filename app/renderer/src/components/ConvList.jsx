@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Dropdown, App as AntApp, Empty, Input } from 'antd';
-import { DownOutlined, FolderOutlined, RightOutlined } from '@ant-design/icons';
+import { Dropdown, App as AntApp, Button, Checkbox, Empty, Input } from 'antd';
+import { CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
@@ -33,10 +33,13 @@ export default function ConvList() {
   const searchText = useStore((state) => state.searchText);
   const openConv = useStore((state) => state.openConv);
   const deleteConv = useStore((state) => state.deleteConv);
+  const deleteConvs = useStore((state) => state.deleteConvs);
   const refreshConvs = useStore((state) => state.refreshConvs);
   const [projectMeta, setProjectMeta] = useState({});
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const [visibleByGroup, setVisibleByGroup] = useState({});
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
 
   useEffect(() => {
     if (!window.agent) return;
@@ -76,6 +79,14 @@ export default function ConvList() {
     const haystack = `${conversation.alias || ''} ${conversationTitle(conversation)} ${conversationProjects(conversation).join(' ')}`.toLowerCase();
     return haystack.includes(keyword);
   });
+  const deletableIds = filtered.filter((conversation) => !runningByConv[conversation.id]).map((conversation) => conversation.id);
+  const selectedCount = deletableIds.filter((id) => selectedIds.has(id)).length;
+  const allSelected = deletableIds.length > 0 && selectedCount === deletableIds.length;
+
+  useEffect(() => {
+    const available = new Set(items.filter((conversation) => !runningByConv[conversation.id]).map((conversation) => conversation.id));
+    setSelectedIds((current) => new Set([...current].filter((id) => available.has(id))));
+  }, [convs, runningByConv]);
 
   const groups = [];
   const groupById = new Map();
@@ -116,7 +127,7 @@ export default function ConvList() {
     menuItems.push(
       { key: 'alias', label: '别名' },
       { key: 'resume', label: '复制到终端续接' },
-      { key: 'del', label: '删除', danger: true },
+      { key: 'del', label: runningByConv[conversation.id] ? '任务执行中，暂不能删除' : '删除', danger: true, disabled: !!runningByConv[conversation.id] },
     );
     return {
       items: menuItems,
@@ -191,16 +202,62 @@ export default function ConvList() {
     };
   };
 
+  const toggleSelected = (conversation) => {
+    if (runningByConv[conversation.id]) return;
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(conversation.id)) next.delete(conversation.id);
+      else next.add(conversation.id);
+      return next;
+    });
+  };
+
+  const cancelBatchMode = () => {
+    setBatchMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const confirmBatchDelete = () => {
+    const targets = deletableIds.filter((id) => selectedIds.has(id));
+    if (!targets.length) return;
+    modal.confirm({
+      title: `删除选中的 ${targets.length} 个会话？`,
+      content: '会话消息、附件及关联终端记录将被永久删除，此操作不可撤销。',
+      okText: '批量删除',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: async () => {
+        await deleteConvs(targets);
+        cancelBatchMode();
+        message.success(`已删除 ${targets.length} 个会话`);
+      },
+    });
+  };
+
   const renderConversation = (conversation) => {
     const projects = conversationProjects(conversation);
     const originalTitle = conversationTitle(conversation);
     const title = conversation.alias || originalTitle;
+    const checked = selectedIds.has(conversation.id);
+    const selectionDisabled = !!runningByConv[conversation.id];
     return (
-      <Dropdown key={conversation.id} menu={menuFor(conversation)} trigger={['contextMenu']}>
+      <Dropdown key={conversation.id} menu={menuFor(conversation)} trigger={batchMode ? [] : ['contextMenu']} disabled={batchMode}>
         <div
-          className={`conversation-row${conversation._state === 'running' ? ' conv-row-running' : ''}${currentConvId === conversation.id ? ' is-selected' : ''}`}
-          onClick={() => openConv(conversation.id)}
+          className={`conversation-row${conversation._state === 'running' ? ' conv-row-running' : ''}${currentConvId === conversation.id ? ' is-selected' : ''}${checked ? ' is-batch-selected' : ''}${batchMode ? ' is-batch-mode' : ''}`}
+          onClick={() => batchMode ? toggleSelected(conversation) : openConv(conversation.id)}
+          aria-disabled={batchMode && selectionDisabled}
         >
+          {batchMode ? (
+            <Checkbox
+              className="conversation-row__selector"
+              checked={checked}
+              disabled={selectionDisabled}
+              aria-label={selectionDisabled ? `${title}正在执行，不能删除` : `选择会话${title}`}
+              onClick={(event) => event.stopPropagation()}
+              onChange={() => toggleSelected(conversation)}
+            />
+          ) : null}
+          <div className="conversation-row__content">
           <div className="conversation-row__title-line">
             <span className="conversation-row__title" title={conversation.alias ? `${conversation.alias} · ${originalTitle}` : title}>{title}</span>
             {projects.length > 1 ? (
@@ -210,6 +267,7 @@ export default function ConvList() {
           <div className="conversation-row__meta">
             <StatusBadge state={conversation._state} />
             <span className="conversation-row__time">{conversation.msgCount || 0} 条 · {fmtTime(conversation.updatedAt)}</span>
+          </div>
           </div>
         </div>
       </Dropdown>
@@ -226,7 +284,26 @@ export default function ConvList() {
 
   return (
     <div className="conversation-list">
-      {showCount ? <div className="conversation-list__count">{countLabel}</div> : null}
+      <div className="conversation-list__toolbar">
+        {batchMode ? (
+          <>
+            <Checkbox
+              checked={allSelected}
+              indeterminate={selectedCount > 0 && !allSelected}
+              disabled={!deletableIds.length}
+              onChange={() => setSelectedIds(allSelected ? new Set() : new Set(deletableIds))}
+            >全选</Checkbox>
+            <span className="conversation-list__selected-count">已选 {selectedCount} 项</span>
+            <Button size="small" type="text" onClick={cancelBatchMode}>取消</Button>
+            <Button size="small" danger type="primary" icon={<DeleteOutlined />} disabled={!selectedCount} onClick={confirmBatchDelete}>删除</Button>
+          </>
+        ) : (
+          <>
+            {showCount ? <span className="conversation-list__count">{countLabel}</span> : <span />}
+            <Button size="small" type="text" icon={<CheckSquareOutlined />} onClick={() => setBatchMode(true)}>批量管理</Button>
+          </>
+        )}
+      </div>
       {groups.map((group) => {
         const collapsed = !!collapsedGroups[group.id];
         const visibleCount = visibleByGroup[group.id] || INITIAL_VISIBLE;

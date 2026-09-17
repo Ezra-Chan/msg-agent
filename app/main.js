@@ -2118,6 +2118,18 @@ ipcMain.handle('conv:delete', async (e, id) => {
   store.deleteConversation(id);
   return store.listConversations();
 });
+ipcMain.handle('conv:deleteMany', async (e, ids) => {
+  const targets = [...new Set((Array.isArray(ids) ? ids : []).map(String).filter(Boolean))];
+  const activeConversationIds = new Set([...running.values()].map((control) => control.convId));
+  const blocked = targets.filter((id) => activeConversationIds.has(id));
+  if (blocked.length) throw new Error('运行中的会话不能删除，请等待任务结束后重试');
+  for (const id of targets) {
+    workspaceIpc.stopTerminal(e.sender, id);
+    await getJoyAnywhereBridge().endConversation(id);
+  }
+  store.deleteConversations(targets);
+  return store.listConversations();
+});
 ipcMain.handle('conv:setAlias', (e, id, alias) => {
   const savedAlias = store.setAlias(id, alias);
   return savedAlias === null ? { ok: false, error: '会话不存在' } : { ok: true, alias: savedAlias };
