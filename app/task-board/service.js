@@ -19,6 +19,29 @@ const TASK_ROW_FIELDS = new Set(TASK_BOARD_FIELDS.taskRow);
 const LINK_FIELDS = new Set(TASK_BOARD_FIELDS.links);
 const PRIORITIES = new Set(['P0', 'P1', 'P2', 'P3']);
 const REQUIREMENT_DATA_PREFIX = 'requirement:';
+const STATUS_HISTORY_FIELD = 'statusHistory';
+const MAX_STATUS_HISTORY = 1000;
+
+function sanitizeStatusHistory(input) {
+  if (input === undefined) return [];
+  if (!Array.isArray(input)) throw new Error('个人状态日志格式不正确');
+  return input.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('个人状态日志格式不正确');
+    const fromStatus = String(entry.fromStatus || '');
+    const toStatus = String(entry.toStatus || '');
+    const changedAt = new Date(entry.changedAt);
+    if (fromStatus && !STATUSES.some((item) => item.value === fromStatus)) throw new Error('个人状态日志包含未知原状态');
+    if (!STATUSES.some((item) => item.value === toStatus)) throw new Error('个人状态日志包含未知目标状态');
+    if (Number.isNaN(changedAt.getTime())) throw new Error('个人状态日志时间格式不正确');
+    return { fromStatus, toStatus, changedAt: changedAt.toISOString() };
+  }).slice(-MAX_STATUS_HISTORY);
+}
+
+function appendStatusHistory(record, fromStatus, toStatus) {
+  const history = sanitizeStatusHistory(record?.[STATUS_HISTORY_FIELD]);
+  if (!toStatus || fromStatus === toStatus) return history;
+  return [...history, { fromStatus: fromStatus || '', toStatus, changedAt: new Date().toISOString() }].slice(-MAX_STATUS_HISTORY);
+}
 
 function requirementDataKey(platformId) {
   return platformId === undefined || platformId === null || platformId === ''
@@ -54,7 +77,9 @@ function sanitizePersonalPatch(input) {
 }
 
 function personalFieldsOf(input) {
-  return Object.fromEntries(Object.entries(input || {}).filter(([field]) => PERSONAL_FIELDS.has(field)));
+  const fields = Object.fromEntries(Object.entries(input || {}).filter(([field]) => PERSONAL_FIELDS.has(field)));
+  if (input?.[STATUS_HISTORY_FIELD]) fields[STATUS_HISTORY_FIELD] = sanitizeStatusHistory(input[STATUS_HISTORY_FIELD]);
+  return fields;
 }
 
 function requirementFieldsOf(input) {
@@ -67,6 +92,7 @@ function sanitizeLocalData(input) {
   return Object.fromEntries(Object.entries(input).filter(([key]) => !['__proto__', 'constructor', 'prototype'].includes(key)).map(([key, value]) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('任务数据格式不正确');
     const fields = Object.fromEntries(Object.entries(value).filter(([field, entry]) => LOCAL_FIELDS.has(field) && ['string', 'number', 'boolean'].includes(typeof entry)));
+    if (value[STATUS_HISTORY_FIELD] !== undefined) fields[STATUS_HISTORY_FIELD] = sanitizeStatusHistory(value[STATUS_HISTORY_FIELD]);
     if (fields.devStatus && !STATUSES.some((item) => item.value === fields.devStatus)) throw new Error('未知任务状态');
     if (fields.progress !== undefined) fields.progress = Math.max(0, Math.min(100, Number(fields.progress) || 0));
     return [key, fields];
@@ -328,6 +354,10 @@ class TaskBoardService {
       const user = await this.identity(erp);
       const current = this.read(user.erp);
       const record = sanitizeLocalData({ [taskId]: task })[taskId];
+      const existing = current[taskId];
+      if (existing) {
+        record[STATUS_HISTORY_FIELD] = appendStatusHistory(existing, existing.devStatus || '', record.devStatus || '');
+      }
       current[taskId] = record;
       return { erp: user.erp, taskId: String(taskId), localData: this.write(user.erp, current) };
     });
@@ -370,11 +400,19 @@ class TaskBoardService {
       const after = {};
       for (const [key, targetPatch] of targets) {
         const existing = current[key] || {};
+        const nextRecord = { ...existing, ...targetPatch };
+        if (Object.hasOwn(targetPatch, 'devStatus')) {
+          const cachedStatus = this.cache?.erp === user.erp
+            ? this.cache.data.tasks?.find((task) => String(task.id) === String(taskId))?.devStatus
+            : '';
+          const fromStatus = existing.devStatus || cachedStatus || '';
+          nextRecord[STATUS_HISTORY_FIELD] = appendStatusHistory(existing, fromStatus, targetPatch.devStatus);
+        }
         for (const [field, value] of Object.entries(targetPatch)) {
           before[field] = existing[field] ?? '';
           after[field] = value;
         }
-        current[key] = { ...existing, ...targetPatch };
+        current[key] = nextRecord;
       }
       const data = this.write(user.erp, current);
       return { erp: user.erp, taskId: String(taskId), platformId: platformId ? String(platformId) : null, before, after, localData: data };

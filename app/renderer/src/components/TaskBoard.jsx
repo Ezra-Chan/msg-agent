@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, App, Button, Checkbox, DatePicker, Dropdown, Flex, Form, Input, InputNumber, Modal, Popover, Progress, Select, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Dropdown, Flex, Form, Input, InputNumber, List, Modal, Popover, Progress, Select, Space, Statistic, Tag, Typography } from 'antd';
 import { DownloadOutlined, HolderOutlined, LinkOutlined, LoadingOutlined, PlusOutlined, ReloadOutlined, SettingOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import statuses from '../../../task-board/statuses.json';
 import taskBoardFields from '../../../task-board/fields.json';
 import TaskBoardGrid from './TaskBoardGrid.jsx';
 import { taskBoardDateRange } from '../utils/taskBoardLayout.mjs';
+import { statusLabel, taskBoardYearStats } from '../utils/taskBoardStats.mjs';
 
 const { Text, Title } = Typography;
 const { RangePicker } = DatePicker;
@@ -80,6 +81,8 @@ export default function TaskBoard({ user, active }) {
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [syncingRequirement, setSyncingRequirement] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [statsYear, setStatsYear] = useState(dayjs().year());
   const [columnsShown, setColumnsShown] = useState(() => storedArray(`task-board-columns:${user.erp}`, DEFAULT_COLUMNS));
   const [columnOrder, setColumnOrder] = useState(() => normalizedOrder(storedArray(`task-board-column-order:${user.erp}`, ALL_COLUMN_KEYS)));
   const [draggingColumn, setDraggingColumn] = useState('');
@@ -134,6 +137,11 @@ export default function TaskBoard({ user, active }) {
     return [scheduleRange[0].isBefore(focusStart) ? scheduleRange[0] : focusStart, scheduleRange[1].isAfter(focusEnd) ? scheduleRange[1] : focusEnd];
   }, [filtered, dimension]);
   const overdue = data.tasks.filter((task) => task.deadline && dayjs(task.deadline).endOf('day').isBefore(dayjs()) && !FINISHED.has(task.devStatus)).length;
+  const statsYears = useMemo(() => [...new Set([
+    dayjs().year(),
+    ...data.tasks.flatMap((task) => (task.statusHistory || []).map((entry) => dayjs(entry.changedAt).year()).filter(Number.isFinite)),
+  ])].sort((left, right) => right - left), [data.tasks]);
+  const annualStats = useMemo(() => taskBoardYearStats(data.tasks, statsYear), [data.tasks, statsYear]);
 
   const edit = (task) => {
     const next = task || { id: `custom_${crypto.randomUUID()}`, isCustom: true, isNew: true, devStatus: STATUS.TODO, progress: 0 };
@@ -210,7 +218,15 @@ export default function TaskBoard({ user, active }) {
         ? await upsertCustomTask({ ...task, devStatus })
         : await updatePersonalFields(task, { devStatus });
       const { localData } = result;
-      setData((current) => ({ ...current, localData, tasks: current.tasks.map((item) => item.id === task.id ? { ...item, devStatus } : item) }));
+      setData((current) => ({
+        ...current,
+        localData,
+        tasks: current.tasks.map((item) => item.id === task.id ? {
+          ...item,
+          devStatus,
+          statusHistory: localData[task.id]?.statusHistory || item.statusHistory || [],
+        } : item),
+      }));
     } catch (failure) {
       message.error(failure.message);
     } finally {
@@ -240,12 +256,13 @@ export default function TaskBoard({ user, active }) {
           [...TASK_ROW_FIELDS, ...REQUIREMENT_SHARED_FIELDS].map((field) => [field, task[field] ?? '']),
         ));
       const { localData } = result;
+      const persistedTask = { ...task, statusHistory: localData[task.id]?.statusHistory || task.statusHistory || [] };
       setData((current) => ({
         ...current,
         localData,
         tasks: current.tasks.some((item) => item.id === task.id)
-          ? current.tasks.map((item) => item.id === task.id ? task : item)
-          : [...current.tasks, task],
+          ? current.tasks.map((item) => item.id === task.id ? persistedTask : item)
+          : [...current.tasks, persistedTask],
       }));
       setEditing(null);
       message.success('个人任务数据已保存，不会修改平台原始需求');
@@ -364,6 +381,7 @@ export default function TaskBoard({ user, active }) {
         <Title level={5} style={{ margin: 0 }}>个人任务看板</Title>
         <Button type="primary" icon={<ReloadOutlined />} loading={loading} onClick={load}>同步平台</Button>
         <Button icon={<PlusOutlined />} onClick={() => edit()}>添加记录</Button>
+        <Button onClick={() => setStatsOpen(true)}>年度统计</Button>
         <Popover trigger="click" title="显示列与排序" content={<div className="task-column-options">{columnOrder.map((key) => {
           const column = allColumns.find((item) => item.key === key);
           if (!column) return null;
@@ -401,6 +419,47 @@ export default function TaskBoard({ user, active }) {
       </Space>
     </Flex>
     <TaskBoardGrid tasks={filtered} columns={displayedColumns} dimension={dimension} range={range} groupBy={groupBy} statuses={statuses} loading={loading} onEdit={edit} userKey={user.erp} />
+    <Modal open={statsOpen} title={`${annualStats.year} 年个人状态统计`} footer={null} onCancel={() => setStatsOpen(false)} width={720}>
+      <Select value={statsYear} onChange={setStatsYear} options={statsYears.map((value) => ({ value, label: `${value} 年` }))} style={{ width: 120, marginBottom: 16 }} />
+      <Flex justify="space-between" gap={16} wrap>
+        <Statistic title="提前完成任务" value={annualStats.earlyTaskCount} suffix="个" />
+        <Statistic title="提前完成项目" value={annualStats.earlyProjectCount} suffix="个" />
+        <Statistic title="按期完成任务" value={annualStats.onTimeTaskCount} suffix="个" />
+        <Statistic title="延期完成任务" value={annualStats.lateTaskCount} suffix="个" />
+        <Statistic title="终态缺计划" value={annualStats.unplannedTaskCount} suffix="个" />
+        <Statistic title="状态切换" value={annualStats.transitionCount} suffix="次" />
+      </Flex>
+      <Text type="secondary">任务提前完成仅按“已上线”的切换时间与最终上线计划日期判断；中间阶段提前情况单独统计。</Text>
+      <List
+        header="提前完成任务明细"
+        locale={{ emptyText: '本年度暂无提前完成任务' }}
+        dataSource={annualStats.earlyTasks}
+        renderItem={(item) => <List.Item>
+          <List.Item.Meta
+            title={`${item.task.requirementName || '未命名任务'}${item.task.projectName ? ` · ${item.task.projectName}` : ''}`}
+            description={`${dayjs(item.entry.changedAt).format('YYYY-MM-DD HH:mm')} 上线，较最终计划日期 ${item.task[item.milestone.dateField]} 提前 ${item.days} 天`}
+          />
+        </List.Item>}
+      />
+      <div className="task-form-section-title">阶段节点统计</div>
+      <Flex gap={16} wrap>
+        <Statistic title="阶段提前" value={annualStats.earlyPhaseCount} suffix="次" />
+        <Statistic title="阶段按期" value={annualStats.onTimePhaseCount} suffix="次" />
+        <Statistic title="阶段延期" value={annualStats.latePhaseCount} suffix="次" />
+        <Statistic title="阶段缺计划" value={annualStats.unplannedPhaseCount} suffix="次" />
+      </Flex>
+      <List
+        header="阶段提前明细"
+        locale={{ emptyText: '本年度暂无阶段提前记录' }}
+        dataSource={annualStats.earlyPhases}
+        renderItem={(item) => <List.Item>
+          <List.Item.Meta
+            title={`${item.task.requirementName || '未命名任务'} · ${item.milestone.label}`}
+            description={`${dayjs(item.entry.changedAt).format('YYYY-MM-DD HH:mm')} 完成，较阶段计划日期 ${item.task[item.milestone.dateField]} 提前 ${item.days} 天`}
+          />
+        </List.Item>}
+      />
+    </Modal>
     <Modal
       className="task-edit-modal"
       open={!!editing}
@@ -443,6 +502,17 @@ export default function TaskBoard({ user, active }) {
         </div>
         {[['docLink', '需求文档链接'], ['apiDocLink', '接口文档链接'], ['highFidelityLink', '设计稿链接']].map(([field, label]) => <Form.Item key={field} name={field} label={label}><Input.TextArea rows={2} placeholder="每行一个 HTTP/HTTPS 链接" /></Form.Item>)}
         <Form.Item name="remark" label="备注"><Input.TextArea rows={4} /></Form.Item>
+        {!editing?.isNew && <>
+          <div className="task-form-section-title">个人状态日志</div>
+          <List
+            size="small"
+            locale={{ emptyText: '暂无状态切换记录' }}
+            dataSource={[...(editing?.statusHistory || [])].reverse()}
+            renderItem={(entry) => <List.Item>
+              <Text>{dayjs(entry.changedAt).format('YYYY-MM-DD HH:mm:ss')}　{statusLabel(entry.fromStatus)} → {statusLabel(entry.toStatus)}</Text>
+            </List.Item>}
+          />
+        </>}
       </Form>
     </Modal>
   </main>;

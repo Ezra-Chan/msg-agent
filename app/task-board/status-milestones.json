@@ -1,0 +1,6 @@
+[
+  {"status":"wait_debug","label":"开发完成","dateField":"deadline"},
+  {"status":"wait_test","label":"联调完成","dateField":"debugEndDate"},
+  {"status":"test_done","label":"测试完成","dateField":"testEndDate"},
+  {"status":"online","label":"上线完成","dateField":"releaseDate","terminal":true}
+]
