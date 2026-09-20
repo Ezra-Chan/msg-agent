@@ -28,6 +28,7 @@ import { fmtSize } from '../utils/format.js';
 import { mdBlock } from '../utils/markdown.js';
 import { openLink } from '../utils/openLink.js';
 import TerminalPanel from './TerminalPanel.jsx';
+import ChangeFileList from './ChangeFileList.jsx';
 
 const WorkspaceEditor = lazy(() => import('./WorkspaceEditor.jsx').then((module) => ({ default: module.WorkspaceEditor })));
 const WorkspaceDiffEditor = lazy(() => import('./WorkspaceEditor.jsx').then((module) => ({ default: module.WorkspaceDiffEditor })));
@@ -61,6 +62,7 @@ const FILE_SEARCH_VIEW = Object.freeze({
   FLAT: 'flat',
   TREE: 'tree',
 });
+const CHANGE_VIEW_STORAGE_KEY = 'codeChangesView';
 
 function formatCommitTime(value) {
   const timestamp = new Date(value).getTime();
@@ -446,6 +448,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const [history, setHistory] = useState([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [changesOpen, setChangesOpen] = useState(true);
+  const [changeView, setChangeView] = useState(() => localStorage.getItem(CHANGE_VIEW_STORAGE_KEY) === FILE_SEARCH_VIEW.TREE ? FILE_SEARCH_VIEW.TREE : FILE_SEARCH_VIEW.FLAT);
   const [filesOpen, setFilesOpen] = useState(true);
   const [stageBusy, setStageBusy] = useState('');
   const [terminalOpenConvId, setTerminalOpenConvId] = useState('');
@@ -559,6 +562,15 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     if (active || !convId) return;
     setEditorSelection(null);
     updateEditorContext(convId, null);
+  }, [active, convId]);
+
+  useEffect(() => {
+    if (!active || !convId) return undefined;
+    let canceled = false;
+    window.agent.workspaceTerminalList().then((sessions) => {
+      if (!canceled && Array.isArray(sessions) && sessions.some((session) => session.id === convId)) setTerminalOpenConvId(convId);
+    }).catch(() => {});
+    return () => { canceled = true; };
   }, [active, convId]);
 
   useEffect(() => {
@@ -1143,6 +1155,10 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     ...stagedFiles.map((file) => `staged:${file.status}:${file.path}:${file.added}:${file.deleted}`),
     ...unstagedFiles.map((file) => `unstaged:${file.status}:${file.path}:${file.added}:${file.deleted}`),
   ].join('|');
+  const selectChangeView = (view) => {
+    setChangeView(view);
+    localStorage.setItem(CHANGE_VIEW_STORAGE_KEY, view);
+  };
 
   useEffect(() => {
     setCommitMessage('');
@@ -1191,6 +1207,12 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             </button>
             <span className="code-change-header-tools">
               <span>{changeCount}</span>
+              <Tooltip title="平铺展示">
+                <Button aria-label="更改列表平铺展示" type={changeView === FILE_SEARCH_VIEW.FLAT ? 'primary' : 'text'} size="small" icon={<UnorderedListOutlined />} onClick={() => selectChangeView(FILE_SEARCH_VIEW.FLAT)} />
+              </Tooltip>
+              <Tooltip title="树形展示">
+                <Button aria-label="更改列表树形展示" type={changeView === FILE_SEARCH_VIEW.TREE ? 'primary' : 'text'} size="small" icon={<ApartmentOutlined />} onClick={() => selectChangeView(FILE_SEARCH_VIEW.TREE)} />
+              </Tooltip>
               <Tooltip title="根据当前改动生成提交信息">
                   <Button
                     type="text"
@@ -1233,31 +1255,18 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                     </Tooltip>
                   </span>
                 </div>
-                {group.files.map((file) => {
-                  const status = FILE_STATUS_META[file.status] || FILE_STATUS_META[FILE_STATUS.MODIFIED];
-                  const busyKey = `${group.action}:${file.path}`;
-                  return (
-                    <div className={`code-change-file ${status.className}${diffFile === file.path ? ' is-active' : ''}`} key={`${group.key}:${file.path}`}>
-                      <button type="button" className="code-change-file-main" title={`${status.label}：${file.path}`} onClick={() => openDiff(file)}>
-                        <span className="code-change-status">{file.status}</span>
-                        <span className="code-change-path">{file.path}</span>
-                        {file.added ? <span className="code-change-added">+{file.added}</span> : null}
-                        {file.deleted ? <span className="code-change-deleted">-{file.deleted}</span> : null}
-                      </button>
-                      <Tooltip title={`${group.actionTitle}此文件`}>
-                        <Button
-                          className="code-change-stage-button"
-                          type="text"
-                          size="small"
-                          icon={group.icon}
-                          disabled={!!stageBusy && stageBusy !== busyKey}
-                          loading={stageBusy === busyKey}
-                          onClick={() => changeStage(group.action, file)}
-                        />
-                      </Tooltip>
-                    </div>
-                  );
-                })}
+                <ChangeFileList
+                  files={group.files}
+                  tree={changeView === FILE_SEARCH_VIEW.TREE}
+                  activePath={diffFile}
+                  action={group.action}
+                  actionTitle={group.actionTitle}
+                  actionIcon={group.icon}
+                  stageBusy={stageBusy}
+                  getStatus={(file) => FILE_STATUS_META[file.status] || FILE_STATUS_META[FILE_STATUS.MODIFIED]}
+                  onOpen={openDiff}
+                  onStage={changeStage}
+                />
               </div>
           ))}</> : null}
           </section>

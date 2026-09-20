@@ -3309,6 +3309,33 @@ textarea {
   white-space: nowrap;
 }
 
+.code-change-tree {
+  background: transparent;
+}
+
+.code-change-tree .ant-tree-treenode,
+.code-change-tree .ant-tree-node-content-wrapper,
+.code-change-tree .ant-tree-title {
+  min-width: 0;
+  width: 100%;
+}
+
+.code-change-tree .ant-tree-node-content-wrapper {
+  padding: 0;
+}
+
+.code-change-tree .code-change-file {
+  padding: 0;
+}
+
+.code-change-directory {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ant-color-text-secondary);
+}
+
 .code-change-added,
 .code-change-deleted {
   font-variant-numeric: tabular-nums;

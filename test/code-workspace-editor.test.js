@@ -131,7 +131,7 @@ test('终端面板关闭按钮停止进程后关闭面板', () => {
   assert.match(workspace, /<Tooltip title=\{terminalOpen \? '隐藏终端' : '打开终端'\}>[\s\S]*?setTerminalOpenConvId\(\(value\) => value === convId \? '' : convId\)/);
 });
 
-test('切换会话后终端保持关闭直到用户主动打开', () => {
+test('切换会话时先隐藏旧终端面板', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   assert.match(workspace, /const \[terminalOpenConvId, setTerminalOpenConvId\] = useState\(''\);/);
   assert.match(workspace, /const terminalOpen = !!convId && terminalOpenConvId === convId;/);
