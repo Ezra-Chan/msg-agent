@@ -137,6 +137,53 @@ test('Responses 请求可转换为 Chat Completions 请求', () => {
   assert.equal(request.stream_options.include_usage, true);
 });
 
+test('Responses 并行工具调用按序列完整转换为 Chat 消息', () => {
+  const request = responsesToChat({
+    input: [
+      { role: 'user', content: 'hello' },
+      { type: 'function_call', call_id: 'call_0', name: 'read_file', arguments: '{"path":"a"}' },
+      { type: 'function_call', call_id: 'call_1', name: 'read_file', arguments: '{"path":"b"}' },
+      { type: 'function_call_output', call_id: 'call_0', output: 'content 0' },
+      { type: 'function_call_output', call_id: 'call_1', output: 'content 1' },
+      { role: 'user', content: 'next' },
+    ],
+  });
+
+  assert.deepEqual(request.messages.map((message) => message.role), [
+    'user',
+    'assistant',
+    'tool',
+    'tool',
+    'user',
+  ]);
+  assert.deepEqual(request.messages[1].tool_calls.map((call) => call.id), [
+    'call_0',
+    'call_1',
+  ]);
+});
+
+test('Responses 缺失工具输出时补齐对应 Chat tool 消息', () => {
+  const request = responsesToChat({
+    input: [
+      { role: 'user', content: 'hello' },
+      { type: 'function_call', call_id: 'call_0', name: 'read_file', arguments: '{"path":"a"}' },
+      { type: 'function_call', call_id: 'call_1', name: 'read_file', arguments: '{"path":"b"}' },
+    ],
+  });
+
+  assert.deepEqual(request.messages.map((message) => message.role), [
+    'user',
+    'assistant',
+    'tool',
+    'tool',
+  ]);
+  assert.deepEqual(request.messages.slice(2).map((message) => message.tool_call_id), [
+    'call_0',
+    'call_1',
+  ]);
+  assert.deepEqual(request.messages.slice(2).map((message) => message.content), ['', '']);
+});
+
 test('内置代理把 Chat Completions 流转换为 Responses 事件', async () => {
   let forwardedBody = null;
   const upstream = http.createServer(async (request, response) => {
@@ -186,6 +233,35 @@ test('Chat Completions 请求可转换为 Responses 请求', () => {
   assert.deepEqual(request.input.map((item) => item.type || item.role), ['user', 'function_call', 'function_call_output']);
   assert.equal(request.tools[0].name, 'read_file');
   assert.equal(request.max_output_tokens, 4096);
+});
+
+test('Chat 并行工具调用按序列完整转换为 Responses 输入', () => {
+  const request = chatToResponses({
+    messages: [
+      { role: 'system', content: 'system prompt' },
+      { role: 'user', content: 'hello' },
+      { role: 'assistant', content: null, tool_calls: [
+        { id: 'call_0', type: 'function', function: { name: 'read_file', arguments: '{"path":"a"}' } },
+        { id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"b"}' } },
+      ] },
+      { role: 'user', content: 'next' },
+      { role: 'tool', tool_call_id: 'call_0', content: 'content 0' },
+      { role: 'tool', tool_call_id: 'call_1', content: 'content 1' },
+    ],
+  });
+
+  assert.deepEqual(request.input.map((item) => item.type || item.role), [
+    'user',
+    'function_call',
+    'function_call',
+    'user',
+    'function_call_output',
+    'function_call_output',
+  ]);
+  assert.deepEqual(request.input.filter((item) => item.type === 'function_call').map((item) => item.call_id), [
+    'call_0',
+    'call_1',
+  ]);
 });
 
 test('内置代理把 Responses 流转换为 Chat Completions 事件', async () => {
