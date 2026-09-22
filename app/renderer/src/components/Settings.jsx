@@ -208,6 +208,56 @@ function renderModelOption(option, providers) {
   );
 }
 
+function JoycodeModelPicker({ cfg, onChange }) {
+  const setCfg = useStore((state) => state.setCfg);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState('');
+  const models = cfg.joycodeConfig?.official_models || [];
+
+  async function refresh() {
+    setSyncing(true);
+    setError('');
+    try {
+      const result = await window.agent.syncJoycodeModels();
+      if (!result?.ok) throw new Error(result?.error || 'JoyCode 模型读取失败');
+      setCfg(result.config);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  useEffect(() => { void refresh(); }, []);
+
+  return (
+    <Flex vertical gap={8} style={{ width: '100%' }}>
+      {onChange ? (
+        <Select
+          showSearch
+          value={cfg.defaultModel || ''}
+          optionFilterProp="label"
+          options={[
+            { value: '', label: '跟随 JoyCode 配置' },
+            ...models.map((model) => ({ value: model.model, label: model.label })),
+          ]}
+          onChange={(defaultModel) => onChange({ defaultModel })}
+        />
+      ) : (
+        <Flex gap={4} wrap>{models.map((model) => <Tag key={model.model}>{model.label}</Tag>)}</Flex>
+      )}
+      <Flex gap={8} align="center" wrap>
+        <Button icon={<SyncOutlined />} loading={syncing} onClick={refresh}>刷新 JoyCode 模型</Button>
+        <Button onClick={() => window.agent.openExternal('http://127.0.0.1:19876')}>打开 JoyCode Web</Button>
+        <Text type="secondary">{models.length} 个官方模型</Text>
+      </Flex>
+      <Text type="secondary">模型来自 JoyCode 本地配置接口，不使用应用授权模型或 API Key；请运行 joycode-cli web，并在浏览器中完成 JoyCode 登录。</Text>
+      {cfg.joycodeConfig?.model ? <Text type="secondary">CLI 当前模型：{cfg.joycodeConfig.model}</Text> : null}
+      {error ? <Text type="warning">{error} 已缓存的目录仍可使用。</Text> : null}
+    </Flex>
+  );
+}
+
 function ExecutionModelPicker({ cfg, onChange }) {
   const { message } = App.useApp();
   const setCfg = useStore((state) => state.setCfg);
@@ -643,6 +693,10 @@ function EngineModelConfiguration({ cfg, onChange }) {
           onChange={(models) => updateEngineConfig('deepseek', models)}
         />
       </Field>
+
+      <Field label="JoyCode 官方模型" info="独立读取 JoyCode CLI 的官方模型目录及当前模型配置。">
+        <JoycodeModelPicker cfg={cfg} />
+      </Field>
     </>
   );
 }
@@ -678,13 +732,17 @@ function ModelConfiguration({ cfg, onChange }) {
                     await onChange({ defaultEngine: engine, defaultModel: profile?.value ?? firstReference });
                     await ensureRuntime(engine, { modal, message });
                   }}
-                  options={['claude', 'codex', 'deepseek'].map((engine) => ({
+                  options={['claude', 'codex', 'deepseek', 'joycode'].map((engine) => ({
                     label: ENGINE_LABEL[engine],
                     value: engine,
                   }))}
                 />
               </Field>
-              <ExecutionModelPicker cfg={cfg} onChange={onChange} />
+              {defaultEngine === 'joycode' ? (
+                <Field label="默认模型" info="使用 JoyCode 官方模型，或跟随 CLI 当前配置。">
+                  <JoycodeModelPicker cfg={cfg} onChange={onChange} />
+                </Field>
+              ) : <ExecutionModelPicker cfg={cfg} onChange={onChange} />}
               <Field label="默认推理强度" info="新会话默认使用的推理强度；选择跟随引擎默认时不主动覆盖引擎配置。">
                 <Select
                   style={{ width: '100%' }}

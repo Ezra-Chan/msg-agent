@@ -8,6 +8,27 @@ const {
   installRuntimes,
 } = require('../lib/runtime-setup');
 
+test('JoyCode 运行时检测只保存应用专属启动器路径', async (t) => {
+  const previous = process.env.MSG_AGENT_JOYCODE_BIN;
+  const native = process.env.JOYCODE_BIN;
+  t.after(() => {
+    if (previous == null) delete process.env.MSG_AGENT_JOYCODE_BIN;
+    else process.env.MSG_AGENT_JOYCODE_BIN = previous;
+    if (native == null) delete process.env.JOYCODE_BIN;
+    else process.env.JOYCODE_BIN = native;
+  });
+  process.env.MSG_AGENT_JOYCODE_BIN = process.execPath;
+  const result = await checkRuntimes(['joycode'], {
+    run: async (command) => {
+      assert.equal(command, process.execPath);
+      return { ok: true, stdout: 'joycode-cli 1.0.10', stderr: '' };
+    },
+  });
+  assert.equal(result.runtimes[0].installed, true);
+  assert.ok(process.env.MSG_AGENT_JOYCODE_BIN);
+  assert.equal(process.env.JOYCODE_BIN, native);
+});
+
 test('未指定引擎时不主动检查或提示安装运行时', async () => {
   assert.deepEqual(await checkRuntimes(), { ok: true, runtimes: [], missing: [] });
 });

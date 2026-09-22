@@ -95,7 +95,7 @@ export default function JoyAnywhereSettings({ config = {}, onChange }) {
   function installComponents() {
     modal.confirm({
       title: '安装 JoyAnywhere 组件',
-      content: '将通过 npm 全局安装已验证版本的 @jd/joyanywhere-hook 和 @jd/joyanywhere-hook-codex。安装完成后仍需完成 JoyAnywhere 账号配置。',
+      content: '将通过 npm 全局安装已验证版本的 @jd/joyanywhere-hook、@jd/joyanywhere-hook-codex 和 @jd/joyanywhere-hook-joycode。安装完成后仍需完成 JoyAnywhere 账号配置。',
       okText: '开始安装',
       cancelText: '取消',
       centered: true,
@@ -105,7 +105,8 @@ export default function JoyAnywhereSettings({ config = {}, onChange }) {
 
   const statusMeta = STATUS_META[status?.state] || STATUS_META.disabled;
   const componentsReady = !!status?.components?.claude?.publicEntryAvailable
-    && !!status?.components?.codex?.installed;
+    && !!status?.components?.codex?.installed
+    && !!status?.components?.joycode?.installed;
 
   return (
     <Flex vertical gap={14}>
@@ -129,6 +130,7 @@ export default function JoyAnywhereSettings({ config = {}, onChange }) {
 
       <PackageStatus title="@jd/joyanywhere-hook" component={status?.components?.claude} bridge />
       <PackageStatus title="@jd/joyanywhere-hook-codex" component={status?.components?.codex} />
+      <PackageStatus title="@jd/joyanywhere-hook-joycode" component={status?.components?.joycode} />
 
       {installProgress ? (
         <Flex vertical gap={4}>
@@ -167,10 +169,10 @@ export default function JoyAnywhereSettings({ config = {}, onChange }) {
       {status?.error ? <Text type="danger" style={{ fontSize: 12 }}>{status.error}</Text> : null}
 
       <Text type="secondary" style={{ fontSize: 12 }}>
-        组件不会静默安装。安装后请在终端执行 <Text code>joyanywhere config</Text> 完成账号配置；Codex 组件可使用 <Text code>joyanywhere-cd config</Text>。
+        组件不会静默安装。安装后请在终端执行 <Text code>joyanywhere config</Text> 完成账号配置；Codex 组件可使用 <Text code>joyanywhere-cd config</Text>，JoyCode 组件可使用 <Text code>joyanywhere-jc config</Text>（三者共用 ~/.joyanywhere/config.json）。
       </Text>
       <Text type="secondary" style={{ fontSize: 12 }}>
-        产品使用 Hook 上行 API 与 daemon WebSocket 协议建立 Bridge，不启动 npm 包自带守护进程；Codex 会话会以 Codex 类型同步，权限始终继承桌面端当前会话。
+        产品使用 Hook 上行 API 与 daemon WebSocket 协议建立 Bridge，不启动 npm 包自带守护进程；Codex 与 JoyCode 会话会以各自引擎类型同步，权限始终继承桌面端当前会话。
       </Text>
     </Flex>
   );

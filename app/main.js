@@ -61,6 +61,7 @@ const { installJoyAnywherePackages } = require('../lib/joyanywhere/installer');
 const { inspectDeliveryRecovery } = require('../lib/joyanywhere/recovery');
 const { audit } = require('../lib/logger');
 const { CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
+const { isCodexProtocolEngine } = require('../lib/engines');
 const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
 const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 const { normalizeMultiAgentMode, codexReasoningEffort, codexMultiAgentArgs } = require('../lib/multi-agent-mode');
@@ -1365,8 +1366,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
             if (current.sessionId !== detail.sessionId) current.sessionContextState = null;
             current.sessionId = detail.sessionId;
               current.sessionEngine = effEngine;
-              current.sessionSandbox = effEngine === 'codex' ? codexSandbox : null;
-              current.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null;
+              current.sessionSandbox = isCodexProtocolEngine(effEngine) ? codexSandbox : null;
+              current.sessionMcpBridgeVersion = isCodexProtocolEngine(effEngine) ? CODEX_MCP_BRIDGE_VERSION : null;
               current.sessionModel = sessionModel;
               if (activeWorkdir) current.workdir = activeWorkdir;
               store.saveConversation(current);
@@ -1378,8 +1379,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
               detail.sessionId,
               activeWorkdir,
               effEngine,
-              effEngine === 'codex' ? codexSandbox : null,
-              effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+              isCodexProtocolEngine(effEngine) ? codexSandbox : null,
+              isCodexProtocolEngine(effEngine) ? CODEX_MCP_BRIDGE_VERSION : null,
               undefined,
               sessionModel,
             );
@@ -1456,11 +1457,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // selfDev：更新自身 session 供下条续接(记住产生它的引擎，切引擎后不跨引擎 resume)
   if (isSelfDev && r.sessionId) {
     const c = store.getConversation(convId);
-      if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = effEngine === 'codex' ? codexSandbox : null; c.sessionMcpBridgeVersion = effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null; c.sessionModel = sessionModel; c.sessionContextState = r.contextState || c.sessionContextState || null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
+      if (c) { c.sessionId = r.sessionId; c.sessionEngine = effEngine; c.sessionSandbox = isCodexProtocolEngine(effEngine) ? codexSandbox : null; c.sessionMcpBridgeVersion = isCodexProtocolEngine(effEngine) ? CODEX_MCP_BRIDGE_VERSION : null; c.sessionModel = sessionModel; c.sessionContextState = r.contextState || c.sessionContextState || null; if (r.workdir) c.workdir = r.workdir; store.saveConversation(c); }
   }
   // 普通条目：记住该项目的 session(同条目内续接) + 回填标题
   if (!isSelfDev && projectId && r.sessionId) {
-    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, effEngine === 'codex' ? codexSandbox : null, effEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null, r.contextState || null, sessionModel);
+    store.updateProjectSession(convId, projectId, r.sessionId, r.workdir || null, effEngine, isCodexProtocolEngine(effEngine) ? codexSandbox : null, isCodexProtocolEngine(effEngine) ? CODEX_MCP_BRIDGE_VERSION : null, r.contextState || null, sessionModel);
     const label = projectLabel(projectId);
     const cur = store.getConversation(convId);
     if (cur && (!cur.title || cur.title === '新消息' || cur.title === store.autoTitle(message))) {
@@ -1723,6 +1724,15 @@ ipcMain.handle('window:toggleMaximize', (event) => {
   else mainWindow.maximize();
 });
 ipcMain.handle('config:get', () => loadConfig());
+ipcMain.handle('joycode:syncModels', async () => {
+  try {
+    const joycodeConfig = await require('../lib/joycode-config').fetchJoycodeConfig();
+    const config = saveConfig({ ...loadConfig(), joycodeConfig });
+    return { ok: true, config };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
 ipcMain.on('queue:load', (event) => {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
     event.returnValue = { ok: false, data: {}, error: '无效的队列读取请求' };
@@ -2093,8 +2103,8 @@ ipcMain.handle('externalSessions:import', (e, payload) => {
     sessionId,
     session.cwd,
     engine,
-    engine === 'codex' ? session.sandbox : null,
-    engine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+    isCodexProtocolEngine(engine) ? session.sandbox : null,
+    isCodexProtocolEngine(engine) ? CODEX_MCP_BRIDGE_VERSION : null,
     null,
     conversation.model || null,
   );
@@ -2288,10 +2298,9 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
   const cliEffort = codexReasoningEffort(effort, multiAgentMode);
   const multiAgentArgs = codexMultiAgentArgs(multiAgentMode).join(' ');
   // 路径可能含空格，加引号更稳妥
-  const q = (p) => /[\s'"]/.test(p) ? `'${String(p).replace(/'/g, `'\\''`)}'` : p;
-  // 命令按产生该 session 的引擎生成：codex 用 `codex exec resume <id>`，claude 用 `claude --resume <id>`。
-  const resumePart = sessEngine === 'codex'
-    ? `codex exec resume ${sess}${model ? ` -m ${model}` : ''}${cliEffort ? ` -c model_reasoning_effort="${cliEffort}"` : ''}${multiAgentArgs ? ` ${multiAgentArgs}` : ''}`
+  const q = (p) => `'${String(p).replace(/'/g, `'\\''`)}'`;
+  const resumePart = isCodexProtocolEngine(sessEngine)
+    ? `${sessEngine === 'joycode' ? 'joycode-cli' : 'codex'} exec resume ${q(sess)}${model ? ` -m ${q(model)}` : ''}${cliEffort ? ` -c model_reasoning_effort="${cliEffort}"` : ''}${multiAgentArgs ? ` ${multiAgentArgs}` : ''}`
     : `claude --resume ${sess}${model ? ` --model ${model}` : ''}${effort ? ` --effort ${effort}` : ''}`;
   const cmd = `cd ${q(cwd)} && ${resumePart}`;
   return { ok: true, cmd, cwd, sessionId: sess };
@@ -2342,8 +2351,8 @@ ipcMain.handle('conv:compact', async (e, id) => {
     : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
   const compactCompatibility = {
     engine: selectedEngine,
-    sandbox: selectedEngine === 'codex' ? codexPermissionOptions(compactPermissionMode).sandbox : null,
-    mcpBridgeVersion: selectedEngine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+    sandbox: isCodexProtocolEngine(selectedEngine) ? codexPermissionOptions(compactPermissionMode).sandbox : null,
+    mcpBridgeVersion: isCodexProtocolEngine(selectedEngine) ? CODEX_MCP_BRIDGE_VERSION : null,
     model: conv.model || null,
   };
   const incompatibility = sessionResumeReason(session, compactCompatibility);
@@ -2358,7 +2367,7 @@ ipcMain.handle('conv:compact', async (e, id) => {
   const { usageToContextTokens, modelUsageToContextTokens } = require('../lib/claude');
   const before = conv.contextTokens || 0;
   try {
-    const compactRuntime = sessEngine === 'codex'
+    const compactRuntime = isCodexProtocolEngine(sessEngine)
       ? resolveModelRuntime(loadConfig(), sessEngine, conv.model)
       : null;
     const compactOptions = {
@@ -2372,9 +2381,11 @@ ipcMain.handle('conv:compact', async (e, id) => {
       resumeSessionId: sess,
       timeoutMs: 180000,
     };
-    const res = sessEngine === 'codex'
-      ? await require('../lib/codex').compactCodex(sess, compactOptions)
-      : await callEngine(sessEngine, '/compact', compactOptions);
+    const res = sessEngine === 'joycode'
+      ? await require('../lib/joycode').compactJoycode(sess, compactOptions)
+      : sessEngine === 'codex'
+        ? await require('../lib/codex').compactCodex(sess, compactOptions)
+        : await callEngine(sessEngine, '/compact', compactOptions);
     // 压缩会新起一段被压缩后的上下文，session_id 可能变化——续接到最新的
     const compactedSess = res.sessionId || sess;
     if (conv.selfDev) {
@@ -2548,8 +2559,8 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
     }
     const reviewCompatibility = {
       engine,
-      sandbox: engine === 'codex' ? codexPermissionOptions(permissionMode).sandbox : null,
-      mcpBridgeVersion: engine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+      sandbox: isCodexProtocolEngine(engine) ? codexPermissionOptions(permissionMode).sandbox : null,
+      mcpBridgeVersion: isCodexProtocolEngine(engine) ? CODEX_MCP_BRIDGE_VERSION : null,
       model: conv.model || null,
     };
     const resumeReviewSession = canResumeSession(previousSession, reviewCompatibility);
@@ -2629,8 +2640,8 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
         repair.sessionId,
         repair.workdir || null,
         engine,
-        engine === 'codex' ? codexPermissionOptions(permissionMode).sandbox : null,
-        engine === 'codex' ? CODEX_MCP_BRIDGE_VERSION : null,
+        isCodexProtocolEngine(engine) ? codexPermissionOptions(permissionMode).sandbox : null,
+        isCodexProtocolEngine(engine) ? CODEX_MCP_BRIDGE_VERSION : null,
         repair.contextState || null,
         conv.model || null,
       );

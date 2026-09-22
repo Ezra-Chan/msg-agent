@@ -16,11 +16,15 @@ function runtime(installed) {
         installed: installed.has('codex'),
         publicEntryAvailable: false,
       },
+      joycode: {
+        installed: installed.has('joycode'),
+        publicEntryAvailable: false,
+      },
     },
   };
 }
 
-test('用户主动安装时依次安装两个 JoyAnywhere 组件并上报进度', async () => {
+test('用户主动安装时依次安装全部 JoyAnywhere 组件并上报进度', async () => {
   const installed = new Set();
   const commands = [];
   const progress = [];
@@ -34,24 +38,27 @@ test('用户主动安装时依次安装两个 JoyAnywhere 组件并上报进度'
         options.onOutput('installing');
         if (args.includes('@jd/joyanywhere-hook@0.1.4')) installed.add('claude');
         if (args.includes('@jd/joyanywhere-hook-codex@0.2.0')) installed.add('codex');
+        if (args.includes('@jd/joyanywhere-hook-joycode@0.1.1')) installed.add('joycode');
         return { ok: true, stdout: '', stderr: '' };
       },
     },
   );
 
-  assert.equal(commands.length, 2);
+  assert.equal(commands.length, 3);
   assert.deepEqual(commands.map(({ args }) => args[2]), [
     '@jd/joyanywhere-hook@0.1.4',
     '@jd/joyanywhere-hook-codex@0.2.0',
+    '@jd/joyanywhere-hook-joycode@0.1.1',
   ]);
   assert.equal(result.components.claude.publicEntryAvailable, true);
   assert.equal(result.components.codex.installed, true);
+  assert.equal(result.components.joycode.installed, true);
   assert.equal(progress.at(-1).status, 'completed');
   assert.equal(progress.at(-1).percent, 100);
 });
 
 test('组件已经可用时不会重复安装', async () => {
-  const installed = new Set(['claude', 'codex']);
+  const installed = new Set(['claude', 'codex', 'joycode']);
   let runs = 0;
 
   const result = await installJoyAnywherePackages(
@@ -67,10 +74,11 @@ test('组件已经可用时不会重复安装', async () => {
 
   assert.equal(runs, 0);
   assert.equal(result.components.codex.installed, true);
+  assert.equal(result.components.joycode.installed, true);
 });
 
 test('npm 非零退出但组件实际可用时仍判定安装成功', async () => {
-  const installed = new Set(['codex']);
+  const installed = new Set(['codex', 'joycode']);
 
   const result = await installJoyAnywherePackages(
     null,
@@ -87,7 +95,7 @@ test('npm 非零退出但组件实际可用时仍判定安装成功', async () =
 });
 
 test('安装后组件仍不可用时返回明确错误', async () => {
-  const installed = new Set(['codex']);
+  const installed = new Set(['codex', 'joycode']);
 
   await assert.rejects(
     installJoyAnywherePackages(

@@ -5,11 +5,27 @@ const assert = require('node:assert/strict');
 
 const {
   createCodexUsageTracker,
+  callCodexAppServer,
   buildTurnOverrides,
   isActiveWriterError,
   resumeCodexThread,
   codexPlanToTodos,
 } = require('../lib/codex-app-server');
+
+test('App Server 使用引擎注入的 provider 配置同步器', async () => {
+  const calls = [];
+  const provider = { id: 'joycode-provider', baseUrl: 'http://localhost:8080/v1', apiKey: 'test-key' };
+  await assert.rejects(callCodexAppServer('unused', '', {
+    engine: 'joycode',
+    provider,
+    signal: AbortSignal.abort(),
+    prepareProvider: (value, key) => {
+      calls.push({ value, key });
+      return { runtime: { args: [], env: {} } };
+    },
+  }), /aborted/);
+  assert.deepEqual(calls, [{ value: provider, key: 'test-key' }]);
+});
 
 test('Codex 计划更新转换为会话待办清单', () => {
   assert.deepEqual(codexPlanToTodos([

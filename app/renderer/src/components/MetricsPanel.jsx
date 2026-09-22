@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Card, Col, Empty, Progress, Row, Spin, Statistic, Table, Typography } from 'antd';
 import { fmtTokens } from '../utils/format.js';
+import { ENGINE_LABEL } from '../constants/engines.js';
 
 const { Text } = Typography;
 
@@ -41,7 +42,7 @@ export default function MetricsPanel() {
       title: '模型',
       key: 'model',
       width: 220,
-      render: (_, row) => `${row.engine === 'claude' ? 'Claude' : row.engine === 'codex' ? 'Codex' : row.engine === 'deepseek' ? 'DSH' : '未知引擎'} · ${row.model}`,
+      render: (_, row) => `${(row.engine && ENGINE_LABEL[row.engine]) || '未知引擎'} · ${row.model}`,
     },
     { title: '未缓存输入', dataIndex: 'input', align: 'right', render: fmtTokens },
     { title: '缓存写入', dataIndex: 'cacheCreate', align: 'right', render: fmtTokens },

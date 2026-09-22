@@ -5,12 +5,16 @@ import { FolderOpenOutlined, ImportOutlined, ReloadOutlined } from '@ant-design/
 const ENGINE_OPTIONS = [
   { value: 'claude', label: 'Claude Code' },
   { value: 'codex', label: 'Codex' },
+  { value: 'joycode', label: 'JoyCode' },
 ];
 
 const ENGINE_LABEL = Object.freeze({
   claude: 'Claude Code',
   codex: 'Codex',
+  joycode: 'JoyCode',
 });
+
+const ENGINE_TAG_COLOR = Object.freeze({ codex: 'blue', joycode: 'geekblue', claude: 'purple' });
 
 function sourceLabel(source) {
   const value = String(source || '').toLowerCase();
@@ -48,7 +52,7 @@ function SessionItem({ session, selected, onToggle }) {
     >
       <Space size={8} wrap>
         <Checkbox checked={selected} style={{ pointerEvents: 'none' }} />
-        <Tag color={session.engine === 'codex' ? 'blue' : 'purple'}>{ENGINE_LABEL[session.engine] || session.engine}</Tag>
+        <Tag color={ENGINE_TAG_COLOR[session.engine] || 'purple'}>{ENGINE_LABEL[session.engine] || session.engine}</Tag>
         <Typography.Text strong>{session.title || '未命名会话'}</Typography.Text>
       </Space>
       <Typography.Paragraph ellipsis={{ rows: 1 }} type="secondary" style={{ margin: '6px 0 2px' }}>

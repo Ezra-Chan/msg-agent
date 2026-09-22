@@ -1,6 +1,6 @@
 // 引擎 / 模型预设（renderer 侧单一数据源，供 Chat/Settings 共享）。
 // 后端分流只依赖 lib/engines.js 的 normalizeEngine；模型目录与联动是纯 UI 逻辑，放这里。
-export const ENGINE_LABEL = { '': '跟随默认', claude: 'Claude', codex: 'Codex', deepseek: 'DSH' };
+export const ENGINE_LABEL = { '': '跟随默认', claude: 'Claude', codex: 'Codex', deepseek: 'DSH', joycode: 'JoyCode' };
 
 export const ENGINE_MODELS = {
   claude: [
@@ -17,9 +17,12 @@ export const ENGINE_MODELS = {
     { value: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash', target: 'deepseek-v4-flash' },
 
   ],
+  joycode: [
+    { value: '', label: '跟随 JoyCode 配置', target: '' },
+  ],
 };
 
-export const ENGINE_DEFAULT_MODEL = { claude: '', codex: '', deepseek: 'deepseek-v4-flash' };
+export const ENGINE_DEFAULT_MODEL = { claude: '', codex: '', deepseek: 'deepseek-v4-flash', joycode: '' };
 
 export const REASONING_EFFORT_LABEL = {
   none: '极低',
@@ -37,7 +40,11 @@ export const ENGINE_REASONING_EFFORTS = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
   codex: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
   deepseek: [],
+  joycode: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
 };
+
+// joycode-cli 是 codex 分支，同样支持 --enable multi_agent
+const MULTI_AGENT_ENGINES = ['codex', 'joycode'];
 
 export function effortsForEngine(engine) {
   return ENGINE_REASONING_EFFORTS[normalizeEngine(engine)] || [];
@@ -49,16 +56,18 @@ export function effortForEngine(engine, effort) {
 }
 
 export function multiAgentModesForEngine(engine) {
-  return normalizeEngine(engine) === 'codex' ? Object.values(MULTI_AGENT_MODE) : [];
+  return MULTI_AGENT_ENGINES.includes(normalizeEngine(engine)) ? Object.values(MULTI_AGENT_MODE) : [];
 }
 
 export function multiAgentModeForEngine(engine, mode) {
-  return normalizeEngine(engine) === 'codex' && Object.values(MULTI_AGENT_MODE).includes(mode) ? mode : '';
+  return MULTI_AGENT_ENGINES.includes(normalizeEngine(engine)) && Object.values(MULTI_AGENT_MODE).includes(mode)
+    ? mode
+    : '';
 }
 
 export function normalizeEngine(v) {
   const s = String(v || '').toLowerCase().trim();
-  return (s === 'claude' || s === 'codex' || s === 'deepseek') ? s : 'claude';
+  return (s === 'claude' || s === 'codex' || s === 'deepseek' || s === 'joycode') ? s : 'claude';
 }
 
 export function modelsForEngine(engine, modelCatalog) {

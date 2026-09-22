@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const REQUIRED_COMMANDS = Object.freeze(['claude', 'codex']);
+const REQUIRED_COMMANDS = Object.freeze(['claude', 'codex', 'joycode-cli']);
 
 function mergePath(...values) {
   return [...new Set(values

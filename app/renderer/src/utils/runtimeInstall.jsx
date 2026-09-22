@@ -3,7 +3,7 @@ import { Progress, Typography } from 'antd';
 import { downloadDetail, installPercent } from './installProgress.js';
 
 const { Text } = Typography;
-const RUNTIME_IDS = Object.freeze(['claude', 'codex', 'deepseek']);
+const RUNTIME_IDS = Object.freeze(['claude', 'codex', 'deepseek', 'joycode']);
 const runtimeState = new Map();
 let initializationPromise = null;
 let initializationError = null;

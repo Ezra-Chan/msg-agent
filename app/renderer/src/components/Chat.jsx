@@ -245,8 +245,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     }))
   ));
   const modelMenuItems = Object.entries(availableEngineModels).map(([engine, models]) => ({
-    type: 'group',
+    key: `engine-menu:${engine}`,
     label: ENGINE_LABEL[engine],
+    popupClassName: 'composer-engine-model-popup composer-engine-model-popup--models',
     children: models.map((model) => {
       const key = `${engine}:${model.value || DEFAULT_MODEL_OPTION}`;
       const label = model.value === ''
@@ -275,6 +276,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const engineModelMenuItems = [
     {
       key: 'model-menu',
+      popupClassName: 'composer-engine-model-popup',
       label: (
         <span className="composer-engine-model-popup__setting">
           <span>模型</span>

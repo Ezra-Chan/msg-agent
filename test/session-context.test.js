@@ -40,6 +40,15 @@ test('Codex 仅续接同模型会话，旧会话缺少模型信息时重建上�
   assert.equal(canResumeSession({ ...compatible, model: undefined }, options), false);
 });
 
+test('JoyCode 续接校验模型、沙箱和 MCP 版本', () => {
+  const options = { engine: 'joycode', sandbox: 'workspace-write', mcpBridgeVersion: 2, model: 'GPT-6 Astra' };
+  const session = { ...options, sessionId: 'joycode-session' };
+  assert.equal(canResumeSession(session, options), true);
+  assert.equal(sessionResumeReason(session, { ...options, model: 'other' }), 'model_changed');
+  assert.equal(sessionResumeReason(session, { ...options, sandbox: 'read-only' }), 'sandbox_changed');
+  assert.equal(sessionResumeReason(session, { ...options, mcpBridgeVersion: 3 }), 'mcp_bridge_changed');
+});
+
 test('压缩和手动修复入口都执行统一 Session 兼容校验', () => {
   const source = fs.readFileSync('app/main.js', 'utf8');
   const compactEntry = source.slice(
