@@ -66,7 +66,16 @@ test('即时消息发送失败后停止自动重试并允许取消', () => {
   assert.match(store, /steerError/);
   assert.match(store, /deliveryStarted: false, sendError: steerError/);
   assert.doesNotMatch(store, /if \(delivered\) \{[\s\S]*?\}\s*get\(\)\.pumpSteer\(convId\);/);
+  assert.match(store, /const queued = [\s\S]*?if \(!isPendingQueueItemDeliverable\(queued\)\) \{/);
   assert.match(store, /dequeue:[\s\S]*?get\(\)\.pump\(convId\)/);
+});
+
+test('失败的即时消息会阻塞后续即时消息以保持发送顺序', () => {
+  const store = fs.readFileSync('app/renderer/src/store.js', 'utf8');
+
+  assert.match(store, /findDeliverableImmediateQueueItem\(state\.queueByConv\[convId\] \|\| \[\], isImmediateDeliveryMode\)/);
+  assert.match(store, /if \(!item\) return;/);
+  assert.doesNotMatch(store, /isImmediateDeliveryMode\(queued\.deliveryMode\) && !queued\.sending && !queued\.sendError/);
 });
 
 test('JoyCode 终端续接使用已解析的 ARM64 原生二进制', () => {
@@ -78,7 +87,9 @@ test('JoyCode 终端续接使用已解析的 ARM64 原生二进制', () => {
 
   assert.match(resumeEntry, /resolveJoycodeCandidates\(\)/);
   assert.match(resumeEntry, /capabilities\.arch === 'arm64'/);
+  assert.match(resumeEntry, /sessEngine === 'joycode' \? ` -c model=\$\{q\(model\)\}` : ` -m \$\{q\(model\)\}`/);
   assert.doesNotMatch(resumeEntry, /\? 'joycode-cli' : 'codex'/);
+  assert.doesNotMatch(resumeEntry, /\? `\$\{protocolCommand\} exec resume \$\{q\(sess\)\}\$\{model \? ` -m/);
 });
 
 test('压缩入口在调用 JoyCode 前执行平台能力校验', () => {
@@ -90,4 +101,34 @@ test('压缩入口在调用 JoyCode 前执行平台能力校验', () => {
 
   assert.match(compactEntry, /requireEngineAvailable\(sessEngine\)/);
   assert.ok(compactEntry.indexOf('requireEngineAvailable(sessEngine)') < compactEntry.indexOf('compactJoycode'));
+});
+
+test('Codex 持续遇到 429 时达到总重试上限后退出', async () => {
+  const { mock } = require('node:test');
+  const configModule = require('../app/config');
+  const codexModule = require('../lib/codex');
+  const headroomModule = require('../lib/headroom');
+  let calls = 0;
+
+  mock.method(configModule, 'loadConfig', () => ({ headroom: { enabled: true } }));
+  mock.method(codexModule, 'callCodex', async () => {
+    calls += 1;
+    const error = new Error('429 Too Many Requests');
+    error.retryAfterMs = 1;
+    throw error;
+  });
+  mock.method(headroomModule, 'acquire', async () => null);
+  delete require.cache[require.resolve('../lib/dispatcher')];
+
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 100);
+  try {
+    const { callEngine } = require('../lib/dispatcher');
+    await assert.rejects(callEngine('codex', 'hello', { signal: controller.signal }), /429 Too Many Requests/);
+    assert.equal(calls, 6);
+  } finally {
+    clearTimeout(abortTimer);
+    mock.restoreAll();
+    delete require.cache[require.resolve('../lib/dispatcher')];
+  }
 });

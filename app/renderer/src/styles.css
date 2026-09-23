@@ -1896,6 +1896,20 @@ textarea {
   align-items: stretch;
 }
 
+@media (min-width: 761px) {
+  .task-cockpit__workspace--split.task-cockpit__workspace--equal .task-cockpit__activity-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .task-cockpit__workspace--split.task-cockpit__workspace--equal .task-cockpit__activity {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+  }
+}
+
 .task-cockpit__panel {
   width: 100%;
   min-width: 0;

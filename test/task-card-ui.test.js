@@ -46,6 +46,13 @@ test('待办清单和执行明细仅在双方展开时保持等高', () => {
   assert.match(styles, /\.task-cockpit__workspace--equal \{[\s\S]*?align-items: stretch/);
 });
 
+test('等高双栏中的执行明细填满剩余空间并保持内部滚动', () => {
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.match(styles, /@media \(min-width: 761px\) \{[\s\S]*?\.task-cockpit__workspace--split\.task-cockpit__workspace--equal \.task-cockpit__activity-panel \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?min-height: 0;/);
+  assert.match(styles, /@media \(min-width: 761px\) \{[\s\S]*?\.task-cockpit__workspace--split\.task-cockpit__workspace--equal \.task-cockpit__activity \{[\s\S]*?flex: 1 1 0;[\s\S]*?min-height: 0;[\s\S]*?max-height: none;/);
+});
+
 test('任务结束后待办清单和执行明细一起收起', () => {
   const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
 

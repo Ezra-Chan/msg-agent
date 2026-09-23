@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import { DELIVERY_MODE, deliveryModeForTaskStage, isImmediateDeliveryMode } from './constants/deliveryModes.js';
-import { preparePendingQueueItem, setPendingQueueItemSending } from './utils/pendingQueue.mjs';
+import {
+  findDeliverableImmediateQueueItem,
+  isPendingQueueItemDeliverable,
+  preparePendingQueueItem,
+  setPendingQueueItemSending,
+} from './utils/pendingQueue.mjs';
 
 // reloadCurrent 并发守卫：多处(切引擎/模型、task:start、task:done)会并发触发 reloadCurrent，
 // 各自 await getConversation 期间无顺序保证。用单调递增的序号，只让最后发起的那次生效，
@@ -238,13 +243,13 @@ export const useStore = create((set, get) => ({
     const state = get();
     const timerKey = String(convId);
     if (state.steeringByConv[convId] || steerTimers.has(timerKey)) return;
-    const item = (state.queueByConv[convId] || []).find((queued) => isImmediateDeliveryMode(queued.deliveryMode) && !queued.sending && !queued.sendError);
+    const item = findDeliverableImmediateQueueItem(state.queueByConv[convId] || [], isImmediateDeliveryMode);
     if (!item) return;
     const timer = setTimeout(async () => {
       steerTimers.delete(timerKey);
       const latest = get();
       const queued = (latest.queueByConv[convId] || []).find((entry) => entry.id === item.id);
-      if (!queued) {
+      if (!isPendingQueueItemDeliverable(queued)) {
         get().pumpSteer(convId);
         return;
       }

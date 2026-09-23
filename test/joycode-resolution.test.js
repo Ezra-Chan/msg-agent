@@ -35,7 +35,11 @@ test('MSG_AGENT_JOYCODE_BIN 指定的启动器优先级最高', (t) => {
   assert.equal(resolveJoycode({
     platform: 'darwin',
     home,
-    env: { MSG_AGENT_JOYCODE_BIN: overridden, PATH: path.dirname(voltaBin) },
+    env: {
+      MSG_AGENT_JOYCODE_BIN: overridden,
+      MSG_AGENT_JOYCODE_ARCH: 'arm64',
+      PATH: path.dirname(voltaBin),
+    },
   }), overridden);
 });
 
@@ -47,7 +51,7 @@ test('macOS 识别 volta 目录下安装的 joycode-cli', (t) => {
   assert.equal(resolveJoycode({
     platform: 'darwin',
     home,
-    env: { PATH: '/usr/bin:/bin' },
+    env: { PATH: '/usr/bin:/bin', MSG_AGENT_JOYCODE_ARCH: 'arm64' },
   }), voltaBin);
 });
 
@@ -185,8 +189,12 @@ test('Rosetta 环境兼容嵌套 ARM64 子包且不受前置 Volta shim 影响',
 
 test('Apple Silicon 缺少 ARM64 原生二进制时不回退 npm 启动器', (t) => {
   const home = tempHome(t);
+  const packageRoot = path.join(home, '.npm-global', 'lib', 'node_modules', '@joycode', 'joycode-cli');
+  const launcherTarget = path.join(packageRoot, 'bin', 'joycode.js');
   const launcher = path.join(home, '.npm-global', 'bin', 'joycode-cli');
-  makeExecutable(launcher);
+  makeExecutable(launcherTarget);
+  fs.mkdirSync(path.dirname(launcher), { recursive: true });
+  fs.symlinkSync(launcherTarget, launcher);
 
   assert.equal(resolveJoycode({
     platform: 'darwin',

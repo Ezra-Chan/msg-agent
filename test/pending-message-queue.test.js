@@ -21,6 +21,24 @@ test('排队项始终具有唯一标识且发送状态在重试期间保持稳�
   assert.equal(hasPendingQueueItemDeliveryStarted(retrying[1]), false);
 });
 
+test('即时消息在定时等待期间被普通发送占用后不可再次发送', async () => {
+  const { findDeliverableImmediateQueueItem, preparePendingQueueItem, setPendingQueueItemSending } = await import('../app/renderer/src/utils/pendingQueue.mjs');
+  const immediate = preparePendingQueueItem({ message: '补充说明', deliveryMode: 'supplement' });
+  const isImmediate = (mode) => mode === 'supplement';
+
+  assert.equal(findDeliverableImmediateQueueItem([immediate], isImmediate)?.id, immediate.id);
+  const sending = setPendingQueueItemSending([immediate], immediate.id, true);
+  assert.equal(findDeliverableImmediateQueueItem(sending, isImmediate), null);
+});
+
+test('失败的即时消息会阻塞后续即时消息', async () => {
+  const { findDeliverableImmediateQueueItem, preparePendingQueueItem } = await import('../app/renderer/src/utils/pendingQueue.mjs');
+  const failed = preparePendingQueueItem({ message: '前置说明', deliveryMode: 'supplement', sendError: '发送失败' });
+  const next = preparePendingQueueItem({ message: '依赖前置说明', deliveryMode: 'supplement' });
+
+  assert.equal(findDeliverableImmediateQueueItem([failed, next], (mode) => mode === 'supplement'), null);
+});
+
 test('待执行消息队列原子持久化并在重启后恢复为可发送状态', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-pending-queue-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

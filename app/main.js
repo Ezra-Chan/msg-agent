@@ -2336,8 +2336,11 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
     return { ok: false, error: '未找到 JoyCode ARM64 原生运行时，请先在设置中完成安装' };
   }
   const protocolCommand = sessEngine === 'joycode' ? q(joycodeBin || 'joycode-cli') : 'codex';
+  const protocolModelArg = model
+    ? (sessEngine === 'joycode' ? ` -c model=${q(model)}` : ` -m ${q(model)}`)
+    : '';
   const resumePart = isCodexProtocolEngine(sessEngine)
-    ? `${protocolCommand} exec resume ${q(sess)}${model ? ` -m ${q(model)}` : ''}${cliEffort ? ` -c model_reasoning_effort="${cliEffort}"` : ''}${multiAgentArgs ? ` ${multiAgentArgs}` : ''}`
+    ? `${protocolCommand} exec resume ${q(sess)}${protocolModelArg}${cliEffort ? ` -c model_reasoning_effort="${cliEffort}"` : ''}${multiAgentArgs ? ` ${multiAgentArgs}` : ''}`
     : `claude --resume ${sess}${model ? ` --model ${model}` : ''}${effort ? ` --effort ${effort}` : ''}`;
   const cmd = `cd ${q(cwd)} && ${resumePart}`;
   return { ok: true, cmd, cwd, sessionId: sess };

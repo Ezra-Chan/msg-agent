@@ -648,6 +648,68 @@ test('自动轻量验收未通过后修复并用修复结果完成任务', async
   assert.equal(calls[2].options.resumeSessionId, 'initial-session');
 });
 
+test('普通 Markdown 选项提示会进入待拍板状态', async () => {
+  const directory = temporaryDirectory();
+  let callCount = 0;
+  const { processMessage } = loadPipeline(async () => {
+    callCount += 1;
+    return successfulDispatch(directory, {
+      output: [
+        '现状与文档一致的最小方案如下，**请确认接口方案？**',
+        '',
+        '- A（推荐）：保留现有接口，仅调整新接口。',
+        '- B：两个系统都改用新接口。',
+        '- C：补充具体接口规则。',
+      ].join('\n'),
+    });
+  });
+
+  const result = await processMessage('修改接口方案', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '修改接口方案',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'needs_input');
+  assert.equal(callCount, 1);
+  assert.equal(result.questions[0].text, '请确认接口方案');
+  assert.deepEqual(result.questions[0].options, [
+    { label: 'A', desc: '保留现有接口，仅调整新接口。', recommended: true },
+    { label: 'B', desc: '两个系统都改用新接口。', recommended: false },
+    { label: 'C', desc: '补充具体接口规则。', recommended: false },
+  ]);
+});
+
+test('普通正文中的字母列表不会误判为待拍板', async () => {
+  const directory = temporaryDirectory();
+  const { processMessage } = loadPipeline(async () => successfulDispatch(directory, {
+    output: ['已完成兼容性检查：', '- A：桌面端通过', '- B：移动端通过'].join('\n'),
+  }));
+
+  const result = await processMessage('检查兼容性', {
+    execute: true,
+    allowWrite: true,
+    autoReview: false,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '检查兼容性',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'executed');
+  assert.equal(result.questions, undefined);
+});
+
 test('自动修复需要拍板时保留原结果、验收结论和拍板选项', async () => {
   const directory = temporaryDirectory();
   let callCount = 0;

@@ -16,6 +16,15 @@ export function setPendingQueueItemSending(items, itemId, sending) {
     : item);
 }
 
+export function isPendingQueueItemDeliverable(item) {
+  return Boolean(item && !item.sending && !item.sendError);
+}
+
+export function findDeliverableImmediateQueueItem(items, isImmediateDeliveryMode) {
+  const item = items.find((queued) => isImmediateDeliveryMode(queued.deliveryMode));
+  return isPendingQueueItemDeliverable(item) ? item : null;
+}
+
 export function hasPendingQueueItemDeliveryStarted(item) {
   return item?.deliveryStarted === true || item?.sending === true;
 }
