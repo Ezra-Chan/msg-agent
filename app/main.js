@@ -2,7 +2,7 @@
 const { app, BrowserWindow, Notification, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut, protocol } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { createCapabilities } = require('./capabilities');
+const { createCapabilities, engineAvailabilityError, JOYCODE_INTEL_MAC_DISABLED_REASON } = require('./capabilities');
 const { registerAppPreviewScheme } = require('./browser/app-preview-protocol');
 
 const APP_OPEN_CONVERSATIONS_CHANNEL = 'app:open-conversations';
@@ -20,7 +20,29 @@ const pathInfo = fixPath();
 // 2) 项目注册表始终存到 userData；打包环境的其他可写数据也存到 userData
 //    必须在 require lib 模块之前设置(paths.js 和 projects-store.js 会读 env)
 const CODE_ROOT = path.join(__dirname, '..');
-const capabilities = createCapabilities({ isPackaged: app.isPackaged });
+const capabilities = createCapabilities({
+  isPackaged: app.isPackaged,
+  runningUnderARM64Translation: app.runningUnderARM64Translation,
+});
+const runtimeSetupOptions = Object.freeze({
+  arch: capabilities.arch,
+  disabledRuntimes: Object.freeze(capabilities.engines.joycode
+    ? {}
+    : { joycode: JOYCODE_INTEL_MAC_DISABLED_REASON }),
+});
+process.env.MSG_AGENT_JOYCODE_ARCH = capabilities.arch;
+if (!capabilities.engines.joycode) {
+  process.env.MSG_AGENT_DISABLE_JOYCODE = '1';
+  process.env.MSG_AGENT_JOYCODE_DISABLED_REASON = JOYCODE_INTEL_MAC_DISABLED_REASON;
+} else {
+  delete process.env.MSG_AGENT_DISABLE_JOYCODE;
+  delete process.env.MSG_AGENT_JOYCODE_DISABLED_REASON;
+}
+function requireEngineAvailable(engine) {
+  const error = engineAvailabilityError(capabilities, engine);
+  if (error) throw new Error(error);
+  return engine;
+}
 {
   const dataDir = app.getPath('userData');
   process.env.MSG_AGENT_PROJECTS_FILE = path.join(dataDir, 'projects.json');
@@ -544,7 +566,7 @@ async function dispatchUpdatedBoardTask(entryConversation, source, update, attac
   const task = boardData.tasks.find((item) => String(item.id) === String(update.taskId));
   if (!task) return appendGlobalExchange(entryConversation, '', source, '看板已更新，但刷新后没有找到对应任务，未创建项目会话。', ASSISTANT_KIND.PROJECT_CONFIRM, { needsProject: true }, { skipUserMessage: true, status: 'needs_input' });
   const taskMessage = buildBoardTaskPrompt(task);
-  const engine = entryConversation.engine || loadConfig().defaultEngine || 'claude';
+  const engine = requireEngineAvailable(entryConversation.engine || loadConfig().defaultEngine || 'claude');
   let decision = null;
   try {
     decision = await route(taskMessage, {
@@ -832,12 +854,13 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
           continue;
         }
         const taskMessage = buildBoardTaskPrompt(task);
+        const engine = requireEngineAvailable(entryConversation.engine || loadConfig().defaultEngine || 'claude');
         let decision = null;
         try {
           decision = await route(taskMessage, {
-            engine: entryConversation.engine || loadConfig().defaultEngine || 'claude',
+            engine,
             model: entryConversation.model || null,
-            effort: normalizeReasoningEffort(entryConversation.engine || loadConfig().defaultEngine || 'claude', entryConversation.effort),
+            effort: normalizeReasoningEffort(engine, entryConversation.effort),
           });
         } catch (_) {}
         if (!isRoutableProjectDecision(decision)) {
@@ -887,7 +910,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
   }
 
   const cfg = loadConfig();
-  const engine = entryConversation.engine || cfg.defaultEngine || 'claude';
+  const engine = requireEngineAvailable(entryConversation.engine || cfg.defaultEngine || 'claude');
   const boardContext = recentBoardQuery(entryConversation.messages);
   let dispatchMessage = message;
   let referencedBoardTask = null;
@@ -964,6 +987,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   if (isGlobalConversation(conv) && !extraOpts.fromGlobalEntry) {
     return handleGlobalMessage(message, source, conv, attachmentPaths, execOverride, extraOpts);
   }
+  const selectedEngine = conv.engine || cfg.defaultEngine || 'claude';
+  requireEngineAvailable(selectedEngine);
   if (conv.goal) {
     executionMessage = `【当前会话持续目标】\n${conv.goal}\n\n【本次请求】\n${executionMessage}`;
   }
@@ -1213,7 +1238,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
 
   // 本次生效引擎(会话覆盖 > 全局默认)。sessionId 是引擎特定的，续接前需按它门控：
   // 只有产生该 sessionId 的引擎和模型与本次一致时才复用 resume，否则用产品记录重建底层会话。
-  const effEngine = conv.engine || cfg.defaultEngine || 'claude';
+  const effEngine = selectedEngine;
   const sessionModel = conv.model || null;
   const followSession = followProjectId ? (store.getProjectSession(convId, followProjectId) || {}) : {};
   const resumeCompatibility = {
@@ -1726,6 +1751,7 @@ ipcMain.handle('window:toggleMaximize', (event) => {
 ipcMain.handle('config:get', () => loadConfig());
 ipcMain.handle('joycode:syncModels', async () => {
   try {
+    requireEngineAvailable('joycode');
     const joycodeConfig = await require('../lib/joycode-config').fetchJoycodeConfig();
     const config = saveConfig({ ...loadConfig(), joycodeConfig });
     return { ok: true, config };
@@ -1787,10 +1813,10 @@ ipcMain.handle('jdGateway:syncModels', async () => {
     return { ok: false, error: error.message };
   }
 });
-ipcMain.handle('runtime:status', (event, runtimeIds) => runtimeSetup.checkRuntimes(runtimeIds));
+ipcMain.handle('runtime:status', (event, runtimeIds) => runtimeSetup.checkRuntimes(runtimeIds, runtimeSetupOptions));
 ipcMain.handle('runtime:install', (event, runtimeIds) => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
   event.sender.send('runtime:install-progress', progress);
-}));
+}, runtimeSetupOptions));
 ipcMain.handle('headroom:status', () => headroom.getStatus(loadConfig().headroom));
 ipcMain.handle('headroom:install', async (event) => {
   try {
@@ -1820,6 +1846,7 @@ ipcMain.handle('metrics:get', (e, periodDays) => require('../lib/metrics').getMe
 ipcMain.handle('codex:currentModel', () => readCodexCurrentModel());
 ipcMain.handle('cli:defaults', () => readCliDefaults());
 ipcMain.handle('config:set', async (e, patch) => {
+  if (patch.defaultEngine) requireEngineAvailable(patch.defaultEngine);
   const cfg = saveConfig({ ...loadConfig(), ...patch });
   if (patch.shortcuts) syncShowAppShortcut(cfg);
   // 并发数变了要重建调度器（仅在空闲时安全，这里简单重建）
@@ -2056,6 +2083,7 @@ ipcMain.handle('externalSessions:inspect', (e, payload) => {
 });
 ipcMain.handle('externalSessions:import', (e, payload) => {
   const engine = payload?.engine;
+  requireEngineAvailable(engine);
   const sessionId = String(payload?.sessionId || '').trim();
   const session = findExternalSession(engine, sessionId);
   if (!session) return { ok: false, error: '本机未找到对应 Session' };
@@ -2191,6 +2219,7 @@ ipcMain.handle('conv:setModel', (e, id, model) => {
   return conv.model;
 });
 ipcMain.handle('conv:setEngine', (e, id, engine) => {
+  if (engine) requireEngineAvailable(engine);
   const conv = store.getConversation(id);
   if (!conv) return null;
   conv.engine = engine || null;   // null=用全局默认引擎(cfg.defaultEngine)
@@ -2292,6 +2321,7 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
     }
   }
   if (!sess) return { ok: false, error: '该会话还没跑过任务，没有可续接的终端会话' };
+  requireEngineAvailable(sessEngine);
   model = resolveConfiguredModel(loadConfig(), sessEngine, model);
   const effort = normalizeReasoningEffort(sessEngine, conv.effort);
   const multiAgentMode = normalizeMultiAgentMode(sessEngine, conv.multiAgentMode);
@@ -2299,8 +2329,15 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
   const multiAgentArgs = codexMultiAgentArgs(multiAgentMode).join(' ');
   // 路径可能含空格，加引号更稳妥
   const q = (p) => `'${String(p).replace(/'/g, `'\\''`)}'`;
+  const joycodeBin = sessEngine === 'joycode'
+    ? require('../lib/joycode').resolveJoycodeCandidates()[0]
+    : null;
+  if (!joycodeBin && process.platform === 'darwin' && capabilities.arch === 'arm64' && sessEngine === 'joycode') {
+    return { ok: false, error: '未找到 JoyCode ARM64 原生运行时，请先在设置中完成安装' };
+  }
+  const protocolCommand = sessEngine === 'joycode' ? q(joycodeBin || 'joycode-cli') : 'codex';
   const resumePart = isCodexProtocolEngine(sessEngine)
-    ? `${sessEngine === 'joycode' ? 'joycode-cli' : 'codex'} exec resume ${q(sess)}${model ? ` -m ${q(model)}` : ''}${cliEffort ? ` -c model_reasoning_effort="${cliEffort}"` : ''}${multiAgentArgs ? ` ${multiAgentArgs}` : ''}`
+    ? `${protocolCommand} exec resume ${q(sess)}${model ? ` -m ${q(model)}` : ''}${cliEffort ? ` -c model_reasoning_effort="${cliEffort}"` : ''}${multiAgentArgs ? ` ${multiAgentArgs}` : ''}`
     : `claude --resume ${sess}${model ? ` --model ${model}` : ''}${effort ? ` --effort ${effort}` : ''}`;
   const cmd = `cd ${q(cwd)} && ${resumePart}`;
   return { ok: true, cmd, cwd, sessionId: sess };
@@ -2345,6 +2382,7 @@ ipcMain.handle('conv:compact', async (e, id) => {
     }
   }
   if (!sess) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
+  requireEngineAvailable(sessEngine);
   const selectedEngine = conv.engine || loadConfig().defaultEngine || 'claude';
   const compactPermissionMode = conv.selfDev || conv.globalEntry
     ? PERMISSION_MODE.FULL_ACCESS
@@ -2435,7 +2473,7 @@ function getUpdateOptions() {
     edition: capabilities.edition,
     currentVersion: app.getVersion(),
     platform: process.platform,
-    arch: process.arch,
+    arch: capabilities.arch,
     isPackaged: app.isPackaged,
     tempDir: app.getPath('temp'),
     currentExecutable: process.execPath,

@@ -7,7 +7,7 @@ import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
 import JoyAnywhereSettings from './JoyAnywhereSettings.jsx';
-import { ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine } from '../constants/engines.js';
+import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, isEngineAvailable } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS, shortcutLabel, shortcutsConflict } from '../utils/shortcuts.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
@@ -451,7 +451,7 @@ function ProviderConfiguration({ cfg, onChange }) {
   );
 }
 
-function EngineModelConfiguration({ cfg, onChange }) {
+function EngineModelConfiguration({ cfg, onChange, capabilities }) {
   const { message } = App.useApp();
   const setCfg = useStore((state) => state.setCfg);
   const [syncingModels, setSyncingModels] = useState(false);
@@ -694,14 +694,16 @@ function EngineModelConfiguration({ cfg, onChange }) {
         />
       </Field>
 
-      <Field label="JoyCode 官方模型" info="独立读取 JoyCode CLI 的官方模型目录及当前模型配置。">
-        <JoycodeModelPicker cfg={cfg} />
-      </Field>
+      {isEngineAvailable(capabilities, 'joycode') ? (
+        <Field label="JoyCode 官方模型" info="独立读取 JoyCode CLI 的官方模型目录及当前模型配置。">
+          <JoycodeModelPicker cfg={cfg} />
+        </Field>
+      ) : null}
     </>
   );
 }
 
-function ModelConfiguration({ cfg, onChange }) {
+function ModelConfiguration({ cfg, onChange, capabilities }) {
   const { message, modal } = App.useApp();
   const defaultEngine = cfg.defaultEngine || 'claude';
   const reasoningEfforts = effortsForEngine(defaultEngine);
@@ -712,7 +714,7 @@ function ModelConfiguration({ cfg, onChange }) {
         {
           key: 'models',
           label: '1. 模型配置',
-          children: <EngineModelConfiguration cfg={cfg} onChange={onChange} />,
+          children: <EngineModelConfiguration cfg={cfg} onChange={onChange} capabilities={capabilities} />,
         },
         {
           key: 'defaults',
@@ -733,12 +735,15 @@ function ModelConfiguration({ cfg, onChange }) {
                     await ensureRuntime(engine, { modal, message });
                   }}
                   options={['claude', 'codex', 'deepseek', 'joycode'].map((engine) => ({
-                    label: ENGINE_LABEL[engine],
+                    label: engine === 'joycode' && !isEngineAvailable(capabilities, engine)
+                      ? 'JoyCode（Intel Mac 暂不可用）'
+                      : ENGINE_LABEL[engine],
                     value: engine,
+                    disabled: !isEngineAvailable(capabilities, engine),
                   }))}
                 />
               </Field>
-              {defaultEngine === 'joycode' ? (
+              {defaultEngine === 'joycode' && isEngineAvailable(capabilities, 'joycode') ? (
                 <Field label="默认模型" info="使用 JoyCode 官方模型，或跟随 CLI 当前配置。">
                   <JoycodeModelPicker cfg={cfg} onChange={onChange} />
                 </Field>
@@ -778,7 +783,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const [updResult, setUpdResult] = useState('');
   const [updating, setUpdating] = useState('');
   const [updateProgress, setUpdateProgress] = useState(0);
-  const [capabilities, setCapabilities] = useState(null);
+  const [capabilities, setCapabilities] = useState(ENGINE_CAPABILITIES_PENDING);
   const [whisper, setWhisper] = useState(null);      // whisper 安装状态
   const [whisperProgress, setWhisperProgress] = useState(null);
   const [headroomStatus, setHeadroomStatus] = useState(null);
@@ -1099,7 +1104,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
             ]}
           />
         </Field>
-        <ModelConfiguration cfg={cfg} onChange={patchCfg} />
+        <ModelConfiguration cfg={cfg} onChange={patchCfg} capabilities={capabilities} />
         <Field label="上下文压缩" info="可选启用应用私有的 Headroom，本地压缩工具输出和历史上下文后再请求模型；不会经过 dongcc。异常时自动降级为原链路直连。">
           <Flex vertical gap={10}>
             <SwitchRow

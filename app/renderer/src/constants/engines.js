@@ -23,6 +23,13 @@ export const ENGINE_MODELS = {
 };
 
 export const ENGINE_DEFAULT_MODEL = { claude: '', codex: '', deepseek: 'deepseek-v4-flash', joycode: '' };
+export const ENGINE_CAPABILITIES_PENDING = Object.freeze({
+  engines: Object.freeze({ joycode: false }),
+});
+
+export function isEngineAvailable(capabilities, engine) {
+  return capabilities?.engines?.[engine] !== false;
+}
 
 export const REASONING_EFFORT_LABEL = {
   none: '极低',

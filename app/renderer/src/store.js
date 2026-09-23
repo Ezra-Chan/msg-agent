@@ -50,6 +50,13 @@ export const useStore = create((set, get) => ({
   liveProgress: {},          // taskId -> { convId, msgId, source, message, events:[], startedAt }
   queueByConv: loadPendingQueue(), // convId -> [{ message, attachments:[{name,path}] }]（排队中的消息）
   pendingByConv: {},         // convId -> true（已 sendMessage 但 task:start 未到，防并发竞态）
+  sendErrorByConv: {},       // convId -> 最近一次发送失败原因，由 Chat 展示后清除
+  clearSendError: (convId) => set((state) => {
+    if (!state.sendErrorByConv[convId]) return {};
+    const next = { ...state.sendErrorByConv };
+    delete next[convId];
+    return { sendErrorByConv: next };
+  }),
   pendingAttachmentsByConv: {},
   setPendingAttachments: (convId, list) => set((state) => ({
     pendingAttachmentsByConv: {
@@ -214,20 +221,24 @@ export const useStore = create((set, get) => ({
     return { queueByConv: next };
   }),
   // 取消排队中的某一条(尚未发出)。index 为该会话队列里的下标。
-  dequeue: (convId, index) => set((s) => {
-    const q = s.queueByConv[convId] || [];
-    if (index < 0 || index >= q.length) return {};
-    const rest = q.filter((_, i) => i !== index);
-    const map = { ...s.queueByConv };
-    if (rest.length) map[convId] = rest; else delete map[convId];
-    return { queueByConv: map };
-  }),
+  dequeue: (convId, index) => {
+    set((s) => {
+      const q = s.queueByConv[convId] || [];
+      if (index < 0 || index >= q.length) return {};
+      const rest = q.filter((_, i) => i !== index);
+      const map = { ...s.queueByConv };
+      if (rest.length) map[convId] = rest; else delete map[convId];
+      return { queueByConv: map };
+    });
+    get().pumpSteer(convId);
+    get().pump(convId);
+  },
   // 串行泵:该会话有任务在跑或有 pending 则等待；否则取队首发出。task:done 后会再调它发下一个。
   pumpSteer: (convId) => {
     const state = get();
     const timerKey = String(convId);
     if (state.steeringByConv[convId] || steerTimers.has(timerKey)) return;
-    const item = (state.queueByConv[convId] || []).find((queued) => isImmediateDeliveryMode(queued.deliveryMode) && !queued.sending);
+    const item = (state.queueByConv[convId] || []).find((queued) => isImmediateDeliveryMode(queued.deliveryMode) && !queued.sending && !queued.sendError);
     if (!item) return;
     const timer = setTimeout(async () => {
       steerTimers.delete(timerKey);
@@ -258,6 +269,7 @@ export const useStore = create((set, get) => ({
         },
       }));
       let delivered = false;
+      let steerError = '即时消息发送失败';
       try {
         const result = await window.agent.steerMessage({
           taskId,
@@ -268,22 +280,27 @@ export const useStore = create((set, get) => ({
           deliveryMode: queued.deliveryMode,
         });
         delivered = !!(result && result.ok);
-      } catch (_) {}
+        if (!delivered && result?.error) steerError = result.error;
+      } catch (error) {
+        if (error?.message) steerError = error.message;
+      }
       set((current) => ({
         steeringByConv: { ...current.steeringByConv, [convId]: false },
         queueByConv: {
           ...current.queueByConv,
           [convId]: delivered
             ? (current.queueByConv[convId] || []).filter((entry) => entry.id !== item.id)
-            : (current.queueByConv[convId] || []).map((entry) => entry.id === item.id ? { ...entry, sending: false } : entry),
+            : (current.queueByConv[convId] || []).map((entry) => entry.id === item.id
+              ? { ...entry, sending: false, deliveryStarted: false, sendError: steerError }
+              : entry),
         },
       }));
       if (delivered) {
         if (convId === get().currentConvId) await get().reloadCurrent();
         await get().refreshConvs();
+        get().pumpSteer(convId);
+        get().pump(convId);
       }
-      get().pumpSteer(convId);
-      get().pump(convId);
     }, STEER_SEND_DELAY_MS);
     steerTimers.set(timerKey, timer);
   },
@@ -297,7 +314,7 @@ export const useStore = create((set, get) => ({
     if (s.pendingByConv[convId]) return;
     const q = s.queueByConv[convId] || [];
     if (!q.length) return;
-    if (q[0].sending) return;
+    if (q[0].sending || q[0].sendError) return;
     const [item] = q;
     set((st) => ({
       queueByConv: {
@@ -315,15 +332,18 @@ export const useStore = create((set, get) => ({
         await useStore.getState().refreshConvs();
         useStore.getState().pump(convId);
       })
-      .catch(() => {
+      .catch((error) => {
+        const sendError = error?.message || '消息发送失败';
         set((current) => ({
           queueByConv: {
             ...current.queueByConv,
-            [convId]: setPendingQueueItemSending(current.queueByConv[convId] || [], item.id, false),
+            [convId]: (current.queueByConv[convId] || []).map((entry) => entry.id === item.id
+              ? { ...entry, sending: false, deliveryStarted: false, sendError }
+              : entry),
           },
+          sendErrorByConv: { ...current.sendErrorByConv, [convId]: sendError },
         }));
         if (useStore.getState().pendingByConv[convId] === item.id) useStore.getState().clearPending(convId);
-        useStore.getState().pump(convId);
       });
   },
   // 运行中支持补充当前目标、加入当前批次；显式排队则等待当前任务结束后执行。

@@ -9,7 +9,7 @@ import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
 import ExternalSessionImportModal from './ExternalSessionImportModal.jsx';
-import { ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
+import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
 import { DELIVERY_MODE, deliveryModeForTaskStage } from '../constants/deliveryModes.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 import { hasPendingQueueItemDeliveryStarted } from '../utils/pendingQueue.mjs';
@@ -21,6 +21,7 @@ const EMPTY_QUEUE = Object.freeze([]);
 const EMPTY_ATTACHMENTS = Object.freeze([]);
 
 function queueDeliveryLabel(item, globalEntry = false) {
+  if (item.sendError) return `⚠️ ${item.sendError}`;
   const deliveryStarted = hasPendingQueueItemDeliveryStarted(item);
   if (globalEntry) {
     if (item.sending) return '↗ 已发送，正在处理';
@@ -116,6 +117,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const taskStageById = useStore((s) => s.taskStageById);
   const queue = useStore((s) => s.queueByConv[currentConvId] || EMPTY_QUEUE);
   const dequeue = useStore((s) => s.dequeue);
+  const sendError = useStore((s) => s.sendErrorByConv[currentConvId] || '');
+  const clearSendError = useStore((s) => s.clearSendError);
   const inputValue = useStore((s) => s.draftByConv[s.currentConvId || ''] || '');
   const setInputValue = useStore((s) => s.setInputValue);
   const focusRequest = useStore((s) => s.focusRequest);
@@ -148,9 +151,18 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [slashCommandIndex, setSlashCommandIndex] = useState(0);
   const [dismissedSlashValue, setDismissedSlashValue] = useState(null);
   const [editorContext, setEditorContext] = useState(null);
+  const [capabilities, setCapabilities] = useState(ENGINE_CAPABILITIES_PENDING);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
 
+  useEffect(() => {
+    window.agent?.getCapabilities?.().then(setCapabilities).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!sendError || !currentConvId) return;
+    message.error(sendError);
+    clearSendError(currentConvId);
+  }, [clearSendError, currentConvId, message, sendError]);
   useEffect(() => {
     if (focusRequest.target !== 'composer') return;
     requestAnimationFrame(() => composerRef.current?.focus());
@@ -217,6 +229,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   // 实际生效引擎(用于取模型下拉列表和算模型标签)：选了就用选的，没选则全局默认。
   const effEngineSel = normalizeEngine(curEngineSel || cfg?.defaultEngine || 'claude');
   const availableEngineModels = engineModelCatalog(cfg?.modelCatalog);
+  const availableEngineEntries = Object.entries(availableEngineModels)
+    .filter(([engine]) => isEngineAvailable(capabilities, engine));
   const effectiveModelSel = curEngineSel
     ? modelForEngine(effEngineSel, curModelSel, cfg?.modelCatalog)
     : modelForEngine(effEngineSel, cfg?.defaultModel || '', cfg?.modelCatalog);
@@ -234,7 +248,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const selectedEngineModelKey = `${effEngineSel}:${effectiveModelSel || DEFAULT_MODEL_OPTION}`;
   const selectedEffortKey = `effort:${effectiveEffortSel}`;
   const selectedMultiAgentModeKey = `multi-agent:${effectiveMultiAgentMode}`;
-  const engineModelChoices = Object.entries(availableEngineModels).flatMap(([engine, models]) => (
+  const engineModelChoices = availableEngineEntries.flatMap(([engine, models]) => (
     models.map((model) => ({
       key: `${engine}:${model.value || DEFAULT_MODEL_OPTION}`,
       engine,
@@ -244,7 +258,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         : model.label,
     }))
   ));
-  const modelMenuItems = Object.entries(availableEngineModels).map(([engine, models]) => ({
+  const modelMenuItems = availableEngineEntries.map(([engine, models]) => ({
     key: `engine-menu:${engine}`,
     label: ENGINE_LABEL[engine],
     popupClassName: 'composer-engine-model-popup composer-engine-model-popup--models',

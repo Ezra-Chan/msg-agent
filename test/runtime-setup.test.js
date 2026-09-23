@@ -4,9 +4,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   codexInstallCommand,
+  joycodeInstallCommand,
   checkRuntimes,
   installRuntimes,
 } = require('../lib/runtime-setup');
+const { createCapabilities, engineAvailabilityError, isEngineAvailable } = require('../app/capabilities');
+
+const INTEL_MAC_JOYCODE_DISABLED_REASON = 'JoyCode 暂不支持 Intel Mac';
 
 test('JoyCode 运行时检测只保存应用专属启动器路径', async (t) => {
   const previous = process.env.MSG_AGENT_JOYCODE_BIN;
@@ -46,6 +50,21 @@ test('Windows 使用 Codex 官方安装脚本', () => {
     command: 'powershell.exe',
     args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://chatgpt.com/codex/install.ps1 | iex'],
     env: { CODEX_NON_INTERACTIVE: '1' },
+  });
+});
+
+test('Apple Silicon 上安装 JoyCode 主包时强制 npm 按 arm64 解析依赖', () => {
+  assert.deepEqual(joycodeInstallCommand('darwin', 'arm64'), {
+    command: 'npm',
+    args: [
+      'install',
+      '-g',
+      '@joycode/joycode-cli',
+      '--cpu=arm64',
+      '--registry',
+      'http://registry.m.jd.com',
+    ],
+    env: {},
   });
 });
 
@@ -130,4 +149,71 @@ test('Codex 首选路径失效时继续检测其他安装位置', async () => {
 
   assert.equal(result.installed, true);
   assert.deepEqual(calls, ['/bad/codex', '/good/codex']);
+});
+
+test('公开版 Intel Mac 禁用 JoyCode，其他构建保持可用', () => {
+  const intelPublic = createCapabilities({ isPackaged: true, platform: 'darwin', arch: 'x64' });
+  const armPublic = createCapabilities({ isPackaged: true, platform: 'darwin', arch: 'arm64' });
+  const windowsPublic = createCapabilities({ isPackaged: true, platform: 'win32', arch: 'x64' });
+  const linuxPublic = createCapabilities({ isPackaged: true, platform: 'linux', arch: 'x64' });
+  const translatedAppleSilicon = createCapabilities({
+    isPackaged: true,
+    platform: 'darwin',
+    arch: 'x64',
+    runningUnderARM64Translation: true,
+  });
+
+  assert.equal(isEngineAvailable(intelPublic, 'joycode'), false);
+  assert.equal(engineAvailabilityError(intelPublic, 'joycode'), INTEL_MAC_JOYCODE_DISABLED_REASON);
+  assert.equal(isEngineAvailable(armPublic, 'joycode'), true);
+  assert.equal(isEngineAvailable(windowsPublic, 'joycode'), true);
+  assert.equal(isEngineAvailable(linuxPublic, 'joycode'), true);
+  assert.equal(translatedAppleSilicon.arch, 'arm64');
+  assert.equal(isEngineAvailable(translatedAppleSilicon, 'joycode'), true);
+  assert.equal(isEngineAvailable({ edition: 'owner', platform: 'darwin', arch: 'x64' }, 'joycode'), true);
+});
+
+test('统一引擎入口拒绝被禁用的 JoyCode', async (t) => {
+  const previousDisabled = process.env.MSG_AGENT_DISABLE_JOYCODE;
+  const previousReason = process.env.MSG_AGENT_JOYCODE_DISABLED_REASON;
+  t.after(() => {
+    if (previousDisabled == null) delete process.env.MSG_AGENT_DISABLE_JOYCODE;
+    else process.env.MSG_AGENT_DISABLE_JOYCODE = previousDisabled;
+    if (previousReason == null) delete process.env.MSG_AGENT_JOYCODE_DISABLED_REASON;
+    else process.env.MSG_AGENT_JOYCODE_DISABLED_REASON = previousReason;
+  });
+  process.env.MSG_AGENT_DISABLE_JOYCODE = '1';
+  process.env.MSG_AGENT_JOYCODE_DISABLED_REASON = INTEL_MAC_JOYCODE_DISABLED_REASON;
+
+  const { callEngine } = require('../lib/dispatcher');
+  await assert.rejects(
+    callEngine('joycode', 'test'),
+    new RegExp(INTEL_MAC_JOYCODE_DISABLED_REASON),
+  );
+});
+
+test('受限运行时不执行检测或安装命令', async () => {
+  const disabledRuntimes = { joycode: INTEL_MAC_JOYCODE_DISABLED_REASON };
+  const run = async () => {
+    throw new Error('受限运行时不应执行命令');
+  };
+
+  const status = await checkRuntimes(['joycode'], { disabledRuntimes, run });
+  assert.deepEqual(status, {
+    ok: true,
+    runtimes: [{
+      id: 'joycode',
+      label: 'JoyCode CLI',
+      installed: false,
+      supported: false,
+      error: INTEL_MAC_JOYCODE_DISABLED_REASON,
+      version: '',
+    }],
+    missing: [],
+  });
+
+  const installed = await installRuntimes(['joycode'], null, { disabledRuntimes, run });
+  assert.equal(installed.ok, false);
+  assert.equal(installed.runtimes[0].supported, false);
+  assert.equal(installed.runtimes[0].error, INTEL_MAC_JOYCODE_DISABLED_REASON);
 });

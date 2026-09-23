@@ -121,6 +121,80 @@ test('未安装时回退到默认命令名', (t) => {
   assert.equal(resolveJoycode({ platform: 'win32', home, env: { PATH: '', PATHEXT: '.CMD' } }), 'joycode-cli.cmd');
 });
 
+test('Rosetta 环境优先使用已安装的 ARM64 原生二进制', (t) => {
+  const home = tempHome(t);
+  const prefix = path.join(home, '.npm-global');
+  const packageRoot = path.join(prefix, 'lib', 'node_modules', '@joycode', 'joycode-cli');
+  const launcherTarget = path.join(packageRoot, 'bin', 'joycode.js');
+  const launcher = path.join(prefix, 'bin', 'joycode-cli');
+  const native = path.join(
+    prefix,
+    'lib',
+    'node_modules',
+    '@joycode',
+    'joycode-cli-darwin-arm64',
+    'vendor',
+    'aarch64-apple-darwin',
+    'joycode-cli',
+    'joycode-cli',
+  );
+  makeExecutable(launcherTarget);
+  fs.mkdirSync(path.dirname(launcher), { recursive: true });
+  fs.symlinkSync(launcherTarget, launcher);
+  makeExecutable(native);
+
+  assert.equal(resolveJoycode({
+    platform: 'darwin',
+    home,
+    env: { PATH: path.dirname(launcher), MSG_AGENT_JOYCODE_ARCH: 'arm64' },
+  }), fs.realpathSync(native));
+});
+
+test('Rosetta 环境兼容嵌套 ARM64 子包且不受前置 Volta shim 影响', (t) => {
+  const home = tempHome(t);
+  const voltaShim = path.join(home, '.volta', 'bin', 'joycode-cli');
+  const prefix = path.join(home, '.npm-global');
+  const packageRoot = path.join(prefix, 'lib', 'node_modules', '@joycode', 'joycode-cli');
+  const launcherTarget = path.join(packageRoot, 'bin', 'joycode.js');
+  const launcher = path.join(prefix, 'bin', 'joycode-cli');
+  const native = path.join(
+    packageRoot,
+    'node_modules',
+    '@joycode',
+    'joycode-cli-darwin-arm64',
+    'vendor',
+    'aarch64-apple-darwin',
+    'joycode-cli',
+    'joycode-cli',
+  );
+  makeExecutable(voltaShim);
+  makeExecutable(launcherTarget);
+  fs.mkdirSync(path.dirname(launcher), { recursive: true });
+  fs.symlinkSync(launcherTarget, launcher);
+  makeExecutable(native);
+
+  assert.equal(resolveJoycode({
+    platform: 'darwin',
+    home,
+    env: {
+      PATH: [path.dirname(voltaShim), path.dirname(launcher)].join(path.delimiter),
+      MSG_AGENT_JOYCODE_ARCH: 'arm64',
+    },
+  }), fs.realpathSync(native));
+});
+
+test('Apple Silicon 缺少 ARM64 原生二进制时不回退 npm 启动器', (t) => {
+  const home = tempHome(t);
+  const launcher = path.join(home, '.npm-global', 'bin', 'joycode-cli');
+  makeExecutable(launcher);
+
+  assert.equal(resolveJoycode({
+    platform: 'darwin',
+    home,
+    env: { PATH: path.dirname(launcher), MSG_AGENT_JOYCODE_ARCH: 'arm64' },
+  }), 'joycode-cli-darwin-arm64');
+});
+
 test('buildJoycodeEnv 补充 PATH 但不把启动器写入原生二进制变量', () => {
   const bin = path.join('/opt', 'joycode', 'bin', 'joycode-cli');
   const env = buildJoycodeEnv({ PATH: '/usr/bin' }, bin);

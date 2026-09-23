@@ -52,10 +52,18 @@ export async function ensureRuntime(runtimeId, { modal, message }) {
   await initializeRuntimeStatus();
   let cached = runtimeState.get(runtimeId);
   if (cached?.installed) return true;
+  if (cached?.supported === false) {
+    message.error(cached.error || `${cached.label || runtimeId} 当前平台暂不支持`);
+    return false;
+  }
   try {
     await refreshRuntimeStatus([runtimeId]);
     cached = runtimeState.get(runtimeId);
     if (cached?.installed) return true;
+    if (cached?.supported === false) {
+      message.error(cached.error || `${cached.label || runtimeId} 当前平台暂不支持`);
+      return false;
+    }
   } catch (error) {
     initializationError = error;
   }
