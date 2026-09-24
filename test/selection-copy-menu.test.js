@@ -133,6 +133,8 @@ test('主窗口、网页 View 与聊天业务菜单均接入选区复制', () =>
   assert.match(adapter, /attachSelectionCopyMenu\(webContents/);
   assert.match(chat, /复制选中文字/);
   assert.match(chat, /className=\{queued \? undefined : 'message-context-menu'\}/);
+  assert.match(chat, /const StableTaskCard = memo\(TaskCard\)/);
+  assert.match(chat, /className="branchable-task-card"[\s\S]*?<StableTaskCard msg=\{msg\}/);
   assert.match(chat, /const selection = window\.getSelection\(\)/);
   assert.match(chat, /container\.contains\(selection\.anchorNode\)[\s\S]*?container\.contains\(selection\.focusNode\)/);
   assert.match(chat, /if \(!text\.trim\(\)[\s\S]*?return text/);

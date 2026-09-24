@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Select, Segmented } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
@@ -114,6 +114,8 @@ function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = t
   );
 }
 
+const StableTaskCard = memo(TaskCard);
+
 function BranchableTaskCard({ msg, onBranch, onCopy }) {
   const [selectedText, setSelectedText] = useState('');
   return (
@@ -130,7 +132,7 @@ function BranchableTaskCard({ msg, onBranch, onCopy }) {
         },
       }}
     >
-      <div className="branchable-task-card" onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))}><TaskCard msg={msg} /></div>
+      <div className="branchable-task-card" onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))}><StableTaskCard msg={msg} /></div>
     </Dropdown>
   );
 }
