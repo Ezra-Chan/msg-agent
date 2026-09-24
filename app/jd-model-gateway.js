@@ -181,13 +181,17 @@ function mergeManagedCatalog(config, managed, syncedAt = Date.now()) {
       .filter((provider) => provider.source !== JD_GATEWAY_SOURCE),
     ...managed.providers,
   ];
-  const authorizedModels = Object.entries(managed.modelsByEngine || {}).flatMap(([engine, models]) => (
+  const jdModels = Object.entries(managed.modelsByEngine || {}).flatMap(([engine, models]) => (
     models.map((model) => ({ ...model, id: model.value, engine }))
   ));
+  const authorizedModels = [
+    ...(current.jdGateway?.authorizedModels || []).filter((model) => model.source !== JD_GATEWAY_SOURCE),
+    ...jdModels,
+  ];
   const currentSelected = current.modelCatalog?.[current.defaultEngine]?.models
     ?.find((model) => model.value === (current.defaultModel || ''));
   const currentRef = currentSelected?.modelRef || currentSelected?.value;
-  const nextRefs = new Set(authorizedModels.map((model) => model.id));
+  const nextRefs = new Set(jdModels.map((model) => model.id));
   const candidate = {
     ...current,
     modelProviders,
@@ -196,13 +200,13 @@ function mergeManagedCatalog(config, managed, syncedAt = Date.now()) {
       autoFailover: current.jdGateway?.autoFailover !== false,
       lastSyncedAt: syncedAt,
       keyCount: new Set(managed.providers.map((provider) => provider.apiKeyId)).size,
-      modelCount: authorizedModels.length,
+      modelCount: jdModels.length,
       unsupportedCount: managed.unsupported.length,
       authorizedModels,
     },
   };
   if (currentSelected?.source === JD_GATEWAY_SOURCE && !nextRefs.has(currentRef)) {
-    const replacement = authorizedModels[0];
+    const replacement = jdModels[0];
     if (replacement) {
       candidate.engineModelConfig = {
         ...(current.engineModelConfig || {}),

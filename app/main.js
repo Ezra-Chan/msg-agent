@@ -1816,8 +1816,8 @@ ipcMain.handle('config:get', () => loadConfig());
 ipcMain.handle('joycode:syncModels', async () => {
   try {
     requireEngineAvailable('joycode');
-    const currentConfig = loadConfig();
     const discovered = await require('../lib/joycode-config').loadJoycodeConfig();
+    const currentConfig = loadConfig();
     const joycodeConfig = {
       ...discovered,
       model: discovered.model || currentConfig.joycodeConfig?.model || '',
@@ -1854,9 +1854,9 @@ ipcMain.handle('providerSecrets:status', (e, providerIds) => getProviderSecretSt
 ipcMain.handle('providerSecrets:set', (e, providerId, apiKey) => setProviderApiKey(providerId, apiKey, safeStorage));
 ipcMain.handle('jdGateway:syncModels', async () => {
   try {
-    const current = loadConfig();
     const entries = await fetchAuthorizedModels((url, options) => browserController.fetchJd(url, options));
     const managed = buildManagedCatalog(entries);
+    const current = loadConfig();
     const nextProviderIds = new Set(managed.providers.map((provider) => provider.id));
     for (const provider of current.modelProviders || []) {
       if (provider.source === JD_GATEWAY_SOURCE && !nextProviderIds.has(provider.id)) {
@@ -1885,9 +1885,9 @@ ipcMain.handle('jdGateway:syncModels', async () => {
 });
 ipcMain.handle('joycodeGateway:syncModels', async () => {
   try {
-    const current = loadConfig();
     // 通过 joycode-cli models --json 获取模型列表
     const managed = await buildJoyCodeGatewayCatalog();
+    const current = loadConfig();
     const patch = mergeJoyCodeGatewayCatalog(current, managed);
     const config = saveConfig({ ...current, ...patch });
     try {

@@ -2,12 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const {
   JD_GATEWAY_SOURCE,
   buildManagedCatalog,
   mergeManagedCatalog,
   resolveApiRuntime,
 } = require('../app/jd-model-gateway');
+const { buildJoyCodeGatewayCatalog, mergeJoyCodeGatewayCatalog } = require('../lib/joycode-gateway-config');
 
 test('京东模型协议自动映射到执行引擎', () => {
   assert.deepEqual(resolveApiRuntime('claude_messages'), {
@@ -76,6 +78,42 @@ test('同步授权模型时替换旧托管项并保留自定义配置', () => {
   assert.equal(patch.jdGateway.authorizedModels.length, 1);
   assert.equal(patch.jdGateway.authorizedModels[0].target, 'GPT-5.5-joybuilder');
   assert.equal(patch.jdGateway.lastSyncedAt, 123);
+});
+
+test('刷新京东授权时保留已选 JoyCode 网关模型和引擎配置', async () => {
+  const joycode = await buildJoyCodeGatewayCatalog({ models: [{ model: 'GPT-6 Sol', label: 'GPT-6 Sol' }] });
+  const initial = mergeJoyCodeGatewayCatalog({ defaultEngine: 'codex' }, joycode);
+  const joycodeModel = joycode.models[0];
+  const configured = {
+    ...initial,
+    defaultModel: joycodeModel.value,
+    engineModelConfig: { ...initial.engineModelConfig, codex: [joycodeModel.id] },
+  };
+
+  const refreshed = mergeManagedCatalog(configured, buildManagedCatalog([]));
+
+  assert.ok(refreshed.jdGateway.authorizedModels.some((model) => model.id === joycodeModel.id));
+  assert.ok(refreshed.modelProviders.some((provider) => provider.id === joycodeModel.provider));
+  assert.deepEqual(refreshed.engineModelConfig.codex, [joycodeModel.id]);
+  assert.equal(refreshed.defaultEngine, 'codex');
+  assert.equal(refreshed.defaultModel, joycodeModel.value);
+  assert.equal(refreshed.joycodeGateway.modelCount, 1);
+  assert.equal(refreshed.jdGateway.modelCount, 0);
+});
+
+test('模型同步完成后才读取最新配置，避免覆盖同步期间保存的默认模型', () => {
+  const source = fs.readFileSync('app/main.js', 'utf8');
+  for (const [channel, awaitedCall] of [
+    ['joycode:syncModels', "require('../lib/joycode-config').loadJoycodeConfig()"],
+    ['jdGateway:syncModels', 'fetchAuthorizedModels('],
+    ['joycodeGateway:syncModels', 'buildJoyCodeGatewayCatalog()'],
+  ]) {
+    const start = source.indexOf(`ipcMain.handle('${channel}'`);
+    assert.ok(start >= 0, `${channel} 必须存在`);
+    const handler = source.slice(start, source.indexOf("ipcMain.handle('", start + 1));
+    const syncAt = handler.indexOf(`await ${awaitedCall}`);
+    assert.ok(syncAt >= 0 && handler.indexOf('loadConfig()') > syncAt, `${channel} 不应写入同步前的配置快照`);
+  }
 });
 
 test('已选授权模型失效时切换到新的可用授权模型', () => {
