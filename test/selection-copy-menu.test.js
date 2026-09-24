@@ -88,6 +88,26 @@ test('可编辑区域无选区时仍显示编辑菜单并按能力禁用操作',
   );
 });
 
+test('主窗口可跳过已有业务菜单的消息选区，其他区域仍使用原生复制', async () => {
+  const webContents = new FakeWebContents();
+  let popupCount = 0;
+  let skipBusinessMenu = true;
+  const Menu = {
+    buildFromTemplate() {
+      return { popup: () => { popupCount += 1; } };
+    },
+  };
+  attachSelectionCopyMenu(webContents, { Menu, shouldSkipNonEditable: async () => skipBusinessMenu });
+
+  webContents.emit('context-menu', {}, { selectionText: '消息选区', editFlags: { canCopy: true } });
+  await new Promise((resolve) => setImmediate(resolve));
+  skipBusinessMenu = false;
+  webContents.emit('context-menu', {}, { selectionText: '设置页选区', editFlags: { canCopy: true } });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(popupCount, 1);
+});
+
 test('非编辑区域无选区或不可复制时不显示复制菜单', () => {
   const webContents = new FakeWebContents();
   let popupCount = 0;
@@ -109,9 +129,10 @@ test('主窗口、网页 View 与聊天业务菜单均接入选区复制', () =>
   const adapter = fs.readFileSync('app/browser/electron-browser-adapter.js', 'utf8');
   const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
 
-  assert.match(main, /attachSelectionCopyMenu\(mainWindow\.webContents/);
+  assert.match(main, /attachSelectionCopyMenu\(mainWindow\.webContents, \{[\s\S]*?shouldSkipNonEditable[\s\S]*?message-context-menu[\s\S]*?branchable-task-card/);
   assert.match(adapter, /attachSelectionCopyMenu\(webContents/);
   assert.match(chat, /复制选中文字/);
+  assert.match(chat, /className=\{queued \? undefined : 'message-context-menu'\}/);
   assert.match(chat, /const selection = window\.getSelection\(\)/);
   assert.match(chat, /container\.contains\(selection\.anchorNode\)[\s\S]*?container\.contains\(selection\.focusNode\)/);
   assert.match(chat, /if \(!text\.trim\(\)[\s\S]*?return text/);

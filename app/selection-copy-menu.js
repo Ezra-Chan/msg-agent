@@ -1,9 +1,9 @@
 'use strict';
 
-function attachSelectionCopyMenu(webContents, { Menu, getWindow = () => null } = {}) {
+function attachSelectionCopyMenu(webContents, { Menu, getWindow = () => null, shouldSkipNonEditable = null } = {}) {
   if (!webContents || typeof webContents.on !== 'function' || !Menu) return () => {};
 
-  const handleContextMenu = (_event, params = {}) => {
+  const handleContextMenu = async (_event, params = {}) => {
     const editFlags = params.editFlags || {};
     let template;
     if (params.isEditable) {
@@ -16,6 +16,9 @@ function attachSelectionCopyMenu(webContents, { Menu, getWindow = () => null } =
       ];
     } else {
       if (!String(params.selectionText || '').trim() || !editFlags.canCopy) return;
+      try {
+        if (shouldSkipNonEditable && await shouldSkipNonEditable(params)) return;
+      } catch (_) {}
       template = [{ label: '复制', click: () => webContents.copy() }];
     }
     Menu.buildFromTemplate(template).popup({ window: getWindow() || undefined });

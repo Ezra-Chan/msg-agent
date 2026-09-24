@@ -66,7 +66,7 @@ function selectedPageText(container) {
 function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
   const [selectedText, setSelectedText] = useState('');
   const bubble = (
-    <div onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))} style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
+    <div className={queued ? undefined : 'message-context-menu'} onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))} style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
   );
   return (
     <Flex vertical align="flex-end" style={{ marginBottom: 12 }}>

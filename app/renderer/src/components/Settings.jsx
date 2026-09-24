@@ -12,6 +12,7 @@ import { THEME_OPTIONS } from '../constants/theme.js';
 import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS, shortcutLabel, shortcutsConflict } from '../utils/shortcuts.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 import { downloadDetail, installPercent } from '../utils/installProgress.js';
+import { UPDATE_CHECK_CACHE_KEY } from '../utils/dailyUpdate.mjs';
 
 const { Text } = Typography;
 const HEADROOM_STATUS_POLL_INTERVAL_MS = 1000;
@@ -248,10 +249,10 @@ function JoycodeModelPicker({ cfg, onChange }) {
       )}
       <Flex gap={8} align="center" wrap>
         <Button icon={<SyncOutlined />} loading={syncing} onClick={refresh}>刷新 JoyCode 模型</Button>
-        <Button onClick={() => window.agent.openExternal('http://127.0.0.1:19876')}>打开 JoyCode Web</Button>
+        <Button onClick={() => window.agent.openExternal('http://127.0.0.1:19876')}>打开兼容 Web 服务</Button>
         <Text type="secondary">{models.length} 个官方模型</Text>
       </Flex>
-      <Text type="secondary">模型来自 JoyCode 本地配置接口，不使用应用授权模型或 API Key；请运行 joycode-cli web，并在浏览器中完成 JoyCode 登录。</Text>
+      <Text type="secondary">优先通过 JoyCode CLI 直接读取模型；旧版 CLI 不支持时，回退本地 Web 配置接口。</Text>
       {cfg.joycodeConfig?.model ? <Text type="secondary">CLI 当前模型：{cfg.joycodeConfig.model}</Text> : null}
       {error ? <Text type="warning">{error} 已缓存的目录仍可使用。</Text> : null}
     </Flex>
@@ -996,7 +997,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     setUpdating('开始更新…');
     setUpdateProgress(0);
     const res = await window.agent.performUpdate();
-    if (res && res.ok) { message.success('更新已准备完成，应用即将重启'); setUpd(null); }
+    if (res && res.ok) { localStorage.removeItem(UPDATE_CHECK_CACHE_KEY); message.success('更新已准备完成，应用即将重启'); setUpd(null); }
     else if (res && res.canceled) { setUpdating(''); }
     else { message.error('更新失败：' + ((res && (res.reason || res.error)) || '未知')); setUpdating(''); setUpdateProgress(0); }
   }

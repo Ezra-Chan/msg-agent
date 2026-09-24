@@ -315,7 +315,13 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
-  attachSelectionCopyMenu(mainWindow.webContents, { Menu, getWindow: () => mainWindow });
+  attachSelectionCopyMenu(mainWindow.webContents, {
+    Menu,
+    getWindow: () => mainWindow,
+    shouldSkipNonEditable: ({ x, y }) => mainWindow.webContents.executeJavaScript(
+      `Boolean(document.elementFromPoint(${Number(x) || 0}, ${Number(y) || 0})?.closest('.message-context-menu, .branchable-task-card'))`,
+    ),
+  });
   browserController.setMainWindow(mainWindow);
   if (process.platform === 'win32') mainWindow.setMenu(null);
   // 麦克风权限：语音输入需要 getUserMedia。放行 media 请求(macOS 首次仍会弹系统 TCC 授权框)
@@ -1806,8 +1812,14 @@ ipcMain.handle('config:get', () => loadConfig());
 ipcMain.handle('joycode:syncModels', async () => {
   try {
     requireEngineAvailable('joycode');
-    const joycodeConfig = await require('../lib/joycode-config').fetchJoycodeConfig();
-    const config = saveConfig({ ...loadConfig(), joycodeConfig });
+    const currentConfig = loadConfig();
+    const discovered = await require('../lib/joycode-config').loadJoycodeConfig();
+    const joycodeConfig = {
+      ...discovered,
+      model: discovered.model || currentConfig.joycodeConfig?.model || '',
+      model_reasoning_effort: discovered.model_reasoning_effort || currentConfig.joycodeConfig?.model_reasoning_effort || '',
+    };
+    const config = saveConfig({ ...currentConfig, joycodeConfig });
     return { ok: true, config };
   } catch (error) {
     return { ok: false, error: error.message };

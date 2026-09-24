@@ -687,6 +687,40 @@ test('普通 Markdown 选项提示会进入待拍板状态', async () => {
   ]);
 });
 
+test('JoyCode 以句点和加粗标题返回选项时也会进入待拍板状态', async () => {
+  const directory = temporaryDirectory();
+  const { processMessage } = loadPipeline(async () => successfulDispatch(directory, {
+    output: [
+      '检测到非本任务文件被并发修改，已暂停避免覆盖：',
+      '',
+      'A. **保留并继续（推荐）**：仅验证本次 5 个文件',
+      'B. 等其他任务完成后再验证',
+      'C. 先检查并发改动是否影响本次修复',
+    ].join('\n'),
+  }));
+
+  const result = await processMessage('继续修复', {
+    execute: true,
+    allowWrite: true,
+    autoReview: false,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '继续修复',
+      isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'needs_input');
+  assert.equal(result.questions[0].text, '检测到非本任务文件被并发修改，已暂停避免覆盖');
+  assert.deepEqual(result.questions[0].options, [
+    { label: 'A. 保留并继续', desc: '仅验证本次 5 个文件', recommended: true },
+    { label: 'B. 等其他任务完成后再验证', desc: '', recommended: false },
+    { label: 'C. 先检查并发改动是否影响本次修复', desc: '', recommended: false },
+  ]);
+});
+
 test('普通正文中的字母列表不会误判为待拍板', async () => {
   const directory = temporaryDirectory();
   const { processMessage } = loadPipeline(async () => successfulDispatch(directory, {
@@ -703,6 +737,29 @@ test('普通正文中的字母列表不会误判为待拍板', async () => {
       taskType: 'code',
       taskDescription: '检查兼容性',
       isWrite: true,
+    },
+  });
+
+  assert.equal(result.status, 'executed');
+  assert.equal(result.questions, undefined);
+});
+
+test('检测到服务停止的状态列表不会误判为待拍板', async () => {
+  const directory = temporaryDirectory();
+  const { processMessage } = loadPipeline(async () => successfulDispatch(directory, {
+    output: ['检测到以下服务已停止，等待自动恢复：', 'A. API 服务', 'B. Web 服务'].join('\n'),
+  }));
+
+  const result = await processMessage('检查服务状态', {
+    execute: true,
+    allowWrite: true,
+    autoReview: false,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'query',
+      taskDescription: '检查服务状态',
+      isWrite: false,
     },
   });
 

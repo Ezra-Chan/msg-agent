@@ -40,7 +40,8 @@ export default function Header({ user, browserEnabled, browserOpen, onToggleBrow
       checking = true;
       try {
         const env = await window.agent.envInfo().catch(() => null);
-        const today = updateCheckPeriodKey(new Date(), env?.version || '');
+        const buildIdentity = [env?.version, env?.commit].filter(Boolean).join('@');
+        const today = updateCheckPeriodKey(new Date(), buildIdentity);
         const cached = JSON.parse(localStorage.getItem(UPDATE_CHECK_CACHE_KEY) || 'null');
         if (cached?.date === today) {
           if (active) {
