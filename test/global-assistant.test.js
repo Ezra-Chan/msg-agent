@@ -111,9 +111,11 @@ test('多候选看板更新可按后续序号继续', () => {
     candidateIds: pending.candidates.map((item) => item.id),
     fields: pending.fields,
     explicitOverride: pending.explicitOverride,
+    dispatchAfter: true,
   }, board);
   assert.equal(selected.task.id, 'task-2');
   assert.equal(selected.fields.progress, 30);
+  assert.equal(selected.dispatchAfter, true);
 });
 
 test('批量分发确认只读取最近未解决的确认卡', () => {
