@@ -207,5 +207,6 @@ test('全局入口在任何业务正则前先执行 AI 决策', () => {
   assert.match(handler, /GLOBAL_ACTION\.BOARD_UPDATE_AND_DISPATCH/);
   assert.match(handler, /globalDecision\.project[\s\S]*?mentionedProject/);
   assert.doesNotMatch(handler, /dispatchAfter: update\.dispatchAfter === true \|\| \/\(然后/);
+  assert.match(handler, /dispatchAfter: action === GLOBAL_ACTION\.BOARD_UPDATE_AND_DISPATCH/);
   assert.match(handler, /forceTaskBoardQuery: true/);
 });

@@ -59,7 +59,7 @@ test('全局入口识别与项目路由判定', () => {
     projectId: 'project-a',
     project: { id: 'project-a' },
     confidence: 0.6,
-  }), false);
+  }), true);
 });
 
 test('全局任务创建锁定所属项目的新会话', () => {
