@@ -793,7 +793,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     }
   }
 
-  const isEmpty = !messages.length && !conv?.selfDev && !liveIds.length;
+  const isEmpty = !messages.length && !queue.length && !running && !conv?.selfDev && !liveIds.length;
   const composerPlaceholder = conv?.selfDev
     ? '说需求改 msg-agent 自身…'
     : conv?.globalEntry
