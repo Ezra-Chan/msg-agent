@@ -50,6 +50,11 @@ const DEFAULTS = {
     modelCount: 0,
     unsupportedCount: 0,
   },
+  joycodeGateway: {
+    lastSyncedAt: 0,
+    available: false,
+    modelCount: 0,
+  },
   headroom: DEFAULT_HEADROOM_CONFIG,
   defaultPermissionMode: DEFAULT_PERMISSION_MODE,
   quickMessages: ['继续'], // 输入框上方的快捷发送内容
@@ -98,6 +103,7 @@ function loadConfig() {
       cfg.mailBridge.mode = cfg.mailBridge.enabled ? 'on' : 'off';
     }
     cfg.jdGateway = { ...DEFAULTS.jdGateway, ...(cfg.jdGateway || {}) };
+    cfg.joycodeGateway = { ...DEFAULTS.joycodeGateway, ...(cfg.joycodeGateway || {}) };
     Object.assign(cfg, normalizeModelConfiguration(cfg));
     cfg.defaultEffort = normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort);
     cfg.headroom = normalizeHeadroomConfig(cfg.headroom);
@@ -113,6 +119,7 @@ function saveConfig(cfg) {
     ...DEFAULTS,
     ...(cfg || {}),
     jdGateway: { ...DEFAULTS.jdGateway, ...(cfg && cfg.jdGateway || {}) },
+    joycodeGateway: { ...DEFAULTS.joycodeGateway, ...(cfg && cfg.joycodeGateway || {}) },
   });
   const merged = {
     ...DEFAULTS,

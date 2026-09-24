@@ -136,6 +136,7 @@ const PROVIDER_PROTOCOL_OPTIONS = [
 ];
 
 const JD_GATEWAY_SOURCE = 'jd-model-gateway';
+const JOYCODE_GATEWAY_SOURCE = 'joycode-gateway';
 const JD_GATEWAY_LOGICAL_URL = 'http://llm-gw.jd.local';
 const DATA_CROSS_DOMAIN_TYPE = Object.freeze({ OUTSIDE: 1 });
 const PROVIDER_PROTOCOL_LABEL = {
@@ -166,10 +167,16 @@ function createModelOptions(models) {
 }
 
 function groupedModelOptions(authorizedModels, customModels, providers) {
+  const jdGateway = authorizedModels.filter((m) => m.source !== JOYCODE_GATEWAY_SOURCE);
+  const joycodeGateway = authorizedModels.filter((m) => m.source === JOYCODE_GATEWAY_SOURCE);
   return [
-    ...(authorizedModels.length ? [{
-      label: `京东已授权模型（${authorizedModels.length}）`,
-      options: createModelOptions(authorizedModels),
+    ...(jdGateway.length ? [{
+      label: `京东已授权模型（${jdGateway.length}）`,
+      options: createModelOptions(jdGateway),
+    }] : []),
+    ...(joycodeGateway.length ? [{
+      label: `JoyCode 网关模型（${joycodeGateway.length}）`,
+      options: createModelOptions(joycodeGateway),
     }] : []),
     ...(customModels.length ? [{
       label: `自定义模型（${customModels.length}）`,
@@ -186,7 +193,9 @@ function renderModelOption(option, providers) {
   const modelId = model.target || model.value || modelReference(model);
   const providerLabel = model.source === JD_GATEWAY_SOURCE
     ? (model.gatewayProvider || '京东模型网关')
-    : (providerLabels.get(model.provider) || model.provider || '未配置 Provider');
+    : model.source === JOYCODE_GATEWAY_SOURCE
+      ? 'JoyCode 网关'
+      : (providerLabels.get(model.provider) || model.provider || '未配置 Provider');
   return (
     <Flex justify="space-between" align="center" gap={8} style={{ minWidth: 0 }}>
       <Flex vertical gap={1} style={{ minWidth: 0, flex: 1 }}>
@@ -206,6 +215,68 @@ function renderModelOption(option, providers) {
         <Tag color="cyan">{PROVIDER_PROTOCOL_LABEL[model.protocol] || model.protocol}</Tag>
       </Flex>
     </Flex>
+  );
+}
+
+function JoycodeGatewaySection({ cfg, onChange }) {
+  const setCfg = useStore((state) => state.setCfg);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState('');
+  const gw = cfg.joycodeGateway || {};
+  const gatewayModels = (cfg.jdGateway?.authorizedModels || []).filter((m) => m.source === 'joycode-gateway');
+
+  async function refresh() {
+    setSyncing(true);
+    setError('');
+    try {
+      const result = await window.agent.syncJoycodeGatewayModels();
+      if (!result?.ok) throw new Error(result?.error || 'JoyCode 网关模型同步失败');
+      setCfg(result.config);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  return (
+    <Field label="JoyCode 网关" info="读取本机 joycode-cli 登录态，将其模型以 OpenAI 兼容接口暴露给 Codex 引擎使用。模型名带 -joycode 后缀。需先运行 joycode-cli auth login 登录。">
+      <Flex vertical gap={8} style={{ width: '100%' }}>
+        <Flex gap={8} align="center" wrap>
+          <Button icon={<SyncOutlined />} loading={syncing} onClick={refresh}>同步 JoyCode 网关模型</Button>
+          {gw.available ? (
+            <Tag color="green">{gw.modelCount || 0} 个模型可用</Tag>
+          ) : (
+            <Tag color="default">未同步</Tag>
+          )}
+          {gw.lastSyncedAt ? (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              上次同步：{new Date(gw.lastSyncedAt).toLocaleString('zh-CN')}
+            </Text>
+          ) : null}
+        </Flex>
+        {gatewayModels.length > 0 ? (
+          <Flex gap={4} wrap>
+            {gatewayModels.map((model) => (
+              <Tag key={model.id} title={model.target}>
+                {model.label}
+                <Tag color="cyan" style={{ marginLeft: 4, fontSize: 11 }}>
+                  {model.protocol === 'openai-responses' ? 'Responses' : 'Chat'}
+                </Tag>
+              </Tag>
+            ))}
+          </Flex>
+        ) : (
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            暂无 JoyCode 网关模型。请确保 joycode-cli 已登录（joycode-cli auth login），然后点击同步。
+          </Text>
+        )}
+        {error ? <Text type="warning" style={{ fontSize: 12 }}>{error}</Text> : null}
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          JoyCode 网关模型在 Codex 引擎下使用，通过本地代理转发请求至 JoyCode Color Gateway。无需 JoyCode 桌面端，只需 joycode-cli 已登录。
+        </Text>
+      </Flex>
+    </Field>
   );
 }
 
@@ -329,10 +400,12 @@ function ExecutionModelPicker({ cfg, onChange }) {
           />
           <Button icon={<SyncOutlined />} loading={syncing} onClick={() => syncModels()}>刷新授权</Button>
         </Flex>
-        {selectedModel?.source === JD_GATEWAY_SOURCE ? (
+        {(selectedModel?.source === JD_GATEWAY_SOURCE || selectedModel?.source === JOYCODE_GATEWAY_SOURCE) ? (
           <Flex gap={6} align="center" wrap>
             <Tag color="cyan">{PROVIDER_PROTOCOL_LABEL[selectedModel.protocol] || selectedModel.protocol}</Tag>
-            <Tag>{selectedModel.providerIds?.length || 1} 个可用 API Key</Tag>
+            {selectedModel.source === JD_GATEWAY_SOURCE
+              ? <Tag>{selectedModel.providerIds?.length || 1} 个可用 API Key</Tag>
+              : <Tag color="green">JoyCode 网关</Tag>}
             {selectedModel.capacities ? <Text type="secondary" style={{ fontSize: 12 }}>{selectedModel.capacities}</Text> : null}
           </Flex>
         ) : <Text type="secondary" style={{ fontSize: 12 }}>当前使用自定义或 CLI 模型。</Text>}
@@ -458,7 +531,7 @@ function EngineModelConfiguration({ cfg, onChange, capabilities }) {
   const [syncingModels, setSyncingModels] = useState(false);
   const authorizedModels = cfg.jdGateway?.authorizedModels || [];
   const customModels = cfg.customModels || [];
-  const customProviders = (cfg.modelProviders || []).filter((provider) => provider.source !== JD_GATEWAY_SOURCE);
+  const customProviders = (cfg.modelProviders || []).filter((provider) => provider.source !== JD_GATEWAY_SOURCE && provider.source !== JOYCODE_GATEWAY_SOURCE);
   const gatewayProviders = (cfg.modelProviders || []).filter((provider) => provider.source === JD_GATEWAY_SOURCE);
   const engineModelConfig = cfg.engineModelConfig || {};
   const [newModel, setNewModel] = useState({
@@ -468,20 +541,27 @@ function EngineModelConfiguration({ cfg, onChange, capabilities }) {
     protocol: 'openai-responses',
   });
 
+  const joycodeGatewayProviders = (cfg.modelProviders || []).filter((provider) => provider.source === JOYCODE_GATEWAY_SOURCE);
   const providerOptions = [
     { value: JD_GATEWAY_SOURCE, label: '京东模型网关' },
+    ...joycodeGatewayProviders.map((provider) => ({ value: provider.id, label: provider.label })),
     ...customProviders.map((provider) => ({ value: provider.id, label: provider.label })),
   ];
   const providerById = new Map(customProviders.map((provider) => [provider.id, provider]));
-  const gatewayProviderIds = new Set(gatewayProviders.map((provider) => provider.id));
+  const gatewayProviderIds = new Set([
+    ...gatewayProviders.map((provider) => provider.id),
+    ...joycodeGatewayProviders.map((provider) => provider.id),
+  ]);
   const gatewayProviderPatch = (protocol) => {
-    const providerIds = gatewayProviders
-      .filter((provider) => provider.protocol === protocol)
-      .map((provider) => provider.id);
+    const jdIds = gatewayProviders.filter((p) => p.protocol === protocol).map((p) => p.id);
+    const jcIds = joycodeGatewayProviders.filter((p) => p.protocol === protocol).map((p) => p.id);
+    const providerIds = [...jdIds, ...jcIds];
     return { provider: providerIds[0] || '', providerIds, protocol };
   };
   const providerSelection = (model) => (
-    !model.provider || gatewayProviderIds.has(model.provider) ? JD_GATEWAY_SOURCE : model.provider
+    !model.provider || gatewayProviderIds.has(model.provider)
+      ? (model.source === JOYCODE_GATEWAY_SOURCE ? (joycodeGatewayProviders[0]?.id || JD_GATEWAY_SOURCE) : JD_GATEWAY_SOURCE)
+      : model.provider
   );
   const optionsForEngine = () => groupedModelOptions(authorizedModels, customModels, cfg.modelProviders);
 
@@ -491,7 +571,7 @@ function EngineModelConfiguration({ cfg, onChange, capabilities }) {
         if (model.id !== id) return model;
         const selection = patch.provider === undefined ? providerSelection(model) : patch.provider;
         const protocol = providerById.get(selection)?.protocol || patch.protocol || model.protocol;
-        const providerPatch = selection === JD_GATEWAY_SOURCE
+        const providerPatch = (selection === JD_GATEWAY_SOURCE || joycodeGatewayProviders.some((p) => p.id === selection))
           ? gatewayProviderPatch(protocol)
           : { provider: selection, providerIds: selection ? [selection] : [], protocol };
         return { ...model, ...patch, ...providerPatch };
@@ -508,7 +588,7 @@ function EngineModelConfiguration({ cfg, onChange, capabilities }) {
     if (!target) return;
     const id = `custom_${Date.now().toString(36)}`;
     const provider = providerById.get(newModel.provider);
-    const providerPatch = newModel.provider === JD_GATEWAY_SOURCE
+    const providerPatch = (newModel.provider === JD_GATEWAY_SOURCE || joycodeGatewayProviders.some((p) => p.id === newModel.provider))
       ? gatewayProviderPatch(newModel.protocol)
       : {
         provider: newModel.provider,
@@ -632,7 +712,7 @@ function EngineModelConfiguration({ cfg, onChange, capabilities }) {
                 size="small"
                 style={{ width: '100%' }}
                 value={newModel.protocol}
-                disabled={newModel.provider !== JD_GATEWAY_SOURCE}
+                disabled={newModel.provider !== JD_GATEWAY_SOURCE && !joycodeGatewayProviders.some((p) => p.id === newModel.provider)}
                 options={PROVIDER_PROTOCOL_OPTIONS}
                 onChange={(protocol) => setNewModel((current) => ({ ...current, protocol }))}
               />
@@ -1106,6 +1186,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
           />
         </Field>
         <ModelConfiguration cfg={cfg} onChange={patchCfg} capabilities={capabilities} />
+        <JoycodeGatewaySection cfg={cfg} onChange={patchCfg} />
         <Field label="上下文压缩" info="可选启用应用私有的 Headroom，本地压缩工具输出和历史上下文后再请求模型；不会经过 dongcc。异常时自动降级为原链路直连。">
           <Flex vertical gap={10}>
             <SwitchRow

@@ -123,6 +123,7 @@ contextBridge.exposeInMainWorld('agent', {
   setProviderSecret: (providerId, apiKey) => ipcRenderer.invoke('providerSecrets:set', providerId, apiKey),
   syncJdGatewayModels: () => ipcRenderer.invoke('jdGateway:syncModels'),
   syncJoycodeModels: () => ipcRenderer.invoke('joycode:syncModels'),
+  syncJoycodeGatewayModels: () => ipcRenderer.invoke('joycodeGateway:syncModels'),
   // 读 ~/.codex/config.toml 的 model 当前值（codex 引擎展示用）
   codexCurrentModel: () => ipcRenderer.invoke('codex:currentModel'),
   // 读取 Claude/Codex CLI 当前模型和推理强度。

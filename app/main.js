@@ -148,6 +148,10 @@ const {
   fetchAuthorizedModels,
   mergeManagedCatalog,
 } = require('./jd-model-gateway');
+const {
+  buildJoyCodeGatewayCatalog,
+  mergeJoyCodeGatewayCatalog,
+} = require('../lib/joycode-gateway-config');
 const { dataPath, ensureDir } = require('../lib/paths');
 const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue');
 const store = require('../lib/store');
@@ -1874,6 +1878,27 @@ ipcMain.handle('jdGateway:syncModels', async () => {
       config,
       summary: config.jdGateway,
       unsupported: managed.unsupported,
+    };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+ipcMain.handle('joycodeGateway:syncModels', async () => {
+  try {
+    const current = loadConfig();
+    // 通过 joycode-cli models --json 获取模型列表
+    const managed = await buildJoyCodeGatewayCatalog();
+    const patch = mergeJoyCodeGatewayCatalog(current, managed);
+    const config = saveConfig({ ...current, ...patch });
+    try {
+      syncCodexAppProviderConfig(config);
+    } catch (error) {
+      console.warn(`[joycode-gateway] 全局配置同步失败：${error.message}`);
+    }
+    return {
+      ok: true,
+      config,
+      summary: config.joycodeGateway,
     };
   } catch (error) {
     return { ok: false, error: error.message };

@@ -1,0 +1,194 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+
+const {
+  resolveJoyCodeModel,
+  createColorGatewayUrl,
+  JoyCodeResponsesSseUnwrapper,
+  truncateForLog,
+  extractCompletionText,
+  GatewayError,
+  JOYCODE_AUTH_JSON,
+} = require('../lib/joycode-gateway');
+
+test('resolveJoyCodeModel 原样返回模型名（不再做别名转换）', () => {
+  assert.strictEqual(resolveJoyCodeModel('GPT-6 Sol'), 'GPT-6 Sol');
+  assert.strictEqual(resolveJoyCodeModel('GPT-6 Astra'), 'GPT-6 Astra');
+  assert.strictEqual(resolveJoyCodeModel('GPT-5.6 Sol'), 'GPT-5.6 Sol');
+  assert.strictEqual(resolveJoyCodeModel('Kimi-K3-jcloud'), 'Kimi-K3-jcloud');
+  assert.strictEqual(resolveJoyCodeModel('Claude-Opus-5-hq'), 'Claude-Opus-5-hq');
+});
+
+test('createColorGatewayUrl 生成带签名的网关 URL', () => {
+  const url = createColorGatewayUrl('https://api-ai.jd.com', 'chat_completions');
+  const parsed = new URL(url);
+  assert.strictEqual(parsed.pathname, '/api');
+  assert.strictEqual(parsed.searchParams.get('appid'), 'joycode_ide');
+  assert.strictEqual(parsed.searchParams.get('functionId'), 'chat_completions');
+  assert.ok(parsed.searchParams.get('t'), '应有 t 时间戳参数');
+  assert.ok(parsed.searchParams.get('sign'), '应有 sign 签名参数');
+});
+
+test('JoyCodeResponsesSseUnwrapper 拆掉 JoyCode 多包的 data: 层', () => {
+  const unwrapper = new JoyCodeResponsesSseUnwrapper();
+  const encoder = new TextEncoder();
+
+  const input = encoder.encode('data: data: {"type":"response.output_text.delta","delta":"Hello"}\n\n');
+  const output = unwrapper.add(input);
+  assert.ok(output.includes('data: {"type":"response.output_text.delta"'), '应拆掉外层 data: ');
+  assert.ok(!output.includes('data: data:'), '不应保留双层 data:');
+});
+
+test('JoyCodeResponsesSseUnwrapper 处理 data: event: 格式', () => {
+  const unwrapper = new JoyCodeResponsesSseUnwrapper();
+  const encoder = new TextEncoder();
+  const input = encoder.encode('data: event: response.completed\ndata: data: {"done":true}\n\n');
+  const output = unwrapper.add(input);
+  assert.ok(output.includes('event: response.completed'), '应拆掉 event 行的外层 data:');
+  assert.ok(output.includes('{"done":true}'), '应拆掉 data 行的外层 data:');
+});
+
+test('JoyCodeResponsesSseUnwrapper 标准 SSE 格式原样返回', () => {
+  const unwrapper = new JoyCodeResponsesSseUnwrapper();
+  const encoder = new TextEncoder();
+  const standardInput = encoder.encode('data: {"type":"response.completed"}\n\n');
+  const standardOutput = unwrapper.add(standardInput);
+  assert.ok(standardOutput.includes('data: {"type":"response.completed"}'), '标准 SSE 应原样返回');
+});
+
+test('truncateForLog 截断超长日志', () => {
+  const short = truncateForLog('hello');
+  assert.strictEqual(short.text, 'hello');
+  assert.strictEqual(short.truncated, false);
+
+  const long = truncateForLog('x'.repeat(1001));
+  assert.strictEqual(long.text.length, 1000);
+  assert.strictEqual(long.truncated, true);
+});
+
+test('extractCompletionText 从 Chat Completions 响应中提取文本', () => {
+  assert.strictEqual(extractCompletionText({
+    choices: [{ message: { content: 'Hello world' } }],
+  }), 'Hello world');
+
+  assert.strictEqual(extractCompletionText({
+    choices: [{ delta: { content: 'Streaming' } }],
+  }), 'Streaming');
+});
+
+test('GatewayError 包含 statusCode 和 publicMessage', () => {
+  const error = new GatewayError(401, '未登录');
+  assert.strictEqual(error.statusCode, 401);
+  assert.strictEqual(error.publicMessage, '未登录');
+  assert.ok(error instanceof Error);
+});
+
+test('JOYCODE_AUTH_JSON 指向 ~/.joycode/auth.json', () => {
+  const path = require('path');
+  const os = require('os');
+  assert.strictEqual(JOYCODE_AUTH_JSON, path.join(os.homedir(), '.joycode', 'auth.json'));
+});
+
+test('inferProtocol GPT 系列走 Responses 协议', () => {
+  const { inferProtocol } = require('../lib/joycode-gateway-config');
+  assert.strictEqual(inferProtocol('GPT-6 Sol'), 'openai-responses');
+  assert.strictEqual(inferProtocol('GPT-6 Astra'), 'openai-responses');
+  assert.strictEqual(inferProtocol('GPT-5.6 Sol'), 'openai-responses');
+  assert.strictEqual(inferProtocol('Claude-Opus-5-hq'), 'openai-responses');
+});
+
+test('inferProtocol Kimi/DeepSeek/GLM 等走 Chat Completions 协议', () => {
+  const { inferProtocol } = require('../lib/joycode-gateway-config');
+  assert.strictEqual(inferProtocol('Kimi-K3-jcloud'), 'openai-chat');
+  assert.strictEqual(inferProtocol('DeepSeek-V4.1-Flash'), 'openai-chat');
+  assert.strictEqual(inferProtocol('GLM-5.2-jcloud'), 'openai-chat');
+  assert.strictEqual(inferProtocol('MiniMax-M3'), 'openai-chat');
+  assert.strictEqual(inferProtocol('Doubao-Seed-2.0-pro'), 'openai-chat');
+  assert.strictEqual(inferProtocol('JoyAI-Code-1.5'), 'openai-chat');
+});
+
+test('fetchJoyCodeCliModels 异步执行候选 CLI，不阻塞当前事件循环', async () => {
+  const { fetchJoyCodeCliModels } = require('../lib/joycode-gateway-config');
+  let finish;
+  const pending = fetchJoyCodeCliModels({
+    candidates: ['fake-joycode'],
+    execFile: (file, args, options, callback) => {
+      assert.strictEqual(file, 'fake-joycode');
+      assert.deepStrictEqual(args, ['models', '--json']);
+      assert.strictEqual(options.timeout, 10000);
+      finish = () => callback(null, JSON.stringify({ official: [{ model: 'GPT-6 Sol' }] }), '');
+    },
+  });
+  assert.strictEqual(typeof pending?.then, 'function');
+  assert.strictEqual(typeof finish, 'function');
+  finish();
+  assert.deepStrictEqual(await pending, [{ model: 'GPT-6 Sol', label: 'GPT-6 Sol' }]);
+});
+
+test('buildJoyCodeGatewayCatalog 候选 CLI 失败后使用下一个结果', async () => {
+  const { buildJoyCodeGatewayCatalog } = require('../lib/joycode-gateway-config');
+  const calls = [];
+  const catalog = await buildJoyCodeGatewayCatalog({
+    candidates: ['bad-cli', 'good-cli'],
+    execFile: (file, _args, _options, callback) => {
+      calls.push(file);
+      setImmediate(() => file === 'bad-cli'
+        ? callback(new Error('unavailable'))
+        : callback(null, JSON.stringify({ official: [{ model: 'Kimi-K3-jcloud' }] }), ''));
+    },
+  });
+  assert.deepStrictEqual(calls, ['bad-cli', 'good-cli']);
+  assert.strictEqual(catalog.models[0].target, 'Kimi-K3-jcloud');
+});
+
+test('buildJoyCodeGatewayCatalog 所有 CLI 失败时使用 fallbackModels', async () => {
+  const { buildJoyCodeGatewayCatalog } = require('../lib/joycode-gateway-config');
+  const catalog = await buildJoyCodeGatewayCatalog({
+    candidates: ['bad-cli'], fallbackModels: [{ model: 'GPT-6 Sol' }],
+    execFile: (_file, _args, _options, callback) => setImmediate(() => callback(new Error('unavailable'))),
+  });
+  assert.strictEqual(catalog.models[0].target, 'GPT-6 Sol');
+});
+
+test('buildJoyCodeGatewayCatalog 构建带 -joycode 后缀的模型 catalog', async () => {
+  const { buildJoyCodeGatewayCatalog, MODEL_SUFFIX } = require('../lib/joycode-gateway-config');
+  // 使用 fallbackModels 模拟（当 joycode-cli 不可用时）
+  const catalog = await buildJoyCodeGatewayCatalog({
+    models: [
+      { model: 'GPT-6 Sol', label: 'GPT-6 Sol' },
+      { model: 'Kimi-K3-jcloud', label: 'Kimi-K3-jcloud' },
+    ],
+  });
+  assert.ok(catalog.available, '应标记为可用');
+  assert.strictEqual(catalog.models.length, 2);
+  assert.ok(catalog.models[0].value.endsWith(MODEL_SUFFIX), '模型 value 应以 -joycode 结尾');
+  assert.strictEqual(catalog.models[0].target, 'GPT-6 Sol');
+  assert.strictEqual(catalog.models[0].source, 'joycode-gateway');
+  // GPT-6 Sol → Responses
+  const gptModel = catalog.models.find((m) => m.target === 'GPT-6 Sol');
+  assert.strictEqual(gptModel.protocol, 'openai-responses');
+  // Kimi → Chat
+  const kimiModel = catalog.models.find((m) => m.target === 'Kimi-K3-jcloud');
+  assert.strictEqual(kimiModel.protocol, 'openai-chat');
+});
+
+test('buildJoyCodeGatewayCatalog 无模型时返回 available=false', async () => {
+  const { buildJoyCodeGatewayCatalog } = require('../lib/joycode-gateway-config');
+  const catalog = await buildJoyCodeGatewayCatalog({ models: [], fallbackModels: [], skipCliFetch: true });
+  assert.strictEqual(catalog.available, false);
+  assert.strictEqual(catalog.models.length, 0);
+});
+
+test('mergeJoyCodeGatewayCatalog 将网关模型合并到配置中', async () => {
+  const { buildJoyCodeGatewayCatalog, mergeJoyCodeGatewayCatalog } = require('../lib/joycode-gateway-config');
+  const catalog = await buildJoyCodeGatewayCatalog({
+    models: [{ model: 'GPT-6 Sol', label: 'GPT-6 Sol' }],
+  });
+  const merged = mergeJoyCodeGatewayCatalog({ defaultEngine: 'codex' }, catalog);
+  assert.ok(merged.joycodeGateway, '应包含 joycodeGateway 配置段');
+  const gwModels = merged.jdGateway.authorizedModels.filter((m) => m.source === 'joycode-gateway');
+  assert.strictEqual(gwModels.length, 1, 'authorizedModels 应包含 joycode-gateway 模型');
+  assert.ok(gwModels[0].value.endsWith('-joycode'));
+});
