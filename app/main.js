@@ -119,11 +119,7 @@ const {
   fieldLabel,
   formatDispatchedStatus,
   isBoardUpdateConfirmation,
-  isCompleteTodayCommand,
   isDispatchConfirmation,
-  isProjectWorkRequest,
-  isResetGlobalContextCommand,
-  isTaskStatusQuery,
   matchBoardTaskConversations,
   matchBoardTasks,
   parseBoardUpdate,
@@ -138,7 +134,6 @@ const {
   resolveStatusBoardTasks,
   todayStartTasks,
 } = require('../lib/global-assistant');
-const { isTaskBoardAnalysisRequest, isTaskBoardQuery } = require('../lib/task-board-query');
 const { createScheduler } = require('../lib/scheduler');
 const { loadConfig, saveConfig, DEFAULTS } = require('./config');
 const { electronAccelerator, isModifierShortcut } = require('../lib/modifier-shortcuts');
@@ -546,7 +541,7 @@ async function applyResolvedGlobalBoardUpdate(entryConversation, source, message
     platformId: update.task.platformId || null,
     title: update.task.requirementName || update.task.content || update.task.id,
     fields: update.fields,
-    dispatchAfter: update.dispatchAfter === true || /(然后|并|再|同时).{0,8}(完成|处理|执行|开发|开始)/.test(message),
+    dispatchAfter: update.dispatchAfter === true || extraOpts.dispatchAfterBoardUpdate === true,
   };
   if (update.conflicts.length && !update.explicitOverride) {
     const reply = `“${payload.title}”已有不同内容，请确认是否覆盖：\n${update.conflicts.map((item) => `- ${item.label}：${item.before} → ${item.after}`).join('\n')}`;
@@ -652,21 +647,39 @@ async function dispatchFromGlobal(entryConversation, message, source, decision, 
 }
 
 async function handleGlobalMessage(message, source, entryConversation, attachmentPaths, execOverride, extraOpts) {
-  const { route } = require('../lib/router');
-  if (isResetGlobalContextCommand(message)) {
+  const { GLOBAL_ACTION, normalizeGlobalDecision, route } = require('../lib/router');
+  const cfg = loadConfig();
+  const engine = requireEngineAvailable(entryConversation.engine || cfg.defaultEngine || 'claude');
+  let globalDecision;
+  try {
+    globalDecision = await route(message, {
+      engine,
+      model: entryConversation.model || null,
+      effort: normalizeReasoningEffort(engine, entryConversation.effort),
+      globalAssistant: true,
+      conversationContext: buildConversationContext(entryConversation.messages),
+    });
+  } catch (_) {
+    globalDecision = normalizeGlobalDecision();
+  }
+  const action = globalDecision.action;
+  const isBoardUpdateAction = action === GLOBAL_ACTION.BOARD_UPDATE
+    || action === GLOBAL_ACTION.BOARD_UPDATE_AND_DISPATCH;
+
+  if (action === GLOBAL_ACTION.RESET_CONTEXT) {
     store.clearConversation(entryConversation.id);
     const freshConversation = store.getConversation(entryConversation.id);
     return appendGlobalExchange(freshConversation, message, source, '已丢弃之前的对话上下文。已分发的项目会话仍会继续执行，你可以随时查询它们的状态。', ASSISTANT_KIND.REPLY);
   }
   const pendingUpdate = pendingBoardUpdate(entryConversation.messages);
-  if (pendingUpdate && isBoardUpdateConfirmation(message)) {
+  if (isBoardUpdateAction && pendingUpdate && isBoardUpdateConfirmation(message)) {
     const updated = await applyGlobalBoardUpdate(entryConversation, source, message, pendingUpdate);
     if (pendingUpdate.dispatchAfter) return dispatchUpdatedBoardTask(entryConversation, source, pendingUpdate, attachmentPaths, execOverride, extraOpts);
     return updated;
   }
 
   const pendingChoice = pendingBoardChoice(entryConversation.messages);
-  if (pendingChoice) {
+  if (isBoardUpdateAction && pendingChoice) {
     try {
       const boardData = await browserController.loadTaskBoard();
       const update = resolveBoardChoice(message, pendingChoice, boardData);
@@ -679,7 +692,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
   }
 
   const pendingBatch = pendingBatchDispatch(entryConversation.messages);
-  if (!extraOpts.confirmedBatch && pendingBatch && isDispatchConfirmation(message)) {
+  if (action === GLOBAL_ACTION.COMPLETE_TODAY && !extraOpts.confirmedBatch && pendingBatch && isDispatchConfirmation(message)) {
     store.appendMessage(entryConversation.id, {
       role: 'user',
       text: message,
@@ -699,11 +712,12 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
   }
 
   const pendingDispatch = pendingProjectDispatch(entryConversation.messages);
-  if (pendingDispatch) {
+  if (action === GLOBAL_ACTION.PROJECT_DISPATCH && pendingDispatch) {
     const { loadProjects } = require('../lib/router');
     const projects = loadProjects().filter((item) => !item.selfDev);
+    const decidedProject = globalDecision.project && !globalDecision.project.selfDev ? globalDecision.project : null;
     const mentionedProject = projects.find((item) => [item.id, item.name, item.label].filter(Boolean).some((value) => String(message).toLowerCase().includes(String(value).toLowerCase())));
-    const project = mentionedProject || (isDispatchConfirmation(message)
+    const project = decidedProject || mentionedProject || (isDispatchConfirmation(message)
       ? projects.find((item) => item.id === pendingDispatch.projectId)
       : null);
     if (project) {
@@ -719,7 +733,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
     }
   }
 
-  const boardUpdateIntent = parseBoardUpdate(message);
+  const boardUpdateIntent = isBoardUpdateAction ? parseBoardUpdate(message) : null;
   if (boardUpdateIntent) {
     if (boardUpdateIntent.forbidden) {
       return appendGlobalExchange(entryConversation, message, source, `${boardUpdateIntent.reason}\n你可以让我查询该字段，或前往 XQ 修改。`, ASSISTANT_KIND.BOARD_UPDATE, { rejected: true });
@@ -741,13 +755,16 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
           },
         });
       }
-      return applyResolvedGlobalBoardUpdate(entryConversation, source, message, boardData, update, attachmentPaths, execOverride, extraOpts);
+      return applyResolvedGlobalBoardUpdate(entryConversation, source, message, boardData, update, attachmentPaths, execOverride, {
+        ...extraOpts,
+        dispatchAfterBoardUpdate: action === GLOBAL_ACTION.BOARD_UPDATE_AND_DISPATCH,
+      });
     } catch (error) {
       return appendGlobalExchange(entryConversation, message, source, `看板更新失败：${error.message}`, ASSISTANT_KIND.BOARD_UPDATE, { error: error.message }, { status: 'dispatch_error' });
     }
   }
 
-  if (isTaskBoardAnalysisRequest(message)) {
+  if (action === GLOBAL_ACTION.BOARD_ANALYSIS) {
     let boardData = null;
     let matchedTasks = [];
     try {
@@ -773,15 +790,17 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
     });
   }
 
-  if (isTaskBoardQuery(message)) {
+  if (action === GLOBAL_ACTION.BOARD_QUERY) {
     return handleMessage(message, source, entryConversation.id, attachmentPaths, execOverride, {
       ...extraOpts,
       fromGlobalEntry: true,
+      forceTaskBoardQuery: true,
       globalAssistantKind: ASSISTANT_KIND.BOARD_QUERY,
+      globalRouteDecision: globalDecision,
     });
   }
 
-  if (isTaskStatusQuery(message)) {
+  if (action === GLOBAL_ACTION.TASK_STATUS) {
     const context = recentBoardQuery(entryConversation.messages);
     let items = [];
     let reply = null;
@@ -808,7 +827,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
     }, { pendingQueueId: extraOpts.pendingQueueId, remoteDeliveryId: extraOpts.remoteDeliveryId });
   }
 
-  if (isCompleteTodayCommand(message)) {
+  if (action === GLOBAL_ACTION.COMPLETE_TODAY) {
     try {
       const boardData = await browserController.loadTaskBoard();
       const tasks = todayStartTasks(boardData);
@@ -909,33 +928,73 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
     }
   }
 
-  const cfg = loadConfig();
-  const engine = requireEngineAvailable(entryConversation.engine || cfg.defaultEngine || 'claude');
+  if (globalDecision.scaffoldRule) {
+    return handleMessage(message, source, entryConversation.id, attachmentPaths, execOverride, {
+      ...extraOpts,
+      fromGlobalEntry: true,
+      globalAssistantKind: ASSISTANT_KIND.DISPATCH,
+      globalRouteDecision: globalDecision,
+    });
+  }
+
+  if (action === GLOBAL_ACTION.CLARIFY) {
+    return handleMessage(message, source, entryConversation.id, attachmentPaths, execOverride, {
+      ...extraOpts,
+      fromGlobalEntry: true,
+      executionMessage: `用户的请求还缺少必要信息。请结合对话上下文，只提出继续处理所必需的澄清问题，不要猜测项目，也不要执行任务。\n\n用户消息：${message}`,
+      globalAssistantKind: ASSISTANT_KIND.REPLY,
+      globalRouteDecision: globalDecision,
+    });
+  }
+
+  if (action !== GLOBAL_ACTION.PROJECT_DISPATCH) {
+    return handleMessage(message, source, entryConversation.id, attachmentPaths, execOverride, {
+      ...extraOpts,
+      fromGlobalEntry: true,
+      globalAssistantKind: ASSISTANT_KIND.REPLY,
+      globalRouteDecision: globalDecision,
+    });
+  }
+
   const boardContext = recentBoardQuery(entryConversation.messages);
   let dispatchMessage = message;
   let referencedBoardTask = null;
+  let decision = globalDecision;
   try {
     const boardData = await browserController.loadTaskBoard();
     referencedBoardTask = resolveDispatchBoardTask(message, boardData, boardContext);
-    if (referencedBoardTask) dispatchMessage = buildBoardDispatchPrompt(referencedBoardTask, message);
-  } catch (_) {}
-  let decision = null;
-  try {
-    decision = await route(dispatchMessage, {
-      engine,
-      model: entryConversation.model || null,
-      effort: normalizeReasoningEffort(engine, entryConversation.effort),
-    });
+    if (referencedBoardTask) {
+      dispatchMessage = buildBoardDispatchPrompt(referencedBoardTask, message);
+      decision = await route(dispatchMessage, {
+        engine,
+        model: entryConversation.model || null,
+        effort: normalizeReasoningEffort(engine, entryConversation.effort),
+        globalAssistant: true,
+        conversationContext: buildConversationContext(entryConversation.messages),
+      });
+    }
   } catch (_) {}
 
-  const routed = isRoutableProjectDecision(decision);
+  if (decision.action !== GLOBAL_ACTION.PROJECT_DISPATCH) {
+    return handleMessage(message, source, entryConversation.id, attachmentPaths, execOverride, {
+      ...extraOpts,
+      fromGlobalEntry: true,
+      ...(decision.action === GLOBAL_ACTION.CLARIFY ? {
+        executionMessage: `用户的请求还缺少必要信息。请结合对话上下文，只提出继续处理所必需的澄清问题，不要猜测项目，也不要执行任务。\n\n用户消息：${message}`,
+      } : {}),
+      globalAssistantKind: ASSISTANT_KIND.REPLY,
+      globalRouteDecision: decision,
+    });
+  }
+
+  const routed = !!decision?.projectId && !!decision.project && !decision.project.selfDev;
   if (routed) return dispatchFromGlobal(entryConversation, dispatchMessage, source, decision, attachmentPaths, execOverride, extraOpts, {
     globalUserMessage: message,
     ...(referencedBoardTask ? {
       dispatchMeta: { sourceTaskId: String(referencedBoardTask.platformId || referencedBoardTask.id), source: 'board_context' },
     } : {}),
   });
-  if (decision?.project && decision.intent !== 'chat' && !decision.project.selfDev) {
+  if (decision?.project && !decision.project.selfDev) {
     const projectName = decision.project.name || decision.project.label || decision.projectId;
     return appendGlobalExchange(entryConversation, message, source, `我判断这项任务可能属于 ${projectName}，确认后会创建独立项目会话执行。`, ASSISTANT_KIND.PROJECT_CONFIRM, {
       projectId: decision.projectId,
@@ -948,18 +1007,10 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
       },
     }, { status: 'needs_input', remoteDeliveryId: extraOpts.remoteDeliveryId });
   }
-  if (isProjectWorkRequest(message)) {
-    return appendGlobalExchange(entryConversation, message, source, '我还不能确定这项工作属于哪个项目。请补充项目名称或所属系统，确认后我再创建项目会话执行。', ASSISTANT_KIND.PROJECT_CONFIRM, {
-      needsProject: true,
-      pendingDispatch: { message: dispatchMessage, projectId: null, taskType: decision?.taskType || 'code', isWrite: decision?.isWrite !== false },
-    }, { status: 'needs_input', remoteDeliveryId: extraOpts.remoteDeliveryId });
-  }
-  return handleMessage(message, source, entryConversation.id, attachmentPaths, execOverride, {
-    ...extraOpts,
-    fromGlobalEntry: true,
-    globalAssistantKind: isTaskBoardQuery(message) ? ASSISTANT_KIND.BOARD_QUERY : ASSISTANT_KIND.REPLY,
-    globalRouteDecision: decision,
-  });
+  return appendGlobalExchange(entryConversation, message, source, '这项工作需要进入具体项目执行，但我还不能确定目标项目。请补充项目名称或所属系统。', ASSISTANT_KIND.PROJECT_CONFIRM, {
+    needsProject: true,
+    pendingDispatch: { message: dispatchMessage, projectId: null, taskType: decision?.taskType || 'code', isWrite: decision?.isWrite !== false },
+  }, { status: 'needs_input', remoteDeliveryId: extraOpts.remoteDeliveryId });
 }
 
 async function handleMessage(message, source, convId, attachmentPaths, execOverride = null, extraOpts = {}) {
@@ -1358,6 +1409,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     ...(!isSelfDev ? {
       loadTaskBoard: () => browserController.loadTaskBoard({ force: /(刷新|重新查|重新查询)/.test(message) }),
       taskBoardQueryMessage: message,
+      forceTaskBoardQuery: !!extraOpts.forceTaskBoardQuery,
       routeDecision: extraOpts.globalRouteDecision || null,
     } : {}),
     onSteerReady: (steer) => { control.steer = steer; },

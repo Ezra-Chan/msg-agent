@@ -119,9 +119,9 @@ test('主进程将看板读取能力提供给普通 Agent 会话', () => {
   assert.match(controller, /loadTaskBoard\(options\)\s*\{\s*return taskBoard\.load\(options\)/);
   assert.match(main, /loadTaskBoard: \(\) => browserController\.loadTaskBoard\(/);
   assert.match(main, /taskBoardQueryMessage: message/);
-  assert.match(main, /isTaskBoardAnalysisRequest\(message\)[\s\S]*?buildBoardAnalysisPrompt\(message, boardData, matchedTasks, CODE_ROOT\)/);
+  assert.match(main, /action === GLOBAL_ACTION\.BOARD_ANALYSIS[\s\S]*?buildBoardAnalysisPrompt\(message, boardData, matchedTasks, CODE_ROOT\)/);
   assert.match(main, /executionMessage: analysisPrompt[\s\S]*?intent: 'task'[\s\S]*?taskType: 'query'/);
-  assert.match(pipeline, /isTodayTaskQuery\(taskBoardMessage\)/);
+  assert.match(pipeline, /forceTaskBoardQuery \|\| \(!routeDecision && \(isTaskBoardQuery\(taskBoardMessage\)/);
 });
 
 test('消息管线直接读取看板回答，不进入项目路由', async () => {
@@ -141,6 +141,41 @@ test('消息管线直接读取看板回答，不进入项目路由', async () =>
   assert.deepEqual(result.assistantData.taskIds, ['pipeline-task']);
   assert.match(result.result, /管线任务/);
   assert.match(result.result, /今日阶段：上线/);
+});
+
+test('AI 选择直接回答后不会再被看板关键词规则覆盖', async () => {
+  let boardReads = 0;
+  const result = await processMessage('我今天有哪些任务？', {
+    routeDecision: {
+      action: 'reply',
+      intent: 'task',
+      projectId: null,
+      project: null,
+      taskType: 'query',
+      isWrite: false,
+    },
+    loadTaskBoard: async () => {
+      boardReads += 1;
+      return { tasks: [] };
+    },
+  });
+
+  assert.equal(result.status, 'routed_only');
+  assert.equal(boardReads, 0);
+});
+
+test('AI 选择看板能力后无需依赖关键词正则也会直接读取', async () => {
+  const today = localDateText();
+  const result = await processMessage('今天', {
+    forceTaskBoardQuery: true,
+    loadTaskBoard: async () => ({
+      tasks: [{ id: 'ai-selected-task', requirementName: 'AI 选择的任务', releaseDate: today }],
+    }),
+  });
+
+  assert.equal(result.status, 'chat');
+  assert.equal(result.decision.intent, 'task_board');
+  assert.deepEqual(result.assistantData.taskIds, ['ai-selected-task']);
 });
 
 test('本周安排通过消息管线直接读取看板', async () => {

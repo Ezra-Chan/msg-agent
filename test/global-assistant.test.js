@@ -170,7 +170,7 @@ test('状态查询先按当前提问限定看板任务且多任务指代不明�
 
 test('有最近看板上下文时状态查询不回退全部历史分发会话', () => {
   const mainSource = require('node:fs').readFileSync('app/main.js', 'utf8');
-  const statusBranch = mainSource.slice(mainSource.indexOf('if (isTaskStatusQuery(message))'), mainSource.indexOf('if (isCompleteTodayCommand(message))'));
+  const statusBranch = mainSource.slice(mainSource.indexOf('if (action === GLOBAL_ACTION.TASK_STATUS)'), mainSource.indexOf('if (action === GLOBAL_ACTION.COMPLETE_TODAY)'));
   assert.match(statusBranch, /if \(context\?\.taskIds\?\.length\)/);
   assert.match(statusBranch, /else \{\s*items = dispatchedConversations\(entryConversation\.id\);\s*\}/);
   assert.doesNotMatch(statusBranch, /if \(!items\.length\) items = dispatchedConversations/);

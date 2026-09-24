@@ -10,6 +10,7 @@ const {
   resolveStatusBoardTasks,
 } = require('../lib/global-assistant');
 const { buildGlobalDispatchExecutionMessage } = require('../lib/global-conversation');
+const { GLOBAL_ACTION, buildPrompt, normalizeGlobalDecision } = require('../lib/router');
 
 test('全局助理按最近看板序号补齐分发任务关键信息', () => {
   const boardData = {
@@ -119,4 +120,92 @@ test('全局分发先读取看板，并为项目会话使用当前默认模型�
   assert.match(source, /effort: normalizeReasoningEffort\(cfg\.defaultEngine, cfg\.defaultEffort\)/);
   assert.match(source, /buildGlobalDispatchExecutionMessage\(message, entryConversation\)/);
   assert.match(source, /executionMessage,/);
+});
+
+test('全局助理提示词让 AI 统一选择回答、内置能力、项目分发或澄清', () => {
+  const prompt = buildPrompt('分析这个需求是否合理', [{
+    id: 'project-a',
+    path: '/tmp/project-a',
+    description: '项目 A',
+    capabilities: ['code'],
+    keywords: ['项目A'],
+  }], {
+    globalAssistant: true,
+    conversationContext: '用户之前只是在讨论方案，还没有要求执行。',
+  });
+
+  assert.match(prompt, /先理解用户此刻真正想要什么，再选择唯一 action/);
+  assert.match(prompt, /直接调用产品内置能力/);
+  assert.match(prompt, /需要完整分析、解释、讨论或普通回答/);
+  assert.match(prompt, /不要因为消息里出现“修改”“处理”“完成”等词就机械要求确认项目/);
+  assert.match(prompt, /用户之前只是在讨论方案/);
+  assert.deepEqual(Object.values(GLOBAL_ACTION), [
+    'reply',
+    'memory',
+    'board_query',
+    'board_analysis',
+    'board_update',
+    'board_update_and_dispatch',
+    'task_status',
+    'complete_today',
+    'project_dispatch',
+    'reset_context',
+    'clarify',
+  ]);
+});
+
+test('全局 AI 决策默认回退完整回答，只有明确项目分发才保留项目', () => {
+  assert.deepEqual(normalizeGlobalDecision({ intent: 'chat', projectId: 'project-a', project: { id: 'project-a' } }), {
+    intent: 'task',
+    projectId: null,
+    project: null,
+    action: GLOBAL_ACTION.REPLY,
+    taskType: 'query',
+    isWrite: false,
+  });
+
+  assert.equal(normalizeGlobalDecision({ projectId: 'project-a', project: { id: 'project-a' } }).action, GLOBAL_ACTION.REPLY);
+  assert.equal(normalizeGlobalDecision({
+    action: GLOBAL_ACTION.PROJECT_DISPATCH,
+    scaffoldRule: { command: 'create' },
+  }).action, GLOBAL_ACTION.PROJECT_DISPATCH);
+
+  const project = { id: 'project-a' };
+  assert.deepEqual(normalizeGlobalDecision({
+    action: GLOBAL_ACTION.PROJECT_DISPATCH,
+    intent: 'task',
+    projectId: 'project-a',
+    project,
+    taskType: 'code',
+    isWrite: true,
+  }), {
+    action: GLOBAL_ACTION.PROJECT_DISPATCH,
+    intent: 'task',
+    projectId: 'project-a',
+    project,
+    taskType: 'code',
+    isWrite: true,
+  });
+});
+
+test('全局入口在任何业务正则前先执行 AI 决策', () => {
+  const source = fs.readFileSync('app/main.js', 'utf8');
+  const start = source.indexOf('async function handleGlobalMessage');
+  const end = source.indexOf('\nasync function handleMessage', start);
+  const handler = source.slice(start, end);
+  const decisionIndex = handler.indexOf('globalDecision = await route(');
+
+  assert.ok(decisionIndex > 0);
+  assert.ok(decisionIndex < handler.indexOf('action === GLOBAL_ACTION.RESET_CONTEXT'));
+  assert.ok(decisionIndex < handler.indexOf('parseBoardUpdate(message)'));
+  assert.ok(decisionIndex < handler.indexOf('action === GLOBAL_ACTION.BOARD_QUERY'));
+  assert.doesNotMatch(handler, /if \(isProjectWorkRequest\(message\)\)/);
+  assert.doesNotMatch(handler, /const routed = isRoutableProjectDecision\(decision\)/);
+  assert.match(handler, /globalDecision\.scaffoldRule[\s\S]*?globalRouteDecision: globalDecision/);
+  assert.match(handler, /action === GLOBAL_ACTION\.CLARIFY[\s\S]*?executionMessage:/);
+  assert.match(handler, /decision\.action !== GLOBAL_ACTION\.PROJECT_DISPATCH[\s\S]*?globalRouteDecision: decision/);
+  assert.match(handler, /GLOBAL_ACTION\.BOARD_UPDATE_AND_DISPATCH/);
+  assert.match(handler, /globalDecision\.project[\s\S]*?mentionedProject/);
+  assert.doesNotMatch(handler, /dispatchAfter: update\.dispatchAfter === true \|\| \/\(然后/);
+  assert.match(handler, /forceTaskBoardQuery: true/);
 });

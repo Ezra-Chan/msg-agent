@@ -108,7 +108,7 @@ test('全局任务创建锁定所属项目的新会话', () => {
   assert.equal(created.permissionMode, 'bypassPermissions');
 });
 
-test('低置信度路由创建未锁定会话等待确认', () => {
+test('AI 明确选择项目后即使低置信度也锁定项目会话', () => {
   let created = null;
   const store = {
     autoTitle: (message) => message,
@@ -126,6 +126,6 @@ test('低置信度路由创建未锁定会话等待确认', () => {
   }, () => ({ cwd: '/tmp/project-a' }));
 
   assert.equal(created.originConversationId, 'global-1');
-  assert.equal(created.initialProjectId, undefined);
-  assert.equal(created.initialWorkdir, undefined);
+  assert.equal(created.initialProjectId, 'project-a');
+  assert.equal(created.initialWorkdir, '/tmp/project-a');
 });
