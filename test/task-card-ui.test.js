@@ -13,6 +13,15 @@ test('验收得出结果后清除重试提示且提示占满内容区', () => {
   assert.match(styles, /\.task-cockpit__warning \{[\s\S]*?margin: 0 0 14px/);
 });
 
+test('拆分规划使用独立阶段，避免步骤条提前出现 subAgent 执行中', () => {
+  const taskCard = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  const main = fs.readFileSync('app/main.js', 'utf8');
+
+  assert.match(taskCard, /planning: '正在拆分子任务'/);
+  assert.match(main, /stage: 'planning'/);
+  assert.doesNotMatch(main, /stage: 'activity'.*正在拆分子任务/);
+});
+
 test('待办清单在浅色模式使用可读的正文颜色', () => {
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
 

@@ -54,10 +54,19 @@ function isImageAttachment(attachment) {
   return String(attachment?.type || '').startsWith('image/') || IMAGE_EXTENSIONS.test(String(attachment?.name || attachment?.path || ''));
 }
 
+function selectedPageText(container) {
+  const selection = window.getSelection();
+  const text = selection?.toString() || '';
+  if (!text.trim() || !selection?.anchorNode || !selection?.focusNode) return '';
+  if (!container.contains(selection.anchorNode) || !container.contains(selection.focusNode)) return '';
+  return text;
+}
+
 // 用户消息气泡（右键菜单：复制/重发/分支）
 function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
+  const [selectedText, setSelectedText] = useState('');
   const bubble = (
-    <div style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
+    <div onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))} style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
   );
   return (
     <Flex vertical align="flex-end" style={{ marginBottom: 12 }}>
@@ -67,12 +76,14 @@ function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = t
           trigger={['contextMenu']}
           menu={{
             items: [
-              { key: 'copy', icon: <CopyOutlined />, label: '复制', disabled: !text },
+              ...(selectedText ? [{ key: 'copy-selection', icon: <CopyOutlined />, label: '复制选中文字' }] : []),
+              { key: 'copy', icon: <CopyOutlined />, label: '复制整条消息', disabled: !text },
               { key: 'resend', icon: <RedoOutlined />, label: '重发' },
               { key: 'branch', icon: <BranchesOutlined />, label: '从此消息分支' },
             ],
             onClick: ({ key }) => {
-              if (key === 'copy') onCopy?.();
+              if (key === 'copy-selection') onCopy?.(selectedText);
+              else if (key === 'copy') onCopy?.();
               else if (key === 'resend') onResend?.();
               else if (key === 'branch') onBranch?.();
             },
@@ -100,6 +111,27 @@ function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = t
         </div>
       ) : null}
     </Flex>
+  );
+}
+
+function BranchableTaskCard({ msg, onBranch, onCopy }) {
+  const [selectedText, setSelectedText] = useState('');
+  return (
+    <Dropdown
+      trigger={['contextMenu']}
+      menu={{
+        items: [
+          ...(selectedText ? [{ key: 'copy-selection', icon: <CopyOutlined />, label: '复制选中文字' }] : []),
+          { key: 'branch', icon: <BranchesOutlined />, label: '从此消息分支' },
+        ],
+        onClick: ({ key }) => {
+          if (key === 'copy-selection') onCopy(selectedText);
+          else onBranch();
+        },
+      }}
+    >
+      <div className="branchable-task-card" onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))}><TaskCard msg={msg} /></div>
+    </Dropdown>
   );
 }
 
@@ -177,7 +209,6 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState();
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
-  const [selectedWorkspaceInfo, setSelectedWorkspaceInfo] = useState(null);
   const selectableProjects = projects.filter((project) => !project.selfDev);
 
   useEffect(() => {
@@ -200,22 +231,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     if (currentConvId) {
       setSelectedProjectId(undefined);
       setSelectedWorkspace(WORKSPACE_MODE.AUTO);
-      setSelectedWorkspaceInfo(null);
     }
   }, [currentConvId]);
-
-  useEffect(() => {
-    let active = true;
-    if (currentConvId || !selectedProjectId || !window.agent?.projectWorkspaceInfo) {
-      setSelectedWorkspaceInfo(null);
-      return () => { active = false; };
-    }
-    setSelectedWorkspaceInfo(null);
-    window.agent.projectWorkspaceInfo(selectedProjectId, selectedWorkspace)
-      .then((info) => { if (active) setSelectedWorkspaceInfo(info); })
-      .catch(() => { if (active) setSelectedWorkspaceInfo(null); });
-    return () => { active = false; };
-  }, [currentConvId, selectedProjectId, selectedWorkspace]);
 
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
   const liveMsgIds = new Set(liveIds.map((tid) => liveProgress[tid].msgId));
@@ -806,7 +823,11 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           松开鼠标添加文件
         </div>
       ) : null}
-      {!isEmpty && !conv?.globalEntry ? <WorkspacePanel convId={currentConvId} /> : null}
+      {!conv?.globalEntry && (!isEmpty
+        ? <WorkspacePanel convId={currentConvId} />
+        : selectedProjectId
+          ? <WorkspacePanel projectId={selectedProjectId} workspaceMode={selectedWorkspace} />
+          : null)}
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 16px' }}>
         {conv?.selfDev ? (
           <Banner
@@ -850,7 +871,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               text={m.text}
               source={m.source}
               attachments={m.attachments}
-            onCopy={() => copyUserMessage(m.text)}
+            onCopy={(selectedText) => copyUserMessage(selectedText || m.text)}
             onResend={() => resendUserMessage(m)}
             onBranch={() => branchFromMessage(m.id)}
             onOpenAttachment={openAttachment}
@@ -860,16 +881,12 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           if (m.id && liveMsgIds.has(m.id)) return null;   // 正在 live 的，用下方进度卡渲染
           if (conv?.globalEntry) return <GlobalAssistantMessage key={m.id} msg={m} />;
           return (
-            <Dropdown
+            <BranchableTaskCard
               key={m.id}
-              trigger={['contextMenu']}
-              menu={{
-                items: [{ key: 'branch', icon: <BranchesOutlined />, label: '从此消息分支' }],
-                onClick: () => branchFromMessage(m.id),
-              }}
-            >
-              <div className="branchable-task-card"><TaskCard msg={m} /></div>
-            </Dropdown>
+              msg={m}
+              onCopy={copyUserMessage}
+              onBranch={() => branchFromMessage(m.id)}
+            />
           );
         })}
 
@@ -975,13 +992,6 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               ) : (
                 <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 12, paddingRight: 4 }}>发送前必须选择项目</span>
               )}
-              {selectedProjectId ? (
-                <Tag icon={<BranchesOutlined />} style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                  {selectedWorkspaceInfo?.isRepo
-                    ? (selectedWorkspaceInfo.branch || '(游离)')
-                    : (selectedWorkspaceInfo ? '非 Git 目录' : '分支读取中…')}
-                </Tag>
-              ) : null}
             </div>
       ) : null}
       <div className="composer-card">

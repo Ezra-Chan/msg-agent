@@ -198,8 +198,7 @@ async function workspaceOpeners() {
 function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProjectWorkdir, generateCommitMessage }) {
   const terminalManager = createTerminalManager();
 
-  async function openWorkspace(id, openerId) {
-    const { cwd } = resolveConvWorkdir(id);
+  async function openWorkspaceAt(cwd, openerId) {
     if (!cwd) return { ok: false, error: '无工作目录' };
     const opener = WORKSPACE_OPENERS.find((item) => item.id === openerId);
     if (!opener) return { ok: false, error: '不支持的打开方式' };
@@ -215,6 +214,16 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
       ok = await spawnDetached(resolved.command, args, cwd);
     }
     return ok ? { ok: true, opener: opener.id } : { ok: false, error: `无法用${opener.label}打开` };
+  }
+
+  async function openWorkspace(id, openerId) {
+    const { cwd } = resolveConvWorkdir(id);
+    return openWorkspaceAt(cwd, openerId);
+  }
+
+  async function openProjectWorkspace(projectId, workspaceMode, openerId) {
+    const { cwd } = resolveProjectWorkdir(projectId, workspaceMode);
+    return openWorkspaceAt(cwd, openerId);
   }
 
   ipcMain.handle('workspace:info', async (event, id) => {
@@ -239,8 +248,16 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
     const { cwd } = resolveConvWorkdir(id);
     return gitInfo.switchBranch(cwd, branch);
   });
+  ipcMain.handle('workspace:projectSwitchBranch', async (event, projectId, workspaceMode, branch) => {
+    const { cwd } = resolveProjectWorkdir(projectId, workspaceMode);
+    return gitInfo.switchBranch(cwd, branch);
+  });
   ipcMain.handle('workspace:gitAction', async (event, id, action, options) => {
     const { cwd } = resolveConvWorkdir(id);
+    return gitInfo.gitAction(cwd, action, options);
+  });
+  ipcMain.handle('workspace:projectGitAction', async (event, projectId, workspaceMode, action, options) => {
+    const { cwd } = resolveProjectWorkdir(projectId, workspaceMode);
     return gitInfo.gitAction(cwd, action, options);
   });
   ipcMain.handle('workspace:gitStage', async (event, id, action, file, oldPath) => {
@@ -254,6 +271,14 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
   ipcMain.handle('workspace:fileDiff', async (event, id, file, oldPath) => {
     try {
       const { cwd } = resolveConvWorkdir(id);
+      return await gitInfo.gitFileDiff(cwd, file, oldPath);
+    } catch (error) {
+      return `(读取 diff 失败: ${error.message})`;
+    }
+  });
+  ipcMain.handle('workspace:projectFileDiff', async (event, projectId, workspaceMode, file, oldPath) => {
+    try {
+      const { cwd } = resolveProjectWorkdir(projectId, workspaceMode);
       return await gitInfo.gitFileDiff(cwd, file, oldPath);
     } catch (error) {
       return `(读取 diff 失败: ${error.message})`;
@@ -298,6 +323,7 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
   });
   ipcMain.handle('workspace:openers', () => workspaceOpeners());
   ipcMain.handle('workspace:open', (event, id, openerId = 'vscode') => openWorkspace(id, openerId));
+  ipcMain.handle('workspace:projectOpen', (event, projectId, workspaceMode, openerId = 'vscode') => openProjectWorkspace(projectId, workspaceMode, openerId));
   ipcMain.handle('workspace:openVscode', (event, id) => openWorkspace(id, 'vscode'));
   ipcMain.handle('workspace:terminal:start', (event, id, dimensions) => {
     try {

@@ -42,7 +42,8 @@ test('全局助理分发后停留在全局会话并使用轻量卡片', () => {
   assert.match(chat, /conv\?\.globalEntry[\s\S]*?<GlobalAssistantMessage/);
   assert.match(chat, /if \(globalEntry\) \{[\s\S]*?item\.sending[\s\S]*?已发送，正在处理/);
   assert.match(chat, /queueDeliveryLabel\(item, conv\?\.globalEntry\)/);
-  assert.match(chat, /!isEmpty && !conv\?\.globalEntry \? <WorkspacePanel/);
+  assert.match(chat, /!conv\?\.globalEntry && \(!isEmpty[\s\S]*?<WorkspacePanel convId=\{currentConvId\}/);
+  assert.match(chat, /selectedProjectId[\s\S]*?<WorkspacePanel projectId=\{selectedProjectId\}/);
   assert.match(chat, /const fixedFullAccess = conv\?\.selfDev \|\| conv\?\.globalEntry/);
   assert.match(chat, /全局助理'\}会话固定为完全访问/);
   assert.match(card, /processing \? '处理中'/);

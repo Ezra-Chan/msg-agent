@@ -78,6 +78,28 @@ test('Codex 自动把 Anthropic Messages Provider 转为 OpenAI Responses', asyn
   assert.match(calls[0].baseUrl, /^http:\/\/127\.0\.0\.1:/);
 });
 
+test('JoyCode 结构化输出请求使用 App Server，避免 exec 成功但无正文', async () => {
+  const configModule = require('../app/config');
+  const joycodeModule = require('../lib/joycode');
+  const calls = [];
+  mock.method(configModule, 'loadConfig', () => ({ headroom: { enabled: false } }));
+  mock.method(joycodeModule, 'callJoycode', async () => {
+    calls.push('exec');
+    return { result: '', isError: false };
+  });
+  mock.method(joycodeModule, 'callJoycodeSteerable', async () => {
+    calls.push('app-server');
+    return { result: '{"ok":true}', isError: false };
+  });
+  delete require.cache[require.resolve('../lib/dispatcher')];
+  const { callEngine } = require('../lib/dispatcher');
+
+  const result = await callEngine('joycode', 'hello', { jsonOutput: true });
+
+  assert.equal(result.result, '{"ok":true}');
+  assert.deepEqual(calls, ['app-server']);
+});
+
 test('DSH 自动把 Anthropic Messages Provider 转为 OpenAI Chat', async () => {
   const calls = [];
   const { callEngine } = loadDispatcher(configFor('deepseek', 'anthropic'), calls);

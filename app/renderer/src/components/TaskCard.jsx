@@ -17,7 +17,7 @@ import { normalizeTodoItems } from '../utils/taskTodos.mjs';
 import { useStore } from '../store.js';
 
 const STAGE_LABEL = {
-  routing: '路由中：判断该交给哪个项目', routed: '已路由', queued: '排队等待工作区',
+  planning: '正在拆分子任务', routing: '路由中：判断该交给哪个项目', routed: '已路由', queued: '排队等待工作区',
   preparing: '准备工作区', dispatching: '调度到工作目录', context: '上下文准备', subagent_start: 'subAgent 执行中', reviewing: '轻量 reviewer 验收中', review_fixing: '验收未通过，自动修复中', reviewed: '验收完成',
   executed: '完成', needs_input: '需要拍板', aborted: '已打断', error: '出错',
   memory_saved: '已记入记忆', chat: '闲聊回复', stopping: '正在停止任务…',

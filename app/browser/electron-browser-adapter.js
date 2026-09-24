@@ -3,7 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('node:crypto');
-const { WebContentsView } = require('electron');
+const { Menu, WebContentsView } = require('electron');
+const { attachSelectionCopyMenu } = require('../selection-copy-menu');
 const { isAllowedExternalUrl, isWebUrl } = require('./browser-url');
 const { BROWSER_PARTITION, isJdLoginUrl, isJdUrl } = require('./jd-auth');
 const { PRODUCT_PREVIEW_RENDERER_URL } = require('./app-preview-protocol');
@@ -192,6 +193,7 @@ class ElectronBrowserAdapter {
     };
     view.setBackgroundColor('#ffffff');
     this.configureSession(webContents.session);
+    tab.selectionCopyCleanup = attachSelectionCopyMenu(webContents, { Menu, getWindow: () => this.mainWindow });
     on('before-input-event', (event, input) => {
       if (tab.appPreview || input.type !== 'keyDown' || !(input.meta || input.control)) return;
       const key = String(input.key).toLowerCase();
@@ -305,6 +307,8 @@ class ElectronBrowserAdapter {
 
   unbindView(tab) {
     const webContents = tab.view.webContents;
+    tab.selectionCopyCleanup?.();
+    tab.selectionCopyCleanup = null;
     for (const [event, listener] of tab.viewListeners || []) webContents.removeListener(event, listener);
     for (const [event, listener] of tab.debuggerListeners || []) webContents.debugger.removeListener(event, listener);
     tab.viewListeners = [];

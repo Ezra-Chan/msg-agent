@@ -1,8 +1,9 @@
 'use strict';
-const { app, BrowserWindow, Notification, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut, protocol } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut, protocol } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createCapabilities, engineAvailabilityError, JOYCODE_INTEL_MAC_DISABLED_REASON } = require('./capabilities');
+const { attachSelectionCopyMenu } = require('./selection-copy-menu');
 const { registerAppPreviewScheme } = require('./browser/app-preview-protocol');
 
 const APP_OPEN_CONVERSATIONS_CHANNEL = 'app:open-conversations';
@@ -314,6 +315,7 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  attachSelectionCopyMenu(mainWindow.webContents, { Menu, getWindow: () => mainWindow });
   browserController.setMainWindow(mainWindow);
   if (process.platform === 'win32') mainWindow.setMenu(null);
   // 麦克风权限：语音输入需要 getUserMedia。放行 media 请求(macOS 首次仍会弹系统 TCC 授权框)
@@ -672,14 +674,14 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
     return appendGlobalExchange(freshConversation, message, source, '已丢弃之前的对话上下文。已分发的项目会话仍会继续执行，你可以随时查询它们的状态。', ASSISTANT_KIND.REPLY);
   }
   const pendingUpdate = pendingBoardUpdate(entryConversation.messages);
-  if (isBoardUpdateAction && pendingUpdate && isBoardUpdateConfirmation(message)) {
+  if (pendingUpdate && isBoardUpdateConfirmation(message)) {
     const updated = await applyGlobalBoardUpdate(entryConversation, source, message, pendingUpdate);
     if (pendingUpdate.dispatchAfter) return dispatchUpdatedBoardTask(entryConversation, source, pendingUpdate, attachmentPaths, execOverride, extraOpts);
     return updated;
   }
 
   const pendingChoice = pendingBoardChoice(entryConversation.messages);
-  if (isBoardUpdateAction && pendingChoice) {
+  if (pendingChoice) {
     try {
       const boardData = await browserController.loadTaskBoard();
       const update = resolveBoardChoice(message, pendingChoice, boardData);
@@ -1242,7 +1244,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   if (orchestrate && !isSelfDev) {
     try {
       const { route, planSubtasks, loadProjects } = require('../lib/router');
-      send('task:stage', { id, convId, msgId: agentMsg.id, stage: 'activity', detail: { kind: 'tool', label: '🧭 正在拆分子任务…' } });
+      send('task:stage', { id, convId, msgId: agentMsg.id, stage: 'planning', detail: {} });
       // 定项目：粘性续接已定则用它，否则跑一次 route
       let projectId, project;
       if (directDispatch) { projectId = directDispatch.projectId; project = directDispatch.project; }

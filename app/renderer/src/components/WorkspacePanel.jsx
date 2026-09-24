@@ -30,7 +30,7 @@ function DiffView({ text }) {
 }
 
 // 单个改动文件行(可点开看 diff)
-function FileRow({ convId, file }) {
+function FileRow({ file, loadDiff }) {
   const [open, setOpen] = useState(false);
   const [diff, setDiff] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -41,7 +41,7 @@ function FileRow({ convId, file }) {
     setOpen(next);
     if (next && diff === null && window.agent) {
       setLoading(true);
-      const d = await window.agent.workspaceFileDiff(convId, file.path);
+      const d = await loadDiff(file.path);
       setDiff(d || '(无内容)');
       setLoading(false);
     }
@@ -61,12 +61,26 @@ function FileRow({ convId, file }) {
   );
 }
 
-// 会话工作区面板：固定在 Chat 顶部，展示当前工作目录的分支/改动文件/单文件 diff + 本地应用打开。
-export default function WorkspacePanel({ convId }) {
+// 工作区面板：支持已创建会话和新任务已选项目两种模式。
+export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
   const { message } = App.useApp();
+  const projectMode = !convId && !!projectId;
   const currentConv = useStore((s) => s.currentConv);
   const defaultWorkspaceOpener = useStore((s) => s.cfg?.defaultWorkspaceOpener || 'vscode');
-  const running = useStore((s) => s.runningByConv[convId]);
+  const running = useStore((s) => {
+    if (convId) return !!s.runningByConv[convId];
+    if (!projectId) return false;
+    const runningTaskIds = new Set(Object.values(s.runningByConv).filter(Boolean));
+    return Object.entries(s.liveProgress).some(([taskId, task]) => (
+      runningTaskIds.has(taskId)
+      && (task.orchestration?.projectId === projectId || (task.events || []).some((event) => (
+        (event.stage === 'routed' && event.detail?.projectId === projectId)
+        || (event.stage === 'worker'
+          && event.detail?.inner?.stage === 'routed'
+          && event.detail.inner.detail?.projectId === projectId)
+      )))
+    ));
+  });
   const liveWorkspaceKey = useStore((s) => {
     const liveTask = Object.entries(s.liveProgress).find(([, task]) => task.convId === convId);
     const events = liveTask?.[1]?.events || [];
@@ -77,26 +91,43 @@ export default function WorkspacePanel({ convId }) {
     const workdirEvent = [...events].reverse().find((event) => event.detail?.workdir);
     return `${liveTask[0]}:${routedEvent.detail.projectId}:${workdirEvent?.detail.workdir || ''}`;
   });
-  const [info, setInfo] = useState(null);
+  const targetKey = projectMode ? `project:${projectId}:${workspaceMode || ''}` : `conversation:${convId || ''}`;
+  const [infoState, setInfoState] = useState({ key: '', value: null });
+  const info = infoState.key === targetKey ? infoState.value : null;
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [switchingBranch, setSwitchingBranch] = useState(false);
   const [branchSearch, setBranchSearch] = useState('');
   const [openers, setOpeners] = useState([]);
   const refreshSeqRef = useRef(0);
+  const targetKeyRef = useRef(targetKey);
+  targetKeyRef.current = targetKey;
 
   const refresh = useCallback(async () => {
+    if (targetKey !== targetKeyRef.current) return;
     const refreshSeq = ++refreshSeqRef.current;
-    if (!convId || !window.agent) { setInfo(null); setLoading(false); return; }
+    const refreshTargetKey = targetKey;
+    if ((!convId && !projectId) || !window.agent) {
+      setInfoState({ key: '', value: null });
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    const r = await window.agent.workspaceInfo(convId);
-    if (refreshSeq === refreshSeqRef.current) {
-      setInfo(r);
+    const r = projectMode
+      ? await window.agent.projectWorkspaceInfo(projectId, workspaceMode)
+      : await window.agent.workspaceInfo(convId);
+    if (refreshSeq === refreshSeqRef.current && refreshTargetKey === targetKeyRef.current) {
+      setInfoState({ key: refreshTargetKey, value: r });
       setLoading(false);
     }
-  }, [convId]);
+  }, [convId, projectId, projectMode, targetKey, workspaceMode]);
 
-  // 会话切换 / 会话数据变化 / 运行态或工作目录变化时重新加载
+  useEffect(() => {
+    setExpanded(false);
+    setBranchSearch('');
+  }, [targetKey]);
+
+  // 目标项目、会话数据、运行态或工作目录变化时重新加载
   useEffect(() => { refresh(); }, [refresh, currentConv, running, liveWorkspaceKey]);
 
   useEffect(() => {
@@ -121,7 +152,9 @@ export default function WorkspacePanel({ convId }) {
       return;
     }
     const opener = openers.find((item) => item.id === openerId);
-    const r = await window.agent.openWorkspace(convId, openerId);
+    const r = projectMode
+      ? await window.agent.openProjectWorkspace(projectId, workspaceMode, openerId)
+      : await window.agent.openWorkspace(convId, openerId);
     if (r && r.ok) message.success(openerId === 'folder' ? '已打开工作目录' : `已用${opener?.label || '应用'}打开`);
     else message.error((r && r.error) || '打开失败');
   }
@@ -130,7 +163,9 @@ export default function WorkspacePanel({ convId }) {
     if (!branch || branch === info.branch || switchingBranch) return;
     setSwitchingBranch(true);
     try {
-      const result = await window.agent.switchWorkspaceBranch(convId, branch);
+      const result = projectMode
+        ? await window.agent.switchProjectWorkspaceBranch(projectId, workspaceMode, branch)
+        : await window.agent.switchWorkspaceBranch(convId, branch);
       if (result && result.ok) {
         message.success(`已切换到 ${branch}`);
         await refresh();
@@ -144,17 +179,25 @@ export default function WorkspacePanel({ convId }) {
   }
 
   async function runGitAction(action, successText) {
-    const result = await window.agent.workspaceGitAction(convId, action);
+    const result = projectMode
+      ? await window.agent.projectWorkspaceGitAction(projectId, workspaceMode, action)
+      : await window.agent.workspaceGitAction(convId, action);
     if (!result?.ok) {
       message.error(result?.error || 'Git 操作失败');
       return;
     }
     message.success(successText);
     await refresh();
-    window.dispatchEvent(new CustomEvent('workspace-files-changed', { detail: { convId } }));
+    window.dispatchEvent(new CustomEvent('workspace-files-changed', { detail: { convId, projectId } }));
   }
 
-  if (!convId) return null;
+  async function loadDiff(file) {
+    return projectMode
+      ? window.agent.projectWorkspaceFileDiff(projectId, workspaceMode, file)
+      : window.agent.workspaceFileDiff(convId, file);
+  }
+
+  if (!convId && !projectId) return null;
 
   const files = (info && info.files) || [];
   const isRepo = info && info.isRepo;
@@ -163,12 +206,21 @@ export default function WorkspacePanel({ convId }) {
   const filteredBranches = normalizedBranchSearch
     ? branches.filter((branch) => branch.toLocaleLowerCase().includes(normalizedBranchSearch))
     : branches;
-  const defaultOpener = defaultWorkspaceOpener === 'builtin'
-    ? { id: 'builtin', label: '内置编辑器' }
-    : openers.find((opener) => opener.id === defaultWorkspaceOpener)
-      || openers.find((opener) => opener.id === 'vscode')
-      || openers[0]
-      || { id: 'builtin', label: '内置编辑器' };
+  const externalDefaultOpener = openers.find((opener) => opener.id === defaultWorkspaceOpener)
+    || openers.find((opener) => opener.id === 'vscode')
+    || openers[0];
+  const defaultOpener = projectMode
+    ? externalDefaultOpener
+    : defaultWorkspaceOpener === 'builtin'
+      ? { id: 'builtin', label: '内置编辑器' }
+      : externalDefaultOpener || { id: 'builtin', label: '内置编辑器' };
+  const openerItems = projectMode
+    ? openers.map((opener) => ({ key: opener.id, label: opener.actionLabel || `用${opener.label}打开` }))
+    : [
+        { key: 'builtin', label: '用内置编辑器打开' },
+        { type: 'divider' },
+        ...openers.map((opener) => ({ key: opener.id, label: opener.actionLabel || `用${opener.label}打开` })),
+      ];
 
   return (
     <div style={{ flexShrink: 0, borderBottom: '1px solid var(--ant-color-border)', background: 'var(--ant-color-bg-container)' }}>
@@ -184,7 +236,7 @@ export default function WorkspacePanel({ convId }) {
             <BranchesOutlined style={{ color: 'var(--ant-color-primary)' }} />
             <Dropdown
               trigger={['click']}
-              disabled={!!running || switchingBranch || !branches.length}
+              disabled={!!running || loading || switchingBranch || !branches.length}
               onOpenChange={(open) => {
                 if (!open) setBranchSearch('');
               }}
@@ -243,20 +295,14 @@ export default function WorkspacePanel({ convId }) {
           <Tooltip title={info && info.cwd ? info.cwd : ''}>
             <span onClick={(event) => event.stopPropagation()}>
               <Space.Compact className="workspace-opener-compact" size="small">
-                <Button type="text" icon={<CodeOutlined />} onClick={(event) => openWorkspace(defaultOpener?.id || 'builtin', event)}>
-                  {defaultOpener?.label || '打开'}
+                <Button type="text" icon={<CodeOutlined />} disabled={!defaultOpener} onClick={(event) => openWorkspace(defaultOpener?.id, event)}>
+                  {defaultOpener?.label || '无可用打开方式'}
                 </Button>
                 <Dropdown
                   trigger={['click']}
+                  disabled={!openerItems.length}
                   menu={{
-                    items: [
-                      { key: 'builtin', label: '用内置编辑器打开' },
-                      { type: 'divider' },
-                      ...openers.map((opener) => ({
-                        key: opener.id,
-                        label: opener.actionLabel || `用${opener.label}打开`,
-                      })),
-                    ],
+                    items: openerItems,
                     onClick: ({ key, domEvent }) => openWorkspace(key, domEvent),
                   }}
                 >
@@ -266,9 +312,9 @@ export default function WorkspacePanel({ convId }) {
             </span>
           </Tooltip>
         </div>
-        <Tooltip title="抓取"><Button type="text" size="small" icon={<SyncOutlined />} disabled={!!running} onClick={(e) => { e.stopPropagation(); runGitAction('fetch', '抓取完成'); }} aria-label="抓取远端仓库" /></Tooltip>
-        <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={!!running} onClick={(e) => { e.stopPropagation(); runGitAction('pull', '拉取完成'); }} aria-label="拉取仓库" /></Tooltip>
-        <Tooltip title="推送"><Button type="text" size="small" icon={<CloudUploadOutlined />} disabled={!!running} onClick={(e) => { e.stopPropagation(); runGitAction('push', '推送完成'); }} aria-label="推送仓库" /></Tooltip>
+        <Tooltip title="抓取"><Button type="text" size="small" icon={<SyncOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction('fetch', '抓取完成'); }} aria-label="抓取远端仓库" /></Tooltip>
+        <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction('pull', '拉取完成'); }} aria-label="拉取仓库" /></Tooltip>
+        <Tooltip title="推送"><Button type="text" size="small" icon={<CloudUploadOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction('push', '推送完成'); }} aria-label="推送仓库" /></Tooltip>
         <Popconfirm
           title="丢弃当前所有改动？"
           description="将执行 git reset --hard 和 git clean -fd，此操作不可撤销。"
@@ -277,7 +323,7 @@ export default function WorkspacePanel({ convId }) {
           okButtonProps={{ danger: true }}
           onConfirm={() => runGitAction('discardAll', '已丢弃全部改动')}
         >
-          <Tooltip title="丢弃全部改动"><Button type="text" danger size="small" icon={<DeleteOutlined />} disabled={!!running} onClick={(e) => e.stopPropagation()} aria-label="丢弃全部改动" /></Tooltip>
+          <Tooltip title="丢弃全部改动"><Button type="text" danger size="small" icon={<DeleteOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => e.stopPropagation()} aria-label="丢弃全部改动" /></Tooltip>
         </Popconfirm>
         <Tooltip title="刷新状态">
           <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={(e) => { e.stopPropagation(); refresh(); }} aria-label="刷新仓库状态" />
@@ -287,7 +333,7 @@ export default function WorkspacePanel({ convId }) {
       {/* 展开：改动文件列表 */}
       {expanded && isRepo && files.length ? (
         <div style={{ maxHeight: 380, overflowY: 'auto', padding: '0 16px 8px' }}>
-          {files.map((f) => <FileRow key={f.path} convId={convId} file={f} />)}
+          {files.map((f) => <FileRow key={`${targetKey}:${f.path}`} file={f} loadDiff={loadDiff} />)}
         </div>
       ) : null}
     </div>
