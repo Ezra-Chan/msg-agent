@@ -1463,8 +1463,89 @@ textarea {
   overscroll-behavior: contain;
 }
 
-.settings-execution-section {
-  margin-top: 18px;
+.settings-execution-tabs .ant-tabs-nav {
+  margin-bottom: 20px;
+}
+
+.settings-execution-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 800px;
+}
+
+.settings-execution-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+.settings-execution-intro .ant-typography:first-child {
+  font-size: 16px;
+}
+
+.settings-execution-card,
+.settings-execution-page > div:not(.settings-execution-intro):not(.settings-execution-card):not(.settings-execution-notice) {
+  padding: 18px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 10px;
+  background: var(--ant-color-bg-container);
+}
+
+.settings-execution-intro .ant-btn {
+  align-self: flex-start;
+  padding-left: 0;
+}
+
+.settings-execution-step {
+  display: block;
+  margin-bottom: 14px;
+  color: var(--ant-color-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings-execution-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary);
+}
+
+.settings-execution-page > .settings-execution-section {
+  margin-top: 0;
+}
+
+.settings-custom-model-row {
+  display: grid;
+  grid-template-columns: 120px minmax(150px, 1fr) 145px 145px 28px;
+  gap: 8px;
+  align-items: center;
+}
+
+.settings-custom-model-row--new {
+  grid-template-columns: 120px minmax(150px, 1fr) 145px 145px 64px;
+}
+
+@media (max-width: 767px) {
+  .settings-execution-tabs .ant-tabs-nav-list {
+    min-width: max-content;
+  }
+
+  .settings-execution-card,
+  .settings-execution-page > div:not(.settings-execution-intro):not(.settings-execution-card):not(.settings-execution-notice) {
+    padding: 14px;
+  }
+
+  .settings-custom-model-row,
+  .settings-custom-model-row--new {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 767px) {

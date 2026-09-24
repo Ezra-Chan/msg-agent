@@ -330,7 +330,7 @@ function JoycodeModelPicker({ cfg, onChange }) {
   );
 }
 
-function ExecutionModelPicker({ cfg, onChange }) {
+function ExecutionModelPicker({ cfg, onChange, onManageModels }) {
   const { message } = App.useApp();
   const setCfg = useStore((state) => state.setCfg);
   const syncStartedRef = useRef(false);
@@ -408,7 +408,13 @@ function ExecutionModelPicker({ cfg, onChange }) {
               : <Tag color="green">JoyCode 网关</Tag>}
             {selectedModel.capacities ? <Text type="secondary" style={{ fontSize: 12 }}>{selectedModel.capacities}</Text> : null}
           </Flex>
-        ) : <Text type="secondary" style={{ fontSize: 12 }}>当前使用自定义或 CLI 模型。</Text>}
+        ) : selectedModel || cfg.defaultModel ? <Text type="secondary" style={{ fontSize: 12 }}>当前使用自定义或 CLI 模型。</Text> : null}
+        {!options.length ? (
+          <div className="settings-execution-notice">
+            <Text type="secondary">当前没有可选模型，请先为引擎分配模型。</Text>
+            <Button size="small" type="link" onClick={onManageModels}>配置引擎模型</Button>
+          </div>
+        ) : null}
         {syncError ? <Text type="danger" style={{ fontSize: 12 }}>{syncError}</Text> : null}
         {cfg.jdGateway?.unsupportedCount ? (
           <Text type="secondary" style={{ fontSize: 12 }}>
@@ -525,7 +531,7 @@ function ProviderConfiguration({ cfg, onChange }) {
   );
 }
 
-function EngineModelConfiguration({ cfg, onChange, capabilities }) {
+function EngineModelConfiguration({ cfg, onChange, capabilities, view }) {
   const { message } = App.useApp();
   const setCfg = useStore((state) => state.setCfg);
   const [syncingModels, setSyncingModels] = useState(false);
@@ -645,6 +651,8 @@ function EngineModelConfiguration({ cfg, onChange, capabilities }) {
 
   return (
     <>
+      {view === 'sources' ? (
+        <>
       <ProviderConfiguration cfg={cfg} onChange={onChange} />
       <Field className="settings-execution-section" label="授权模型" info="从京东模型网关重新同步当前账号已授权的模型与 API Key。">
         <Button icon={<SyncOutlined />} loading={syncingModels} onClick={syncAuthorizedModels}>刷新授权</Button>
@@ -652,7 +660,7 @@ function EngineModelConfiguration({ cfg, onChange, capabilities }) {
       <Field label="自定义模型" info="这里只管理可增删改的自定义模型；京东授权模型无需重复展示，配置引擎时可直接从下拉框选择。">
         <Flex vertical gap={6} style={{ width: '100%' }}>
             {customModels.map((model) => (
-              <div key={model.id} style={{ display: 'grid', gridTemplateColumns: '120px minmax(150px, 1fr) 145px 145px 28px', gap: 8, alignItems: 'center' }}>
+              <div key={model.id} className="settings-custom-model-row">
                 <Input
                   size="small"
                   defaultValue={model.label}
@@ -683,7 +691,7 @@ function EngineModelConfiguration({ cfg, onChange, capabilities }) {
                 <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => removeCustomModel(model.id)} />
               </div>
             ))}
-            <div style={{ display: 'grid', gridTemplateColumns: '120px minmax(150px, 1fr) 145px 145px 64px', gap: 8, alignItems: 'center' }}>
+            <div className="settings-custom-model-row settings-custom-model-row--new">
               <Input
                 size="small"
                 value={newModel.label}
@@ -721,6 +729,9 @@ function EngineModelConfiguration({ cfg, onChange, capabilities }) {
         </Flex>
       </Field>
 
+        </>
+      ) : (
+        <>
       <Field className="settings-execution-section" label="Claude 模型配置" info="配置 Claude 可用的默认模型和三个别名映射。可选择任意协议模型，运行时会自动转换为 Claude Code 使用的 Anthropic Messages。">
         <Flex vertical gap={8} style={{ width: '100%' }}>
           {claudeSlots.map((slot) => (
@@ -780,81 +791,87 @@ function EngineModelConfiguration({ cfg, onChange, capabilities }) {
           <JoycodeModelPicker cfg={cfg} />
         </Field>
       ) : null}
+        </>
+      )}
     </>
   );
 }
 
-function ModelConfiguration({ cfg, onChange, capabilities }) {
+function DefaultExecutionConfiguration({ cfg, onChange, capabilities, onManageModels, onManageSources }) {
   const { message, modal } = App.useApp();
   const defaultEngine = cfg.defaultEngine || 'claude';
   const reasoningEfforts = effortsForEngine(defaultEngine);
   return (
-    <Tabs
-      defaultActiveKey="models"
-      items={[
-        {
-          key: 'models',
-          label: '1. 模型配置',
-          children: <EngineModelConfiguration cfg={cfg} onChange={onChange} capabilities={capabilities} />,
-        },
-        {
-          key: 'defaults',
-          label: '2. 默认执行',
-          forceRender: true,
-          children: (
-            <Flex vertical gap={14} style={{ width: '100%' }}>
-              <Field label="默认引擎" info="先选择默认执行引擎，再从该引擎已配置的模型中选择默认模型；单个会话仍可在发送框旁覆盖。">
-                <Segmented
-                  block
-                  value={defaultEngine}
-                  onChange={async (engine) => {
-                    const firstReference = configuredModelReferences(cfg, engine)[0] || '';
-                    const profile = cfg.modelCatalog?.[engine]?.models?.find((model) => (
-                      model.modelRef === firstReference || model.id === firstReference || model.value === firstReference
-                    ));
-                    await onChange({ defaultEngine: engine, defaultModel: profile?.value ?? firstReference });
-                    await ensureRuntime(engine, { modal, message });
-                  }}
-                  options={['claude', 'codex', 'deepseek', 'joycode'].map((engine) => ({
-                    label: engine === 'joycode' && !isEngineAvailable(capabilities, engine)
-                      ? 'JoyCode（Intel Mac 暂不可用）'
-                      : ENGINE_LABEL[engine],
-                    value: engine,
-                    disabled: !isEngineAvailable(capabilities, engine),
-                  }))}
-                />
-              </Field>
-              {defaultEngine === 'joycode' && isEngineAvailable(capabilities, 'joycode') ? (
-                <Field label="默认模型" info="使用 JoyCode 官方模型，或跟随 CLI 当前配置。">
-                  <JoycodeModelPicker cfg={cfg} onChange={onChange} />
-                </Field>
-              ) : <ExecutionModelPicker cfg={cfg} onChange={onChange} />}
-              <Field label="默认推理强度" info="新会话默认使用的推理强度；选择跟随引擎默认时不主动覆盖引擎配置。">
-                <Select
-                  style={{ width: '100%' }}
-                  value={effortForEngine(defaultEngine, cfg.defaultEffort) || ''}
-                  disabled={reasoningEfforts.length === 0}
-                  options={[
-                    { label: '跟随引擎默认', value: '' },
-                    ...reasoningEfforts.map((effort) => ({
-                      label: REASONING_EFFORT_LABEL[effort] || effort,
-                      value: effort,
-                    })),
-                  ]}
-                  onChange={(effort) => onChange({ defaultEffort: effort || null })}
-                />
-              </Field>
-            </Flex>
-          ),
-        },
-      ]}
-    />
+    <div className="settings-execution-page">
+      <div className="settings-execution-intro">
+        <Text strong>新任务如何执行</Text>
+        <Text type="secondary">按引擎、模型、推理强度设置默认值；每个会话仍可单独调整。</Text>
+      </div>
+      <div className="settings-execution-card">
+        <span className="settings-execution-step">1 · 选择引擎</span>
+        <Field label="默认引擎" info="新会话默认使用的执行引擎。切换时会选用该引擎已配置的首个模型。">
+          <Segmented
+            block
+            value={defaultEngine}
+            onChange={async (engine) => {
+              const firstReference = configuredModelReferences(cfg, engine)[0] || '';
+              const profile = cfg.modelCatalog?.[engine]?.models?.find((model) => (
+                model.modelRef === firstReference || model.id === firstReference || model.value === firstReference
+              ));
+              await onChange({ defaultEngine: engine, defaultModel: profile?.value ?? firstReference });
+              await ensureRuntime(engine, { modal, message });
+            }}
+            options={['claude', 'codex', 'deepseek', 'joycode'].map((engine) => ({
+              label: engine === 'joycode' && !isEngineAvailable(capabilities, engine)
+                ? 'JoyCode（Intel Mac 暂不可用）'
+                : ENGINE_LABEL[engine],
+              value: engine,
+              disabled: !isEngineAvailable(capabilities, engine),
+            }))}
+          />
+        </Field>
+      </div>
+      <div className="settings-execution-card">
+        <span className="settings-execution-step">2 · 选择模型</span>
+        {defaultEngine === 'joycode' && isEngineAvailable(capabilities, 'joycode') ? (
+          <Field label="默认模型" info="使用 JoyCode 官方模型，或跟随 CLI 当前配置。">
+            <JoycodeModelPicker cfg={cfg} onChange={onChange} />
+          </Field>
+        ) : <ExecutionModelPicker cfg={cfg} onChange={onChange} onManageModels={onManageModels} />}
+      </div>
+      <div className="settings-execution-card">
+        <span className="settings-execution-step">3 · 调整推理</span>
+        <Field label="默认推理强度" info="新会话默认使用的推理强度；跟随引擎默认时不主动覆盖引擎配置。">
+          <Select
+            style={{ width: '100%' }}
+            value={effortForEngine(defaultEngine, cfg.defaultEffort) || ''}
+            disabled={reasoningEfforts.length === 0}
+            options={[
+              { label: '跟随引擎默认', value: '' },
+              ...reasoningEfforts.map((effort) => ({
+                label: REASONING_EFFORT_LABEL[effort] || effort,
+                value: effort,
+              })),
+            ]}
+            onChange={(effort) => onChange({ defaultEffort: effort || null })}
+          />
+          {reasoningEfforts.length === 0 ? <Text type="secondary">当前引擎不支持设置推理强度。</Text> : null}
+        </Field>
+      </div>
+      {defaultEngine !== 'joycode' ? (
+        <div className="settings-execution-notice">
+          <Text type="secondary">想使用其他模型？先在「模型来源」添加，再到「引擎模型」分配。</Text>
+          <Button size="small" type="link" onClick={onManageSources}>查看模型来源</Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
 function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const cfg = useStore((s) => s.cfg) || {};
   const setCfg = useStore((s) => s.setCfg);
+  const [executionTab, setExecutionTab] = useState('defaults');
   const isMac = navigator.platform.toLowerCase().includes('mac');
   const { message, modal } = App.useApp();
 
@@ -1166,6 +1183,48 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       </Section>
 
       <Section title="执行" hidden={activeSection !== 'execution'}>
+        <Tabs
+          className="settings-execution-tabs"
+          activeKey={executionTab}
+          onChange={setExecutionTab}
+          items={[
+            {
+              key: 'defaults',
+              label: '默认执行',
+              children: <DefaultExecutionConfiguration cfg={cfg} onChange={patchCfg} capabilities={capabilities} onManageModels={() => setExecutionTab('engines')} onManageSources={() => setExecutionTab('sources')} />,
+            },
+            {
+              key: 'engines',
+              label: '引擎模型',
+              children: <div className="settings-execution-page">
+                <div className="settings-execution-intro">
+                  <Text strong>为引擎分配可用模型</Text>
+                  <Text type="secondary">先在「模型来源」准备模型，再选择每个引擎可使用的模型。协议不一致时会自动转换。</Text>
+                  <Button size="small" type="link" onClick={() => setExecutionTab('sources')}>管理模型来源</Button>
+                </div>
+                <EngineModelConfiguration cfg={cfg} onChange={patchCfg} capabilities={capabilities} view="engines" />
+              </div>,
+            },
+            {
+              key: 'sources',
+              label: '模型来源',
+              children: <div className="settings-execution-page">
+                <div className="settings-execution-intro">
+                  <Text strong>连接与管理模型</Text>
+                  <Text type="secondary">授权模型可直接刷新；接入其他服务时，先添加 Provider，再添加自定义模型。</Text>
+                </div>
+                <EngineModelConfiguration cfg={cfg} onChange={patchCfg} capabilities={capabilities} view="sources" />
+                <JoycodeGatewaySection cfg={cfg} onChange={patchCfg} />
+              </div>,
+            },
+            {
+              key: 'advanced',
+              label: '运行选项',
+              children: <div className="settings-execution-page">
+                <div className="settings-execution-intro">
+                  <Text strong>运行方式</Text>
+                  <Text type="secondary">工作区打开方式、上下文压缩和并发等选项，不影响默认模型选择。</Text>
+                </div>
         <Field label="默认打开方式" info="点击会话工作区的打开按钮时，默认使用这里选择的工具">
           <Select
             style={{ width: '100%' }}
@@ -1185,8 +1244,6 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
             ]}
           />
         </Field>
-        <ModelConfiguration cfg={cfg} onChange={patchCfg} capabilities={capabilities} />
-        <JoycodeGatewaySection cfg={cfg} onChange={patchCfg} />
         <Field label="上下文压缩" info="可选启用应用私有的 Headroom，本地压缩工具输出和历史上下文后再请求模型；不会经过 dongcc。异常时自动降级为原链路直连。">
           <Flex vertical gap={10}>
             <SwitchRow
@@ -1260,6 +1317,10 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
             })}
           />
         </Field>
+              </div>,
+            },
+          ]}
+        />
       </Section>
 
       <Section title="权限" hidden={activeSection !== 'permissions'}>
