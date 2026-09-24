@@ -751,7 +751,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
             candidateIds: update.candidates.map((item) => String(item.id)),
             fields: update.fields,
             explicitOverride: update.explicitOverride,
-            dispatchAfter: /(然后|并|再|同时).{0,8}(完成|处理|执行|开发|开始)/.test(message),
+            dispatchAfter: action === GLOBAL_ACTION.BOARD_UPDATE_AND_DISPATCH,
           },
         });
       }
