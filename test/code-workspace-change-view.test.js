@@ -31,6 +31,18 @@ test('更改和暂存的更改支持平铺与树形展示', async () => {
   assert.equal(tree[1].path, 'README.md');
 });
 
+test('更改文件树与下方文件树使用相同的层级缩进和展开图标宽度', () => {
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+  for (const [selector, property] of [
+    ['ant-tree-indent-unit', 'width'],
+    ['ant-tree-switcher', 'width'],
+  ]) {
+    const readWidth = (scope) => styles.match(new RegExp(`\\.${scope} \\.${selector} \\{[^}]*?${property}: (\\d+px);`))?.[1];
+    assert.ok(readWidth(`code-tree-scroll`), `${selector} 应有参考宽度`);
+    assert.equal(readWidth('code-change-tree'), readWidth('code-tree-scroll'));
+  }
+});
+
 test('重新展示内置编辑器时自动恢复当前会话已有终端', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
 

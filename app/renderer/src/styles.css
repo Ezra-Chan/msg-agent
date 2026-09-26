@@ -2138,7 +2138,10 @@ textarea {
 }
 
 .task-activity__label {
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ant-color-text-secondary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 10px;
@@ -3413,6 +3416,15 @@ textarea {
 
 .code-change-tree {
   background: transparent;
+}
+
+.code-change-tree .ant-tree-indent-unit {
+  width: 12px;
+}
+
+.code-change-tree .ant-tree-switcher {
+  width: 8px;
+  margin-inline-end: 0;
 }
 
 .code-change-tree .ant-tree-treenode,

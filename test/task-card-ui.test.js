@@ -62,6 +62,22 @@ test('等高双栏中的执行明细填满剩余空间并保持内部滚动', ()
   assert.match(styles, /@media \(min-width: 761px\) \{[\s\S]*?\.task-cockpit__workspace--split\.task-cockpit__workspace--equal \.task-cockpit__activity \{[\s\S]*?flex: 1 1 0;[\s\S]*?min-height: 0;[\s\S]*?max-height: none;/);
 });
 
+test('执行明细保留完整工具内容，由 CSS 按可用宽度省略', () => {
+  const dispatcher = fs.readFileSync('lib/dispatcher.js', 'utf8');
+  const taskCard = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+  const toolLabels = dispatcher.match(/function toolLabel\(name, input\) \{[\s\S]*?\n\}/)?.[0];
+  const activityLabel = styles.match(/\.task-activity__label \{[^}]*\}/)?.[0];
+
+  assert.ok(toolLabels);
+  assert.doesNotMatch(toolLabels, /\.slice\(0,\s*\d+\)/);
+  assert.match(taskCard, /task-activity__label[^>]*title=\{item\.memoryItems\?\.[^}]*\|\| item\.label\}/);
+  assert.match(activityLabel, /min-width:\s*0;/);
+  assert.match(activityLabel, /overflow:\s*hidden;/);
+  assert.match(activityLabel, /text-overflow:\s*ellipsis;/);
+  assert.match(activityLabel, /white-space:\s*nowrap;/);
+});
+
 test('任务结束后待办清单和执行明细一起收起', () => {
   const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
 

@@ -1159,7 +1159,7 @@ function TaskCard({ live, msg, taskId }) {
                       <span className={`task-activity__kind task-activity__kind--${item.kind || 'tool'}`}>
                         {item.kind === 'thinking' ? '思' : item.kind === 'command' ? '令' : item.kind === 'memory' ? '忆' : '执'}
                       </span>
-                      <span className="task-activity__label" title={item.memoryItems?.map((memory) => memory.line).join('\n') || undefined}>{item.label}</span>
+                      <span className="task-activity__label" title={item.memoryItems?.map((memory) => memory.line).join('\n') || item.label}>{item.label}</span>
                     </div>
                 ))}
               </div>

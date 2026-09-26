@@ -924,6 +924,31 @@ test('浏览器工具未暴露或未挂载时不触发自动修复', async () =>
   assert.match(result.review.note, /未暴露\/未挂载 msg-agent-browser/);
 });
 
+test('只能访问旧版本时不按代码缺陷自动修复', async () => {
+  const directory = temporaryDirectory();
+  let callCount = 0;
+  const { processMessage } = loadPipeline(async () => {
+    callCount += 1;
+    if (callCount === 1) return successfulDispatch(directory, { output: '页面已修改' });
+    return successfulDispatch(directory, { output: 'VERDICT: FAIL - 无法访问本次改动后的版本，当前浏览器还是旧页面' });
+  });
+  const result = await processMessage('修复页面样式', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      taskDescription: '修复页面样式',
+      isWrite: true,
+    },
+  });
+  assert.equal(callCount, 2);
+  assert.equal(result.review.status, 'error');
+  assert.match(result.review.note, /无法访问本次改动后的版本/);
+});
+
 test('reviewer 可显式返回验收环境错误且不重试', async () => {
   const directory = temporaryDirectory();
   let callCount = 0;
@@ -992,4 +1017,7 @@ test('页面任务的轻量验收必须实际调用内置浏览器', () => {
   assert.match(prompt, /browser_list_tabs/);
   assert.match(prompt, /首次调用会自动打开内置浏览器/);
   assert.match(prompt, /msg-agent:\/\/app/);
+  assert.match(prompt, /当前运行中的 Electron 实例/);
+  assert.match(prompt, /主进程的改动已重启/);
+  assert.match(prompt, /VERDICT: ERROR - 无法访问本次改动后的版本/);
 });
