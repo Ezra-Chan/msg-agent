@@ -130,6 +130,7 @@ contextBridge.exposeInMainWorld('agent', {
   cliDefaults: () => ipcRenderer.invoke('cli:defaults'),
   // 发消息（新签名：{message, convId, attachments, orchestrate}）
   sendMessage: (payload) => ipcRenderer.invoke('msg:send', payload),
+  abortGlobalRouting: (pendingQueueId) => ipcRenderer.invoke('msg:abortGlobalRouting', pendingQueueId),
   confirmGlobalDispatch: (payload) => ipcRenderer.invoke('global:confirmDispatch', payload),
   loadPendingQueue: () => ipcRenderer.sendSync('queue:load'),
   savePendingQueue: (queue) => ipcRenderer.sendSync('queue:save', queue),

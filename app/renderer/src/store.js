@@ -239,6 +239,19 @@ export const useStore = create((set, get) => ({
     get().pumpSteer(convId);
     get().pump(convId);
   },
+  stopGlobalRouting: async (convId, itemId) => {
+    if (!window.agent?.abortGlobalRouting) return false;
+    const accepted = await window.agent.abortGlobalRouting(itemId);
+    if (accepted) set((state) => ({
+      queueByConv: {
+        ...state.queueByConv,
+        [convId]: (state.queueByConv[convId] || []).map((item) => item.id === itemId
+          ? { ...item, stopping: true }
+          : item),
+      },
+    }));
+    return accepted;
+  },
   // 串行泵:该会话有任务在跑或有 pending 则等待；否则取队首发出。task:done 后会再调它发下一个。
   pumpSteer: (convId) => {
     const state = get();

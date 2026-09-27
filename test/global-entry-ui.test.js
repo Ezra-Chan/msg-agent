@@ -56,3 +56,23 @@ test('全局助理分发后停留在全局会话并使用轻量卡片', () => {
   assert.match(card, /pendingBatchDispatch/);
   assert.match(list, /filter\(isInboxConversation\)/);
 });
+
+test('全局助理路由可停止，超时不会再次调用完整 AI', () => {
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  const preload = fs.readFileSync('app/preload.js', 'utf8');
+  const store = fs.readFileSync('app/renderer/src/store.js', 'utf8');
+  const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+  const card = fs.readFileSync('app/renderer/src/components/GlobalAssistantMessage.jsx', 'utf8');
+
+  assert.match(main, /globalRouting\.set\(extraOpts\.pendingQueueId, abortController\)/);
+  assert.match(main, /timeoutMs: GLOBAL_ROUTE_TIMEOUT_MS,[\s\S]*?signal: extraOpts\.signal/);
+  assert.match(main, /setTimeout\(\(\) => extraOpts\.abortController\.abort\(GLOBAL_ROUTE_TIMEOUT_REASON\), GLOBAL_ROUTE_TIMEOUT_MS\)/);
+  assert.match(main, /finally \{[\s\S]*?clearTimeout\(deadline\)/);
+  assert.match(main, /timedOut \? '理解请求超时（60 秒），请重试。'/);
+  assert.match(main, /'msg:abortGlobalRouting'[\s\S]*?controller\.abort\(\)/);
+  assert.match(main, /理解请求失败：[\s\S]*?请重试/);
+  assert.match(preload, /abortGlobalRouting:.*msg:abortGlobalRouting/);
+  assert.match(store, /stopGlobalRouting:[\s\S]*?abortGlobalRouting\(itemId\)/);
+  assert.match(chat, /onStop=\{conv\?\.globalEntry && item\.sending/);
+  assert.match(card, /window\.agent\.abort\(taskId\)/);
+});

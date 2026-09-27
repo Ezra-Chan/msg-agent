@@ -22,6 +22,7 @@ const EMPTY_ATTACHMENTS = Object.freeze([]);
 
 function queueDeliveryLabel(item, globalEntry = false) {
   if (item.sendError) return `⚠️ ${item.sendError}`;
+  if (item.stopping) return '正在停止…';
   const deliveryStarted = hasPendingQueueItemDeliveryStarted(item);
   if (globalEntry) {
     if (item.sending) return '↗ 已发送，正在处理';
@@ -63,7 +64,7 @@ function selectedPageText(container) {
 }
 
 // 用户消息气泡（右键菜单：复制/重发/分支）
-function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = true, onCancel, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
+function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = true, onCancel, onStop, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
   const [selectedText, setSelectedText] = useState('');
   const bubble = (
     <div className={queued ? undefined : 'message-context-menu'} onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))} style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
@@ -108,6 +109,7 @@ function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = t
         <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
           <span>{queueLabel || '⏳ 暂未能加入当前任务，完成后自动发送'}</span>
           {cancelable ? <a onClick={onCancel} style={{ fontSize: 11 }}>取消</a> : null}
+          {onStop ? <a onClick={onStop} style={{ fontSize: 11 }}>停止</a> : null}
         </div>
       ) : null}
     </Flex>
@@ -151,6 +153,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const taskStageById = useStore((s) => s.taskStageById);
   const queue = useStore((s) => s.queueByConv[currentConvId] || EMPTY_QUEUE);
   const dequeue = useStore((s) => s.dequeue);
+  const stopGlobalRouting = useStore((s) => s.stopGlobalRouting);
   const sendError = useStore((s) => s.sendErrorByConv[currentConvId] || '');
   const clearSendError = useStore((s) => s.clearSendError);
   const inputValue = useStore((s) => s.draftByConv[s.currentConvId || ''] || '');
@@ -893,7 +896,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         })}
 
         {liveIds.map((tid) => conv?.globalEntry
-          ? <GlobalAssistantMessage key={tid} live={liveProgress[tid]} />
+          ? <GlobalAssistantMessage key={tid} taskId={tid} live={liveProgress[tid]} />
           : <TaskCard key={tid} taskId={tid} live={liveProgress[tid]} />)}
 
         {queue.map((item, i) => (
@@ -905,6 +908,13 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             queueLabel={queueDeliveryLabel(item, conv?.globalEntry)}
             cancelable={!hasPendingQueueItemDeliveryStarted(item)}
             onCancel={() => dequeue(currentConvId, i)}
+            onStop={conv?.globalEntry && item.sending && !item.stopping ? async () => {
+              try {
+                if (!await stopGlobalRouting(currentConvId, item.id)) message.info('当前阶段无法停止，请等待处理完成');
+              } catch (error) {
+                message.error(error?.message || '停止失败');
+              }
+            } : null}
             onOpenAttachment={openAttachment}
           />
         ))}

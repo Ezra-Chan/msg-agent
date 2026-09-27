@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Button, Tag } from 'antd';
-import { AppstoreOutlined, ArrowRightOutlined, CheckOutlined, ClockCircleOutlined, LoadingOutlined, RobotOutlined } from '@ant-design/icons';
+import { App, Button, Tag } from 'antd';
+import { AppstoreOutlined, ArrowRightOutlined, CheckOutlined, ClockCircleOutlined, CloseCircleOutlined, LoadingOutlined, RobotOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { enhanceMarkdownLocalPaths, mdBlock } from '../utils/markdown.js';
 import { openLink } from '../utils/openLink.js';
@@ -23,7 +23,8 @@ const STATUS_LABEL = Object.freeze({
   aborted: '已停止',
 });
 
-export default function GlobalAssistantMessage({ msg, live }) {
+export default function GlobalAssistantMessage({ msg, live, taskId }) {
+  const { message } = App.useApp();
   const currentConvId = useStore((state) => state.currentConvId);
   const convs = useStore((state) => state.convs);
   const runningByConv = useStore((state) => state.runningByConv);
@@ -31,6 +32,7 @@ export default function GlobalAssistantMessage({ msg, live }) {
   const reloadCurrent = useStore((state) => state.reloadCurrent);
   const refreshConvs = useStore((state) => state.refreshConvs);
   const [confirming, setConfirming] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const data = msg?.assistantData || {};
   const kind = msg?.assistantKind || live?.assistantKind || 'reply';
   const processing = Boolean(live);
@@ -104,6 +106,18 @@ export default function GlobalAssistantMessage({ msg, live }) {
       ) : null}
       {kind === 'dispatch' && data.resultSummary ? <p className="global-assistant-message__summary">{data.resultSummary}</p> : null}
       <footer className="global-assistant-message__actions">
+        {live && taskId ? <Button size="small" danger icon={<CloseCircleOutlined />} loading={stopping} onClick={async () => {
+          setStopping(true);
+          try {
+            if (!await window.agent.abort(taskId)) {
+              setStopping(false);
+              message.info('任务已结束');
+            }
+          } catch (error) {
+            setStopping(false);
+            message.error(error?.message || '停止任务失败');
+          }
+        }}>{stopping ? '停止中…' : '停止'}</Button> : null}
         {kind === 'batch_confirm' && data.pendingBatchDispatch && !data.resolved ? (
           <Button type="primary" size="small" loading={confirming} onClick={confirmBatchDispatch}>确认并分发全部</Button>
         ) : null}

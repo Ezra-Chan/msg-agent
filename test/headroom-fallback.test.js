@@ -3,6 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mock } = require('node:test');
+const fs = require('node:fs');
+
+test('JoyCode 本地鉴权代理不经过 Headroom 二次转发', () => {
+  const dispatcher = fs.readFileSync('lib/dispatcher.js', 'utf8');
+  assert.match(dispatcher, /config\.headroom\?\.enabled && normalizedEngine !== ENGINE\.DEEPSEEK && provider\?\.source !== MODEL_SOURCE\.JOYCODE_GATEWAY/);
+});
 
 function loadDispatcher({ callClaude, callCodex, acquire }) {
   const configModule = require('../app/config');

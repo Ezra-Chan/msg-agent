@@ -265,6 +265,9 @@ const PROCESSED = path.join(INBOX, 'processed');
 const VALID_EXT = new Set(['.txt', '.md', '.message']);
 const inboxDone = new Set();
 const running = new Map();     // msgId -> AbortController（用于打断）
+const globalRouting = new Map(); // pendingQueueId -> AbortController（全局助理路由阶段）
+const GLOBAL_ROUTE_TIMEOUT_MS = 60 * 1000;
+const GLOBAL_ROUTE_TIMEOUT_REASON = 'global-route-timeout';
 
 function getScheduler() {
   const cfg = loadConfig();
@@ -659,10 +662,11 @@ async function dispatchFromGlobal(entryConversation, message, source, decision, 
 }
 
 async function handleGlobalMessage(message, source, entryConversation, attachmentPaths, execOverride, extraOpts) {
-  const { GLOBAL_ACTION, normalizeGlobalDecision, route } = require('../lib/router');
+  const { GLOBAL_ACTION, route } = require('../lib/router');
   const cfg = loadConfig();
   const engine = requireEngineAvailable(entryConversation.engine || cfg.defaultEngine || 'claude');
   let globalDecision;
+  const deadline = setTimeout(() => extraOpts.abortController.abort(GLOBAL_ROUTE_TIMEOUT_REASON), GLOBAL_ROUTE_TIMEOUT_MS);
   try {
     globalDecision = await route(message, {
       engine,
@@ -670,9 +674,25 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
       effort: normalizeReasoningEffort(engine, entryConversation.effort),
       globalAssistant: true,
       conversationContext: buildConversationContext(entryConversation.messages),
+      timeoutMs: GLOBAL_ROUTE_TIMEOUT_MS,
+      signal: extraOpts.signal,
     });
-  } catch (_) {
-    globalDecision = normalizeGlobalDecision();
+  } catch (error) {
+    const timedOut = extraOpts.signal?.reason === GLOBAL_ROUTE_TIMEOUT_REASON;
+    const aborted = extraOpts.signal?.aborted && !timedOut;
+    return appendGlobalExchange(entryConversation, message, source,
+      timedOut ? '理解请求超时（60 秒），请重试。' : aborted ? '已停止处理这条消息。' : `理解请求失败：${error.message}。请重试。`,
+      ASSISTANT_KIND.REPLY, null,
+      { status: aborted ? 'aborted' : 'dispatch_error', pendingQueueId: extraOpts.pendingQueueId });
+  } finally {
+    clearTimeout(deadline);
+    if (extraOpts.pendingQueueId) globalRouting.delete(extraOpts.pendingQueueId);
+  }
+  if (extraOpts.signal?.aborted) {
+    const timedOut = extraOpts.signal.reason === GLOBAL_ROUTE_TIMEOUT_REASON;
+    return appendGlobalExchange(entryConversation, message, source,
+      timedOut ? '理解请求超时（60 秒），请重试。' : '已停止处理这条消息。',
+      ASSISTANT_KIND.REPLY, null, { status: timedOut ? 'dispatch_error' : 'aborted', pendingQueueId: extraOpts.pendingQueueId });
   }
   const action = globalDecision.action;
   const isBoardUpdateAction = action === GLOBAL_ACTION.BOARD_UPDATE
@@ -1048,7 +1068,17 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   }
   convId = conv.id;
   if (isGlobalConversation(conv) && !extraOpts.fromGlobalEntry) {
-    return handleGlobalMessage(message, source, conv, attachmentPaths, execOverride, extraOpts);
+    const abortController = new AbortController();
+    if (extraOpts.pendingQueueId) globalRouting.set(extraOpts.pendingQueueId, abortController);
+    try {
+      return await handleGlobalMessage(message, source, conv, attachmentPaths, execOverride, {
+        ...extraOpts,
+        abortController,
+        signal: abortController.signal,
+      });
+    } finally {
+      if (extraOpts.pendingQueueId) globalRouting.delete(extraOpts.pendingQueueId);
+    }
   }
   const selectedEngine = conv.engine || cfg.defaultEngine || 'claude';
   requireEngineAvailable(selectedEngine);
@@ -1962,6 +1992,12 @@ ipcMain.handle('msg:send', (e, payload) => {
     replyContext,
     pendingQueueId: pendingQueueId || null,
   });
+});
+ipcMain.handle('msg:abortGlobalRouting', (e, pendingQueueId) => {
+  const controller = globalRouting.get(pendingQueueId);
+  if (!controller || controller.signal.aborted) return false;
+  controller.abort();
+  return true;
 });
 ipcMain.handle('global:confirmDispatch', async (e, payload) => {
   const { originConversationId, message, projectId, taskType, isWrite, dispatchMeta, confirmationMessageId } = payload || {};
