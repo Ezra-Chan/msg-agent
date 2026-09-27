@@ -4,6 +4,7 @@ import {
   findDeliverableImmediateQueueItem,
   isPendingQueueItemDeliverable,
   preparePendingQueueItem,
+  queueUnsentImmediateItems,
   setPendingQueueItemSending,
 } from './utils/pendingQueue.mjs';
 
@@ -275,6 +276,7 @@ export const useStore = create((set, get) => ({
       }));
       let delivered = false;
       let steerError = '即时消息发送失败';
+      let taskUnavailable = false;
       try {
         const result = await window.agent.steerMessage({
           taskId,
@@ -286,9 +288,11 @@ export const useStore = create((set, get) => ({
         });
         delivered = !!(result && result.ok);
         if (!delivered && result?.error) steerError = result.error;
+        taskUnavailable = !delivered && !result?.error;
       } catch (error) {
         if (error?.message) steerError = error.message;
       }
+      const queueInstead = taskUnavailable;
       set((current) => ({
         steeringByConv: { ...current.steeringByConv, [convId]: false },
         queueByConv: {
@@ -296,7 +300,9 @@ export const useStore = create((set, get) => ({
           [convId]: delivered
             ? (current.queueByConv[convId] || []).filter((entry) => entry.id !== item.id)
             : (current.queueByConv[convId] || []).map((entry) => entry.id === item.id
-              ? { ...entry, sending: false, deliveryStarted: false, sendError: steerError }
+              ? (queueInstead
+                ? { ...entry, deliveryMode: DELIVERY_MODE.QUEUE, sending: false, deliveryStarted: false, sendError: null }
+                : { ...entry, sending: false, deliveryStarted: false, sendError: steerError })
               : entry),
         },
       }));
@@ -305,19 +311,25 @@ export const useStore = create((set, get) => ({
         await get().refreshConvs();
         get().pumpSteer(convId);
         get().pump(convId);
-      }
+      } else if (queueInstead) get().pump(convId);
     }, STEER_SEND_DELAY_MS);
     steerTimers.set(timerKey, timer);
   },
 
   pump: (convId) => {
-    const s = useStore.getState();
+    let s = useStore.getState();
     if (s.runningByConv[convId]) {
       s.pumpSteer(convId);
       return;
     }
     if (s.pendingByConv[convId]) return;
-    const q = s.queueByConv[convId] || [];
+    let q = s.queueByConv[convId] || [];
+    const queued = queueUnsentImmediateItems(q, isImmediateDeliveryMode, DELIVERY_MODE.QUEUE);
+    if (queued.some((item, index) => item !== q[index])) {
+      set((state) => ({ queueByConv: { ...state.queueByConv, [convId]: queued } }));
+      s = useStore.getState();
+      q = s.queueByConv[convId] || [];
+    }
     if (!q.length) return;
     if (q[0].sending || q[0].sendError) return;
     const [item] = q;

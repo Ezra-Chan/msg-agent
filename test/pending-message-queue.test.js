@@ -39,6 +39,26 @@ test('失败的即时消息会阻塞后续即时消息', async () => {
   assert.equal(findDeliverableImmediateQueueItem([failed, next], (mode) => mode === 'supplement'), null);
 });
 
+test('任务结束后仅将未尝试发送的即时消息转成普通队列，保留真实错误', async () => {
+  const { queueUnsentImmediateItems } = await import('../app/renderer/src/utils/pendingQueue.mjs');
+  const items = [
+    { id: 'first', deliveryMode: 'supplement', sendError: '旧任务已结束', sending: false },
+    { id: 'second', deliveryMode: 'batch', sending: false },
+    { id: 'third', deliveryMode: 'supplement', sending: true },
+    { id: 'fourth', deliveryMode: 'queue', sendError: '发送失败', sending: false },
+    { id: 'fifth', deliveryMode: 'batch', deliveryStarted: true, sending: false },
+  ];
+  const queued = queueUnsentImmediateItems(items, (mode) => mode === 'supplement' || mode === 'batch', 'queue');
+  assert.deepEqual(queued.map((item) => item.id), ['first', 'second', 'third', 'fourth', 'fifth']);
+  assert.deepEqual(queued.map((item) => item.deliveryMode), ['supplement', 'queue', 'supplement', 'queue', 'batch']);
+  assert.strictEqual(queued[0], items[0]);
+  assert.equal(queued[0].sendError, '旧任务已结束');
+  assert.notStrictEqual(queued[1], items[1]);
+  assert.strictEqual(queued[2], items[2]);
+  assert.strictEqual(queued[3], items[3]);
+  assert.strictEqual(queued[4], items[4]);
+});
+
 test('待执行消息队列原子持久化并在重启后恢复为可发送状态', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-pending-queue-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

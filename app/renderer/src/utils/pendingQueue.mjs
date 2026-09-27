@@ -25,6 +25,13 @@ export function findDeliverableImmediateQueueItem(items, isImmediateDeliveryMode
   return isPendingQueueItemDeliverable(item) ? item : null;
 }
 
+export function queueUnsentImmediateItems(items, isImmediateDeliveryMode, queueMode) {
+  return items.map((item) => {
+    if (item.sending || item.deliveryStarted || item.sendError || !isImmediateDeliveryMode(item.deliveryMode)) return item;
+    return { ...item, deliveryMode: queueMode };
+  });
+}
+
 export function hasPendingQueueItemDeliveryStarted(item) {
   return item?.deliveryStarted === true || item?.sending === true;
 }
