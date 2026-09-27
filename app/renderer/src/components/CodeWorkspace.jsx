@@ -1323,6 +1323,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
               <Tree
                 blockNode
                 showIcon
+                className="code-file-tree"
                 loadData={loadDirectory}
                 loadedKeys={loadedKeys}
                 onLoad={(keys) => setLoadedKeys(keys)}

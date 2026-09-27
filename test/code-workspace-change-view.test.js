@@ -31,16 +31,20 @@ test('更改和暂存的更改支持平铺与树形展示', async () => {
   assert.equal(tree[1].path, 'README.md');
 });
 
-test('更改文件树与下方文件树使用相同的层级缩进和展开图标宽度', () => {
+test('更改文件树复用文件树的层级布局，文件名不换行并省略溢出', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const changeList = fs.readFileSync('app/renderer/src/components/ChangeFileList.jsx', 'utf8');
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
-  for (const [selector, property] of [
-    ['ant-tree-indent-unit', 'width'],
-    ['ant-tree-switcher', 'width'],
-  ]) {
-    const readWidth = (scope) => styles.match(new RegExp(`\\.${scope} \\.${selector} \\{[^}]*?${property}: (\\d+px);`))?.[1];
-    assert.ok(readWidth(`code-tree-scroll`), `${selector} 应有参考宽度`);
-    assert.equal(readWidth('code-change-tree'), readWidth('code-tree-scroll'));
-  }
+  assert.match(workspace, /<Tree\s+blockNode\s+showIcon\s+className="code-file-tree"/);
+  assert.match(changeList, /className="code-change-tree code-file-tree"[\s\S]*?showIcon/);
+  assert.match(changeList, /icon=\{\(node\) => node\.isLeaf[\s\S]*?<FolderOutlined/);
+  assert.match(changeList, /label=\{node\.name\}\s+tree/);
+  assert.match(styles, /\.code-file-tree \.ant-tree-indent-unit \{\s*width: 12px;/);
+  assert.match(styles, /\.code-file-tree \.ant-tree-iconEle \{\s*width: 18px;/);
+  assert.match(styles, /\.code-file-tree \.ant-tree-node-content-wrapper \{[^}]*?flex: 1;[^}]*?overflow: hidden;/);
+  assert.match(styles, /\.code-file-tree \.ant-tree-title \{[^}]*?overflow: hidden;[^}]*?white-space: nowrap;/);
+  assert.match(styles, /\.code-change-directory \{[^}]*?text-overflow: ellipsis;[^}]*?white-space: nowrap;/);
+  assert.match(styles, /\.code-change-path \{[^}]*?text-overflow: ellipsis;[^}]*?white-space: nowrap;/);
 });
 
 test('重新展示内置编辑器时自动恢复当前会话已有终端', () => {

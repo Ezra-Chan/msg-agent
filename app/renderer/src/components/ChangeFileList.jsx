@@ -3,12 +3,12 @@ import { Button, Tree, Tooltip } from 'antd';
 import { FolderOutlined } from '@ant-design/icons';
 import { buildChangeFileTree } from '../utils/changeFileTree.mjs';
 
-function ChangeFileRow({ file, label, activePath, action, actionTitle, actionIcon, stageBusy, getStatus, onOpen, onStage }) {
+function ChangeFileRow({ file, label, tree = false, activePath, action, actionTitle, actionIcon, stageBusy, getStatus, onOpen, onStage }) {
   const status = getStatus(file);
   const busyKey = `${action}:${file.path}`;
   return <div className={`code-change-file ${status.className}${activePath === file.path ? ' is-active' : ''}`}>
     <button type="button" className="code-change-file-main" title={`${status.label}：${file.path}`} onClick={() => onOpen(file)}>
-      <span className="code-change-status">{file.status}</span>
+      {!tree && <span className="code-change-status">{file.status}</span>}
       <span className="code-change-path">{label}</span>
       {file.added > 0 && <span className="code-change-added">+{file.added}</span>}
       {file.deleted > 0 && <span className="code-change-deleted">-{file.deleted}</span>}
@@ -46,15 +46,20 @@ export default function ChangeFileList({ files, tree, activePath, action, action
   }
 
   return <Tree
-    className="code-change-tree"
+    className="code-change-tree code-file-tree"
     blockNode
     defaultExpandAll
     selectable={false}
+    showIcon
+    icon={(node) => node.isLeaf
+      ? <span className={`code-change-status ${getStatus(node.file).className}`}>{node.file.status}</span>
+      : <FolderOutlined />}
     treeData={treeData}
     titleRender={(node) => node.isLeaf
       ? <ChangeFileRow
         file={node.file}
         label={node.name}
+        tree
         activePath={activePath}
         action={action}
         actionTitle={actionTitle}
@@ -64,6 +69,6 @@ export default function ChangeFileList({ files, tree, activePath, action, action
         onOpen={onOpen}
         onStage={onStage}
       />
-      : <span className="code-change-directory"><FolderOutlined />{node.name}</span>}
+      : <span className="code-change-directory" title={node.name}>{node.name}</span>}
   />;
 }

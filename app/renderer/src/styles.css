@@ -3391,20 +3391,24 @@ textarea {
 }
 
 .code-change-file.is-added .code-change-status,
+.code-change-status.is-added,
 .code-change-added {
   color: #10b981;
 }
 
-.code-change-file.is-modified .code-change-status {
+.code-change-file.is-modified .code-change-status,
+.code-change-status.is-modified {
   color: #f59e0b;
 }
 
 .code-change-file.is-deleted .code-change-status,
+.code-change-status.is-deleted,
 .code-change-deleted {
   color: #ef4444;
 }
 
-.code-change-file.is-renamed .code-change-status {
+.code-change-file.is-renamed .code-change-status,
+.code-change-status.is-renamed {
   color: #3b82f6;
 }
 
@@ -3418,35 +3422,20 @@ textarea {
   background: transparent;
 }
 
-.code-change-tree .ant-tree-indent-unit {
-  width: 12px;
-}
-
-.code-change-tree .ant-tree-switcher {
-  width: 8px;
-  margin-inline-end: 0;
-}
-
-.code-change-tree .ant-tree-treenode,
-.code-change-tree .ant-tree-node-content-wrapper,
-.code-change-tree .ant-tree-title {
-  min-width: 0;
-  width: 100%;
-}
-
-.code-change-tree .ant-tree-node-content-wrapper {
-  padding: 0;
-}
-
 .code-change-tree .code-change-file {
   padding: 0;
 }
 
+.code-change-tree .code-change-file-main {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding-inline-start: 0;
+}
+
 .code-change-directory {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ant-color-text-secondary);
 }
 
@@ -4421,40 +4410,43 @@ textarea {
   color: light-dark(#267f99, #4ec9b0);
 }
 
-.code-tree-scroll .ant-tree-indent-unit {
+.code-file-tree .ant-tree-indent-unit {
   width: 12px;
 }
 
-.code-tree-scroll .ant-tree-switcher {
+.code-file-tree .ant-tree-switcher {
   width: 8px;
   margin-inline-end: 0;
 }
 
-.code-tree-scroll .ant-tree-iconEle {
+.code-file-tree .ant-tree-iconEle {
   width: 18px;
   margin-inline-end: 2px;
 }
 
-.code-tree-scroll .ant-tree-treenode {
+.code-file-tree .ant-tree-treenode {
   display: flex;
   width: 100%;
   min-width: 0;
 }
 
-.code-tree-scroll .ant-tree-node-content-wrapper,
-.code-tree-scroll .ant-tree-title,
+.code-file-tree .ant-tree-node-content-wrapper,
+.code-file-tree .ant-tree-title,
 .code-tree-node {
   min-width: 0;
 }
 
-.code-tree-scroll .ant-tree-node-content-wrapper {
+.code-file-tree .ant-tree-node-content-wrapper {
   display: flex;
   flex: 1;
+  padding: 0;
+  overflow: hidden;
 }
 
-.code-tree-scroll .ant-tree-title {
+.code-file-tree .ant-tree-title {
   flex: 1;
   overflow: hidden;
+  white-space: nowrap;
 }
 
 .code-tree-node {
