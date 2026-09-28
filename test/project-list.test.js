@@ -43,6 +43,8 @@ test('业务项目入口过滤本产品项目但新建项目仍能识别重复 I
   assert.match(chatSource, /const selectableProjects = projects\.filter\(\(project\) => !project\.selfDev\)/);
   assert.match(chatSource, /options=\{selectableProjects\.map\(\(project\) => \(\{/);
   assert.match(chatSource, /existingIds=\{projects\.map\(\(project\) => project\.id\)\}/);
+  assert.match(chatSource, /selectProjectFolder[\s\S]*?pickProjectDir\(\)[\s\S]*?addProject\(\{ id, path: folder, name: base \}\)/);
+  assert.match(chatSource, /选择文件夹作为项目/);
   assert.match(taskCardSource, /\.filter\(\(p\) => p\.id !== current && !p\.selfDev\)/);
   assert.match(taskCardSource, /\.filter\(\(project\) => project\.id !== decision\.projectId && !project\.selfDev\)/);
 });

@@ -100,6 +100,68 @@ test('看板新增表单通过安全 IPC 自动同步 XQ 字段', () => {
   assert.match(board, /editing\?\.isNew && requirementCode \? await syncRequirementCode\(requirementCode\)/);
 });
 
+test('独立任务与系统排期并列展示，使用任务内容、任务时间和需求发布日期', async (context) => {
+  const { erp, service } = createService(context);
+  const requirement = {
+    id: 1103, projectId: 213, requirementYear: 2026, sequenceNumber: 1036,
+    name: '星汇运营协同系统升级--舒适家', projectName: '星汇项目', status: '开发中',
+    versionSchedulePlans: [{ scheduledOnlineTime: '2026-10-08T00:00:00+08:00' }],
+  };
+  const ownTask = { id: '7448', requirementId: '1103', erp, content: '舒适家前端表单与状态颜色规范改造', startDate: '2026-09-23T00:00:00+08:00', deadline: '2026-09-24T00:00:00+08:00', plannedDays: 2 };
+  const calls = [];
+  service.request = async (endpoint, params) => {
+    calls.push([endpoint, params]);
+    if (endpoint === 'value-dashboard-user-requirements') return [{ id: 1103 }];
+    if (endpoint === 'requirements') return [requirement];
+    if (endpoint === 'requirement-tasks') return params.mine ? [ownTask] : [ownTask, { id: 'other', erp: 'someone-else', requirementId: '1103' }];
+    if (endpoint === 'schedule-batch-query') return { schedules: [{ requirementId: 1103, systemId: 1, systemFrontendAccount: 'another', roleItems: [{ roleKey: 'backend', ownerAccount: erp, startDate: '2026-09-25', endDate: '2026-09-29', workload: 3 }] }] };
+    throw new Error(`未知接口：${endpoint}`);
+  };
+
+  const result = await service.load({ force: true });
+  assert.ok(calls.some(([endpoint, params]) => endpoint === 'requirement-tasks' && params.requirementId === '1103'));
+  assert.equal(result.tasks.length, 2);
+  const separateTask = result.tasks.find((task) => task.id === 'xq_task_7448');
+  assert.equal(separateTask.requirementName, ownTask.content);
+  assert.equal(separateTask.requirementCode, '2026-1036');
+  assert.equal(separateTask.startDate, '2026-09-23');
+  assert.equal(separateTask.deadline, '2026-09-24');
+  assert.equal(separateTask.releaseDate, '2026-10-08');
+  assert.equal(separateTask.frontendDev, undefined);
+  const backendSchedule = result.tasks.find((task) => task.id === 'sched_1103');
+  assert.equal(backendSchedule.startDate, '2026-09-25');
+  assert.equal(backendSchedule.deadline, '2026-09-29');
+  assert.equal(backendSchedule.workload, 3);
+
+  await service.updateLocalFields({ erp, taskId: separateTask.id, platformId: '1103', fields: { releaseDate: '2026-10-12' } });
+  const refreshed = await service.load({ force: true });
+  assert.equal(refreshed.tasks.find((task) => task.id === separateTask.id).releaseDate, '2026-10-12');
+  assert.equal(refreshed.tasks.find((task) => task.id === backendSchedule.id).releaseDate, '2026-10-08');
+  assert.equal(service.read(erp)[separateTask.id].releaseDate, '2026-10-12');
+});
+
+test('仅在个人任务中出现的后端需求也查询系统排期，缺失个人时间不借用前端排期', async (context) => {
+  const { erp, service } = createService(context);
+  service.request = async (endpoint, params) => {
+    if (endpoint === 'value-dashboard-user-requirements') return [];
+    if (endpoint === 'requirements') return [{ id: 1103, projectId: 213, name: '后端需求' }];
+    if (endpoint === 'requirement-tasks') return params.mine
+      ? [{ id: '7448', erp, requirementId: '1103', content: '后端接口改造' }]
+      : [];
+    if (endpoint === 'schedule-batch-query') {
+      assert.equal(params.requirementIds, '1103');
+      return { schedules: [{ requirementId: 1103, systemFrontendAccount: 'someone-else', frontendDevStartDate: '2026-09-01', frontendDevEndDate: '2026-09-02', roleItems: [{ roleKey: 'backend', ownerAccount: erp }] }] };
+    }
+    throw new Error(`未知接口：${endpoint}`);
+  };
+
+  const tasks = (await service.load({ force: true })).tasks;
+  assert.equal(tasks.length, 2);
+  assert.equal(tasks.find((task) => task.id === 'sched_1103').startDate, '');
+  assert.equal(tasks.find((task) => task.id === 'sched_1103').deadline, '');
+  assert.equal(tasks.find((task) => task.id === 'xq_task_7448').requirementName, '后端接口改造');
+});
+
 test('同步到已关联的 XQ 任务后将个人任务转换为平台任务', async (context) => {
   const { erp, service } = createService(context);
   await service.upsertCustomTask({

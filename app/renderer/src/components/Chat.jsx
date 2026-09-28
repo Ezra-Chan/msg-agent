@@ -216,6 +216,29 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
   const selectableProjects = projects.filter((project) => !project.selfDev);
 
+  async function selectProjectFolder() {
+    const folder = await window.agent.pickProjectDir();
+    if (!folder) return;
+    const existing = projects.find((project) => project.path === folder);
+    if (existing) {
+      if (existing.selfDev) return message.warning('不能将本产品目录作为业务项目');
+      setSelectedProjectId(existing.id);
+    } else {
+      const base = folder.split(/[\\/]+/).filter(Boolean).pop() || 'project';
+      const prefix = base.replace(/[^a-zA-Z0-9_-]/g, '') || 'project';
+      const used = new Set(projects.map((project) => project.id));
+      let id = prefix;
+      for (let suffix = 2; used.has(id); suffix += 1) id = `${prefix}-${suffix}`;
+      const result = await window.agent.addProject({ id, path: folder, name: base });
+      if (!result?.ok) return message.error(result?.error || '添加目录失败');
+      setProjects(result.projects);
+      setSelectedProjectId(id);
+      onProjectsChange?.();
+    }
+    setSelectedWorkspace(WORKSPACE_MODE.AUTO);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }
+
   useEffect(() => {
     setEditorContext(window.__msgAgentEditorContexts?.[currentConvId] || null);
     const handleEditorContext = (event) => {
@@ -972,6 +995,16 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               popupRender={(menu) => (
                 <div>
                   {menu}
+                  <Button
+                    type="text"
+                    block
+                    icon={<FolderOpenOutlined />}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={selectProjectFolder}
+                    style={{ justifyContent: 'flex-start' }}
+                  >
+                    选择文件夹作为项目
+                  </Button>
                   <Button
                     type="text"
                     block

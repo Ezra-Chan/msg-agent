@@ -4,6 +4,7 @@
     "progress",
     "priority",
     "product",
+    "releaseDate",
     "docLink",
     "apiDocLink",
     "highFidelityLink",
@@ -19,7 +20,8 @@
     "devStatus",
     "progress",
     "priority",
-    "product"
+    "product",
+    "releaseDate"
   ],
   "links": [
     "docLink",

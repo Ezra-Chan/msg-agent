@@ -194,10 +194,7 @@ function roleIntegrationRange(roles) {
 }
 
 function scheduleStartDate(schedule, roles) {
-  return roles.find((role) => role.start)?.start
-    || dateText(schedule.frontendDevStartDate)
-    || dateText(schedule.integrationStartDate)
-    || dateText(schedule.testStartDate);
+  return roles.length ? roles.find((role) => role.start)?.start || '' : dateText(schedule.frontendDevStartDate);
 }
 
 function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }) {
@@ -230,15 +227,16 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
     });
     group.forEach((schedule) => {
       const { myRoles, sortStartDate } = metadata.get(schedule);
-      tasks.push({ id: ids.get(schedule), platformId: requirementId, requirementCode: requirement.sequenceNumber ? `${requirement.requirementYear || new Date().getFullYear()}-${requirement.sequenceNumber}` : '', requirementName: requirement.name || schedule.requirementName || '', projectName: requirement.projectName || '', versionName: schedule.versionName || '', systemName: schedule.systemName || '', mainFunction: schedule.mainFunction || '', frontendDev: schedule.systemFrontendDev || '', backendDev: schedule.systemDevLeader || '', tester: schedule.systemTestLeader || '', mainProduct: requirement.mainDev || '', workload: schedule.frontendDevWorkload || 0, startDate: dateText(schedule.frontendDevStartDate), deadline: dateText(schedule.frontendDevEndDate), debugStartDate: dateText(schedule.integrationStartDate), debugEndDate: dateText(schedule.integrationEndDate), testStartDate: dateText(schedule.testStartDate), testEndDate: dateText(schedule.testEndDate), releaseDate: dateText(releases[schedule.versionId] || schedule.plannedOnlineDate), sortStartDate, myRoles, xqStatus: requirement.status || '' });
+      tasks.push({ id: ids.get(schedule), platformId: requirementId, requirementCode: requirement.sequenceNumber ? `${requirement.requirementYear || new Date().getFullYear()}-${requirement.sequenceNumber}` : '', requirementName: requirement.name || schedule.requirementName || '', projectName: requirement.projectName || '', versionName: schedule.versionName || '', systemName: schedule.systemName || '', mainFunction: schedule.mainFunction || '', frontendDev: schedule.systemFrontendDev || '', backendDev: schedule.systemDevLeader || '', tester: schedule.systemTestLeader || '', mainProduct: requirement.mainDev || '', workload: myRoles.length ? myRoles.reduce((total, role) => total + Number(role.wl || 0), 0) : schedule.frontendDevWorkload || 0, startDate: sortStartDate, deadline: myRoles.length ? myRoles.map((role) => role.end).filter(Boolean).sort().at(-1) || '' : dateText(schedule.frontendDevEndDate), debugStartDate: dateText(schedule.integrationStartDate), debugEndDate: dateText(schedule.integrationEndDate), testStartDate: dateText(schedule.testStartDate), testEndDate: dateText(schedule.testEndDate), releaseDate: dateText(releases[schedule.versionId] || schedule.plannedOnlineDate), sortStartDate, myRoles, xqStatus: requirement.status || '' });
     });
   }
   for (const task of mineTasks) {
-    if (groups.has(String(task.requirementId || task.id))) continue;
-    tasks.push({ ...task, id: String(task.id), platformId: String(task.requirementId || task.id), requirementName: task.requirementName || task.content || '', requirementCode: task.sequenceNumber ? `${task.requirementYear || new Date().getFullYear()}-${task.sequenceNumber}` : '', frontendDev: name, workload: task.plannedDays || 0, startDate: dateText(task.startDate), deadline: dateText(task.deadline), xqStatus: task.requirementStatus || '' });
+    if (task.erp && task.erp !== erp) continue;
+    const requirement = requirementsById.get(String(task.requirementId)) || {};
+    tasks.push({ id: `xq_task_${task.id}`, platformId: String(task.requirementId || task.id), requirementName: task.content || '', requirementCode: requirementCodeOf(requirement), projectName: task.projectName || requirement.projectName || '', mainProduct: requirement.mainDev || '', tester: requirement.mainTester || '', workload: task.plannedDays || 0, startDate: dateText(task.startDate), deadline: dateText(task.deadline), releaseDate: dateText((requirement.versionSchedulePlans || []).find((item) => item.scheduledOnlineTime)?.scheduledOnlineTime), xqStatus: requirement.status || '' });
   }
   for (const [id, fields] of Object.entries(localData)) {
-    if (id.startsWith('custom_')) tasks.push({ ...fields, id, requirementName: fields.requirementName || fields.content || '', frontendDev: name, isCustom: true });
+    if (id.startsWith('custom_')) tasks.push({ ...fields, id, requirementName: fields.requirementName || fields.content || '', isCustom: true });
   }
   for (const task of tasks) {
     if (!String(task.id).startsWith('sched_')) continue;
@@ -287,7 +285,7 @@ function migrateLinkedCustomTasks({ requirements, mineTasks, schedules, erp, nam
       || (requirementCode && normalizeRequirementCode(task.requirementCode) === requirementCode)
     ));
     if (!matches.length) continue;
-    const target = matches.find((task) => (
+    const target = matches.find((task) => task.id.startsWith('xq_task_') && custom.requirementName === task.requirementName) || matches.find((task) => (
       (!custom.systemName || task.systemName === custom.systemName)
       && (!custom.versionName || task.versionName === custom.versionName)
     )) || matches[0];
@@ -422,7 +420,7 @@ class TaskBoardService {
     const user = await this.identity(erp);
     const query = parseRequirementCode(requirementCode);
     const cachedTask = this.cache?.erp === user.erp
-      ? this.cache.data.tasks?.find((task) => !task.isCustom && matchesRequirementCode({
+      ? this.cache.data.tasks?.find((task) => String(task.id).startsWith('sched_') && matchesRequirementCode({
         sequenceNumber: String(task.requirementCode || '').split('-').at(-1),
         requirementYear: String(task.requirementCode || '').match(/^(\d{4})-/)?.[1],
       }, query))
@@ -466,13 +464,25 @@ class TaskBoardService {
       throw error;
     }
     if (![userRequirements, requirements, mineTasks].every(Array.isArray)) throw new Error('需求平台列表格式不正确');
+    const requirementIds = [...new Set([...userRequirements.map((item) => item.id), ...mineTasks.map((item) => item.requirementId)].filter(Boolean).map(String))];
+    try {
+      const requirementTasks = [];
+      for (let offset = 0; offset < requirementIds.length; offset += 8) {
+        requirementTasks.push(...await Promise.all(requirementIds.slice(offset, offset + 8).map((requirementId) => this.request('requirement-tasks', { requirementId }))));
+      }
+      if (!requirementTasks.every(Array.isArray)) throw new Error('需求平台任务列表格式不正确');
+      mineTasks = [...new Map([...mineTasks.filter((task) => !task.erp || task.erp === user.erp), ...requirementTasks.flat().filter((task) => task.erp === user.erp)].map((task) => [String(task.id), task])).values()];
+    } catch (error) {
+      if (this.cache?.erp === user.erp) return { ...this.cache.data, cached: true, cachedAt: new Date(this.cache.savedAt).toISOString(), cacheReason: error.message };
+      throw error;
+    }
     const requirementsById = new Map(requirements.map((item) => [String(item.id), item]));
     const projects = new Map();
-    for (const item of userRequirements) {
-      const requirement = requirementsById.get(String(item.id));
+    for (const requirementId of requirementIds) {
+      const requirement = requirementsById.get(requirementId);
       if (!requirement?.projectId) continue;
       const projectId = String(requirement.projectId);
-      projects.set(projectId, [...(projects.get(projectId) || []), item.id]);
+      projects.set(projectId, [...(projects.get(projectId) || []), requirementId]);
     }
     const schedules = [];
     try {
