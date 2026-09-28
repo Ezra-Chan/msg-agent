@@ -415,6 +415,63 @@ test('Electron 浏览器适配层遇到 SSO 重定向时清理浏览器登录态
     'https://item.jd.com/100.html',
     'https://item.jd.com/100.html',
   ]);
+  adapter.handleDebuggerMessage(tab, 'Network.requestWillBeSent', {
+    requestId: 'reloaded-document', type: 'Document', request: { method: 'GET', url: loadedUrls[1], headers: {} },
+  });
+  adapter.handleDebuggerMessage(tab, 'Network.responseReceived', {
+    requestId: 'reloaded-document', type: 'Document', response: { status: 200, url: loadedUrls[1], headers: {} },
+  });
+  assert.equal(tab.jdAuthRecoveryAttempted, true);
+  tab.view.webContents.emit('will-redirect', { preventDefault() { redirectPrevented = true; } }, 'https://ssa.jd.com/sso/login');
+  assert.equal(tab.jdSsoAttempted, true);
+  assert.equal(clearBrowserLoginCookiesCount, 1);
+  adapter.destroy();
+});
+
+test('京东单页应用登录后仍返回 401 时停止重复跳转 SSO', async () => {
+  let recoveryCount = 0;
+  const adapter = new ElectronBrowserAdapter({
+    shell: { async openExternal() {} },
+    dialog: {},
+    jdAuth: {
+      async ensureBrowserLogin() { return true; },
+      async clearBrowserLoginCookies() { recoveryCount += 1; },
+    },
+  });
+  adapter.setMainWindow(createMainWindow());
+  const url = 'http://xq.5.jd.com/';
+  const loginUrl = `http://ssa.jd.com/sso/login?ReturnUrl=${encodeURIComponent(url)}`;
+  await adapter.createTab(url);
+  const tab = adapter.ensureActiveTab();
+  const webContents = tab.view.webContents;
+  let prevented = false;
+  const event = () => ({ preventDefault() { prevented = true; } });
+
+  webContents.emit('will-navigate', event(), loginUrl);
+  assert.equal(prevented, false);
+  assert.equal(recoveryCount, 0);
+  assert.equal(tab.jdSsoAttempted, true);
+
+  webContents.emit('will-redirect', event(), url);
+  assert.equal(prevented, false);
+
+  webContents.url = url;
+  webContents.emit('did-navigate', {}, url);
+  adapter.handleDebuggerMessage(tab, 'Network.requestWillBeSent', {
+    requestId: 'document', type: 'Document', request: { method: 'GET', url, headers: {} },
+  });
+  adapter.handleDebuggerMessage(tab, 'Network.responseReceived', {
+    requestId: 'document', type: 'Document', response: { status: 200, url, headers: {} },
+  });
+  assert.equal(tab.jdSsoAttempted, true);
+  prevented = false;
+  webContents.emit('will-navigate', event(), loginUrl);
+  assert.equal(prevented, true);
+  assert.match(tab.lastError, /单点登录后仍未获得页面访问权限/);
+  await adapter.navigate(url);
+  prevented = false;
+  webContents.emit('will-navigate', event(), loginUrl);
+  assert.equal(prevented, false);
   adapter.destroy();
 });
 

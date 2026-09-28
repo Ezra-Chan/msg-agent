@@ -166,6 +166,8 @@ class ElectronBrowserAdapter {
       jdNavigationTarget: '',
       jdAuthRecoveryAttempted: false,
       jdAuthRecoveryPromise: null,
+      jdSsoAttempted: false,
+      jdSsoReturned: false,
       appPreview,
       appPreviewUrl: '',
       faviconUrl: '',
@@ -213,7 +215,7 @@ class ElectronBrowserAdapter {
       else if (isAllowedExternalUrl(url)) this.shell.openExternal(url).catch(() => {});
       return { action: 'deny' };
     });
-    const guardNavigation = (event, url) => {
+    const guardNavigation = (event, url, isRedirect = false) => {
       if (url === EMPTY_PAGE_URL) return;
       if (tab.appPreview) {
         if (url === tab.appPreviewUrl) return;
@@ -224,7 +226,16 @@ class ElectronBrowserAdapter {
       }
       if (!tab.incognito && this.jdAuth && isJdUrl(url)) {
         if (isJdLoginUrl(url) && tab.jdNavigationTarget) {
-          if (tab.jdAuthRecoveryAttempted) return;
+          if (tab.jdSsoReturned) {
+            event.preventDefault();
+            tab.lastError = '京东单点登录后仍未获得页面访问权限，请检查登录状态后重试';
+            this.emitState();
+            return;
+          }
+          if (!isRedirect || tab.jdAuthRecoveryAttempted || tab.jdSsoAttempted) {
+            tab.jdSsoAttempted = true;
+            return;
+          }
           event.preventDefault();
           this.recoverJdNavigation(tab).catch((error) => {
             tab.lastError = error.message;
@@ -232,6 +243,7 @@ class ElectronBrowserAdapter {
           });
           return;
         }
+        if (tab.jdSsoAttempted) return;
         if (tab.jdNavigationAllowed) return;
         event.preventDefault();
         this.loadTabUrl(tab, url).catch((error) => {
@@ -244,8 +256,8 @@ class ElectronBrowserAdapter {
       event.preventDefault();
       if (isAllowedExternalUrl(url)) this.shell.openExternal(url).catch(() => {});
     };
-    on('will-navigate', guardNavigation);
-    on('will-redirect', guardNavigation);
+    on('will-navigate', (event, url) => guardNavigation(event, url));
+    on('will-redirect', (event, url) => guardNavigation(event, url, true));
     on('did-start-loading', () => {
       tab.lastError = '';
       tab.snapshotRefs.clear();
@@ -262,6 +274,11 @@ class ElectronBrowserAdapter {
     });
     const recordVisit = (_event, _url, isMainFrame) => {
       if (isMainFrame === false) return;
+      if (tab.jdSsoAttempted && tab.jdNavigationTarget) {
+        try {
+          tab.jdSsoReturned ||= new URL(webContents.getURL()).origin === new URL(tab.jdNavigationTarget).origin;
+        } catch (_) {}
+      }
       if (!tab.incognito && !tab.appPreview) {
         try { this.library?.visit({ url: webContents.getURL(), title: webContents.getTitle() }); } catch (_) {}
       }
@@ -406,8 +423,6 @@ class ElectronBrowserAdapter {
           tab.lastError = error.message;
           this.emitState();
         });
-      } else if (params.type === 'Document' && response.status < 400 && !isJdLoginUrl(response.url || '')) {
-        tab.jdAuthRecoveryAttempted = false;
       }
     } else if (method === 'Network.loadingFinished') {
       item.duration = Date.now() - item.startedAt;
@@ -536,10 +551,16 @@ async recoverJdNavigation(tab) {
     if (!isJdUrl(url) || isJdLoginUrl(url)) {
       tab.jdNavigationTarget = '';
       tab.jdAuthRecoveryAttempted = false;
+      tab.jdSsoAttempted = false;
+      tab.jdSsoReturned = false;
     }
     if (!tab.incognito && this.jdAuth && isJdUrl(url) && !isJdLoginUrl(url)) {
       tab.jdNavigationTarget = url;
-      if (!preserveRecoveryState) tab.jdAuthRecoveryAttempted = false;
+      if (!preserveRecoveryState) {
+        tab.jdAuthRecoveryAttempted = false;
+        tab.jdSsoAttempted = false;
+        tab.jdSsoReturned = false;
+      }
       const authenticated = await this.jdAuth.ensureBrowserLogin(url);
       if (!authenticated) throw new Error('京东账号未登录');
       tab.jdNavigationAllowed = true;
