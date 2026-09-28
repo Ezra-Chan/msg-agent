@@ -45,3 +45,12 @@ test('浏览器状态同步网页 favicon 并在主导航时清空旧图标', ()
   assert.match(adapter, /on\('did-start-navigation',[\s\S]*?tab\.faviconUrl = ''/);
   assert.match(adapter, /faviconUrl: tab\.faviconUrl \|\| ''/);
 });
+
+test('未选中浏览器页签有短分隔线，选中和悬停页签不显示分隔线', () => {
+  const workspaceCss = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+  assert.match(workspaceCss, /\.workspace-tab-list > \.workspace-tab:not\(\.selected\):not\(:hover\) \+ \.workspace-tab:not\(\.selected\):not\(:hover\)::before/);
+  assert.match(styles, /\.browser-tab:not\(\.is-active\):not\(:hover\) \+ \.browser-tab:not\(\.is-active\):not\(:hover\)::before/);
+  assert.match(workspaceCss, /\.workspace-tab-list > \.workspace-tab\.selected \{ border-radius: 12px; \}/);
+  assert.match(styles, /\.browser-tab\.is-active \{[^}]*border-radius: 12px 12px 0 0;/);
+});
