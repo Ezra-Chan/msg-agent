@@ -233,6 +233,8 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
   for (const task of mineTasks) {
     if (task.erp && task.erp !== erp) continue;
     const requirement = requirementsById.get(String(task.requirementId)) || {};
+    const content = String(task.content || '').trim();
+    if (content && content === String(requirement.name || '').trim()) continue;
     tasks.push({ id: `xq_task_${task.id}`, platformId: String(task.requirementId || task.id), requirementName: task.content || '', requirementCode: requirementCodeOf(requirement), projectName: task.projectName || requirement.projectName || '', mainProduct: requirement.mainDev || '', tester: requirement.mainTester || '', workload: task.plannedDays || 0, startDate: dateText(task.startDate), deadline: dateText(task.deadline), releaseDate: dateText((requirement.versionSchedulePlans || []).find((item) => item.scheduledOnlineTime)?.scheduledOnlineTime), xqStatus: requirement.status || '' });
   }
   for (const [id, fields] of Object.entries(localData)) {
@@ -465,20 +467,6 @@ class TaskBoardService {
     }
     if (![userRequirements, requirements, mineTasks].every(Array.isArray)) throw new Error('需求平台列表格式不正确');
     const requirementIds = [...new Set([...userRequirements.map((item) => item.id), ...mineTasks.map((item) => item.requirementId)].filter(Boolean).map(String))];
-    try {
-      const requirementTasks = [];
-      for (let offset = 0; offset < requirementIds.length; offset += 8) {
-        requirementTasks.push(...await Promise.all(requirementIds.slice(offset, offset + 8).map(async (requirementId) => {
-          const tasks = await this.request('requirement-tasks', { requirementId });
-          return tasks == null || (typeof tasks === 'object' && !Array.isArray(tasks) && Object.keys(tasks).length === 0) ? [] : tasks;
-        })));
-      }
-      if (!requirementTasks.every(Array.isArray)) throw new Error('需求平台任务列表格式不正确');
-      mineTasks = [...new Map([...mineTasks.filter((task) => !task.erp || task.erp === user.erp), ...requirementTasks.flat().filter((task) => task.erp === user.erp)].map((task) => [String(task.id), task])).values()];
-    } catch (error) {
-      if (this.cache?.erp === user.erp) return { ...this.cache.data, cached: true, cachedAt: new Date(this.cache.savedAt).toISOString(), cacheReason: error.message };
-      throw error;
-    }
     const requirementsById = new Map(requirements.map((item) => [String(item.id), item]));
     const projects = new Map();
     for (const requirementId of requirementIds) {
@@ -497,6 +485,20 @@ class TaskBoardService {
       if (this.cache?.erp === user.erp) {
         return { ...this.cache.data, cached: true, cachedAt: new Date(this.cache.savedAt).toISOString(), cacheReason: error.message };
       }
+      throw error;
+    }
+    try {
+      const requirementTasks = [];
+      for (let offset = 0; offset < requirementIds.length; offset += 8) {
+        requirementTasks.push(...await Promise.all(requirementIds.slice(offset, offset + 8).map(async (requirementId) => {
+          const tasks = await this.request('requirement-tasks', { requirementId });
+          return tasks == null || (typeof tasks === 'object' && !Array.isArray(tasks) && Object.keys(tasks).length === 0) ? [] : tasks;
+        })));
+      }
+      if (!requirementTasks.every(Array.isArray)) throw new Error('需求平台任务列表格式不正确');
+      mineTasks = [...new Map([...mineTasks.filter((task) => !task.erp || task.erp === user.erp), ...requirementTasks.flat().filter((task) => task.erp === user.erp)].map((task) => [String(task.id), task])).values()];
+    } catch (error) {
+      if (this.cache?.erp === user.erp) return { ...this.cache.data, cached: true, cachedAt: new Date(this.cache.savedAt).toISOString(), cacheReason: error.message };
       throw error;
     }
     await this.identity(user.erp);
