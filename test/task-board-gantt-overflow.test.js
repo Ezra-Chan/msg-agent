@@ -19,3 +19,8 @@ test('甘特图越界箭头固定在可视区域边缘', () => {
   assert.doesNotMatch(source, /timelineViewport\.left \+ 4/);
   assert.match(css, /\.gantt-overflow-indicator \{ position: sticky;/);
 });
+
+test('鼠标离开整个甘特图时清除日期高亮', () => {
+  const source = fs.readFileSync('app/renderer/src/components/TaskBoardGrid.jsx', 'utf8');
+  assert.match(source, /className="task-grid-gantt"[^>]*onMouseLeave=\{\(\) => setHoveredDay\(null\)\}/);
+});
