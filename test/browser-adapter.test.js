@@ -99,6 +99,21 @@ function createMainWindow() {
   return window;
 }
 
+test('Electron 浏览器适配层按拖拽目标保存页签顺序', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  await adapter.createTab('https://example.com/a');
+  await adapter.createTab('https://example.com/b');
+  await adapter.createTab('https://example.com/c');
+  const [first, second, third] = adapter.getState().tabs.map((tab) => tab.id);
+
+  adapter.reorderTab(first, third, 'before');
+  assert.deepEqual(adapter.getState().tabs.map((tab) => tab.id), [second, first, third]);
+  adapter.reorderTab(first, third, 'after');
+  assert.deepEqual(adapter.getState().tabs.map((tab) => tab.id), [second, third, first]);
+  adapter.destroy();
+});
+
 test('无痕页签使用临时分区、不同步京东登录、不记录历史或调试内容', async () => {
   let authCalls = 0;
   const visits = [];

@@ -10,7 +10,7 @@ import {
   PushpinFilled,
 } from '@ant-design/icons';
 import { WORKSPACE } from '../constants/workspace.js';
-import { BROWSER_TAB_DRAG_MIME, browserTabDragPayload, readBrowserTabDrag, reorderBrowserTabs } from '../utils/browserTabDrag.mjs';
+import { BROWSER_TAB_DRAG_MIME, browserTabDragPayload, browserTabDropTarget, readBrowserTabDrag, reorderBrowserTabs } from '../utils/browserTabDrag.mjs';
 
 const tabPosition = (event) => {
   const bounds = event.currentTarget.getBoundingClientRect();
@@ -34,6 +34,7 @@ export default function WorkspaceTabs({
   const { message } = App.useApp();
   const draggedTabRef = useRef(null);
   const droppedRef = useRef(false);
+  const previewTabsRef = useRef([]);
   const tabNodesRef = useRef(new Map());
   const previousRectsRef = useRef(new Map());
   const visibleTabs = useMemo(() => (state.tabs || []).filter((tab) => !tab.appPreview), [state.tabs]);
@@ -76,6 +77,7 @@ export default function WorkspaceTabs({
     draggedTabRef.current = tabId;
     droppedRef.current = false;
     setDraggingTabId(tabId);
+    previewTabsRef.current = visibleTabs;
     setPreviewTabs(visibleTabs);
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData(BROWSER_TAB_DRAG_MIME, payload);
@@ -88,9 +90,11 @@ export default function WorkspaceTabs({
     if (!tabId || (!draggedTabRef.current && payload?.windowId !== state.windowId) || tabId === targetTabId) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    const next = reorderBrowserTabs(previewTabs, tabId, targetTabId, tabPosition(event));
-    if (next === previewTabs || next.every((tab, index) => tab.id === previewTabs[index]?.id)) return;
+    const current = previewTabsRef.current;
+    const next = reorderBrowserTabs(current, tabId, targetTabId, tabPosition(event));
+    if (next === current || next.every((tab, index) => tab.id === current[index]?.id)) return;
     previousRectsRef.current = new Map([...tabNodesRef.current].map(([id, node]) => [id, node.getBoundingClientRect()]));
+    previewTabsRef.current = next;
     setPreviewTabs(next);
   };
 
@@ -102,7 +106,8 @@ export default function WorkspaceTabs({
     event.dataTransfer.dropEffect = 'move';
     if (payload.windowId === state.windowId) {
       droppedRef.current = true;
-      if (payload.tabId !== targetTabId) await invoke(onReorderTab, payload.tabId, targetTabId, position);
+      const destination = browserTabDropTarget(visibleTabs, previewTabsRef.current, payload.tabId, targetTabId, position);
+      if (payload.tabId !== destination.targetTabId) await invoke(onReorderTab, payload.tabId, destination.targetTabId, destination.position);
     } else {
       const result = await invoke(onTransferTab, payload, targetTabId, position);
       if (result?.ok && result.state?.activeTabId) onWebTab(result.state.activeTabId);
@@ -111,15 +116,19 @@ export default function WorkspaceTabs({
   };
 
   const finishTabDrag = (event, tabId) => {
-    const accepted = droppedRef.current || event.dataTransfer.dropEffect === 'move';
+    const droppedHere = droppedRef.current;
+    const accepted = droppedHere || event.dataTransfer.dropEffect === 'move';
     const hasScreenPoint = event.screenX !== 0 || event.screenY !== 0;
     const outsideWindow = hasScreenPoint && (event.screenX < window.screenX || event.screenX > window.screenX + window.outerWidth
       || event.screenY < window.screenY || event.screenY > window.screenY + window.outerHeight);
     if (!accepted && outsideWindow) invoke(onDetachTab, tabId, { x: event.screenX, y: event.screenY });
     draggedTabRef.current = null;
     droppedRef.current = false;
-    setDraggingTabId(null);
-    setPreviewTabs(visibleTabs);
+    if (!droppedHere) {
+      previewTabsRef.current = visibleTabs;
+      setDraggingTabId(null);
+      setPreviewTabs(visibleTabs);
+    }
   };
 
   const dropOnList = (event) => {

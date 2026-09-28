@@ -43,3 +43,20 @@ test('浏览器页签拖拽预览按目标位置实时重排', async () => {
   assert.deepEqual(reorderBrowserTabs(tabs, 'a', 'c', 'after').map((tab) => tab.id), ['b', 'c', 'a']);
   assert.deepEqual(reorderBrowserTabs(tabs, 'c', 'a', 'before').map((tab) => tab.id), ['c', 'a', 'b']);
 });
+
+test('松手时按预览顺序提交排序，而非变动后的悬停页签', async () => {
+  const { browserTabDropTarget, reorderBrowserTabs } = await import('../app/renderer/src/utils/browserTabDrag.mjs');
+  const tabs = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const middle = reorderBrowserTabs(tabs, 'a', 'c', 'before');
+  assert.deepEqual(browserTabDropTarget(tabs, middle, 'a', 'a', 'after'), { targetTabId: 'c', position: 'before' });
+  const last = reorderBrowserTabs(tabs, 'a', 'c', 'after');
+  assert.deepEqual(browserTabDropTarget(tabs, last, 'a', 'a', 'before'), { targetTabId: 'c', position: 'after' });
+  assert.deepEqual(browserTabDropTarget(tabs, tabs, 'a', 'b', 'after'), { targetTabId: 'b', position: 'after' });
+});
+
+test('固定页签不能预览移动到普通页签区域', async () => {
+  const { reorderBrowserTabs } = await import('../app/renderer/src/utils/browserTabDrag.mjs');
+  const tabs = [{ id: 'p', pinned: true }, { id: 'a', pinned: false }, { id: 'b', pinned: false }];
+  assert.equal(reorderBrowserTabs(tabs, 'p', 'b', 'after'), tabs);
+  assert.equal(reorderBrowserTabs(tabs, 'b', 'p', 'before'), tabs);
+});
