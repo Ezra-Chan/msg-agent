@@ -100,6 +100,46 @@ function createMainWindow() {
   return window;
 }
 
+test('同一地址的页内导航不重复写历史或广播状态', async () => {
+  const visits = [];
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {}, library: { visit: (entry) => visits.push(entry) } });
+  adapter.setMainWindow(createMainWindow());
+  await adapter.createTab('http://xq.5.jd.com/requirements');
+  const tab = adapter.ensureActiveTab();
+  let stateChanges = 0;
+  adapter.setStateListener(() => { stateChanges += 1; });
+  for (let index = 0; index < 100; index += 1) tab.view.webContents.emit('did-navigate-in-page', {}, 'http://xq.5.jd.com/requirements', true);
+  assert.equal(visits.length, 1);
+  assert.equal(stateChanges, 0);
+  tab.view.webContents.url = 'http://xq.5.jd.com/projects';
+  tab.view.webContents.emit('did-navigate-in-page', {}, tab.view.webContents.url, true);
+  assert.equal(visits.length, 2);
+  assert.equal(stateChanges, 1);
+  adapter.destroy();
+});
+
+test('页面加载完成后保持已附着的网页视图，遮挡变化仍正常切换', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  const window = createMainWindow();
+  let removals = 0;
+  const removeChildView = window.contentView.removeChildView;
+  window.contentView.removeChildView = function remove(view) { removals += 1; removeChildView.call(this, view); };
+  adapter.setMainWindow(window);
+  adapter.show();
+  await adapter.createTab('http://xq.5.jd.com/');
+  const tab = adapter.ensureActiveTab();
+  const baseline = removals;
+  tab.view.webContents.emit('did-stop-loading');
+  tab.view.webContents.emit('did-stop-loading');
+  assert.equal(removals, baseline);
+  assert.equal(window.contentView.children.has(tab.view), true);
+  adapter.setOverlayOpen(true);
+  assert.equal(window.contentView.children.has(tab.view), false);
+  adapter.setOverlayOpen(false);
+  assert.equal(window.contentView.children.has(tab.view), true);
+  adapter.destroy();
+});
+
 test('Electron 浏览器适配层按拖拽目标保存页签顺序', async () => {
   const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
   adapter.setMainWindow(createMainWindow());

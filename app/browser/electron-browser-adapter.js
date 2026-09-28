@@ -179,6 +179,7 @@ class ElectronBrowserAdapter {
       appPreview,
       appPreviewUrl: '',
       faviconUrl: '',
+      lastVisitedUrl: '',
     };
     this.tabs.set(id, tab);
     this.bindView(tab);
@@ -285,11 +286,14 @@ class ElectronBrowserAdapter {
     });
     const recordVisit = (_event, _url, isMainFrame) => {
       if (isMainFrame === false) return;
+      const currentUrl = webContents.getURL();
+      if (currentUrl === tab.lastVisitedUrl) return;
+      tab.lastVisitedUrl = currentUrl;
       if (tab.jdSsoAttempted && tab.jdNavigationTarget) {
-        tab.jdSsoReturned ||= isJdNavigationReturn(webContents.getURL(), tab.jdNavigationTarget);
+        tab.jdSsoReturned ||= isJdNavigationReturn(currentUrl, tab.jdNavigationTarget);
       }
       if (!tab.incognito && !tab.appPreview) {
-        try { this.library?.visit({ url: webContents.getURL(), title: webContents.getTitle() }); } catch (_) {}
+        try { this.library?.visit({ url: currentUrl, title: webContents.getTitle() }); } catch (_) {}
       }
       this.emitState();
     };
@@ -489,6 +493,8 @@ class ElectronBrowserAdapter {
   attachActiveView() {
     const tab = this.ensureActiveTab();
     if (!this.attached) return tab;
+    if (!this.overlayOpen && tab.view.webContents.getURL() !== EMPTY_PAGE_URL
+      && tab.view.webContents.getURL() && Array.from(this.mainWindow.contentView.children).includes(tab.view)) return tab;
     this.detachViews();
     if (this.overlayOpen) return tab;
     if (!tab.view.webContents.getURL() || tab.view.webContents.getURL() === EMPTY_PAGE_URL) return tab;
