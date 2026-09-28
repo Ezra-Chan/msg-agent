@@ -234,7 +234,8 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
     if (task.erp && task.erp !== erp) continue;
     const requirement = requirementsById.get(String(task.requirementId)) || {};
     const content = String(task.content || '').trim();
-    if (content && content === String(requirement.name || '').trim()) continue;
+    const requirementName = String(requirement.name || '').trim();
+    if (requirementName && (content === requirementName || content.startsWith(`${requirementName}-`))) continue;
     tasks.push({ id: `xq_task_${task.id}`, platformId: String(task.requirementId || task.id), requirementName: task.content || '', requirementCode: requirementCodeOf(requirement), projectName: task.projectName || requirement.projectName || '', mainProduct: requirement.mainDev || '', tester: requirement.mainTester || '', workload: task.plannedDays || 0, startDate: dateText(task.startDate), deadline: dateText(task.deadline), releaseDate: dateText((requirement.versionSchedulePlans || []).find((item) => item.scheduledOnlineTime)?.scheduledOnlineTime), xqStatus: requirement.status || '' });
   }
   for (const [id, fields] of Object.entries(localData)) {

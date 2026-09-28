@@ -185,6 +185,29 @@ test('先查询系统排期，独立任务与需求同名时无论有无排期�
   assert.ok(calls.findIndex(([endpoint]) => endpoint === 'schedule-batch-query') < calls.findIndex(([endpoint, params]) => endpoint === 'requirement-tasks' && params.requirementId));
 });
 
+test('2026-921 同名加系统后缀的独立任务不重复展示', async (context) => {
+  const { erp, service } = createService(context);
+  const name = '支持京专复用五星双通能力产品需求';
+  const tasks = [
+    { id: '6688', requirementId: '988', erp, content: `${name}-H5` },
+    { id: '6684', requirementId: '988', erp, content: `${name}-有客` },
+    { id: 'other', requirementId: '988', erp, content: '具体接口开发' },
+  ];
+  service.request = async (endpoint, params) => {
+    if (endpoint === 'value-dashboard-user-requirements') return [{ id: 988 }];
+    if (endpoint === 'requirements') return [{ id: 988, projectId: 208, requirementYear: 2026, sequenceNumber: 921, name }];
+    if (endpoint === 'requirement-tasks') return params.mine ? tasks : tasks;
+    if (endpoint === 'schedule-batch-query') return { schedules: [
+      { requirementId: 988, systemId: 1, systemName: '有客', systemFrontendAccount: erp },
+      { requirementId: 988, systemId: 2, systemName: '京东五星享购小程序', systemFrontendAccount: erp },
+    ] };
+    throw new Error(`未知接口：${endpoint}`);
+  };
+
+  const result = await service.load({ force: true });
+  assert.deepEqual(result.tasks.map((task) => task.id), ['sched_988_0', 'sched_988_1', 'xq_task_other']);
+});
+
 test('需求没有独立任务时平台返回空对象或 null 不影响看板加载', async (context) => {
   const { erp, service } = createService(context);
   service.request = async (endpoint, params) => {
