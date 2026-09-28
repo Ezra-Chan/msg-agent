@@ -20,16 +20,17 @@ test('表格与甘特图共用排序和分组结果，未排期任务不被过�
   assert.deepEqual(releaseTasks.map((task) => task.id), ['earlier', 'later', 'none']);
 });
 
-test('系统排期优先于独立任务展示，同来源仍按日期排序', async () => {
+test('系统排期和独立任务统一按开始时间排序', async () => {
   const { taskBoardRows, taskBoardDimensionSorter } = await import('../app/renderer/src/utils/taskBoardLayout.mjs');
   const tasks = [
     { id: 'xq_task_1', startDate: '2026-09-01' },
     { id: 'sched_2', startDate: '2026-09-10' },
     { id: 'custom_3', startDate: '2026-08-01' },
     { id: 'sched_1', startDate: '2026-09-05' },
+    { id: 'xq_task_2', startDate: '' },
   ];
   const rows = taskBoardRows(tasks, { compare: taskBoardDimensionSorter('dev'), order: 'ascend' });
-  assert.deepEqual(rows.map((task) => task.id), ['sched_1', 'sched_2', 'custom_3', 'xq_task_1']);
+  assert.deepEqual(rows.map((task) => task.id), ['custom_3', 'xq_task_1', 'sched_1', 'sched_2', 'xq_task_2']);
 });
 
 test('左右滚动同步避免小数偏差导致循环', async () => {
