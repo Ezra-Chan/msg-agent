@@ -162,6 +162,22 @@ test('仅在个人任务中出现的后端需求也查询系统排期，缺失�
   assert.equal(tasks.find((task) => task.id === 'xq_task_7448').requirementName, '后端接口改造');
 });
 
+test('需求没有独立任务时平台返回 null 不影响看板加载', async (context) => {
+  const { erp, service } = createService(context);
+  service.request = async (endpoint, params) => {
+    if (endpoint === 'value-dashboard-user-requirements') return [{ id: 1 }, { id: 2 }];
+    if (endpoint === 'requirements') return [{ id: 1 }, { id: 2 }];
+    if (endpoint === 'requirement-tasks') {
+      if (params.mine) return [];
+      return params.requirementId === '1' ? null : [{ id: 42, requirementId: 2, erp, content: '独立任务' }];
+    }
+    throw new Error(`未知接口：${endpoint}`);
+  };
+
+  const result = await service.load({ force: true });
+  assert.deepEqual(result.tasks.map((task) => task.id), ['xq_task_42']);
+});
+
 test('同步到已关联的 XQ 任务后将个人任务转换为平台任务', async (context) => {
   const { erp, service } = createService(context);
   await service.upsertCustomTask({

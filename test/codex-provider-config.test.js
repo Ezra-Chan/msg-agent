@@ -102,3 +102,29 @@ test('钥匙串认证时运行参数不再重复注入 env_key', () => {
   assert.equal(result.runtime.args.some((arg) => arg.includes('.env_key=')), false);
   assert.deepEqual(result.runtime.env, {});
 });
+
+test('临时本地代理令牌只注入当前进程，不写入共享钥匙串', () => {
+  const root = temporaryCodexHome();
+  const savedTokens = [];
+  const provider = {
+    id: 'joycode',
+    label: 'JoyCode',
+    baseUrl: 'http://127.0.0.1:12345/v1',
+    codexConfig: { id: 'joycode', baseUrl: 'http://127.0.0.1:12344/v1', apiKey: 'gateway-token', ephemeralAuth: true },
+  };
+  const options = { codexHome: root, saveKeychainToken: (...args) => { savedTokens.push(args); return true; } };
+
+  const first = prepareCodexProviderConfig(provider, 'proxy-token-1', options);
+  const second = prepareCodexProviderConfig(provider, 'proxy-token-2', options);
+  const config = fs.readFileSync(path.join(root, 'config.toml'), 'utf8');
+
+  assert.equal(first.synced.auth, '');
+  assert.equal(second.synced.auth, '');
+  assert.deepEqual(savedTokens, []);
+  assert.doesNotMatch(config, /\[model_providers\.[^.]+\.auth\]/);
+  assert.ok(first.runtime.args.some((arg) => arg.includes('.env_key=')));
+  assert.ok(second.runtime.args.some((arg) => arg.includes('.env_key=')));
+  const envKey = Object.keys(first.runtime.env)[0];
+  assert.equal(first.runtime.env[envKey], 'proxy-token-1');
+  assert.equal(second.runtime.env[envKey], 'proxy-token-2');
+});

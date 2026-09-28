@@ -113,6 +113,7 @@ test('JoyCode 网关通过真实代理链按所选模型路由且候选携带有
   const captured = [];
   const run = async (_prompt, { provider, model }) => {
     const entry = provider.failoverCandidates[0];
+    assert.equal(provider.codexConfig.ephemeralAuth, true);
     captured.push({ provider, entry });
     assert.match(entry.baseUrl, /^http:\/\/127\.0\.0\.1:(?!0\/)/);
     assert.ok(entry.apiKey, '候选必须携带本地代理密钥');
