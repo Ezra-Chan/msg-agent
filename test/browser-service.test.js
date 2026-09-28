@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { BrowserService, PRODUCT_PREVIEW_URL, sanitizeAgentResponseBody } = require('../app/browser/browser-service');
-const { IPC_METHODS, scaleBrowserBounds } = require('../app/browser/browser-controller');
+const { getBrowserWindowState, IPC_METHODS, scaleBrowserBounds } = require('../app/browser/browser-controller');
 const { isAllowedExternalUrl, isAllowedShellUrl, normalizeBrowserUrl } = require('../app/browser/browser-url');
 const { normalizeConsoleLevel, parseKeyInput, sanitizeHeaders, sanitizeUrl } = require('../app/browser/electron-browser-adapter');
 
@@ -56,6 +56,17 @@ class FakeBrowserAdapter {
   stop() {}
   destroy() {}
 }
+
+test('更新退出时不读取已销毁浏览器窗口属性', () => {
+  const destroyedWindow = {
+    isDestroyed: () => true,
+    get id() { throw new Error('Object has been destroyed'); },
+    isVisible() { throw new Error('Object has been destroyed'); },
+  };
+  assert.deepEqual(getBrowserWindowState(destroyedWindow), { windowId: null, visible: false });
+  assert.deepEqual(getBrowserWindowState(null), { windowId: null, visible: false });
+  assert.deepEqual(getBrowserWindowState({ isDestroyed: () => false, id: 42, isVisible: () => true }), { windowId: 42, visible: true });
+});
 
 test('浏览器地址自动补全 https 协议', () => {
   assert.equal(normalizeBrowserUrl('example.com/path'), 'https://example.com/path');

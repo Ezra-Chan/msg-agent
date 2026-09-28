@@ -25,3 +25,10 @@ test('执行与验收浏览器使用独立服务，不受主产品页签切换�
   assert.match(mainSource, /processMessage\(executionMessage, \{[\s\S]*?ensureBuiltInBrowser: \(\) => browserController\.openAgentWindow\(\)/);
   assert.equal((mainSource.match(/ensureBuiltInBrowser: \(\) => browserController\.openAgentWindow\(\)/g) || []).length, 3);
 });
+
+test('浏览器控制器退出时停止发送已销毁窗口的状态', () => {
+  const source = fs.readFileSync('app/browser/browser-controller.js', 'utf8');
+  assert.match(source, /userService\.setStateListener\(\(state\) => \{\s*if \(destroying\) return;/);
+  assert.match(source, /agentService\.setStateListener\(\(state\) => \{\s*if \(destroying\) return;/);
+  assert.match(source, /detachedService\.setStateListener\(\(state\) => \{\s*if \(!destroying\)/);
+});

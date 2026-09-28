@@ -15,6 +15,14 @@ function sortedTabIds(tabs) {
     .map((tab) => tab.id);
 }
 
+function isJdNavigationReturn(url, target) {
+  try {
+    return new URL(url).hostname === new URL(target).hostname;
+  } catch (_) {
+    return false;
+  }
+}
+
 function isBulkCloseProtected(tab) {
   return !tab || tab.pinned === true || tab.appPreview === true;
 }
@@ -243,7 +251,10 @@ class ElectronBrowserAdapter {
           });
           return;
         }
-        if (tab.jdSsoAttempted) return;
+        if (tab.jdSsoAttempted) {
+          tab.jdSsoReturned ||= isJdNavigationReturn(url, tab.jdNavigationTarget);
+          return;
+        }
         if (tab.jdNavigationAllowed) return;
         event.preventDefault();
         this.loadTabUrl(tab, url).catch((error) => {
@@ -275,9 +286,7 @@ class ElectronBrowserAdapter {
     const recordVisit = (_event, _url, isMainFrame) => {
       if (isMainFrame === false) return;
       if (tab.jdSsoAttempted && tab.jdNavigationTarget) {
-        try {
-          tab.jdSsoReturned ||= new URL(webContents.getURL()).origin === new URL(tab.jdNavigationTarget).origin;
-        } catch (_) {}
+        tab.jdSsoReturned ||= isJdNavigationReturn(webContents.getURL(), tab.jdNavigationTarget);
       }
       if (!tab.incognito && !tab.appPreview) {
         try { this.library?.visit({ url: webContents.getURL(), title: webContents.getTitle() }); } catch (_) {}

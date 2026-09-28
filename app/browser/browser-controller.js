@@ -63,6 +63,11 @@ const STATE_METHODS = new Set([
   'reload', 'closeOtherTabs', 'closeRightTabs', 'stop', 'getState', 'openDevTools', 'setZoomFactor', 'setAgentAllowed', 'clearDebugData',
 ]);
 
+function getBrowserWindowState(window) {
+  if (!window || window.isDestroyed()) return { windowId: null, visible: false };
+  return { windowId: window.id, visible: window.isVisible() };
+}
+
 const BOOKMARK_MENU_CHANNEL = 'browser:showBookmarkMenu';
 const BOOKMARK_MENU_ACTIONS = new Set(['open', 'edit', 'delete']);
 const TAB_MENU_CHANNEL = 'browser:showTabMenu';
@@ -140,14 +145,17 @@ function createBrowserController({ ipcMain }) {
     for (const [window, service] of detachedBrowserServices) if (service === targetService) return window;
     return null;
   };
-  const getBrowserState = (targetService, state = targetService.getState()) => ({
-    ...state,
-    windowId: windowForService(targetService)?.id || null,
-    dragScope: serviceScopes.get(targetService) || 'user',
-    displayMode: targetService === userService
-      ? userDisplayMode
-      : (windowForService(targetService)?.isVisible() ? BROWSER_DISPLAY_MODE.WINDOW : BROWSER_DISPLAY_MODE.HIDDEN),
-  });
+  const getBrowserState = (targetService, state = targetService.getState()) => {
+    const windowState = getBrowserWindowState(windowForService(targetService));
+    return {
+      ...state,
+      windowId: windowState.windowId,
+      dragScope: serviceScopes.get(targetService) || 'user',
+      displayMode: targetService === userService
+        ? userDisplayMode
+        : (windowState.visible ? BROWSER_DISPLAY_MODE.WINDOW : BROWSER_DISPLAY_MODE.HIDDEN),
+    };
+  };
   const sendToWindow = (window, channel, payload) => {
     if (window && !window.isDestroyed()) window.webContents.send(channel, payload);
   };
@@ -262,7 +270,9 @@ function createBrowserController({ ipcMain }) {
     serviceScopes.set(detachedService, serviceScopes.get(sourceService) || 'user');
     detachedBrowserServices.set(detachedWindow, detachedService);
     detachedService.setMainWindow(detachedWindow);
-    detachedService.setStateListener((state) => sendToWindow(detachedWindow, 'browser:state', getBrowserState(detachedService, state)));
+    detachedService.setStateListener((state) => {
+      if (!destroying) sendToWindow(detachedWindow, 'browser:state', getBrowserState(detachedService, state));
+    });
     detachedService.setDebugListener((data) => sendToWindow(detachedWindow, 'browser:debug', data));
     detachedWindow.once('ready-to-show', () => detachedWindow.show());
     detachedWindow.once('closed', () => {
@@ -316,6 +326,7 @@ function createBrowserController({ ipcMain }) {
   };
 
   userService.setStateListener((state) => {
+    if (destroying) return;
     if (restored && !restoring && !destroying) {
       try { library.remember(state.tabs); } catch (_) {}
     }
@@ -323,6 +334,7 @@ function createBrowserController({ ipcMain }) {
   });
   userService.setDebugListener((data) => sendToWindow(mainWindow, 'browser:debug', data));
   agentService.setStateListener((state) => {
+    if (destroying) return;
     setBuiltInBrowserMcpAuthorized(state.visible && state.agentAllowed);
     sendToWindow(browserWindow, 'browser:state', getBrowserState(agentService, state));
   });
@@ -566,4 +578,4 @@ function createBrowserController({ ipcMain }) {
   };
 }
 
-module.exports = { AUTH_IPC_METHODS, createBrowserController, IPC_METHODS, scaleBrowserBounds, WINDOW_IPC_METHODS };
+module.exports = { AUTH_IPC_METHODS, createBrowserController, getBrowserWindowState, IPC_METHODS, scaleBrowserBounds, WINDOW_IPC_METHODS };

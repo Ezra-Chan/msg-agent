@@ -81,6 +81,7 @@ require.cache[electronPath].exports = { WebContentsView: FakeWebContentsView };
 const adapterPath = require.resolve('../app/browser/electron-browser-adapter');
 delete require.cache[adapterPath];
 const { ElectronBrowserAdapter } = require(adapterPath);
+const { BrowserService } = require('../app/browser/browser-service');
 
 test.after(() => {
   require.cache[electronPath].exports = originalElectron;
@@ -428,7 +429,7 @@ test('Electron 浏览器适配层遇到 SSO 重定向时清理浏览器登录态
   adapter.destroy();
 });
 
-test('京东单页应用登录后仍返回 401 时停止重复跳转 SSO', async () => {
+test('日常浏览器从 HTTP 经 SSO 返回 HTTPS 后停止重复跳转', async () => {
   let recoveryCount = 0;
   const adapter = new ElectronBrowserAdapter({
     shell: { async openExternal() {} },
@@ -439,9 +440,11 @@ test('京东单页应用登录后仍返回 401 时停止重复跳转 SSO', async
     },
   });
   adapter.setMainWindow(createMainWindow());
+  const service = new BrowserService(adapter);
   const url = 'http://xq.5.jd.com/';
   const loginUrl = `http://ssa.jd.com/sso/login?ReturnUrl=${encodeURIComponent(url)}`;
-  await adapter.createTab(url);
+  const returnedUrl = 'https://xq.5.jd.com/';
+  await service.createTab({ url });
   const tab = adapter.ensureActiveTab();
   const webContents = tab.view.webContents;
   let prevented = false;
@@ -452,27 +455,34 @@ test('京东单页应用登录后仍返回 401 时停止重复跳转 SSO', async
   assert.equal(recoveryCount, 0);
   assert.equal(tab.jdSsoAttempted, true);
 
-  webContents.emit('will-redirect', event(), url);
+  webContents.emit('will-redirect', event(), 'https://other.jd.com/');
+  assert.equal(tab.jdSsoReturned, false);
+  webContents.emit('will-redirect', event(), returnedUrl);
   assert.equal(prevented, false);
+  assert.equal(tab.jdSsoReturned, true);
 
-  webContents.url = url;
-  webContents.emit('did-navigate', {}, url);
   adapter.handleDebuggerMessage(tab, 'Network.requestWillBeSent', {
-    requestId: 'document', type: 'Document', request: { method: 'GET', url, headers: {} },
+    requestId: 'document', type: 'Document', request: { method: 'GET', url: returnedUrl, headers: {} },
   });
   adapter.handleDebuggerMessage(tab, 'Network.responseReceived', {
-    requestId: 'document', type: 'Document', response: { status: 200, url, headers: {} },
+    requestId: 'document', type: 'Document', response: { status: 200, url: returnedUrl, headers: {} },
   });
   assert.equal(tab.jdSsoAttempted, true);
   prevented = false;
-  webContents.emit('will-navigate', event(), loginUrl);
+  webContents.emit('will-redirect', event(), loginUrl);
   assert.equal(prevented, true);
   assert.match(tab.lastError, /单点登录后仍未获得页面访问权限/);
-  await adapter.navigate(url);
+  await service.navigate(url);
   prevented = false;
   webContents.emit('will-navigate', event(), loginUrl);
   assert.equal(prevented, false);
-  adapter.destroy();
+  webContents.url = returnedUrl;
+  webContents.emit('did-navigate', {}, returnedUrl);
+  assert.equal(tab.jdSsoReturned, true);
+  prevented = false;
+  webContents.emit('will-navigate', event(), loginUrl);
+  assert.equal(prevented, true);
+  service.destroy();
 });
 
 test('Electron 浏览器适配层遇到主文档 401 或 403 时仅恢复一次并重试原页面', async () => {
