@@ -468,7 +468,10 @@ class TaskBoardService {
     try {
       const requirementTasks = [];
       for (let offset = 0; offset < requirementIds.length; offset += 8) {
-        requirementTasks.push(...await Promise.all(requirementIds.slice(offset, offset + 8).map(async (requirementId) => (await this.request('requirement-tasks', { requirementId })) ?? [])));
+        requirementTasks.push(...await Promise.all(requirementIds.slice(offset, offset + 8).map(async (requirementId) => {
+          const tasks = await this.request('requirement-tasks', { requirementId });
+          return tasks == null || (typeof tasks === 'object' && !Array.isArray(tasks) && Object.keys(tasks).length === 0) ? [] : tasks;
+        })));
       }
       if (!requirementTasks.every(Array.isArray)) throw new Error('需求平台任务列表格式不正确');
       mineTasks = [...new Map([...mineTasks.filter((task) => !task.erp || task.erp === user.erp), ...requirementTasks.flat().filter((task) => task.erp === user.erp)].map((task) => [String(task.id), task])).values()];
