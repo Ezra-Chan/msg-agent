@@ -142,10 +142,12 @@ export default function ConvList() {
 
   const toggleConversationTag = async (conversation, tagId) => {
     const current = conversation.tags || [];
-    const next = current.includes(tagId) ? current.filter((id) => id !== tagId) : [...current, tagId];
+    const removing = current.includes(tagId);
+    const next = removing ? current.filter((id) => id !== tagId) : [...current, tagId];
     try {
       const result = await window.agent.setConversationTags(conversation.id, next);
       if (!result?.ok) throw new Error(result?.error || '保存标签失败');
+      if (removing && tagFilter === tagId) setTagFilter(null);
       await refreshConvs();
     } catch (error) {
       message.error(error.message || '保存标签失败');
