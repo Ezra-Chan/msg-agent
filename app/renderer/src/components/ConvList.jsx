@@ -86,6 +86,8 @@ export default function ConvList() {
     }));
   const keyword = (searchText || '').trim().toLowerCase();
   const tagById = useMemo(() => new Map(conversationTags.map((tag) => [tag.id, tag])), [conversationTags]);
+  const usedTagIds = useMemo(() => new Set(items.flatMap((conversation) => conversation.tags || [])), [items]);
+  const filterableTags = conversationTags.filter((tag) => usedTagIds.has(tag.id));
   const selectedTag = tagFilter ? tagById.get(tagFilter) : null;
   const filtered = items.filter((conversation) => {
     if (statusFilter === 'active' && conversation._state !== 'running') return false;
@@ -150,7 +152,7 @@ export default function ConvList() {
     }
   };
 
-  const showTagEditModal = (tag = null) => {
+  const showTagEditModal = (tag = null, onSaved) => {
     let name = tag?.name || '';
     const inputRef = React.createRef();
     const saveTag = async () => {
@@ -159,9 +161,10 @@ export default function ConvList() {
         message.error(result?.error || '保存标签失败');
         throw new Error(result?.error || '保存标签失败');
       }
-      await refreshTags();
+      const nextTags = await refreshTags();
       await refreshConvs();
       message.success(tag ? '标签已更新' : '标签已新增');
+      return nextTags;
     };
     let tagModal;
     tagModal = modal.confirm({
@@ -180,7 +183,10 @@ export default function ConvList() {
             event.preventDefault();
             tagModal?.update({ okButtonProps: { loading: true } });
             saveTag()
-              .then(() => tagModal?.destroy())
+              .then((nextTags) => {
+                tagModal?.destroy();
+                onSaved?.(nextTags);
+              })
               .catch(() => tagModal?.update({ okButtonProps: { loading: false } }));
           }}
         />
@@ -192,48 +198,50 @@ export default function ConvList() {
   };
 
   const showTagsModal = () => {
-    const removeTag = async (tag) => {
-      const result = await window.agent.deleteConversationTag(tag.id);
-      if (!result?.ok) throw new Error('删除标签失败');
-      const nextTags = await refreshTags();
-      if (tagFilter === tag.id && !nextTags.some((item) => item.id === tag.id)) setTagFilter(null);
-      await refreshConvs();
-      message.success('标签已删除');
-    };
-    modal.info({
+    const renderContent = (tags) => (
+      <div className="conversation-tags-modal">
+        <Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => showTagEditModal(null, updateTagsModal)}>
+          新增标签
+        </Button>
+        <div className="conversation-tags-modal__list">
+          {tags.map((tag) => (
+            <div className="conversation-tags-modal__row" key={tag.id}>
+              <span title={tag.name}>{tag.name}</span>
+              <span>
+                <Button size="small" type="text" onClick={() => showTagEditModal(tag, updateTagsModal)}>编辑</Button>
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  onClick={() => modal.confirm({
+                    title: '删除标签',
+                    content: `确定删除「${tag.name}」吗？已打该标签的会话会同步移除。`,
+                    okText: '删除',
+                    okButtonProps: { danger: true },
+                    cancelText: '取消',
+                    onOk: async () => {
+                      const result = await window.agent.deleteConversationTag(tag.id);
+                      if (!result?.ok) throw new Error('删除标签失败');
+                      const nextTags = await refreshTags();
+                      if (tagFilter === tag.id && !nextTags.some((item) => item.id === tag.id)) setTagFilter(null);
+                      await refreshConvs();
+                      updateTagsModal(nextTags);
+                      message.success('标签已删除');
+                    },
+                  })}
+                >删除</Button>
+              </span>
+            </div>
+          ))}
+          {!tags.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无标签" /> : null}
+        </div>
+      </div>
+    );
+    const updateTagsModal = (tags) => { tagsModal?.update({ content: renderContent(tags) }); };
+    const tagsModal = modal.info({
       title: '维护标签',
       width: 420,
-      content: (
-        <div className="conversation-tags-modal">
-          <Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => showTagEditModal()}>
-            新增标签
-          </Button>
-          <div className="conversation-tags-modal__list">
-            {conversationTags.map((tag) => (
-              <div className="conversation-tags-modal__row" key={tag.id}>
-                <span title={tag.name}>{tag.name}</span>
-                <span>
-                  <Button size="small" type="text" onClick={() => showTagEditModal(tag)}>编辑</Button>
-                  <Button
-                    size="small"
-                    type="text"
-                    danger
-                    onClick={() => modal.confirm({
-                      title: '删除标签',
-                      content: `确定删除「${tag.name}」吗？已打该标签的会话会同步移除。`,
-                      okText: '删除',
-                      okButtonProps: { danger: true },
-                      cancelText: '取消',
-                      onOk: () => removeTag(tag),
-                    })}
-                  >删除</Button>
-                </span>
-              </div>
-            ))}
-            {!conversationTags.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无标签" /> : null}
-          </div>
-        </div>
-      ),
+      content: renderContent(conversationTags),
       okText: '关闭',
       onOk: () => {},
     });
@@ -433,7 +441,24 @@ export default function ConvList() {
 
   if (!filtered.length) {
     const emptyDescription = keyword || selectedTag ? '没有匹配的会话' : (statusFilter === 'all' ? '还没有消息' : '此状态下暂无消息');
-    return <div className="conversation-list__empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyDescription} /></div>;
+    return (
+      <div className="conversation-list">
+        {filterableTags.length ? (
+          <div className="conversation-tags-filter">
+            {filterableTags.map((tag) => (
+              <Tag.CheckableTag
+                key={tag.id}
+                checked={tagFilter === tag.id}
+                onChange={() => setTagFilter(tagFilter === tag.id ? null : tag.id)}
+              >
+                {tag.name}
+              </Tag.CheckableTag>
+            ))}
+          </div>
+        ) : null}
+        <div className="conversation-list__empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyDescription} /></div>
+      </div>
+    );
   }
 
   const showCount = statusFilter === 'done' || !!keyword || !!selectedTag;
@@ -441,9 +466,9 @@ export default function ConvList() {
 
   return (
     <div className="conversation-list">
-      {conversationTags.length ? (
+      {filterableTags.length ? (
         <div className="conversation-tags-filter">
-          {conversationTags.map((tag) => (
+          {filterableTags.map((tag) => (
             <Tag.CheckableTag
               key={tag.id}
               checked={tagFilter === tag.id}
