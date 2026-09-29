@@ -16,7 +16,10 @@ async function runJoycodeReply(t, replies) {
   const reply = async (prompt) => {
     prompts.push(prompt);
     assert.ok(prompts.length <= replies.length, '不能在回答完成后继续调用引擎');
-    return { result: replies[prompts.length - 1], sessionId: 'test-session', hadToolActivity: false, isError: false };
+    const entry = replies[prompts.length - 1];
+    const text = typeof entry === 'string' ? entry : entry.text;
+    const hadToolActivity = typeof entry === 'string' ? false : entry.hadToolActivity === true;
+    return { result: text, sessionId: 'test-session', hadToolActivity, isError: false };
   };
   t.mock.method(require('../lib/joycode'), 'callJoycode', reply);
   t.mock.method(require('../lib/joycode'), 'callJoycodeSteerable', reply);
@@ -47,6 +50,16 @@ test('只有准备说明时可以续跑，但不强制问答任务使用工具',
   assert.doesNotMatch(prompts[1], /立即使用工具|必须使用工具/);
   assert.match(prompts[1], /仅需回答/);
   assert.match(result.output, /React 版本为 17.0.2/);
+});
+
+test('中间跑过只读命令、但仍只输出准备说明时同样续跑', async (t) => {
+  const { prompts, result } = await runJoycodeReply(t, [
+    { text: '我先看一下工作区状态和未提交的改动。', hadToolActivity: true },
+    '已将改动提交并推送到 origin/main。',
+  ]);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /仅需回答/);
+  assert.match(result.output, /已将改动提交并推送/);
 });
 
 test('识别只描述下一步、尚未开始执行的回复', () => {
