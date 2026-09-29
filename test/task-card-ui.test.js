@@ -22,6 +22,14 @@ test('拆分规划使用独立阶段，避免步骤条提前出现 subAgent 执�
   assert.doesNotMatch(main, /stage: 'activity'.*正在拆分子任务/);
 });
 
+test('编排 worker 的内嵌事件参与步骤条与执行明细', () => {
+  const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+
+  assert.match(source, /const innerEvents = events\.flatMap\(\(\{ stage, detail = \{\} \}\) => \(/);
+  assert.match(source, /stage === 'worker' && detail\.inner \? \[detail\.inner\] : \[\]/);
+  assert.match(source, /for \(const \{ stage, detail = \{\} \} of \[\.\.\.events, \.\.\.innerEvents\]\)/);
+});
+
 test('待办清单在浅色模式使用可读的正文颜色', () => {
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
 

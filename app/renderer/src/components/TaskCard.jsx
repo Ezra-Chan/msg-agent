@@ -102,13 +102,16 @@ function reduceEvents(events) {
   let liveTokens = 0;  // 实时累计 token
   let workers = null;  // 编排 worker 快照(最新一次 worker 事件的整表)
   let activeReviewStage = null;
+  const innerEvents = events.flatMap(({ stage, detail = {} }) => (
+    stage === 'worker' && detail.inner ? [detail.inner] : []
+  ));
   const upsert = (key, label, sub, state) => {
     if (stageIndex[key] == null) { stageIndex[key] = stages.length; stages.push({ key, label, sub, state }); }
     else { const r = stages[stageIndex[key]]; r.label = label; if (sub) r.sub = sub; r.state = state; }
   };
   const markPrevDone = (exceptKey) => stages.forEach((r) => { if (r.key !== exceptKey && r.state !== 'err') r.state = 'done'; });
 
-  for (const { stage, detail = {} } of events) {
+  for (const { stage, detail = {} } of [...events, ...innerEvents]) {
     if (stage === 'usage') {
       if (detail.tokensUsed != null) liveTokens = detail.tokensUsed;
       if (detail.tokenBreakdown) liveTokenBreakdown = detail.tokenBreakdown;
