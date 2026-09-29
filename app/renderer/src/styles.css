@@ -589,6 +589,53 @@ textarea {
   white-space: nowrap;
 }
 
+.conversation-tags-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.conversation-row__tags {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.conversation-row__tag.ant-tag {
+  max-width: 88px;
+  margin: 0;
+  overflow: hidden;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+}
+
+.conversation-tags-modal__list {
+  max-height: 280px;
+  margin-top: 12px;
+  overflow: auto;
+}
+
+.conversation-tags-modal__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--ant-color-split);
+}
+
+.conversation-tags-modal__row > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .conversation-group__more {
   width: 100%;
   padding: 5px 8px 7px;

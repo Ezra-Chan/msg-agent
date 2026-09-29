@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { Dropdown, App as AntApp, Button, Checkbox, Empty, Input } from 'antd';
-import { CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Dropdown, App as AntApp, Button, Checkbox, Empty, Input, Tag } from 'antd';
+import { CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
@@ -10,6 +10,7 @@ const INITIAL_VISIBLE = 5;
 const LOAD_MORE_STEP = 5;
 const GENERAL_GROUP = '__general__';
 const MAX_ALIAS_LENGTH = 80;
+const MAX_TAG_NAME_LENGTH = 20;
 
 function conversationProjects(conversation) {
   if (Array.isArray(conversation.projects) && conversation.projects.length) return conversation.projects;
@@ -30,6 +31,8 @@ export default function ConvList() {
   const runningByConv = useStore((state) => state.runningByConv);
   const taskStageById = useStore((state) => state.taskStageById);
   const statusFilter = useStore((state) => state.statusFilter);
+  const tagFilter = useStore((state) => state.tagFilter);
+  const setTagFilter = useStore((state) => state.setTagFilter);
   const searchText = useStore((state) => state.searchText);
   const openConv = useStore((state) => state.openConv);
   const deleteConv = useStore((state) => state.deleteConv);
@@ -40,6 +43,17 @@ export default function ConvList() {
   const [visibleByGroup, setVisibleByGroup] = useState({});
   const [batchMode, setBatchMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [conversationTags, setConversationTags] = useState([]);
+
+  const refreshTags = async () => {
+    if (!window.agent) return [];
+    const tags = await window.agent.listConversationTags();
+    const list = Array.isArray(tags) ? tags : [];
+    setConversationTags(list);
+    return list;
+  };
+
+  useEffect(() => { refreshTags().catch(() => {}); }, []);
 
   useEffect(() => {
     if (!window.agent) return;
@@ -71,10 +85,13 @@ export default function ConvList() {
       _state: deriveState(!!runningByConv[conversation.id], conversation.lastStatus, conversation.manuallyDone, taskStageById[runningByConv[conversation.id]]),
     }));
   const keyword = (searchText || '').trim().toLowerCase();
+  const tagById = useMemo(() => new Map(conversationTags.map((tag) => [tag.id, tag])), [conversationTags]);
+  const selectedTag = tagFilter ? tagById.get(tagFilter) : null;
   const filtered = items.filter((conversation) => {
     if (statusFilter === 'active' && conversation._state !== 'running') return false;
     if (statusFilter === 'needs' && conversation._state !== 'needs') return false;
     if (statusFilter === 'done' && conversation._state !== 'done') return false;
+    if (selectedTag && !(conversation.tags || []).includes(selectedTag.id)) return false;
     if (!keyword) return true;
     const haystack = `${conversation.alias || ''} ${conversationTitle(conversation)} ${conversationProjects(conversation).join(' ')}`.toLowerCase();
     return haystack.includes(keyword);
@@ -121,6 +138,107 @@ export default function ConvList() {
     return copied;
   };
 
+  const toggleConversationTag = async (conversation, tagId) => {
+    const current = conversation.tags || [];
+    const next = current.includes(tagId) ? current.filter((id) => id !== tagId) : [...current, tagId];
+    try {
+      const result = await window.agent.setConversationTags(conversation.id, next);
+      if (!result?.ok) throw new Error(result?.error || '保存标签失败');
+      await refreshConvs();
+    } catch (error) {
+      message.error(error.message || '保存标签失败');
+    }
+  };
+
+  const showTagEditModal = (tag = null) => {
+    let name = tag?.name || '';
+    const inputRef = React.createRef();
+    const saveTag = async () => {
+      const result = await window.agent.saveConversationTag(tag ? { ...tag, name } : { name });
+      if (!result?.ok) {
+        message.error(result?.error || '保存标签失败');
+        throw new Error(result?.error || '保存标签失败');
+      }
+      await refreshTags();
+      await refreshConvs();
+      message.success(tag ? '标签已更新' : '标签已新增');
+    };
+    let tagModal;
+    tagModal = modal.confirm({
+      title: tag ? '编辑标签' : '新增标签',
+      afterOpenChange: (open) => { if (open) inputRef.current?.focus(); },
+      content: (
+        <Input
+          ref={inputRef}
+          allowClear
+          defaultValue={name}
+          maxLength={MAX_TAG_NAME_LENGTH}
+          placeholder="例如：紧急"
+          onChange={(event) => { name = event.target.value; }}
+          onPressEnter={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            tagModal?.update({ okButtonProps: { loading: true } });
+            saveTag()
+              .then(() => tagModal?.destroy())
+              .catch(() => tagModal?.update({ okButtonProps: { loading: false } }));
+          }}
+        />
+      ),
+      okText: '保存',
+      cancelText: '取消',
+      onOk: saveTag,
+    });
+  };
+
+  const showTagsModal = () => {
+    const removeTag = async (tag) => {
+      const result = await window.agent.deleteConversationTag(tag.id);
+      if (!result?.ok) throw new Error('删除标签失败');
+      const nextTags = await refreshTags();
+      if (tagFilter === tag.id && !nextTags.some((item) => item.id === tag.id)) setTagFilter(null);
+      await refreshConvs();
+      message.success('标签已删除');
+    };
+    modal.info({
+      title: '维护标签',
+      width: 420,
+      content: (
+        <div className="conversation-tags-modal">
+          <Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => showTagEditModal()}>
+            新增标签
+          </Button>
+          <div className="conversation-tags-modal__list">
+            {conversationTags.map((tag) => (
+              <div className="conversation-tags-modal__row" key={tag.id}>
+                <span title={tag.name}>{tag.name}</span>
+                <span>
+                  <Button size="small" type="text" onClick={() => showTagEditModal(tag)}>编辑</Button>
+                  <Button
+                    size="small"
+                    type="text"
+                    danger
+                    onClick={() => modal.confirm({
+                      title: '删除标签',
+                      content: `确定删除「${tag.name}」吗？已打该标签的会话会同步移除。`,
+                      okText: '删除',
+                      okButtonProps: { danger: true },
+                      cancelText: '取消',
+                      onOk: () => removeTag(tag),
+                    })}
+                  >删除</Button>
+                </span>
+              </div>
+            ))}
+            {!conversationTags.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无标签" /> : null}
+          </div>
+        </div>
+      ),
+      okText: '关闭',
+      onOk: () => {},
+    });
+  };
+
   const menuFor = (conversation) => {
     const canMarkDone = conversation._state !== 'running' && conversation._state !== 'done';
     const menuItems = [];
@@ -129,6 +247,18 @@ export default function ConvList() {
     else if (conversation.manuallyDone) menuItems.push({ key: 'undoDone', label: '撤销「已完成」' });
     menuItems.push(
       { key: 'alias', label: '别名' },
+      {
+        key: 'tags',
+        label: '标签',
+        children: [
+          ...conversationTags.map((tag) => ({
+            key: `tag:${tag.id}`,
+            label: (conversation.tags || []).includes(tag.id) ? `✓ ${tag.name}` : tag.name,
+          })),
+          { type: 'divider' },
+          { key: 'maintainTags', label: '维护标签' },
+        ],
+      },
       { key: 'resume', label: '复制到终端续接' },
       { key: 'batch', label: '批量管理', icon: <CheckSquareOutlined /> },
       { key: 'del', label: runningByConv[conversation.id] ? '任务执行中，暂不能删除' : '删除', danger: true, disabled: !!runningByConv[conversation.id] },
@@ -177,6 +307,10 @@ export default function ConvList() {
           cancelText: '取消',
           onOk: saveAlias,
         });
+      } else if (key.startsWith('tag:')) {
+        await toggleConversationTag(conversation, key.slice(4));
+      } else if (key === 'maintainTags') {
+        showTagsModal();
       } else if (key === 'pin') {
         try {
           const result = await window.agent.setConversationPinned(conversation.id, !conversation.pinned);
@@ -284,6 +418,11 @@ export default function ConvList() {
           </div>
           <div className="conversation-row__meta">
             <StatusBadge state={conversation._state} />
+            <span className="conversation-row__tags">
+              {(conversation.tags || []).map((tagId) => tagById.get(tagId)).filter(Boolean).map((tag) => (
+                <Tag className="conversation-row__tag" key={tag.id} title={tag.name}>{tag.name}</Tag>
+              ))}
+            </span>
             <span className="conversation-row__time">{conversation.msgCount || 0} 条 · {fmtTime(conversation.updatedAt)}</span>
           </div>
           </div>
@@ -293,15 +432,28 @@ export default function ConvList() {
   };
 
   if (!filtered.length) {
-    const emptyDescription = keyword ? '没有匹配的会话' : (statusFilter === 'all' ? '还没有消息' : '此状态下暂无消息');
+    const emptyDescription = keyword || selectedTag ? '没有匹配的会话' : (statusFilter === 'all' ? '还没有消息' : '此状态下暂无消息');
     return <div className="conversation-list__empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyDescription} /></div>;
   }
 
-  const showCount = statusFilter === 'done' || !!keyword;
-  const countLabel = keyword ? `匹配到 ${filtered.length} 条` : `已完成 ${filtered.length} 条`;
+  const showCount = statusFilter === 'done' || !!keyword || !!selectedTag;
+  const countLabel = keyword || selectedTag ? `匹配到 ${filtered.length} 条` : `已完成 ${filtered.length} 条`;
 
   return (
     <div className="conversation-list">
+      {conversationTags.length ? (
+        <div className="conversation-tags-filter">
+          {conversationTags.map((tag) => (
+            <Tag.CheckableTag
+              key={tag.id}
+              checked={tagFilter === tag.id}
+              onChange={() => setTagFilter(tagFilter === tag.id ? null : tag.id)}
+            >
+              {tag.name}
+            </Tag.CheckableTag>
+          ))}
+        </div>
+      ) : null}
       {batchMode || showCount ? <div className="conversation-list__toolbar">
         {batchMode ? (
           <>

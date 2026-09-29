@@ -94,6 +94,8 @@ export const useStore = create((set, get) => ({
   getInputValue: () => { const s = get(); return s.draftByConv[s.currentConvId || ''] || ''; },
   statusFilter: 'all',       // 收件箱状态过滤：all|active|needs|done
   setStatusFilter: (f) => set({ statusFilter: f }),
+  tagFilter: null,           // 收件箱标签过滤：null=不过滤
+  setTagFilter: (tagId) => set({ tagFilter: tagId || null }),
   searchText: '',            // 收件箱搜索：按标题/描述/项目筛选
   setSearchText: (v) => set({ searchText: v }),
   focusRequest: { target: null, seq: 0 },

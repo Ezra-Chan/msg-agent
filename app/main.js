@@ -2339,6 +2339,19 @@ ipcMain.handle('conv:setAlias', (e, id, alias) => {
   return savedAlias === null ? { ok: false, error: '会话不存在' } : { ok: true, alias: savedAlias };
 });
 ipcMain.handle('conv:setPinned', (e, id, pinned) => ({ ok: store.setPinned(id, pinned !== false) }));
+ipcMain.handle('convTags:list', () => store.listConversationTags());
+ipcMain.handle('convTags:save', (e, tag) => {
+  try {
+    return { ok: true, tag: store.upsertConversationTag(tag) };
+  } catch (error) {
+    return { ok: false, error: error.message || '保存标签失败' };
+  }
+});
+ipcMain.handle('convTags:delete', (e, tagId) => ({ ok: store.deleteConversationTag(tagId) }));
+ipcMain.handle('conv:setTags', (e, id, tagIds) => {
+  const tags = store.saveConversationTags(id, tagIds);
+  return tags === null ? { ok: false, error: '会话不存在' } : { ok: true, tags };
+});
 ipcMain.handle('conv:clear', (e, id) => store.clearConversation(id));
 ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
 // 邮件(jdmail)登录态查询 + 一键重新登录(jdmail 的 OWA cookie 约一天过期)
