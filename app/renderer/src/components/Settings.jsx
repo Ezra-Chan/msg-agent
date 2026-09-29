@@ -1300,6 +1300,13 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
             ) : null}
           </Flex>
         </Field>
+        <Field label="轻量验收" info="新代码任务完成后的默认是否执行轻量验收；任务卡片里仍可单独开关。">
+          <SwitchRow
+            label="代码任务完成后默认执行轻量验收"
+            checked={cfg.autoReview !== false}
+            onChange={(checked) => patchCfg({ autoReview: checked })}
+          />
+        </Field>
         <Field label="并发任务上限" info="同项目忙时自动分流到 backup 副本">
           <Flex align="center" gap={8}>
             <Button size="small" onClick={() => patchCfg({ concurrent: Math.max(1, (cfg.concurrent || 3) - 1) })}>−</Button>

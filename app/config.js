@@ -22,6 +22,7 @@ const DEFAULTS = {
   concurrent: 3,           // 并发任务上限
   inboxWatch: false,       // 是否内置 inbox 文件夹监听
   notify: true,            // 完成后是否发桌面通知
+  autoReview: true,        // 代码任务完成后是否默认执行轻量验收
   showNotch: true,         // 是否展示灵动岛状态窗
   builtInBrowserEnabled: true,
   joyAnywhere: DEFAULT_JOYANYWHERE_CONFIG,

@@ -1259,7 +1259,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     message,
     source,
     attachments,
-    autoReview: true,
+    autoReview: cfg.autoReview !== false,
     assistantKind: extraOpts.globalAssistantKind || null,
   });
 
@@ -1272,7 +1272,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     message,
     attachments,
     startedAt: Date.now(),
-    autoReview: true,
+    autoReview: cfg.autoReview !== false,
     activeProjectId: null,
     activeWorkdir: null,
     steer: null,
