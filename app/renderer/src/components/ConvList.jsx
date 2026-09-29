@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Dropdown, App as AntApp, Button, Checkbox, Empty, Input } from 'antd';
-import { CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, RightOutlined } from '@ant-design/icons';
+import { CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
@@ -82,6 +82,8 @@ export default function ConvList() {
   const deletableIds = filtered.filter((conversation) => !runningByConv[conversation.id]).map((conversation) => conversation.id);
   const selectedCount = deletableIds.filter((id) => selectedIds.has(id)).length;
   const allSelected = deletableIds.length > 0 && selectedCount === deletableIds.length;
+  const pinnedConversations = filtered.filter((conversation) => conversation.pinned);
+  const projectConversations = filtered.filter((conversation) => !conversation.pinned);
 
   useEffect(() => {
     const available = new Set(items.filter((conversation) => !runningByConv[conversation.id]).map((conversation) => conversation.id));
@@ -90,7 +92,7 @@ export default function ConvList() {
 
   const groups = [];
   const groupById = new Map();
-  for (const conversation of filtered) {
+  for (const conversation of projectConversations) {
     const projects = conversationProjects(conversation);
     const groupId = projects[0] || GENERAL_GROUP;
     let group = groupById.get(groupId);
@@ -122,6 +124,7 @@ export default function ConvList() {
   const menuFor = (conversation) => {
     const canMarkDone = conversation._state !== 'running' && conversation._state !== 'done';
     const menuItems = [];
+    menuItems.push({ key: 'pin', label: conversation.pinned ? '取消置顶' : '置顶' });
     if (canMarkDone) menuItems.push({ key: 'markDone', label: '标记为已完成' });
     else if (conversation.manuallyDone) menuItems.push({ key: 'undoDone', label: '撤销「已完成」' });
     menuItems.push(
@@ -174,7 +177,17 @@ export default function ConvList() {
           cancelText: '取消',
           onOk: saveAlias,
         });
-        } else if (key === 'markDone' || key === 'undoDone') {
+      } else if (key === 'pin') {
+        try {
+          const result = await window.agent.setConversationPinned(conversation.id, !conversation.pinned);
+          if (result?.ok) {
+            await refreshConvs();
+            message.success(conversation.pinned ? '已取消置顶' : '已置顶');
+          } else message.error('操作失败');
+        } catch (_) {
+          message.error('操作失败');
+        }
+      } else if (key === 'markDone' || key === 'undoDone') {
           const done = key === 'markDone';
           try {
             const result = await window.agent.markDone(conversation.id, done);
@@ -264,6 +277,7 @@ export default function ConvList() {
           <div className="conversation-row__content">
           <div className="conversation-row__title-line">
             <span className="conversation-row__title" title={conversation.alias ? `${conversation.alias} · ${originalTitle}` : title}>{title}</span>
+            {conversation.pinned ? <PushpinFilled className="conversation-row__pin" /> : null}
             {projects.length > 1 ? (
               <span className="conversation-row__project-count" title={projects.map(projectName).join(' · ')}>+{projects.length - 1}</span>
             ) : null}
@@ -305,6 +319,18 @@ export default function ConvList() {
           <span className="conversation-list__count">{countLabel}</span>
         )}
       </div> : null}
+      {pinnedConversations.length ? (
+        <section className="conversation-group conversation-group--pinned">
+          <div className="conversation-group__header conversation-group__header--static">
+            <span className="conversation-group__chevron"><PushpinFilled /></span>
+            <span className="conversation-group__name">置顶</span>
+            <span className="conversation-group__count">{pinnedConversations.length}</span>
+          </div>
+          <div className="conversation-group__items">
+            {pinnedConversations.map(renderConversation)}
+          </div>
+        </section>
+      ) : null}
       {groups.map((group) => {
         const collapsed = !!collapsedGroups[group.id];
         const visibleCount = visibleByGroup[group.id] || INITIAL_VISIBLE;

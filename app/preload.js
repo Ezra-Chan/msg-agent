@@ -160,6 +160,7 @@ contextBridge.exposeInMainWorld('agent', {
   deleteConversation: (id) => ipcRenderer.invoke('conv:delete', id),
   deleteConversations: (ids) => ipcRenderer.invoke('conv:deleteMany', ids),
   setConversationAlias: (id, alias) => ipcRenderer.invoke('conv:setAlias', id, alias),
+  setConversationPinned: (id, pinned) => ipcRenderer.invoke('conv:setPinned', id, pinned),
   clearConversation: (id) => ipcRenderer.invoke('conv:clear', id),
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),
   compactConversation: (id) => ipcRenderer.invoke('conv:compact', id),

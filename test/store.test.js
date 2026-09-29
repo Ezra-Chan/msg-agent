@@ -75,6 +75,18 @@ test('会话持续目标支持设置和清除', () => {
   assert.equal(store.getConversation(conversation.id).goal, null);
 });
 
+test('会话置顶状态支持设置和清除', () => {
+  const conversation = store.createConversation('置顶测试');
+
+  assert.equal(store.setPinned(conversation.id, true), true);
+  assert.equal(store.getConversation(conversation.id).pinned, true);
+  assert.equal(store.listConversations().find((item) => item.id === conversation.id).pinned, true);
+
+  assert.equal(store.setPinned(conversation.id, false), true);
+  assert.equal(store.getConversation(conversation.id).pinned, undefined);
+  assert.equal(store.listConversations().find((item) => item.id === conversation.id).pinned, false);
+});
+
 test('任务状态和 session 上下文指纹会持久化', () => {
   const conversation = store.createConversation('上下文状态');
   store.setActiveTask(conversation.id, { version: 1, id: 'task-1', originalRequest: '保留原始需求' });

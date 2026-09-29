@@ -407,6 +407,10 @@ textarea {
   background: var(--ant-color-fill-quaternary);
 }
 
+.conversation-group__header--static {
+  cursor: default;
+}
+
 .conversation-group__chevron {
   display: inline-flex;
   width: 12px;
@@ -564,6 +568,12 @@ textarea {
   border-radius: 7px;
   color: var(--ant-color-primary);
   background: var(--ant-color-primary-bg);
+  font-size: 10px;
+}
+
+.conversation-row__pin {
+  flex: 0 0 auto;
+  color: var(--ant-color-primary);
   font-size: 10px;
 }
 

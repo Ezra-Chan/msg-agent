@@ -2338,6 +2338,7 @@ ipcMain.handle('conv:setAlias', (e, id, alias) => {
   const savedAlias = store.setAlias(id, alias);
   return savedAlias === null ? { ok: false, error: '会话不存在' } : { ok: true, alias: savedAlias };
 });
+ipcMain.handle('conv:setPinned', (e, id, pinned) => ({ ok: store.setPinned(id, pinned !== false) }));
 ipcMain.handle('conv:clear', (e, id) => store.clearConversation(id));
 ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
 // 邮件(jdmail)登录态查询 + 一键重新登录(jdmail 的 OWA cookie 约一天过期)
