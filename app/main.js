@@ -157,7 +157,7 @@ const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue
 const store = require('../lib/store');
 const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));
 const { buildConversationContext } = require('../lib/conversation-context');
-const { resolveFollowUpTaskType } = require('../lib/task-types');
+const { resolveFollowUpTaskType, resolveFollowUpIsWrite, resolveProjectTurnDispatch } = require('../lib/task-types');
 const {
   normalizeQuestions,
   continueTask,
@@ -1164,7 +1164,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
             project,
             projectId: lastProject,
             taskType: resolveFollowUpTaskType(followUpAgent),
-            isWrite: true,
+            isWrite: resolveFollowUpIsWrite(followUpAgent),
           };
           followProjectId = lastProject;
         }
@@ -1395,6 +1395,20 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     .join('\n\n');
   let r;
   try {
+    if (directDispatch && !isSelfDev && !orchestrate && !extraOpts.confirmedProjectId) {
+      const { route } = require('../lib/router');
+      directDispatch = await resolveProjectTurnDispatch(directDispatch, message, followUpAgent, {
+        route,
+        answeringQuestion,
+        routedDecision: extraOpts.routedDecision,
+        routeOptions: {
+          signal: ac.signal,
+          engine: effEngine,
+          model: conv.model || null,
+          effort: normalizeReasoningEffort(effEngine, conv.effort),
+        },
+      });
+    }
     r = await processMessage(executionMessage, {
       execute,
       allowWrite,
