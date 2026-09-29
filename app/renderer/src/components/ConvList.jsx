@@ -193,7 +193,10 @@ export default function ConvList() {
       ),
       okText: '保存',
       cancelText: '取消',
-      onOk: saveTag,
+      onOk: async () => {
+        const nextTags = await saveTag();
+        onSaved?.(nextTags);
+      },
     });
   };
 
