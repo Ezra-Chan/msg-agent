@@ -109,6 +109,7 @@ export default function App() {
   const setCfg = useStore((s) => s.setCfg);
   const browserEnabled = useStore((s) => s.cfg?.builtInBrowserEnabled !== false);
   const currentConvId = useStore((s) => s.currentConvId);
+  const globalEntry = useStore((s) => !!s.currentConv?.globalEntry);
   const [themeMode, setThemeMode] = useState(DEFAULT_THEME_MODE);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -134,8 +135,8 @@ export default function App() {
   useScrollbarAutoHide();
 
   useEffect(() => {
-    if (!currentConvId) setCodeMode(false);
-  }, [currentConvId]);
+    if (!currentConvId || globalEntry) setCodeMode(false);
+  }, [currentConvId, globalEntry]);
 
   useEffect(() => {
     if (!browserEnabled) {
@@ -241,6 +242,7 @@ export default function App() {
   }, []);
 
   const toggleBuiltInEditor = useCallback(() => {
+    if (useStore.getState().currentConv?.globalEntry) return;
     setWorkspace(WORKSPACE.CHAT);
     if (!useStore.getState().currentConvId) return;
     if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
@@ -313,7 +315,8 @@ export default function App() {
   }, [browserEnabled, newWebTab]);
   useEffect(() => {
     const revealFile = (event) => {
-      if (!useStore.getState().currentConvId) return;
+      const { currentConvId: convId, currentConv } = useStore.getState();
+      if (!convId || currentConv?.globalEntry) return;
       if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
       conversationInteractionRef.current = false;
       setCodeMode(true);
@@ -325,7 +328,8 @@ export default function App() {
 
   useEffect(() => {
     const revealTerminal = () => {
-      if (!useStore.getState().currentConvId) return;
+      const { currentConvId: convId, currentConv } = useStore.getState();
+      if (!convId || currentConv?.globalEntry) return;
       if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
       conversationInteractionRef.current = false;
       setCodeMode(true);
@@ -367,7 +371,7 @@ export default function App() {
       }
       if (matchesShortcut(e, shortcuts.openTerminal, trackedShortcut)) {
         e.preventDefault();
-        if (!st.currentConvId) return;
+        if (!st.currentConvId || st.currentConv?.globalEntry) return;
         if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
         setCodeMode(true);
         window.dispatchEvent(new CustomEvent('code-workspace:open-terminal'));
@@ -472,7 +476,7 @@ export default function App() {
   const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, maxRatio: 0.9, lockWidth: false, dir: conversationSide === 'left' ? 1 : -1 });
   const browserMode = workspace === WORKSPACE.BROWSER && browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED;
   const browserOpen = browserDisplayMode !== BROWSER_DISPLAY_MODE.HIDDEN;
-  const splitMode = codeMode;
+  const splitMode = codeMode && !globalEntry;
 
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT), cssVar: true, hashed: false }}>
@@ -534,9 +538,9 @@ export default function App() {
                 <Chat projectsRevision={projectsRevision} onProjectsChange={handleProjectsChange} />
                 {splitMode && <ResizeHandle side={conversationSide === 'left' ? 'right' : 'left'} dragging={codeConversation.dragging} {...codeConversation.handleProps} />}
               </section>
-              <section className="code-editor-pane" style={codeMode && workspace === WORKSPACE.CHAT ? { order: 1 } : { display: 'none' }}>
+              <section className="code-editor-pane" style={splitMode && workspace === WORKSPACE.CHAT ? { order: 1 } : { display: 'none' }}>
                 <CodeWorkspace
-                  active={codeMode && workspace === WORKSPACE.CHAT}
+                  active={splitMode && workspace === WORKSPACE.CHAT}
                   convId={currentConvId}
                   conversationSide={conversationSide}
                   onToggleConversationSide={toggleConversationSide}
