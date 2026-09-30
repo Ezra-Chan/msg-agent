@@ -22,6 +22,13 @@ test('拆分规划使用独立阶段，避免步骤条提前出现 subAgent 执�
   assert.doesNotMatch(main, /stage: 'activity'.*正在拆分子任务/);
 });
 
+test('首个进度事件到达前不把等待态误显示成唯一执行步骤', () => {
+  const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+
+  assert.match(source, /key: 'live_running', label: '正在获取任务进度'/);
+  assert.match(source, /live && runningStages\.length === 1[\s\S]*?key: 'task_received', label: '任务已接收'[\s\S]*?\.\.\.runningStages/);
+});
+
 test('编排 worker 的内嵌事件参与步骤条与执行明细', () => {
   const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
 
