@@ -210,6 +210,9 @@ class ElectronBrowserAdapter {
     view.setBackgroundColor('#ffffff');
     this.configureSession(webContents.session);
     tab.selectionCopyCleanup = attachSelectionCopyMenu(webContents, { Menu, getWindow: () => this.mainWindow });
+    on('close', () => {
+      if (this.tabs.get(tab.id) === tab) this.closeTab(tab.id, { closeWebContents: false });
+    });
     on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
       if (input.key === 'F12') {
@@ -770,7 +773,7 @@ async recoverJdNavigation(tab) {
     if (tab.incognito && ![...this.tabs.values()].some((item) => item.incognito)) this.privatePartition = null;
     if (tabId === this.appPreviewTabId) this.appPreviewTabId = null;
     if (wasActive) this.activeTabId = this.tabs.keys().next().value || null;
-    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+    if (options.closeWebContents !== false && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();
     if (this.attached) this.attachActiveView();
     this.emitState();
   }

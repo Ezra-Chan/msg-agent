@@ -69,7 +69,7 @@ class FakeWebContents extends EventEmitter {
   setZoomFactor(value) { this.zoomFactor = value; }
   getZoomFactor() { return this.zoomFactor; }
   async executeJavaScript(script) { this.executedScripts.push(script); return []; }
-  close() { this.destroyed = true; this.emit('destroyed'); }
+  close() { this.emit('close'); this.destroyed = true; this.emit('destroyed'); }
 }
 
 class FakeWebContentsView {
@@ -104,6 +104,37 @@ function createMainWindow() {
   };
   return window;
 }
+
+test('网页调用 window.close 只关闭对应页签，不关闭产品窗口', async () => {
+  const closed = [];
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {}, library: { closed: (entry) => closed.push(entry) } });
+  const window = createMainWindow();
+  adapter.setMainWindow(window);
+  await adapter.createTab('https://example.com/first');
+  const first = adapter.ensureActiveTab();
+  await adapter.createTab('https://example.com/second');
+  const second = adapter.ensureActiveTab();
+  adapter.show();
+
+  let closeCalls = 0;
+  second.view.webContents.close = () => { closeCalls += 1; };
+  second.view.webContents.emit('close');
+
+  assert.equal(closeCalls, 0);
+  assert.equal(window.contentView.children.has(second.view), false);
+  assert.equal(window.contentView.children.has(first.view), true);
+  assert.equal(adapter.getState().activeTabId, first.id);
+  assert.deepEqual(adapter.getState().tabs.map((tab) => tab.id), [first.id]);
+  assert.deepEqual(closed.map((entry) => entry.url), ['https://example.com/second']);
+  assert.equal(window.destroyed, false);
+
+  adapter.closeTab(first.id);
+  assert.equal(first.view.webContents.isDestroyed(), true);
+  assert.deepEqual(closed.map((entry) => entry.url), ['https://example.com/second', 'https://example.com/first']);
+  assert.equal(adapter.getState().tabs.length, 1);
+  assert.equal(window.destroyed, false);
+  adapter.destroy();
+});
 
 test('同一地址的页内导航不重复写历史或广播状态', async () => {
   const visits = [];
@@ -815,6 +846,12 @@ test('跨窗口迁移复用原始页签视图并将事件切换到目标适配�
   originalView.webContents.debugger.emit('detach');
   assert.equal(sourceStateChanges, sourceChangesBeforeTitle);
   assert.equal(targetStateChanges, targetChangesBeforeDebugger + 1);
+
+  originalView.webContents.emit('close');
+  assert.notEqual(target.ensureActiveTab().view, originalView);
+  assert.equal(targetWindow.contentView.children.has(originalView), false);
+  assert.equal(source.getState().tabs.length, 0);
+  assert.equal(targetWindow.destroyed, false);
 
   source.destroy();
   target.destroy();
