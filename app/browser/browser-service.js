@@ -1,6 +1,6 @@
 'use strict';
 
-const { normalizeBrowserUrl } = require('./browser-url');
+const { httpFallbackUrl, normalizeBrowserUrl } = require('./browser-url');
 const { PRODUCT_PREVIEW_URL } = require('./app-preview-protocol');
 
 const SENSITIVE_FIELD = /(?:token|password|passwd|secret|authorization|cookie|api[_-]?key|access[_-]?key)/i;
@@ -60,7 +60,7 @@ class BrowserService {
       return this.getState();
     }
     const url = normalizeBrowserUrl(input);
-    if (url) await this.adapter.navigate(url);
+    if (url) await this.adapter.navigate(url, { fallbackUrl: httpFallbackUrl(input, url) });
     return this.getState();
   }
 
@@ -69,7 +69,7 @@ class BrowserService {
   async createTab(input) {
     const options = input && typeof input === 'object' ? input : { url: input };
     const url = normalizeBrowserUrl(options.url);
-    await this.adapter.createTab(url, { incognito: options.incognito === true });
+    await this.adapter.createTab(url, { incognito: options.incognito === true, fallbackUrl: httpFallbackUrl(options.url, url) });
     return this.getState();
   }
 
@@ -88,7 +88,7 @@ class BrowserService {
     }
     const url = normalizeBrowserUrl(input);
     if (!url) throw new Error('请输入网页地址');
-    await this.adapter.navigate(url);
+    await this.adapter.navigate(url, { fallbackUrl: httpFallbackUrl(input, url) });
     return this.getState();
   }
 
@@ -99,6 +99,7 @@ class BrowserService {
   reload(tabId) { this.adapter.reload(tabId); return this.getState(); }
   stop() { this.adapter.stop(); return this.getState(); }
   openDevTools() { this.adapter.openDevTools(); return this.getState(); }
+  setDeviceProfile(profile) { this.adapter.setDeviceProfile(profile); return this.getState(); }
   setZoomFactor(factor) { this.adapter.setZoomFactor(factor); return this.getState(); }
   setAgentAllowed(allowed) { this.adapter.setAgentAllowed(allowed); return this.getState(); }
   clearDebugData() { this.adapter.clearDebugData(); return this.getState(); }

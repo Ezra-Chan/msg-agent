@@ -4296,6 +4296,8 @@ textarea {
 
 .browser-zoom { min-width: 38px; color: var(--ant-color-text-tertiary); font-size: 11px; text-align: center; }
 
+.browser-device-toolbar { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 5px 8px; border-bottom: 1px solid var(--ant-color-border-secondary); font-size: 12px; }
+
 .browser-network-row .is-error { color: var(--ant-color-error); }
 
 .browser-viewport {
@@ -4304,6 +4306,8 @@ textarea {
   min-height: 0;
   background: #fff;
 }
+
+.browser-viewport.is-device-emulation { background: var(--ant-color-fill-tertiary); }
 
 .browser-debug-panel { display: flex; flex: 0 0 250px; flex-direction: column; min-height: 0; border-top: 1px solid var(--ant-color-border); }
 .browser-debug-toolbar { display: flex; flex: 0 0 38px; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--ant-color-border-secondary); }

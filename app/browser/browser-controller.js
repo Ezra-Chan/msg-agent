@@ -35,6 +35,7 @@ const IPC_METHODS = Object.freeze({
   'browser:stop': 'stop',
   'browser:getState': 'getState',
   'browser:openDevTools': 'openDevTools',
+  'browser:setDeviceProfile': 'setDeviceProfile',
   'browser:setZoomFactor': 'setZoomFactor',
   'browser:setAgentAllowed': 'setAgentAllowed',
   'browser:clearDebugData': 'clearDebugData',
@@ -60,7 +61,7 @@ const AUTH_IPC_METHODS = Object.freeze({
 
 const STATE_METHODS = new Set([
   'open', 'close', 'createTab', 'closeTab', 'pinTab', 'selectTab', 'reorderTab', 'navigate', 'setBounds', 'setOverlayOpen', 'goBack', 'goForward',
-  'reload', 'closeOtherTabs', 'closeRightTabs', 'stop', 'getState', 'openDevTools', 'setZoomFactor', 'setAgentAllowed', 'clearDebugData',
+  'reload', 'closeOtherTabs', 'closeRightTabs', 'stop', 'getState', 'openDevTools', 'setDeviceProfile', 'setZoomFactor', 'setAgentAllowed', 'clearDebugData',
 ]);
 
 function getBrowserWindowState(window) {

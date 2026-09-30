@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { BrowserService, PRODUCT_PREVIEW_URL, sanitizeAgentResponseBody } = require('../app/browser/browser-service');
 const { getBrowserWindowState, IPC_METHODS, scaleBrowserBounds } = require('../app/browser/browser-controller');
-const { isAllowedExternalUrl, isAllowedShellUrl, normalizeBrowserUrl } = require('../app/browser/browser-url');
+const { httpFallbackUrl, isAllowedExternalUrl, isAllowedShellUrl, normalizeBrowserUrl } = require('../app/browser/browser-url');
 const { normalizeConsoleLevel, parseKeyInput, sanitizeHeaders, sanitizeUrl } = require('../app/browser/electron-browser-adapter');
 
 class FakeBrowserAdapter {
@@ -72,6 +72,10 @@ test('浏览器地址自动补全 https 协议', () => {
   assert.equal(normalizeBrowserUrl('example.com/path'), 'https://example.com/path');
   assert.equal(normalizeBrowserUrl('xq.5.jd.com:443/requirements'), 'https://xq.5.jd.com/requirements');
   assert.equal(normalizeBrowserUrl('example.com:8080/path'), 'https://example.com:8080/path');
+  assert.equal(httpFallbackUrl('example.com:8080/path', normalizeBrowserUrl('example.com:8080/path')), 'http://example.com:8080/path');
+  assert.equal(httpFallbackUrl('https://example.com', normalizeBrowserUrl('https://example.com')), '');
+  assert.equal(httpFallbackUrl('http://example.com', normalizeBrowserUrl('http://example.com')), '');
+  assert.equal(httpFallbackUrl('研发工具', normalizeBrowserUrl('研发工具')), '');
 });
 
 test('搜索词使用搜索引擎且无痕页签拒绝所有 Agent 工具', async () => {
@@ -83,9 +87,11 @@ test('搜索词使用搜索引擎且无痕页签拒绝所有 Agent 工具', asyn
   await assert.rejects(service.invokeAgent('open', ['https://example.com']), /无痕页签/);
 });
 
-test('本地开发地址默认使用 http 协议', () => {
-  assert.equal(normalizeBrowserUrl('localhost:3000/demo'), 'http://localhost:3000/demo');
-  assert.equal(normalizeBrowserUrl('127.0.0.1:5173'), 'http://127.0.0.1:5173/');
+test('本地开发地址也先尝试 https 协议', () => {
+  assert.equal(normalizeBrowserUrl('localhost:3000/demo'), 'https://localhost:3000/demo');
+  assert.equal(normalizeBrowserUrl('127.0.0.1:5173'), 'https://127.0.0.1:5173/');
+  assert.equal(httpFallbackUrl('localhost:3000/demo', normalizeBrowserUrl('localhost:3000/demo')), 'http://localhost:3000/demo');
+  assert.equal(httpFallbackUrl('127.0.0.1:5173', normalizeBrowserUrl('127.0.0.1:5173')), 'http://127.0.0.1:5173/');
 });
 
 test('浏览器拒绝非网页协议', () => {
@@ -113,12 +119,23 @@ test('系统默认应用仅打开安全链接协议', () => {
 
 test('浏览器服务通过适配层打开和导航', async () => {
   const adapter = new FakeBrowserAdapter();
+  adapter.navigate = async (url, options) => { adapter.calls.push([url, options]); adapter.state.url = url; };
   const service = new BrowserService(adapter);
 
   const state = await service.open('example.com');
   assert.equal(state.visible, true);
   assert.equal(state.url, 'https://example.com/');
   assert.equal((await service.navigate('example.com:8080/path')).url, 'https://example.com:8080/path');
+  assert.deepEqual(adapter.calls, [
+    ['https://example.com/', { fallbackUrl: 'http://example.com/' }],
+    ['https://example.com:8080/path', { fallbackUrl: 'http://example.com:8080/path' }],
+  ]);
+  await service.navigate('https://example.com/path');
+  assert.deepEqual(adapter.calls.at(-1), ['https://example.com/path', { fallbackUrl: '' }]);
+
+  adapter.createTab = async (url, options) => { adapter.calls.push([url, options]); };
+  await service.createTab('example.org');
+  assert.deepEqual(adapter.calls.at(-1), ['https://example.org/', { incognito: false, fallbackUrl: 'http://example.org/' }]);
 
   service.setBounds({ x: 10, y: 20, width: 800, height: 600 });
   assert.deepEqual(adapter.bounds, { x: 10, y: 20, width: 800, height: 600 });

@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('agent', {
     stop: () => ipcRenderer.invoke('browser:stop'),
     getState: () => ipcRenderer.invoke('browser:getState'),
     openDevTools: () => ipcRenderer.invoke('browser:openDevTools'),
+    setDeviceProfile: (profile) => ipcRenderer.invoke('browser:setDeviceProfile', profile),
     setZoomFactor: (factor) => ipcRenderer.invoke('browser:setZoomFactor', factor),
     setAgentAllowed: (allowed) => ipcRenderer.invoke('browser:setAgentAllowed', allowed),
     clearDebugData: () => ipcRenderer.invoke('browser:clearDebugData'),

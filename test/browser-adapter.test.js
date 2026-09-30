@@ -37,6 +37,8 @@ class FakeWebContents extends EventEmitter {
     this.destroyed = false;
     this.zoomFactor = 1;
     this.executedScripts = [];
+    this.deviceEmulation = null;
+    this.devToolsOpens = [];
     this.navigationHistory = {
       canGoBack: () => false,
       canGoForward: () => false,
@@ -61,7 +63,9 @@ class FakeWebContents extends EventEmitter {
   isDestroyed() { return this.destroyed; }
   reload() {}
   stop() {}
-  openDevTools() {}
+  openDevTools(options) { this.devToolsOpens.push(options); }
+  enableDeviceEmulation(options) { this.deviceEmulation = options; }
+  disableDeviceEmulation() { this.deviceEmulation = null; }
   setZoomFactor(value) { this.zoomFactor = value; }
   getZoomFactor() { return this.zoomFactor; }
   async executeJavaScript(script) { this.executedScripts.push(script); return []; }
@@ -69,9 +73,10 @@ class FakeWebContents extends EventEmitter {
 }
 
 class FakeWebContentsView {
-  constructor(options = {}) { this.options = options; this.webContents = new FakeWebContents(); }
+  constructor(options = {}) { this.options = options; this.webContents = new FakeWebContents(); this.bounds = { x: 0, y: 0, width: 0, height: 0 }; }
   setBackgroundColor() {}
   setBounds(bounds) { this.bounds = bounds; }
+  getBounds() { return this.bounds; }
 }
 
 const electronPath = require.resolve('electron');
@@ -116,6 +121,81 @@ test('同一地址的页内导航不重复写历史或广播状态', async () =>
   assert.equal(visits.length, 2);
   assert.equal(stateChanges, 1);
   adapter.destroy();
+});
+
+test('无协议网址 HTTPS 加载失败后在原标签页改用 HTTP，成功时不回退', async () => {
+  const visits = [];
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {}, library: { visit: (entry) => visits.push(entry) } });
+  adapter.setMainWindow(createMainWindow());
+  const service = new BrowserService(adapter);
+  await service.createTab();
+  const tab = adapter.ensureActiveTab();
+  const webContents = tab.view.webContents;
+  const loadURL = webContents.loadURL.bind(webContents);
+  const attempts = [];
+  webContents.loadURL = async (url) => {
+    attempts.push(url);
+    if (url.startsWith('https://')) {
+      webContents.emit('did-fail-load', {}, -107, 'ERR_SSL_PROTOCOL_ERROR', url, true);
+      assert.equal(tab.lastError, '');
+      throw new Error('ERR_SSL_PROTOCOL_ERROR');
+    }
+    await loadURL(url);
+  };
+
+  await service.navigate('example.com:8080/path');
+  assert.deepEqual(attempts, ['https://example.com:8080/path', 'http://example.com:8080/path']);
+  assert.equal(service.getState().url, 'http://example.com:8080/path');
+  assert.equal(service.getState().error, '');
+  assert.deepEqual(visits.map((entry) => entry.url), ['http://example.com:8080/path']);
+
+  await service.navigate('localhost:3000/demo');
+  assert.deepEqual(attempts.slice(2), ['https://localhost:3000/demo', 'http://localhost:3000/demo']);
+  assert.equal(service.getState().url, 'http://localhost:3000/demo');
+
+  webContents.loadURL = async (url) => { attempts.push(url); await loadURL(url); };
+  await service.navigate('example.org');
+  assert.equal(attempts.at(-1), 'https://example.org/');
+  assert.equal(service.getState().url, 'https://example.org/');
+  service.destroy();
+});
+
+test('HTTPS 导航中止时不自动降级到 HTTP', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  const service = new BrowserService(adapter);
+  await service.createTab();
+  const webContents = adapter.ensureActiveTab().view.webContents;
+  const attempts = [];
+  webContents.loadURL = async (url) => {
+    attempts.push(url);
+    throw Object.assign(new Error('ERR_ABORTED'), { code: 'ERR_ABORTED' });
+  };
+
+  await assert.rejects(service.navigate('example.com'), /ERR_ABORTED/);
+  assert.deepEqual(attempts, ['https://example.com/']);
+  service.destroy();
+});
+
+test('显式 HTTPS 不降级，无协议网址双重失败只尝试 HTTP 一次', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  const service = new BrowserService(adapter);
+  await service.createTab();
+  const webContents = adapter.ensureActiveTab().view.webContents;
+  const attempts = [];
+  webContents.loadURL = async (url) => {
+    attempts.push(url);
+    webContents.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', url, true);
+    throw new Error('ERR_CONNECTION_REFUSED');
+  };
+
+  await assert.rejects(service.navigate('https://example.com'), /ERR_CONNECTION_REFUSED/);
+  assert.deepEqual(attempts, ['https://example.com/']);
+  await assert.rejects(service.navigate('example.com'), /ERR_CONNECTION_REFUSED/);
+  assert.deepEqual(attempts.slice(1), ['https://example.com/', 'http://example.com/']);
+  assert.match(service.getState().error, /ERR_CONNECTION_REFUSED/);
+  service.destroy();
 });
 
 test('页面加载完成后保持已附着的网页视图，遮挡变化仍正常切换', async () => {
@@ -248,6 +328,61 @@ test('浏览器标签页使用 Command+N，新建无痕标签页使用 Command+S
   assert.equal(await trigger({ key: 't', meta: true, control: false, shift: false }), false);
   assert.equal(await trigger({ key: 'n', meta: false, control: true, shift: false }), false);
   assert.equal(adapter.getState().tabs.length, 3);
+  adapter.destroy();
+});
+
+test('网页按 F12 打开当前页的原生 DevTools', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  await adapter.createTab('https://example.com/');
+  const webContents = adapter.ensureActiveTab().view.webContents;
+  let prevented = false;
+  webContents.emit('before-input-event', { preventDefault() { prevented = true; } }, { type: 'keyDown', key: 'F12' });
+  assert.equal(prevented, true);
+  assert.deepEqual(webContents.devToolsOpens, [{ mode: 'detach' }]);
+  webContents.emit('before-input-event', { preventDefault() {} }, { type: 'keyUp', key: 'F12' });
+  assert.equal(webContents.devToolsOpens.length, 1);
+  await adapter.createTab('', { incognito: true });
+  const privateContents = adapter.ensureActiveTab().view.webContents;
+  let privatePrevented = false;
+  privateContents.emit('before-input-event', { preventDefault() { privatePrevented = true; } }, { type: 'keyDown', key: 'F12' });
+  assert.equal(privatePrevented, true);
+  assert.deepEqual(privateContents.devToolsOpens, [{ mode: 'detach' }]);
+  adapter.openDevTools();
+  assert.equal(privateContents.devToolsOpens.length, 2);
+  adapter.destroy();
+});
+
+test('设备模拟按页签切换，并随可用视口调整尺寸', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  adapter.show();
+  await adapter.createTab('https://example.com/');
+  adapter.setBounds({ x: 100, y: 200, width: 1000, height: 900 });
+  const firstTabId = adapter.getState().activeTabId;
+  const firstTab = adapter.ensureActiveTab();
+
+  adapter.setDeviceProfile('mobile');
+  assert.equal(adapter.getState().deviceProfile, 'mobile');
+  assert.deepEqual(firstTab.view.getBounds(), { x: 405, y: 228, width: 390, height: 844 });
+  assert.deepEqual(firstTab.view.webContents.deviceEmulation.screenSize, { width: 390, height: 844 });
+  assert.equal(firstTab.view.webContents.deviceEmulation.screenPosition, 'mobile');
+
+  adapter.setDeviceProfile('tablet');
+  assert.deepEqual(firstTab.view.getBounds(), { x: 216, y: 200, width: 768, height: 900 });
+  adapter.setBounds({ x: 10, y: 20, width: 360, height: 600 });
+  assert.deepEqual(firstTab.view.getBounds(), { x: 10, y: 20, width: 360, height: 600 });
+  assert.deepEqual(firstTab.view.webContents.deviceEmulation.screenSize, { width: 360, height: 600 });
+
+  await adapter.createTab('https://example.org/');
+  assert.equal(adapter.getState().deviceProfile, 'desktop');
+  adapter.selectTab(firstTabId);
+  assert.equal(adapter.getState().deviceProfile, 'tablet');
+  assert.equal(adapter.getState().tabs.find((tab) => tab.id === firstTabId).deviceProfile, 'tablet');
+  adapter.setDeviceProfile('desktop');
+  assert.deepEqual(firstTab.view.getBounds(), { x: 10, y: 20, width: 360, height: 600 });
+  assert.equal(firstTab.view.webContents.deviceEmulation, null);
+  assert.throws(() => adapter.setDeviceProfile('unknown'), /不支持的设备类型/);
   adapter.destroy();
 });
 

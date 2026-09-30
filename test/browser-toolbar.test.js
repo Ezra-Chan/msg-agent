@@ -4,6 +4,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
+test('浏览器工具栏提供设备模拟切换并接入 IPC', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/BrowserWorkspace.jsx', 'utf8');
+  const preload = fs.readFileSync('app/preload.js', 'utf8');
+  const controller = fs.readFileSync('app/browser/browser-controller.js', 'utf8');
+  assert.match(workspace, /切换设备模拟/);
+  assert.match(workspace, /invoke\('setDeviceProfile', profile\)/);
+  assert.match(preload, /setDeviceProfile: \(profile\) => ipcRenderer\.invoke\('browser:setDeviceProfile', profile\)/);
+  assert.match(controller, /'browser:setDeviceProfile': 'setDeviceProfile'/);
+  assert.match(workspace, /打开原生 DevTools（F12）/);
+  assert.doesNotMatch(workspace, /disabled=\{browserState\.incognito\} icon=\{<CodeOutlined \/>\}/);
+});
+
 test('浏览器右侧操作区不展示关闭和快捷验证按钮', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/BrowserWorkspace.jsx', 'utf8');
   const app = fs.readFileSync('app/renderer/src/App.jsx', 'utf8');

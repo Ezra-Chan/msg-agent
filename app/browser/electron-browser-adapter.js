@@ -8,6 +8,7 @@ const { attachSelectionCopyMenu } = require('../selection-copy-menu');
 const { isAllowedExternalUrl, isWebUrl } = require('./browser-url');
 const { BROWSER_PARTITION, isJdLoginUrl, isJdUrl } = require('./jd-auth');
 const { PRODUCT_PREVIEW_RENDERER_URL } = require('./app-preview-protocol');
+const { defaultProfile: DEFAULT_DEVICE_PROFILE, profiles: DEVICE_PROFILES } = require('./device-profiles.json');
 
 function sortedTabIds(tabs) {
   return [...tabs.values()]
@@ -180,6 +181,9 @@ class ElectronBrowserAdapter {
       appPreviewUrl: '',
       faviconUrl: '',
       lastVisitedUrl: '',
+      deviceProfile: DEFAULT_DEVICE_PROFILE,
+      navigationAttempt: 0,
+      httpsFallbackPending: false,
     };
     this.tabs.set(id, tab);
     this.bindView(tab);
@@ -206,7 +210,14 @@ class ElectronBrowserAdapter {
     this.configureSession(webContents.session);
     tab.selectionCopyCleanup = attachSelectionCopyMenu(webContents, { Menu, getWindow: () => this.mainWindow });
     on('before-input-event', (event, input) => {
-      if (tab.appPreview || input.type !== 'keyDown' || !(input.meta || input.control)) return;
+      if (input.type !== 'keyDown') return;
+      if (input.key === 'F12') {
+        event.preventDefault();
+        webContents.openDevTools({ mode: 'detach' });
+        return;
+      }
+      if (tab.appPreview) return;
+      if (!(input.meta || input.control)) return;
       const key = String(input.key).toLowerCase();
       if (key === 'l') {
         event.preventDefault();
@@ -310,6 +321,7 @@ class ElectronBrowserAdapter {
     });
     on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
       if (!isMainFrame || code === -3) return;
+      if (tab.httpsFallbackPending) return;
       tab.lastError = `页面加载失败：${description}`;
       this.emitState();
     });
@@ -499,7 +511,7 @@ class ElectronBrowserAdapter {
     if (this.overlayOpen) return tab;
     if (!tab.view.webContents.getURL() || tab.view.webContents.getURL() === EMPTY_PAGE_URL) return tab;
     this.mainWindow.contentView.addChildView(tab.view);
-    if (this.bounds) tab.view.setBounds(this.bounds);
+    if (this.bounds) tab.view.setBounds(this.viewBounds(tab));
     return tab;
   }
 
@@ -529,24 +541,67 @@ class ElectronBrowserAdapter {
     this.emitState();
   }
 
-setBounds(bounds) {
+  viewBounds(tab) {
+    const profile = DEVICE_PROFILES[tab.deviceProfile];
+    if (!profile.width || !this.bounds) return this.bounds;
+    const width = Math.min(profile.width, this.bounds.width);
+    const height = Math.min(profile.height, this.bounds.height);
+    return {
+      x: this.bounds.x + Math.floor((this.bounds.width - width) / 2),
+      y: this.bounds.y + Math.floor((this.bounds.height - height) / 2),
+      width,
+      height,
+    };
+  }
+
+  applyDeviceEmulation(tab) {
+    const profile = DEVICE_PROFILES[tab.deviceProfile];
+    if (!profile.width) {
+      tab.view.webContents.disableDeviceEmulation();
+      return;
+    }
+    const bounds = this.viewBounds(tab);
+    const screenSize = { width: bounds?.width || profile.width, height: bounds?.height || profile.height };
+    tab.view.webContents.enableDeviceEmulation({
+      screenPosition: 'mobile',
+      screenSize,
+      viewPosition: { x: 0, y: 0 },
+      deviceScaleFactor: profile.deviceScaleFactor,
+      viewSize: { width: 0, height: 0 },
+      scale: 1,
+    });
+  }
+
+  setDeviceProfile(profile) {
+    if (!Object.hasOwn(DEVICE_PROFILES, profile)) throw new Error('不支持的设备类型');
+    const tab = this.ensureActiveTab();
+    if (tab.appPreview) throw new Error('产品预览页不支持设备模拟');
+    tab.deviceProfile = profile;
+    this.applyDeviceEmulation(tab);
+    if (this.bounds && this.attached) this.setBounds(this.bounds);
+    this.emitState();
+  }
+
+  setBounds(bounds) {
     const nextBounds = {
       x: Math.max(0, Math.round(Number(bounds?.x) || 0)),
       y: Math.max(0, Math.round(Number(bounds?.y) || 0)),
       width: Math.max(0, Math.round(Number(bounds?.width) || 0)),
       height: Math.max(0, Math.round(Number(bounds?.height) || 0)),
     };
-  this.bounds = nextBounds;
-  const tab = this.tabs.get(this.activeTabId);
-  if (this.attached && tab && nextBounds.width > 0 && nextBounds.height > 0) {
-    const currentBounds = tab.view.getBounds();
-    if (currentBounds.x === nextBounds.x && currentBounds.y === nextBounds.y
-      && currentBounds.width === nextBounds.width && currentBounds.height === nextBounds.height) {
-      return;
+    this.bounds = nextBounds;
+    const tab = this.tabs.get(this.activeTabId);
+    if (this.attached && tab && nextBounds.width > 0 && nextBounds.height > 0) {
+      const viewBounds = this.viewBounds(tab);
+      const currentBounds = tab.view.getBounds();
+      if (currentBounds.x === viewBounds.x && currentBounds.y === viewBounds.y
+        && currentBounds.width === viewBounds.width && currentBounds.height === viewBounds.height) {
+        return;
+      }
+      tab.view.setBounds(viewBounds);
+      if (tab.deviceProfile !== DEFAULT_DEVICE_PROFILE) this.applyDeviceEmulation(tab);
     }
-    tab.view.setBounds(nextBounds);
   }
-}
 
 async recoverJdNavigation(tab) {
     if (tab.jdAuthRecoveryPromise) return tab.jdAuthRecoveryPromise;
@@ -562,7 +617,9 @@ async recoverJdNavigation(tab) {
     return tab.jdAuthRecoveryPromise;
   }
 
-  async loadTabUrl(tab, url, { preserveRecoveryState = false } = {}) {
+  async loadTabUrl(tab, url, { preserveRecoveryState = false, fallbackUrl = '' } = {}) {
+    const attempt = ++tab.navigationAttempt;
+    tab.httpsFallbackPending = false;
     if (!isJdUrl(url) || isJdLoginUrl(url)) {
       tab.jdNavigationTarget = '';
       tab.jdAuthRecoveryAttempted = false;
@@ -581,10 +638,16 @@ async recoverJdNavigation(tab) {
       tab.jdNavigationAllowed = true;
     }
     try {
+      tab.httpsFallbackPending = Boolean(fallbackUrl);
       await tab.view.webContents.loadURL(url);
     } catch (error) {
+      if (fallbackUrl && !isNavigationAborted(error) && tab.navigationAttempt === attempt) {
+        await this.loadTabUrl(tab, fallbackUrl);
+        return;
+      }
       if (!tab.jdAuthRecoveryAttempted || !isNavigationAborted(error)) throw error;
     } finally {
+      if (tab.navigationAttempt === attempt) tab.httpsFallbackPending = false;
       tab.jdNavigationAllowed = false;
     }
   }
@@ -593,7 +656,7 @@ async recoverJdNavigation(tab) {
     const tab = this.createTabRecord(options);
     this.activeTabId = tab.id;
     if (this.attached) this.attachActiveView();
-    if (url) await this.loadTabUrl(tab, url);
+    if (url) await this.loadTabUrl(tab, url, options);
     this.emitState();
     return this.getState();
   }
@@ -693,7 +756,7 @@ async recoverJdNavigation(tab) {
     this.emitState();
   }
 
-  async navigate(url) {
+  async navigate(url, options = {}) {
     let tab = this.ensureActiveTab();
     if (tab.appPreview) {
       tab = this.createTabRecord();
@@ -701,7 +764,7 @@ async recoverJdNavigation(tab) {
       if (this.attached) this.attachActiveView();
     }
     tab.lastError = '';
-    await this.loadTabUrl(tab, url);
+    await this.loadTabUrl(tab, url, options);
     this.emitState();
   }
 
@@ -974,6 +1037,7 @@ async recoverJdNavigation(tab) {
         title: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getTitle(),
         url: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL(),
         faviconUrl: tab.faviconUrl || '',
+        deviceProfile: tab.deviceProfile,
         loading: !tab.view.webContents.isDestroyed() && tab.view.webContents.isLoading(),
         pinned: tab.pinned === true,
       })),
@@ -984,6 +1048,7 @@ async recoverJdNavigation(tab) {
       canGoBack: history ? history.canGoBack() : false,
       canGoForward: history ? history.canGoForward() : false,
       zoomFactor: available ? webContents.getZoomFactor() : 1,
+      deviceProfile: active?.deviceProfile || DEFAULT_DEVICE_PROFILE,
       agentAllowed: active?.agentAllowed === true,
       consoleCount: active?.consoleLogs.length || 0,
       requestCount: active?.requestOrder.length || 0,

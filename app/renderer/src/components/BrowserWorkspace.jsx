@@ -17,7 +17,9 @@ import {
   GlobalOutlined,
   HistoryOutlined,
   LockOutlined,
+  MobileOutlined,
 } from '@ant-design/icons';
+import deviceProfiles from '../../../browser/device-profiles.json';
 import BookmarkBar from './BookmarkBar.jsx';
 import { LIBRARY_ACTION } from '../constants/workspace.js';
 import { hasVisibleBrowserOverlay } from '../utils/browserOverlay.mjs';
@@ -33,6 +35,7 @@ const EMPTY_BROWSER_STATE = Object.freeze({
   canGoBack: false,
   canGoForward: false,
   zoomFactor: 1,
+  deviceProfile: deviceProfiles.defaultProfile,
   agentAllowed: false,
   consoleCount: 0,
   requestCount: 0,
@@ -75,6 +78,8 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [responseBody, setResponseBody] = useState('');
   const renderedTabs = draggingTabId ? previewTabs : (browserState.tabs || []);
+  const deviceActive = browserState.deviceProfile !== deviceProfiles.defaultProfile;
+  const activePreview = browserState.tabs?.find((tab) => tab.id === browserState.activeTabId)?.appPreview;
 
   useLayoutEffect(() => {
     const nextRects = new Map();
@@ -447,14 +452,16 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
         <Tooltip title="缩小"><Button type="text" icon={<MinusOutlined />} onClick={() => invoke('setZoomFactor', browserState.zoomFactor - 0.1)} /></Tooltip>
         <span className="browser-zoom">{Math.round(browserState.zoomFactor * 100)}%</span>
         <Tooltip title="放大"><Button type="text" icon={<PlusOutlined />} onClick={() => invoke('setZoomFactor', browserState.zoomFactor + 0.1)} /></Tooltip>
+        <Tooltip title="切换设备模拟"><Button type={deviceActive ? 'primary' : 'text'} icon={<MobileOutlined />} disabled={activePreview} aria-label="切换设备模拟" onClick={() => invoke('setDeviceProfile', deviceActive ? deviceProfiles.defaultProfile : deviceProfiles.initialProfile)} /></Tooltip>
         <Tooltip title="保存完整页面截图"><Button type="text" disabled={browserState.incognito} icon={<CameraOutlined />} onClick={() => invoke('takeScreenshot', { fullPage: true, save: true })} /></Tooltip>
-        <Tooltip title="打开原生 DevTools"><Button type="text" disabled={browserState.incognito} icon={<CodeOutlined />} onClick={() => invoke('openDevTools')} /></Tooltip>
+        <Tooltip title="打开原生 DevTools（F12）"><Button type="text" icon={<CodeOutlined />} onClick={() => invoke('openDevTools')} /></Tooltip>
         <Tooltip title="Console 与 Network">
           <Badge dot={browserState.consoleCount > 0 || browserState.requestCount > 0}>
             <Button type={debugOpen ? 'primary' : 'text'} disabled={browserState.incognito} icon={<BugOutlined />} onClick={() => setDebugOpen((value) => !value)} />
           </Badge>
         </Tooltip>
       </div>
+      {deviceActive && <div className="browser-device-toolbar"><span>设备模拟</span><Segmented size="small" value={browserState.deviceProfile} options={Object.entries(deviceProfiles.profiles).map(([value, profile]) => ({ label: profile.label, value }))} onChange={(profile) => invoke('setDeviceProfile', profile)} /></div>}
       {visibleSuggestions && (
         <div id="browser-address-suggestions" className="browser-address-suggestions" role="listbox" aria-label="匹配的书签和历史记录">
           {suggestions.map((item, index) => (
@@ -475,7 +482,7 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
       )}
       {unified && <BookmarkBar bookmarks={bookmarks} onNavigate={(url) => invoke('navigate', url)} onEdit={openBookmarkEditor} onDelete={removeBookmark} />}
       {browserState.incognito && <div className="private-notice"><LockOutlined /> 无痕浏览 · 不保存访问历史，不同步产品登录态，不向 Agent 开放；下载和主动收藏仍会保留。</div>}
-      <div ref={viewportRef} className="browser-viewport">
+      <div ref={viewportRef} className={`browser-viewport${deviceActive ? ' is-device-emulation' : ''}`}>
         {unified && activeBlank && <div className="workspace-new-page"><div className="workspace-new-page-icon">{browserState.incognito ? <LockOutlined /> : <StarOutlined />}</div><h1>{browserState.incognito ? '开启一段私密浏览' : '你的下一个工作入口'}</h1><p>在顶部地址栏搜索或输入网址，也可以从常用书签开始。</p><div className="new-page-bookmarks">{bookmarks.slice(0, 8).map((item) => <Button key={item.id} size="large" onClick={() => invoke('navigate', item.url)}>{item.title}</Button>)}</div><Button type="link" onClick={onOpenLibrary}>导入 Chrome 书签 / 管理书签</Button></div>}
       </div>
       {debugOpen && (
