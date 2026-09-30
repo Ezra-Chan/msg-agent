@@ -15,11 +15,13 @@ import {
   StarFilled,
   StarOutlined,
   GlobalOutlined,
+  HistoryOutlined,
   LockOutlined,
 } from '@ant-design/icons';
 import BookmarkBar from './BookmarkBar.jsx';
 import { LIBRARY_ACTION } from '../constants/workspace.js';
 import { hasVisibleBrowserOverlay } from '../utils/browserOverlay.mjs';
+import { BROWSER_SUGGESTION_SOURCE, browserSuggestions } from '../utils/browserSuggestions.mjs';
 import { BROWSER_TAB_DRAG_MIME, browserTabDragPayload, browserTabDropTarget, readBrowserTabDrag, reorderBrowserTabs } from '../utils/browserTabDrag.mjs';
 
 const EMPTY_BROWSER_STATE = Object.freeze({
@@ -63,6 +65,8 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
   const previewTabsRef = useRef([]);
   const [draggingTabId, setDraggingTabId] = useState(null);
   const [address, setAddress] = useState('');
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1);
   const [debugOpen, setDebugOpen] = useState(false);
   const [debugTab, setDebugTab] = useState('console');
   const [consoleLogs, setConsoleLogs] = useState([]);
@@ -86,6 +90,7 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
     previousTabRectsRef.current = nextRects;
   }, [previewTabs, draggingTabId]);
   const [bookmarks, setBookmarks] = useState([]);
+  const [history, setHistory] = useState([]);
   const [bookmarkModalOpen, setBookmarkModalOpen] = useState(false);
   const [bookmarkForm, setBookmarkForm] = useState({ id: null, title: '', url: '', folder: '', createFolder: false });
   useEffect(() => { if (browserState.incognito) setDebugOpen(false); }, [browserState.incognito]);
@@ -115,9 +120,13 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
       if (previous) window.agent.browser.setOverlayOpen(false);
     };
   }, [active]);
-  useEffect(() => {
-    if (active && unified) window.agent.browser.library().then((result) => { if (result.ok) setBookmarks(result.data.bookmarks); });
-  }, [active, unified]);
+  const refreshLibrary = useCallback(() => window.agent.browser.library().then((result) => {
+    if (result.ok) {
+      setBookmarks(result.data.bookmarks);
+      setHistory(result.data.history);
+    }
+  }), []);
+  useEffect(() => { if (active && unified) refreshLibrary(); }, [active, unified, refreshLibrary]);
 
   const applyResult = useCallback((result) => {
     if (result?.state) setBrowserState(result.state);
@@ -181,6 +190,8 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
 
   useEffect(() => {
     setAddress(browserState.url || '');
+    setSuggestionsOpen(false);
+    setSelectedSuggestionIndex(-1);
     setSelectedRequest(null);
     setResponseBody('');
   }, [browserState.activeTabId, browserState.url]);
@@ -217,7 +228,28 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
     };
   }, [active]);
 
-  const navigate = useCallback(() => invoke('navigate', address), [address, invoke]);
+  const navigate = useCallback((url = address) => {
+    setSuggestionsOpen(false);
+    setSelectedSuggestionIndex(-1);
+    setAddress(url);
+    return invoke('navigate', url);
+  }, [address, invoke]);
+  const suggestions = useMemo(() => browserSuggestions(address, bookmarks, history, !browserState.incognito), [address, bookmarks, history, browserState.incognito]);
+  const visibleSuggestions = suggestionsOpen && suggestions.length > 0;
+  const handleAddressKeyDown = (event) => {
+    if (event.key === 'Escape' && suggestionsOpen) {
+      event.preventDefault();
+      setSuggestionsOpen(false);
+    } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && visibleSuggestions) {
+      event.preventDefault();
+      setSelectedSuggestionIndex((index) => event.key === 'ArrowDown'
+        ? (index + 1) % suggestions.length
+        : (index + suggestions.length) % suggestions.length);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      navigate(visibleSuggestions && selectedSuggestionIndex >= 0 ? suggestions[selectedSuggestionIndex].url : address);
+    }
+  };
   const activeBlank = !browserState.activeTabId
     || browserState.tabs.find((tab) => tab.id === browserState.activeTabId)?.url === 'about:blank';
   const bookmarkFolders = useMemo(() => [...new Set(bookmarks.map((bookmark) => bookmark.folder).filter(Boolean))], [bookmarks]);
@@ -394,8 +426,13 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
           value={address}
           placeholder="搜索或输入网址"
           status={browserState.error ? 'error' : undefined}
-          onChange={(event) => setAddress(event.target.value)}
-          onPressEnter={navigate}
+          autoComplete="off"
+          aria-expanded={visibleSuggestions}
+          aria-controls={visibleSuggestions ? 'browser-address-suggestions' : undefined}
+          onFocus={refreshLibrary}
+          onBlur={() => setSuggestionsOpen(false)}
+          onChange={(event) => { setAddress(event.target.value); setSuggestionsOpen(true); setSelectedSuggestionIndex(-1); }}
+          onKeyDown={handleAddressKeyDown}
           suffix={unified && !browserState.incognito && (
             <Button
               type="text"
@@ -418,6 +455,24 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
           </Badge>
         </Tooltip>
       </div>
+      {visibleSuggestions && (
+        <div id="browser-address-suggestions" className="browser-address-suggestions" role="listbox" aria-label="匹配的书签和历史记录">
+          {suggestions.map((item, index) => (
+            <button
+              key={item.url}
+              type="button"
+              role="option"
+              aria-selected={index === selectedSuggestionIndex}
+              className={`browser-address-suggestion${index === selectedSuggestionIndex ? ' is-selected' : ''}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => navigate(item.url)}
+            >
+              {item.source === BROWSER_SUGGESTION_SOURCE.BOOKMARK ? <StarFilled /> : <HistoryOutlined />}
+              <span className="browser-suggestion-text"><span>{item.title}</span><small>{item.url}</small></span>
+            </button>
+          ))}
+        </div>
+      )}
       {unified && <BookmarkBar bookmarks={bookmarks} onNavigate={(url) => invoke('navigate', url)} onEdit={openBookmarkEditor} onDelete={removeBookmark} />}
       {browserState.incognito && <div className="private-notice"><LockOutlined /> 无痕浏览 · 不保存访问历史，不同步产品登录态，不向 Agent 开放；下载和主动收藏仍会保留。</div>}
       <div ref={viewportRef} className="browser-viewport">

@@ -70,6 +70,8 @@ test('更新退出时不读取已销毁浏览器窗口属性', () => {
 
 test('浏览器地址自动补全 https 协议', () => {
   assert.equal(normalizeBrowserUrl('example.com/path'), 'https://example.com/path');
+  assert.equal(normalizeBrowserUrl('xq.5.jd.com:443/requirements'), 'https://xq.5.jd.com/requirements');
+  assert.equal(normalizeBrowserUrl('example.com:8080/path'), 'https://example.com:8080/path');
 });
 
 test('搜索词使用搜索引擎且无痕页签拒绝所有 Agent 工具', async () => {
@@ -88,6 +90,7 @@ test('本地开发地址默认使用 http 协议', () => {
 
 test('浏览器拒绝非网页协议', () => {
   assert.throws(() => normalizeBrowserUrl('file:///tmp/demo'), /仅支持 http 和 https/);
+  assert.throws(() => normalizeBrowserUrl('javascript:alert(1)'), /仅支持 http 和 https/);
 });
 
 test('外部打开仅允许明确的协议白名单', () => {
@@ -115,6 +118,7 @@ test('浏览器服务通过适配层打开和导航', async () => {
   const state = await service.open('example.com');
   assert.equal(state.visible, true);
   assert.equal(state.url, 'https://example.com/');
+  assert.equal((await service.navigate('example.com:8080/path')).url, 'https://example.com:8080/path');
 
   service.setBounds({ x: 10, y: 20, width: 800, height: 600 });
   assert.deepEqual(adapter.bounds, { x: 10, y: 20, width: 800, height: 600 });

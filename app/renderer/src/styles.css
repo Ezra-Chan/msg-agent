@@ -4263,6 +4263,37 @@ textarea {
   flex: 1;
 }
 
+.browser-address-suggestions {
+  flex: none;
+  max-height: min(360px, 50vh);
+  margin: 0 8px 0 116px;
+  overflow-y: auto;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 8px 18px var(--ant-color-fill-secondary);
+}
+
+.browser-address-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 12px;
+  color: var(--ant-color-text);
+  text-align: left;
+  background: var(--ant-color-bg-container);
+  border: 0;
+  cursor: pointer;
+}
+
+.browser-address-suggestion:hover, .browser-address-suggestion.is-selected { background: var(--ant-color-fill-tertiary); }
+.browser-address-suggestion > .anticon { flex: none; color: var(--ant-color-text-tertiary); }
+.browser-suggestion-text { display: flex; min-width: 0; gap: 12px; align-items: baseline; }
+.browser-suggestion-text > span, .browser-suggestion-text > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-suggestion-text > span { flex: 0 1 auto; }
+.browser-suggestion-text > small { flex: 1 1 auto; color: var(--ant-color-text-tertiary); }
+
 .browser-zoom { min-width: 38px; color: var(--ant-color-text-tertiary); font-size: 11px; text-align: center; }
 
 .browser-network-row .is-error { color: var(--ant-color-error); }
