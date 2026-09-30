@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { App, AutoComplete, Badge, Button, Input, Modal, Segmented, Tooltip } from 'antd';
+import { App, AutoComplete, Badge, Button, Input, InputNumber, Modal, Segmented, Tooltip } from 'antd';
 import {
   BugOutlined,
   CameraOutlined,
@@ -64,6 +64,7 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
   const tabNodesRef = useRef(new Map());
   const previousTabRectsRef = useRef(new Map());
   const [browserState, setBrowserState] = useState(EMPTY_BROWSER_STATE);
+  const [deviceSizeInput, setDeviceSizeInput] = useState({ width: '', height: '' });
   const [previewTabs, setPreviewTabs] = useState([]);
   const previewTabsRef = useRef([]);
   const [draggingTabId, setDraggingTabId] = useState(null);
@@ -80,6 +81,11 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
   const renderedTabs = draggingTabId ? previewTabs : (browserState.tabs || []);
   const deviceActive = browserState.deviceProfile !== deviceProfiles.defaultProfile;
   const activePreview = browserState.tabs?.find((tab) => tab.id === browserState.activeTabId)?.appPreview;
+  useEffect(() => {
+    const dimensions = browserState.deviceProfile === deviceProfiles.customProfile
+      ? browserState.deviceSize : deviceProfiles.profiles[browserState.deviceProfile];
+    setDeviceSizeInput({ width: dimensions?.width ?? '', height: dimensions?.height ?? '' });
+  }, [browserState.activeTabId, browserState.deviceProfile, browserState.deviceSize?.width, browserState.deviceSize?.height]);
 
   useLayoutEffect(() => {
     const nextRects = new Map();
@@ -146,6 +152,17 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
       return null;
     }
   }, [applyResult, message]);
+
+  const applyDeviceSize = () => {
+    const { width, height } = deviceSizeInput;
+    if (![width, height].every((value) => Number.isInteger(value) && value >= 1 && value <= deviceProfiles.maxDimension)) {
+      message.error(`分辨率需为 1–${deviceProfiles.maxDimension} 的整数`);
+      return;
+    }
+    if (browserState.deviceProfile !== deviceProfiles.customProfile || width !== browserState.deviceSize?.width || height !== browserState.deviceSize?.height) {
+      invoke('setDeviceProfile', deviceProfiles.customProfile, { width, height });
+    }
+  };
 
   useEffect(() => {
     if (!active || !standalone) return undefined;
@@ -461,7 +478,13 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
           </Badge>
         </Tooltip>
       </div>
-      {deviceActive && <div className="browser-device-toolbar"><span>设备模拟</span><Segmented size="small" value={browserState.deviceProfile} options={Object.entries(deviceProfiles.profiles).map(([value, profile]) => ({ label: profile.label, value }))} onChange={(profile) => invoke('setDeviceProfile', profile)} /></div>}
+      {deviceActive && <div className="browser-device-toolbar">
+        <span>设备模拟</span>
+        <Segmented size="small" value={browserState.deviceProfile} options={Object.entries(deviceProfiles.profiles).map(([value, profile]) => ({ label: profile.label, value }))} onChange={(profile) => invoke('setDeviceProfile', profile)} />
+        <InputNumber size="small" min={1} max={deviceProfiles.maxDimension} precision={0} value={deviceSizeInput.width} aria-label="模拟宽度" onChange={(width) => setDeviceSizeInput((current) => ({ ...current, width }))} onBlur={applyDeviceSize} onPressEnter={(event) => event.currentTarget.blur()} />
+        <span>×</span>
+        <InputNumber size="small" min={1} max={deviceProfiles.maxDimension} precision={0} value={deviceSizeInput.height} aria-label="模拟高度" onChange={(height) => setDeviceSizeInput((current) => ({ ...current, height }))} onBlur={applyDeviceSize} onPressEnter={(event) => event.currentTarget.blur()} />
+      </div>}
       {visibleSuggestions && (
         <div id="browser-address-suggestions" className="browser-address-suggestions" role="listbox" aria-label="匹配的书签和历史记录">
           {suggestions.map((item, index) => (

@@ -1,9 +1,12 @@
 {
   "defaultProfile": "desktop",
   "initialProfile": "mobile",
+  "customProfile": "custom",
+  "maxDimension": 10000,
   "profiles": {
     "desktop": { "label": "桌面" },
     "mobile": { "label": "手机", "width": 390, "height": 844, "deviceScaleFactor": 3 },
-    "tablet": { "label": "平板", "width": 768, "height": 1024, "deviceScaleFactor": 2 }
+    "tablet": { "label": "平板", "width": 768, "height": 1024, "deviceScaleFactor": 2 },
+    "custom": { "label": "自定义" }
   }
 }

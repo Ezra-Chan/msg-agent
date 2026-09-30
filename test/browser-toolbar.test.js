@@ -10,8 +10,11 @@ test('浏览器工具栏提供设备模拟切换并接入 IPC', () => {
   const controller = fs.readFileSync('app/browser/browser-controller.js', 'utf8');
   assert.match(workspace, /切换设备模拟/);
   assert.match(workspace, /invoke\('setDeviceProfile', profile\)/);
-  assert.match(preload, /setDeviceProfile: \(profile\) => ipcRenderer\.invoke\('browser:setDeviceProfile', profile\)/);
+  assert.match(preload, /setDeviceProfile: \(profile, size\) => ipcRenderer\.invoke\('browser:setDeviceProfile', profile, size\)/);
   assert.match(controller, /'browser:setDeviceProfile': 'setDeviceProfile'/);
+  assert.match(workspace, /aria-label="模拟宽度"/);
+  assert.match(workspace, /aria-label="模拟高度"/);
+  assert.match(workspace, /invoke\('setDeviceProfile', deviceProfiles\.customProfile, \{ width, height \}\)/);
   assert.match(workspace, /打开原生 DevTools（F12）/);
   assert.doesNotMatch(workspace, /disabled=\{browserState\.incognito\} icon=\{<CodeOutlined \/>\}/);
 });

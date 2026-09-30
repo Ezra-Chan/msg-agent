@@ -99,7 +99,7 @@ class BrowserService {
   reload(tabId) { this.adapter.reload(tabId); return this.getState(); }
   stop() { this.adapter.stop(); return this.getState(); }
   openDevTools() { this.adapter.openDevTools(); return this.getState(); }
-  setDeviceProfile(profile) { this.adapter.setDeviceProfile(profile); return this.getState(); }
+  setDeviceProfile(profile, size) { this.adapter.setDeviceProfile(profile, size); return this.getState(); }
   setZoomFactor(factor) { this.adapter.setZoomFactor(factor); return this.getState(); }
   setAgentAllowed(allowed) { this.adapter.setAgentAllowed(allowed); return this.getState(); }
   clearDebugData() { this.adapter.clearDebugData(); return this.getState(); }

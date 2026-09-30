@@ -369,17 +369,38 @@ test('设备模拟按页签切换，并随可用视口调整尺寸', async () =>
   assert.equal(firstTab.view.webContents.deviceEmulation.screenPosition, 'mobile');
 
   adapter.setDeviceProfile('tablet');
-  assert.deepEqual(firstTab.view.getBounds(), { x: 216, y: 200, width: 768, height: 900 });
+  assert.deepEqual(firstTab.view.getBounds(), { x: 262, y: 200, width: 675, height: 900 });
+  assert.deepEqual(firstTab.view.webContents.deviceEmulation.screenSize, { width: 768, height: 1024 });
+  assert.deepEqual(firstTab.view.webContents.deviceEmulation.viewSize, { width: 768, height: 1024 });
   adapter.setBounds({ x: 10, y: 20, width: 360, height: 600 });
-  assert.deepEqual(firstTab.view.getBounds(), { x: 10, y: 20, width: 360, height: 600 });
-  assert.deepEqual(firstTab.view.webContents.deviceEmulation.screenSize, { width: 360, height: 600 });
+  assert.deepEqual(firstTab.view.getBounds(), { x: 10, y: 80, width: 360, height: 480 });
+  assert.deepEqual(firstTab.view.webContents.deviceEmulation.screenSize, { width: 768, height: 1024 });
+  assert.equal(firstTab.view.webContents.deviceEmulation.scale, 360 / 768);
+
+  adapter.setDeviceProfile('custom', { width: 1280, height: 720 });
+  assert.deepEqual(adapter.getState().deviceSize, { width: 1280, height: 720 });
+  assert.deepEqual(firstTab.view.getBounds(), { x: 10, y: 219, width: 360, height: 202 });
+  assert.deepEqual(firstTab.view.webContents.deviceEmulation.screenSize, { width: 1280, height: 720 });
+  assert.throws(() => adapter.setDeviceProfile('custom', { width: 0, height: 720 }), /自定义分辨率/);
+  assert.throws(() => adapter.setDeviceProfile('custom', { width: 1.5, height: 720 }), /自定义分辨率/);
+  assert.throws(() => adapter.setDeviceProfile('custom', { width: 10001, height: 720 }), /自定义分辨率/);
+  assert.equal(adapter.getState().deviceProfile, 'custom');
 
   await adapter.createTab('https://example.org/');
   assert.equal(adapter.getState().deviceProfile, 'desktop');
+  adapter.setBounds({ x: 10, y: 20, width: 640, height: 500 });
+  assert.equal(firstTab.view.webContents.deviceEmulation.scale, 202 / 720);
   adapter.selectTab(firstTabId);
-  assert.equal(adapter.getState().deviceProfile, 'tablet');
-  assert.equal(adapter.getState().tabs.find((tab) => tab.id === firstTabId).deviceProfile, 'tablet');
+  assert.equal(adapter.getState().deviceProfile, 'custom');
+  assert.deepEqual(adapter.getState().tabs.find((tab) => tab.id === firstTabId).deviceSize, { width: 1280, height: 720 });
+  assert.deepEqual(firstTab.view.getBounds(), { x: 10, y: 90, width: 640, height: 360 });
+  assert.deepEqual(firstTab.view.webContents.deviceEmulation.screenSize, { width: 1280, height: 720 });
+  assert.equal(firstTab.view.webContents.deviceEmulation.scale, 640 / 1280);
+  adapter.setDeviceProfile('mobile');
+  adapter.setDeviceProfile('custom');
+  assert.deepEqual(firstTab.view.webContents.deviceEmulation.screenSize, { width: 1280, height: 720 });
   adapter.setDeviceProfile('desktop');
+  adapter.setBounds({ x: 10, y: 20, width: 360, height: 600 });
   assert.deepEqual(firstTab.view.getBounds(), { x: 10, y: 20, width: 360, height: 600 });
   assert.equal(firstTab.view.webContents.deviceEmulation, null);
   assert.throws(() => adapter.setDeviceProfile('unknown'), /不支持的设备类型/);

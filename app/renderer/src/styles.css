@@ -4296,7 +4296,8 @@ textarea {
 
 .browser-zoom { min-width: 38px; color: var(--ant-color-text-tertiary); font-size: 11px; text-align: center; }
 
-.browser-device-toolbar { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 5px 8px; border-bottom: 1px solid var(--ant-color-border-secondary); font-size: 12px; }
+.browser-device-toolbar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--ant-color-border-secondary); font-size: 12px; }
+.browser-device-toolbar .ant-input-number { width: 82px; }
 
 .browser-network-row .is-error { color: var(--ant-color-error); }
 

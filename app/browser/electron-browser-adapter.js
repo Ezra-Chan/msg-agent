@@ -8,7 +8,7 @@ const { attachSelectionCopyMenu } = require('../selection-copy-menu');
 const { isAllowedExternalUrl, isWebUrl } = require('./browser-url');
 const { BROWSER_PARTITION, isJdLoginUrl, isJdUrl } = require('./jd-auth');
 const { PRODUCT_PREVIEW_RENDERER_URL } = require('./app-preview-protocol');
-const { defaultProfile: DEFAULT_DEVICE_PROFILE, profiles: DEVICE_PROFILES } = require('./device-profiles.json');
+const { defaultProfile: DEFAULT_DEVICE_PROFILE, initialProfile: INITIAL_DEVICE_PROFILE, customProfile: CUSTOM_DEVICE_PROFILE, maxDimension: MAX_DEVICE_DIMENSION, profiles: DEVICE_PROFILES } = require('./device-profiles.json');
 
 function sortedTabIds(tabs) {
   return [...tabs.values()]
@@ -182,6 +182,7 @@ class ElectronBrowserAdapter {
       faviconUrl: '',
       lastVisitedUrl: '',
       deviceProfile: DEFAULT_DEVICE_PROFILE,
+      deviceSize: null,
       navigationAttempt: 0,
       httpsFallbackPending: false,
     };
@@ -512,6 +513,7 @@ class ElectronBrowserAdapter {
     if (!tab.view.webContents.getURL() || tab.view.webContents.getURL() === EMPTY_PAGE_URL) return tab;
     this.mainWindow.contentView.addChildView(tab.view);
     if (this.bounds) tab.view.setBounds(this.viewBounds(tab));
+    if (tab.deviceProfile !== DEFAULT_DEVICE_PROFILE) this.applyDeviceEmulation(tab);
     return tab;
   }
 
@@ -542,10 +544,11 @@ class ElectronBrowserAdapter {
   }
 
   viewBounds(tab) {
-    const profile = DEVICE_PROFILES[tab.deviceProfile];
+    const profile = this.deviceDimensions(tab);
     if (!profile.width || !this.bounds) return this.bounds;
-    const width = Math.min(profile.width, this.bounds.width);
-    const height = Math.min(profile.height, this.bounds.height);
+    const scale = Math.min(1, this.bounds.width / profile.width, this.bounds.height / profile.height);
+    const width = Math.max(1, Math.floor(profile.width * scale));
+    const height = Math.max(1, Math.floor(profile.height * scale));
     return {
       x: this.bounds.x + Math.floor((this.bounds.width - width) / 2),
       y: this.bounds.y + Math.floor((this.bounds.height - height) / 2),
@@ -554,28 +557,44 @@ class ElectronBrowserAdapter {
     };
   }
 
+  deviceDimensions(tab) {
+    return tab.deviceProfile === CUSTOM_DEVICE_PROFILE
+      ? { ...tab.deviceSize, deviceScaleFactor: 1 }
+      : DEVICE_PROFILES[tab.deviceProfile];
+  }
+
   applyDeviceEmulation(tab) {
-    const profile = DEVICE_PROFILES[tab.deviceProfile];
+    const profile = this.deviceDimensions(tab);
     if (!profile.width) {
       tab.view.webContents.disableDeviceEmulation();
       return;
     }
     const bounds = this.viewBounds(tab);
-    const screenSize = { width: bounds?.width || profile.width, height: bounds?.height || profile.height };
+    const screenSize = { width: profile.width, height: profile.height };
     tab.view.webContents.enableDeviceEmulation({
       screenPosition: 'mobile',
       screenSize,
       viewPosition: { x: 0, y: 0 },
       deviceScaleFactor: profile.deviceScaleFactor,
-      viewSize: { width: 0, height: 0 },
-      scale: 1,
+      viewSize: screenSize,
+      scale: bounds ? Math.min(bounds.width / profile.width, bounds.height / profile.height) : 1,
     });
   }
 
-  setDeviceProfile(profile) {
+  setDeviceProfile(profile, size) {
     if (!Object.hasOwn(DEVICE_PROFILES, profile)) throw new Error('不支持的设备类型');
     const tab = this.ensureActiveTab();
     if (tab.appPreview) throw new Error('产品预览页不支持设备模拟');
+    if (size !== undefined) {
+      if (profile !== CUSTOM_DEVICE_PROFILE || !['width', 'height'].every((key) => Number.isInteger(size?.[key]) && size[key] >= 1 && size[key] <= MAX_DEVICE_DIMENSION)) {
+        throw new Error(`自定义分辨率需为 1–${MAX_DEVICE_DIMENSION} 的整数`);
+      }
+      tab.deviceSize = { width: size.width, height: size.height };
+    } else if (profile === CUSTOM_DEVICE_PROFILE && !tab.deviceSize) {
+      const current = DEVICE_PROFILES[tab.deviceProfile];
+      const fallback = DEVICE_PROFILES[INITIAL_DEVICE_PROFILE];
+      tab.deviceSize = { width: current.width || fallback.width, height: current.height || fallback.height };
+    }
     tab.deviceProfile = profile;
     this.applyDeviceEmulation(tab);
     if (this.bounds && this.attached) this.setBounds(this.bounds);
@@ -1038,6 +1057,7 @@ async recoverJdNavigation(tab) {
         url: tab.view.webContents.isDestroyed() ? '' : tab.view.webContents.getURL(),
         faviconUrl: tab.faviconUrl || '',
         deviceProfile: tab.deviceProfile,
+        deviceSize: tab.deviceSize,
         loading: !tab.view.webContents.isDestroyed() && tab.view.webContents.isLoading(),
         pinned: tab.pinned === true,
       })),
@@ -1049,6 +1069,7 @@ async recoverJdNavigation(tab) {
       canGoForward: history ? history.canGoForward() : false,
       zoomFactor: available ? webContents.getZoomFactor() : 1,
       deviceProfile: active?.deviceProfile || DEFAULT_DEVICE_PROFILE,
+      deviceSize: active?.deviceSize || null,
       agentAllowed: active?.agentAllowed === true,
       consoleCount: active?.consoleLogs.length || 0,
       requestCount: active?.requestOrder.length || 0,
