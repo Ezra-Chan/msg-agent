@@ -1066,11 +1066,14 @@ textarea {
   background: var(--ant-color-fill-quaternary);
 }
 
-.composer-engine-model-trigger {
+.composer-card .composer-engine-model-trigger {
   display: flex;
+  width: max-content;
+  height: auto;
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
+  background: transparent;
 }
 
 .composer-card .composer-engine-model {
@@ -1078,6 +1081,8 @@ textarea {
   max-width: 100%;
   height: auto;
   min-height: 32px;
+  flex: 0 1 auto;
+  min-width: 0;
   padding: 0 8px;
   border-radius: 9px;
   color: var(--ant-color-text-secondary);
