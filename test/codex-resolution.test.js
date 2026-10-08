@@ -26,6 +26,31 @@ test('Windows 优先使用用户安装的 Codex', (t) => {
   }), codexPath);
 });
 
+test('macOS 同时识别 ChatGPT.app 旧版和新版 Codex 路径', (t) => {
+  const oldPath = '/Applications/ChatGPT.app/Contents/Resources/codex';
+  const newPath = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-codex-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const originalAccessSync = fs.accessSync;
+  const installed = new Set([oldPath, newPath]);
+  t.mock.method(fs, 'accessSync', (candidate, mode) => {
+    if (candidate === oldPath || candidate === newPath) {
+      if (installed.has(candidate)) return;
+      throw new Error('ENOENT');
+    }
+    return originalAccessSync(candidate, mode);
+  });
+
+  const options = { platform: 'darwin', home, env: { PATH: '' } };
+  const candidates = resolveCodexCandidates(options);
+  assert.ok(candidates.indexOf(oldPath) < candidates.indexOf(newPath));
+  installed.delete(oldPath);
+  assert.equal(resolveCodex(options), newPath);
+  installed.add(oldPath);
+  installed.delete(newPath);
+  assert.equal(resolveCodex(options), oldPath);
+});
+
 test('macOS 识别用户目录下安装的 Codex', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-codex-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
