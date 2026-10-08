@@ -1040,7 +1040,9 @@ textarea {
 }
 
 .composer-toolbar__right {
-  min-width: 180px;
+  /* 占满剩余宽度，使窄处选择器能被限制在本行内并换行展示 */
+  min-width: 0;
+  flex: 1 1 auto;
   margin-left: auto;
   justify-content: flex-end;
 }
@@ -1066,9 +1068,10 @@ textarea {
 
 .composer-engine-model-trigger {
   display: flex;
-  flex: 0 1 auto;
-  min-width: 140px;
-  max-width: min(360px, 48vw);
+  /* 不收缩：内容多时由工具栏换行让出整行，避免文字被截断 */
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .composer-card .composer-engine-model {
@@ -1084,11 +1087,11 @@ textarea {
 
 .composer-engine-model__text {
   min-width: 0;
-  overflow: hidden;
   font-size: 12px;
+  line-height: 1.5;
   text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .composer-engine-model__arrow {
@@ -1195,10 +1198,6 @@ textarea {
 @media (max-width: 680px) {
   .composer-toolbar {
     gap: 6px;
-  }
-
-  .composer-engine-model-trigger {
-    max-width: 52vw;
   }
 }
 
@@ -2502,13 +2501,6 @@ textarea {
   color: var(--ant-color-text-secondary);
 }
 
-.composer-engine-model__text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .composer-card textarea.composer-input {
   overscroll-behavior: contain;
   line-height: 1.6;
@@ -2551,10 +2543,6 @@ textarea {
 }
 
 @media (max-width: 560px) {
-  .composer-toolbar__right .composer-engine-model-trigger {
-    max-width: 52vw;
-  }
-
   .workspace-panel__toolbar {
     gap: 4px !important;
     padding-inline: 10px !important;

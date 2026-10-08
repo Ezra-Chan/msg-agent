@@ -11,16 +11,20 @@ test('新任务优先展示设置中的默认推理强度', () => {
   assert.match(chat, /effortForEngine\(effEngineSel, currentEffort\) \|\| cliEffort/);
 });
 
-test('会话选择器按内容撑开并在空间不足时截断文字', () => {
+test('会话选择器完全展示文字，空间不足时换行而非截断', () => {
   const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
 
   assert.match(chat, /<span className="composer-engine-model-trigger">[\s\S]*?<Button[\s\S]*?className="composer-engine-model"/);
   assert.match(styles, /\.composer-toolbar\s*\{[^}]*flex-wrap:\s*wrap;[^}]*\}/);
-  assert.match(styles, /\.composer-toolbar__right\s*\{[^}]*min-width:\s*180px;[^}]*\}/);
-  assert.match(styles, /\.composer-engine-model-trigger\s*\{[^}]*min-width:\s*140px;[^}]*\}/);
+  // 选择器不参与收缩，内容多时由工具栏换行让出整行
+  assert.match(styles, /\.composer-engine-model-trigger\s*\{[^}]*flex:\s*0 0 auto;[^}]*max-width:\s*100%;[^}]*\}/);
+  assert.doesNotMatch(styles, /\.composer-engine-model-trigger\s*\{[^}]*max-width:\s*min\(360px/);
+  assert.doesNotMatch(styles, /\.composer-engine-model-trigger\s*\{[^}]*max-width:\s*52vw/);
   assert.match(styles, /\.composer-card \.composer-engine-model\s*\{[^}]*width:\s*max-content;[^}]*max-width:\s*100%;[^}]*\}/);
-  assert.match(styles, /\.composer-engine-model__text\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*\}/);
+  // 文字不再截断：可换行完整展示
+  assert.match(styles, /\.composer-engine-model__text\s*\{[^}]*white-space:\s*normal;[^}]*word-break:\s*break-word;[^}]*\}/);
+  assert.doesNotMatch(styles, /\.composer-engine-model__text\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*\}/);
 });
 
 test('会话选择器右键应用常用组合的引擎、模型和推理强度', () => {
