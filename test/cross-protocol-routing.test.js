@@ -70,6 +70,49 @@ test('Claude 自动把 OpenAI Responses Provider 转为 Anthropic Messages', asy
   assert.match(calls[0].baseUrl, /^http:\/\/127\.0\.0\.1:/);
 });
 
+test('Claude 选择 JoyCode 网关 Opus 时先将占位端口替换为本地代理', async () => {
+  const gatewayProxy = require('../lib/joycode-gateway-proxy');
+  const responsesProxy = require('../lib/responses-chat-proxy');
+  const anthropicProxy = require('../lib/anthropic-chat-proxy');
+  const provider = {
+    id: 'joycode_gateway', baseUrl: 'http://127.0.0.1:0/v1',
+    protocol: 'openai-responses', source: 'joycode-gateway',
+  };
+  const config = {
+    defaultEngine: 'claude',
+    modelProviders: [provider],
+    modelCatalog: { claude: { replaceDefaults: true, models: [
+      { value: 'opus', target: 'Claude-Opus-5-hq', provider: provider.id, protocol: provider.protocol },
+    ] } },
+    joycodeGateway: { modelCount: 1 },
+    jdGateway: { authorizedModels: [{ source: 'joycode-gateway', target: 'Claude-Opus-5-hq' }] },
+    headroom: { enabled: false },
+  };
+  const gatewayCalls = [];
+  mock.method(gatewayProxy, 'startJoyCodeGatewayProxy', async (options) => {
+    gatewayCalls.push(options);
+    return { baseUrl: 'http://127.0.0.1:8123/v1', apiKey: 'gateway-token', close: async () => {} };
+  });
+  mock.method(responsesProxy, 'startChatResponsesProxy', async (upstream, apiKey) => {
+    assert.equal(upstream.baseUrl, 'http://127.0.0.1:8123/v1');
+    assert.equal(upstream.failoverCandidates[0].baseUrl, upstream.baseUrl);
+    assert.equal(apiKey, 'gateway-token');
+    return { baseUrl: 'http://127.0.0.1:8124/v1', apiKey: 'responses-token', close: async () => {} };
+  });
+  mock.method(anthropicProxy, 'startAnthropicChatProxy', async () => (
+    { baseUrl: 'http://127.0.0.1:8125/v1', apiKey: 'claude-token', close: async () => {} }
+  ));
+  const calls = [];
+  const { callEngine } = loadDispatcher(config, calls);
+
+  const result = await callEngine('claude', '现在版本号多少', { model: 'opus' });
+
+  assert.equal(result.result, 'ok');
+  assert.deepEqual(gatewayCalls, [{ models: ['Claude-Opus-5-hq'] }]);
+  assert.equal(calls[0].baseUrl, 'http://127.0.0.1:8125/v1');
+  assert.equal(calls[0].apiKey, 'claude-token');
+});
+
 test('Codex 自动把 Anthropic Messages Provider 转为 OpenAI Responses', async () => {
   const calls = [];
   const { callEngine } = loadDispatcher(configFor('codex', 'anthropic'), calls);
