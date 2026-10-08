@@ -1062,9 +1062,16 @@ textarea {
   background: var(--ant-color-fill-quaternary);
 }
 
-.composer-card .composer-engine-model {
-  width: auto;
+.composer-engine-model-trigger {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: min(360px, 48vw);
+}
+
+.composer-card .composer-engine-model {
+  width: 100%;
+  max-width: 100%;
   padding: 0 8px;
   border-radius: 9px;
   color: var(--ant-color-text-secondary);
@@ -1188,7 +1195,7 @@ textarea {
     gap: 6px;
   }
 
-  .composer-card .composer-engine-model {
+  .composer-engine-model-trigger {
     max-width: 52vw;
   }
 }
@@ -2542,7 +2549,7 @@ textarea {
 }
 
 @media (max-width: 560px) {
-  .composer-toolbar__right .composer-engine-model {
+  .composer-toolbar__right .composer-engine-model-trigger {
     max-width: 52vw;
   }
 

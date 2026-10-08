@@ -1200,7 +1200,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                   onClick: ({ key }) => selectQuickProfile(key),
                 }}
               >
-                <span>
+                <span className="composer-engine-model-trigger">
                   <Dropdown
                     trigger={['click']}
                     placement="topRight"
