@@ -13,6 +13,12 @@ const { CONFIG_PATH, DEFAULTS, loadConfig, saveConfig } = require('../app/config
 
 test.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
+test('完成提示音默认开启并可单独关闭', () => {
+  assert.equal(DEFAULTS.completionSound, true);
+  assert.equal(saveConfig({ notify: true, completionSound: false }).completionSound, false);
+  assert.equal(loadConfig().completionSound, false);
+});
+
 test('默认推理强度按默认引擎归一化并持久化', () => {
   assert.equal(DEFAULTS.defaultEffort, null);
 

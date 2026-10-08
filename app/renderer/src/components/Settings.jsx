@@ -1361,6 +1361,8 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
           checked={!!cfg.inboxWatch} onChange={(v) => patchCfg({ inboxWatch: v })} />
         <SwitchRow label="完成后桌面通知" info="点击通知可打开归档 HTML"
           checked={!!cfg.notify} onChange={(v) => patchCfg({ notify: v })} />
+        <SwitchRow label="任务完成提示音" info="仅在整个任务执行完成时播放；关闭后仍显示桌面通知"
+          checked={cfg.completionSound !== false} disabled={!cfg.notify} onChange={(value) => patchCfg({ completionSound: value })} />
       </Section>
 
       <Section title="JoyAnywhere" hidden={activeSection !== 'joyanywhere'}>

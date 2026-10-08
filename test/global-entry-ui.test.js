@@ -31,6 +31,13 @@ test('普通新任务与全局助理使用独立入口', () => {
   assert.match(pkg.scripts['build:app'], /build:renderer/);
 });
 
+test('顶栏 logo 不显示未执行和已完成，保留其他状态徽标', () => {
+  const header = fs.readFileSync('app/renderer/src/components/Header.jsx', 'utf8');
+
+  assert.match(header, /const HIDDEN_BRAND_STATES = new Set\(\['done', 'idle'\]\)/);
+  assert.match(header, /selfDevState && !HIDDEN_BRAND_STATES\.has\(selfDevState\) \? <StatusBadge state=\{selfDevState\}/);
+});
+
 test('全局助理分发后停留在全局会话并使用轻量卡片', () => {
   const events = fs.readFileSync('app/renderer/src/utils/useTaskEvents.js', 'utf8');
   const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');

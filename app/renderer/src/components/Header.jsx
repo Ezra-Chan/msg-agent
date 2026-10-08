@@ -12,6 +12,7 @@ import {
 import BackgroundTerminals from './BackgroundTerminals.jsx';
 
 const { Text } = Typography;
+const HIDDEN_BRAND_STATES = new Set(['done', 'idle']);
 export default function Header({ user, browserEnabled, browserOpen, onToggleBrowser, onToggleSettings, onOpenMetrics, settingsOpen, children, onOpenConversations, conversationsActive }) {
   const { modal, message } = AntApp.useApp();
   const openSelfDev = useStore((state) => state.openSelfDev);
@@ -204,7 +205,7 @@ export default function Header({ user, browserEnabled, browserOpen, onToggleBrow
       <span className="product-name-wrap">
         <span className="product-name">msg-agent</span>
       </span>
-      {selfDevState && selfDevState !== 'done' ? <StatusBadge state={selfDevState} showDot={false} /> : null}
+      {selfDevState && !HIDDEN_BRAND_STATES.has(selfDevState) ? <StatusBadge state={selfDevState} showDot={false} /> : null}
       {Object.values(runningByConv).filter(Boolean).length > 0 && <Badge count={Object.values(runningByConv).filter(Boolean).length} color="blue" title="正在运行的会话" />}
     </button>
   );

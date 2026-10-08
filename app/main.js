@@ -1045,6 +1045,24 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
   }, { status: 'needs_input', remoteDeliveryId: extraOpts.remoteDeliveryId });
 }
 
+const { notifyResult, TASK_RESULT_STATUS } = require('../lib/notify');
+
+function notifyTaskResult(result, message, cfg) {
+  if (!cfg.notify) return;
+  try {
+    notifyResult(result, message, {
+      Notification,
+      sound: cfg.completionSound !== false,
+      onClick: () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      },
+    });
+  } catch (e) {}
+}
+
 async function handleMessage(message, source, convId, attachmentPaths, execOverride = null, extraOpts = {}) {
   const cfg = loadConfig();
   let executionMessage = appendEditorContext(extraOpts.executionMessage || message, extraOpts.editorContext);
@@ -1633,19 +1651,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     contextWindow: ctxConv ? (ctxConv.contextWindow || 200000) : 200000,
   });
 
-  if (cfg.notify) {
-    try {
-      require('../lib/notify').notifyResult(r, message, {
-        Notification,
-        onClick: () => {
-          if (!mainWindow || mainWindow.isDestroyed()) return;
-          if (mainWindow.isMinimized()) mainWindow.restore();
-          mainWindow.show();
-          mainWindow.focus();
-        },
-      });
-    } catch (e) {}
-  }
+  notifyTaskResult(r, message, cfg);
   // 锁屏期间(人不在)非邮件渠道的任务完成 → 主动发邮件告知结果(邮件渠道自己会回信,不重复)
   try { maybeMailNotify(r, source, message); } catch (e) {}
   return { ...r, convId };
@@ -2998,7 +3004,8 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
       }
     );
     running.delete(taskId);
-    const finalStatus = result.status === 'done' ? 'orchestration_done'
+    const ORCHESTRATION_DONE_STATUS = 'orchestration_done';
+    const finalStatus = result.status === 'done' ? ORCHESTRATION_DONE_STATUS
       : result.status === 'aborted' ? 'aborted' : 'awaiting_orchestration';
     store.patchOrchestration(convId, msgId, { status: result.status === 'done' ? 'done' : result.status === 'aborted' ? 'aborted' : 'awaiting_confirm', resumeFrom: result.resumeFrom || 0, lastReason: result.reason || null });
     store.updateMessage(convId, msgId, { status: finalStatus });
@@ -3015,6 +3022,14 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
       }));
     }
     send('task:done', { id: taskId, convId, msgId, status: finalStatus, orchestration: cm ? cm.orchestration : orch });
+    if (finalStatus === ORCHESTRATION_DONE_STATUS) {
+      const taskMessage = (conv.messages || []).find((item) => item.id === m.requestMessageId)?.text || conv.title || '';
+      notifyTaskResult({
+        status: TASK_RESULT_STATUS.EXECUTED,
+        decision: { projectId: orch.projectId },
+        result: '编排中的全部子任务已完成',
+      }, taskMessage, loadConfig());
+    }
     return { ok: true, result };
   } catch (err) {
     running.delete(taskId);
