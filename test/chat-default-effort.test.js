@@ -11,13 +11,16 @@ test('新任务优先展示设置中的默认推理强度', () => {
   assert.match(chat, /effortForEngine\(effEngineSel, currentEffort\) \|\| cliEffort/);
 });
 
-test('会话选择器右键包裹层随工具栏收缩且按钮不会溢出', () => {
+test('会话选择器按内容撑开并在空间不足时截断文字', () => {
   const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
 
   assert.match(chat, /<span className="composer-engine-model-trigger">[\s\S]*?<Button[\s\S]*?className="composer-engine-model"/);
-  assert.match(styles, /\.composer-engine-model-trigger\s*\{[^}]*min-width:\s*0;[^}]*\}/);
-  assert.match(styles, /\.composer-card \.composer-engine-model\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;[^}]*\}/);
+  assert.match(styles, /\.composer-toolbar\s*\{[^}]*flex-wrap:\s*wrap;[^}]*\}/);
+  assert.match(styles, /\.composer-toolbar__right\s*\{[^}]*min-width:\s*180px;[^}]*\}/);
+  assert.match(styles, /\.composer-engine-model-trigger\s*\{[^}]*min-width:\s*140px;[^}]*\}/);
+  assert.match(styles, /\.composer-card \.composer-engine-model\s*\{[^}]*width:\s*max-content;[^}]*max-width:\s*100%;[^}]*\}/);
+  assert.match(styles, /\.composer-engine-model__text\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*\}/);
 });
 
 test('会话选择器右键应用常用组合的引擎、模型和推理强度', () => {

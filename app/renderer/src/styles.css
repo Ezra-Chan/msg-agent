@@ -1029,6 +1029,7 @@ textarea {
 
 .composer-toolbar {
   min-width: 0;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
 }
@@ -1039,7 +1040,8 @@ textarea {
 }
 
 .composer-toolbar__right {
-  min-width: 0;
+  min-width: 180px;
+  margin-left: auto;
   justify-content: flex-end;
 }
 
@@ -1065,12 +1067,12 @@ textarea {
 .composer-engine-model-trigger {
   display: flex;
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: 140px;
   max-width: min(360px, 48vw);
 }
 
 .composer-card .composer-engine-model {
-  width: 100%;
+  width: max-content;
   max-width: 100%;
   padding: 0 8px;
   border-radius: 9px;
