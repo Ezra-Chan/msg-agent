@@ -1,0 +1,25 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { mock } = require('node:test');
+
+const { route } = require('../lib/router');
+const dispatcher = require('../lib/dispatcher');
+const projectsStore = require('../lib/projects-store');
+
+test.afterEach(() => mock.restoreAll());
+
+test('路由模型返回错误时不把空文本当作 JSON 解析', async () => {
+  mock.method(projectsStore, 'loadResolvedRegistry', () => ({ projects: [{ id: 'project-a' }] }));
+  mock.method(dispatcher, 'callEngine', async () => ({ isError: true, result: 'JoyCode 网关 1032：HTTP调用异常' }));
+
+  await assert.rejects(route('现在是什么版本', { engine: 'claude' }), /路由模型执行失败：JoyCode 网关 1032：HTTP调用异常/);
+});
+
+test('路由模型静默返回空内容时报告真实原因', async () => {
+  mock.method(projectsStore, 'loadResolvedRegistry', () => ({ projects: [{ id: 'project-a' }] }));
+  mock.method(dispatcher, 'callEngine', async () => ({ isError: false, result: '' }));
+
+  await assert.rejects(route('现在是什么版本', { engine: 'claude' }), /路由模型未返回内容/);
+});

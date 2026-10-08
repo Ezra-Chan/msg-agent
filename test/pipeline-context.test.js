@@ -58,6 +58,35 @@ test.afterEach(() => {
   while (temporaryDirectories.length) fs.rmSync(temporaryDirectories.pop(), { recursive: true, force: true });
 });
 
+test('模型返回空内容时不标记完成或发起轻量验收', async () => {
+  const directory = temporaryDirectory();
+  const stages = [];
+  let dispatchCount = 0;
+  const { processMessage } = loadPipeline(async () => {
+    dispatchCount += 1;
+    return successfulDispatch(directory, { output: '', tokensUsed: 0 });
+  });
+
+  const result = await processMessage('现在是什么版本', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'code',
+      isWrite: true,
+    },
+    onStage: (stage) => stages.push(stage),
+  });
+
+  assert.equal(result.status, 'dispatch_error');
+  assert.match(result.reason, /未返回执行结果/);
+  assert.equal(dispatchCount, 1);
+  assert.ok(!stages.includes('reviewing'));
+  assert.ok(!stages.includes('executed'));
+});
+
 test('固定目录通过调度器串行获取并保留同目录 session', async () => {
   const mainDirectory = temporaryDirectory();
   const fixedDirectory = temporaryDirectory();
