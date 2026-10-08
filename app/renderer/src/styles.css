@@ -1040,9 +1040,9 @@ textarea {
 }
 
 .composer-toolbar__right {
-  /* 占满剩余宽度，使窄处选择器能被限制在本行内并换行展示 */
-  min-width: 0;
-  flex: 1 1 auto;
+  flex-wrap: wrap;
+  min-width: min(100%, 240px);
+  flex: 0 1 auto;
   margin-left: auto;
   justify-content: flex-end;
 }
@@ -1068,8 +1068,7 @@ textarea {
 
 .composer-engine-model-trigger {
   display: flex;
-  /* 不收缩：内容多时由工具栏换行让出整行，避免文字被截断 */
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
 }
@@ -1077,6 +1076,8 @@ textarea {
 .composer-card .composer-engine-model {
   width: max-content;
   max-width: 100%;
+  height: auto;
+  min-height: 32px;
   padding: 0 8px;
   border-radius: 9px;
   color: var(--ant-color-text-secondary);
