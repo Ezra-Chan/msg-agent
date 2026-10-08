@@ -10,3 +10,15 @@ test('新任务优先展示设置中的默认推理强度', () => {
   assert.match(chat, /pendingEffort !== undefined \? pendingEffort : cfg\?\.defaultEffort/);
   assert.match(chat, /effortForEngine\(effEngineSel, currentEffort\) \|\| cliEffort/);
 });
+
+test('会话选择器右键应用常用组合的引擎、模型和推理强度', () => {
+  const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+  const settings = fs.readFileSync('app/renderer/src/components/Settings.jsx', 'utf8');
+
+  assert.match(settings, /4 · 常用组合[\s\S]*?添加组合/);
+  assert.match(settings, /quickProfiles: profiles\.map\([\s\S]*?engine,[\s\S]*?model: modelForEngine\([\s\S]*?effort: effortForEngine/);
+  assert.match(chat, /trigger=\{\['contextMenu'\]\}[\s\S]*?items: quickProfileMenuItems/);
+  assert.match(chat, /trigger=\{\['click'\]\}[\s\S]*?items: engineModelMenuItems/);
+  assert.match(chat, /async function selectQuickProfile\(key\)[\s\S]*?setPendingEngine\(profile\.engine\);[\s\S]*?setPendingModel\(profile\.model\);[\s\S]*?setPendingEffort\(effort\)/);
+  assert.match(chat, /async function selectQuickProfile\(key\)[\s\S]*?setConvEngine\(currentConvId, profile\.engine\);[\s\S]*?setConvModel\(currentConvId, profile\.model \|\| null\);[\s\S]*?setConvEffort\(currentConvId, effort \|\| null\)/);
+});

@@ -7,7 +7,7 @@ import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
 import JoyAnywhereSettings from './JoyAnywhereSettings.jsx';
-import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, isEngineAvailable } from '../constants/engines.js';
+import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelForEngine } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS, shortcutLabel, shortcutsConflict } from '../utils/shortcuts.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
@@ -797,6 +797,65 @@ function EngineModelConfiguration({ cfg, onChange, capabilities, view }) {
   );
 }
 
+function QuickProfileSettings({ cfg, onChange, capabilities }) {
+  const profiles = cfg.quickProfiles || [];
+  const catalog = engineModelCatalog(cfg.modelCatalog);
+  const engines = Object.keys(catalog).filter((engine) => isEngineAvailable(capabilities, engine));
+  const updateProfile = (index, patch) => onChange({
+    quickProfiles: profiles.map((profile, position) => position === index ? { ...profile, ...patch } : profile),
+  });
+
+  return (
+    <div className="settings-execution-card">
+      <span className="settings-execution-step">4 · 常用组合</span>
+      <Text type="secondary">右键点击会话的引擎、模型区域，即可快速切换已保存的组合。</Text>
+      <Flex vertical gap={8} style={{ marginTop: 12 }}>
+        {profiles.map((profile, index) => (
+          <Flex key={index} gap={8} align="center" wrap>
+            <Select
+              aria-label={`组合 ${index + 1} 的引擎`}
+              style={{ width: 125 }}
+              value={profile.engine}
+              options={engines.map((engine) => ({ value: engine, label: ENGINE_LABEL[engine] }))}
+              onChange={(engine) => updateProfile(index, {
+                engine,
+                model: modelForEngine(engine, '', cfg.modelCatalog),
+                effort: effortForEngine(engine, profile.effort),
+              })}
+            />
+            <Select
+              aria-label={`组合 ${index + 1} 的模型`}
+              style={{ width: 210 }}
+              value={profile.model}
+              options={(catalog[profile.engine] || []).map((model) => ({ value: model.value, label: model.label }))}
+              onChange={(model) => updateProfile(index, { model })}
+            />
+            <Select
+              aria-label={`组合 ${index + 1} 的推理强度`}
+              style={{ width: 135 }}
+              value={profile.effort || ''}
+              options={[
+                { value: '', label: '跟随引擎默认' },
+                ...effortsForEngine(profile.engine).map((effort) => ({ value: effort, label: REASONING_EFFORT_LABEL[effort] })),
+              ]}
+              onChange={(effort) => updateProfile(index, { effort })}
+            />
+            <Button size="small" onClick={() => onChange({ quickProfiles: profiles.filter((_, position) => position !== index) })}>删除</Button>
+          </Flex>
+        ))}
+        <Button size="small" style={{ alignSelf: 'flex-start' }} disabled={!engines.length} onClick={() => {
+          const engine = engines.includes(cfg.defaultEngine) ? cfg.defaultEngine : engines[0];
+          onChange({ quickProfiles: [...profiles, {
+            engine,
+            model: modelForEngine(engine, cfg.defaultModel, cfg.modelCatalog),
+            effort: effortForEngine(engine, cfg.defaultEffort),
+          }] });
+        }}>添加组合</Button>
+      </Flex>
+    </div>
+  );
+}
+
 function DefaultExecutionConfiguration({ cfg, onChange, capabilities, onManageModels, onManageSources }) {
   const { message, modal } = App.useApp();
   const defaultEngine = cfg.defaultEngine || 'claude';
@@ -858,6 +917,7 @@ function DefaultExecutionConfiguration({ cfg, onChange, capabilities, onManageMo
           {reasoningEfforts.length === 0 ? <Text type="secondary">当前引擎不支持设置推理强度。</Text> : null}
         </Field>
       </div>
+      <QuickProfileSettings cfg={cfg} onChange={onChange} capabilities={capabilities} />
       {defaultEngine !== 'joycode' ? (
         <div className="settings-execution-notice">
           <Text type="secondary">想使用其他模型？先在「模型来源」添加，再到「引擎模型」分配。</Text>

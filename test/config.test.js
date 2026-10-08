@@ -19,6 +19,13 @@ test('完成提示音默认开启并可单独关闭', () => {
   assert.equal(loadConfig().completionSound, false);
 });
 
+test('常用引擎模型推理组合持久化', () => {
+  assert.deepEqual(DEFAULTS.quickProfiles, []);
+  const quickProfiles = [{ engine: 'codex', model: 'gpt-5', effort: 'high' }, { engine: 'claude', model: 'sonnet', effort: '' }];
+  saveConfig({ quickProfiles });
+  assert.deepEqual(loadConfig().quickProfiles, quickProfiles);
+});
+
 test('默认推理强度按默认引擎归一化并持久化', () => {
   assert.equal(DEFAULTS.defaultEffort, null);
 

@@ -17,6 +17,7 @@ import { SLASH_COMMAND, matchingSlashCommands, parseSlashCommand } from '../util
 import { navigateMessageHistory, sentMessageHistory } from '../utils/composerHistory.mjs';
 
 const DEFAULT_MODEL_OPTION = '__default_model__';
+const QUICK_PROFILE_KEY_PREFIX = 'quick-profile:';
 const EMPTY_QUEUE = Object.freeze([]);
 const EMPTY_ATTACHMENTS = Object.freeze([]);
 
@@ -389,6 +390,23 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       }),
     }] : []),
   ];
+  const quickProfileMenuItems = (cfg?.quickProfiles || []).map((profile, index) => {
+    if (!isEngineAvailable(capabilities, profile.engine)) return null;
+    const model = availableEngineModels[profile.engine]?.find((item) => item.value === profile.model);
+    if (!model) return null;
+    const selected = effEngineSel === profile.engine && effectiveModelSel === profile.model
+      && (currentEffort || '') === (profile.effort || '');
+    return {
+      key: `${QUICK_PROFILE_KEY_PREFIX}${index}`,
+      className: selected ? 'composer-engine-model-popup__selected' : '',
+      label: (
+        <span className="composer-engine-model-popup__option">
+          <span>{ENGINE_LABEL[profile.engine]} · {model.label} · {REASONING_EFFORT_LABEL[profile.effort] || '跟随引擎默认'}</span>
+          {selected ? <CheckOutlined /> : null}
+        </span>
+      ),
+    };
+  }).filter(Boolean);
 
   const fixedFullAccess = conv?.selfDev || conv?.globalEntry;
   const currentPermissionMode = fixedFullAccess
@@ -432,6 +450,24 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       await useStore.getState().reloadCurrent();
     }
 
+  }
+
+  async function selectQuickProfile(key) {
+    const profile = cfg?.quickProfiles?.[Number(key.slice(QUICK_PROFILE_KEY_PREFIX.length))];
+    if (!profile || !isEngineAvailable(capabilities, profile.engine)
+      || !availableEngineModels[profile.engine]?.some((model) => model.value === profile.model)) return;
+    const effort = effortForEngine(profile.engine, profile.effort);
+    if (!currentConvId) {
+      setPendingEngine(profile.engine);
+      setPendingModel(profile.model);
+      setPendingEffort(effort);
+      if (currentMultiAgentMode !== undefined) setPendingMultiAgentMode(multiAgentModeForEngine(profile.engine, currentMultiAgentMode));
+      return;
+    }
+    await window.agent.setConvEngine(currentConvId, profile.engine);
+    await window.agent.setConvModel(currentConvId, profile.model || null);
+    await window.agent.setConvEffort(currentConvId, effort || null);
+    await useStore.getState().reloadCurrent();
   }
 
   async function selectReasoningEffort(key) {
@@ -1156,32 +1192,44 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             </div>
             <div className="composer-toolbar__right">
               <Dropdown
-                trigger={['click']}
+                trigger={['contextMenu']}
                 placement="topRight"
-                open={engineModelOpen}
-                onOpenChange={(open) => {
-                  setEngineModelOpen(open);
-                  if (open) refreshCodexCurrentModel();
-                }}
-            classNames={{ root: 'composer-engine-model-popup' }}
+                classNames={{ root: 'composer-engine-model-popup' }}
                 menu={{
-                  items: engineModelMenuItems,
-                  onClick: ({ key }) => key.startsWith('effort:')
-                    ? selectReasoningEffort(key)
-                    : key.startsWith('multi-agent:')
-                      ? selectMultiAgentMode(key)
-                      : selectEngineModel(key),
+                  items: quickProfileMenuItems.length ? quickProfileMenuItems : [{ key: 'empty', label: '暂无常用组合，请在设置 → 执行中添加', disabled: true }],
+                  onClick: ({ key }) => selectQuickProfile(key),
                 }}
               >
-                <Button
-                  className="composer-engine-model"
-                  type="text"
-                  title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}${availableEfforts.length ? `；推理强度：${currentEffortLabel}` : ''}${effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '；协同模式：Ultra' : ''}（点击切换）`}
-                  aria-label={`切换引擎、模型、推理强度和协同模式，当前为${currentEngineLabel}，${currentModelLabel}${availableEfforts.length ? `，${currentEffortLabel}` : ''}${effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '，Ultra 多智能体协同' : ''}`}
-                >
-                  <span className="composer-engine-model__text">{currentEngineLabel} · {currentModelLabel}{availableEfforts.length ? `  ${currentEffortLabel}` : ''}{effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '  Ultra' : ''}</span>
-                  <DownOutlined className={`composer-engine-model__arrow${engineModelOpen ? ' is-open' : ''}`} />
-                </Button>
+                <span>
+                  <Dropdown
+                    trigger={['click']}
+                    placement="topRight"
+                    open={engineModelOpen}
+                    onOpenChange={(open) => {
+                      setEngineModelOpen(open);
+                      if (open) refreshCodexCurrentModel();
+                    }}
+                    classNames={{ root: 'composer-engine-model-popup' }}
+                    menu={{
+                      items: engineModelMenuItems,
+                      onClick: ({ key }) => key.startsWith('effort:')
+                        ? selectReasoningEffort(key)
+                        : key.startsWith('multi-agent:')
+                          ? selectMultiAgentMode(key)
+                          : selectEngineModel(key),
+                    }}
+                  >
+                    <Button
+                      className="composer-engine-model"
+                      type="text"
+                      title={`引擎：${currentEngineLabel}；模型：${currentModelLabel}${availableEfforts.length ? `；推理强度：${currentEffortLabel}` : ''}${effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '；协同模式：Ultra' : ''}（点击切换；右键常用组合）`}
+                      aria-label={`切换引擎、模型、推理强度和协同模式，当前为${currentEngineLabel}，${currentModelLabel}${availableEfforts.length ? `，${currentEffortLabel}` : ''}${effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '，Ultra 多智能体协同' : ''}`}
+                    >
+                      <span className="composer-engine-model__text">{currentEngineLabel} · {currentModelLabel}{availableEfforts.length ? `  ${currentEffortLabel}` : ''}{effectiveMultiAgentMode === MULTI_AGENT_MODE.ULTRA ? '  Ultra' : ''}</span>
+                      <DownOutlined className={`composer-engine-model__arrow${engineModelOpen ? ' is-open' : ''}`} />
+                    </Button>
+                  </Dropdown>
+                </span>
               </Dropdown>
               <div className="composer-send-actions">
                 {running ? (

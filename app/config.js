@@ -39,6 +39,7 @@ const DEFAULTS = {
   defaultModel: '',        // 全局默认模型(空=claude CLI 默认)；会话可单独覆盖
   defaultEngine: 'claude', // 全局默认执行引擎：claude | codex | deepseek；会话可单独覆盖
   defaultEffort: null, // 全局默认推理强度(null=跟随引擎默认)；会话可单独覆盖
+  quickProfiles: [], // 会话引擎/模型/推理强度右键快捷组合
   defaultWorkspaceOpener: 'vscode', // 工作区默认打开方式；可在设置中切换
   modelCatalog: DEFAULT_MODEL_CATALOG,
   modelProviders: [],
