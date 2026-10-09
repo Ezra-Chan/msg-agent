@@ -11,6 +11,7 @@ const { CONTEXT_MODE } = require('../lib/session-context');
 const { setBuiltInBrowserMcpConnection } = require('../lib/browser-mcp-config');
 const { buildPinnedProjectDispatch } = require('../lib/global-conversation');
 const { resolveFollowUpTaskType, TASK_TYPE } = require('../lib/task-types');
+const { PERMISSION_MODE } = require('../lib/permissions');
 
 const temporaryDirectories = [];
 
@@ -231,6 +232,12 @@ test('自动验收和返工依次复用固定目录且不会被原任务占用�
   assert.equal(result.review.initialReview.status, 'failed');
   assert.match(result.review.initialReview.note, /仍需修复/);
   assert.equal(acquireCount, 4);
+  assert.deepEqual(calls.map(({ options }) => options.permissionMode), [
+    PERMISSION_MODE.WORKSPACE_WRITE,
+    PERMISSION_MODE.READ_ONLY,
+    PERMISSION_MODE.WORKSPACE_WRITE,
+    PERMISSION_MODE.READ_ONLY,
+  ]);
   assert.equal(workspaceBusy, false);
   assert.ok(calls.every(({ options }) => options.workdir === path.resolve(fixedDirectory)));
 });
@@ -520,6 +527,7 @@ test('编排执行与编排 reviewer 都透传内置浏览器打开能力', asyn
   assert.equal(calls.length, 2);
   assert.equal(calls[0].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
   assert.equal(calls[1].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
+  assert.equal(calls[1].options.permissionMode, PERMISSION_MODE.READ_ONLY);
 });
 
 test('编排验收无明确结论时自动重试并继续完成', async () => {

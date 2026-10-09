@@ -37,11 +37,11 @@ test('同一会话只读后追加写任务仍续接，并明确沿用当前分�
 
   const calls = [];
   mock.method(require('../lib/claude'), 'callClaude', async (prompt, options) => {
-    calls.push({ prompt, resumeSessionId: options.resumeSessionId, permissionMode: options.permissionMode, allowedTools: options.allowedTools });
+    calls.push({ prompt, ...options });
     return { result: '任务已完成', isError: false, sessionId: 'existing-session' };
   });
   mock.method(require('../lib/codex'), 'callCodexSteerable', async (prompt, options) => {
-    calls.push({ prompt, resumeSessionId: options.resumeSessionId, permissionMode: options.permissionMode, threadPermissionMode: options.threadPermissionMode });
+    calls.push({ prompt, ...options });
     return { result: '任务已完成', isError: false, sessionId: 'existing-session' };
   });
   mock.method(require('../app/config'), 'loadConfig', () => ({ headroom: { enabled: false }, builtInBrowserEnabled: false }));
@@ -57,7 +57,7 @@ test('同一会话只读后追加写任务仍续接，并明确沿用当前分�
   });
 
   assert.equal(calls.length, 2);
-  assert.equal(calls[0].permissionMode, PERMISSION_MODE.READ_ONLY);
+  assert.equal(calls[0].permissionMode, PERMISSION_MODE.FULL_ACCESS);
   assert.doesNotMatch(calls[0].prompt, /【新建分支纪律】|【需求↔分支/);
   assert.ok(!calls[0].allowedTools.some((tool) => /git (?:add|commit)/.test(tool)));
   assert.equal(calls[1].resumeSessionId, 'existing-session');
@@ -73,7 +73,7 @@ test('同一会话只读后追加写任务仍续接，并明确沿用当前分�
     engine: 'codex', workdir, resumeSessionId: codexRead.sessionId, sessionContext: codexRead.contextState,
   });
   assert.equal(calls.length, 4);
-  assert.equal(calls[2].permissionMode, PERMISSION_MODE.READ_ONLY);
+  assert.equal(calls[2].permissionMode, PERMISSION_MODE.FULL_ACCESS);
   assert.equal(calls[2].threadPermissionMode, PERMISSION_MODE.FULL_ACCESS);
   assert.doesNotMatch(calls[2].prompt, /【新建分支纪律】|【需求↔分支/);
   assert.equal(calls[3].resumeSessionId, 'existing-session');
@@ -87,7 +87,37 @@ test('同一会话只读后追加写任务仍续接，并明确沿用当前分�
     resumeSessionId: read.sessionId, sessionContext: read.contextState,
   });
   assert.equal(calls[4].resumeSessionId, 'existing-session');
-  assert.equal(calls[4].permissionMode, PERMISSION_MODE.READ_ONLY);
+  assert.equal(calls[4].permissionMode, PERMISSION_MODE.FULL_ACCESS);
   assert.doesNotMatch(calls[4].prompt, /【新建分支纪律】|【需求↔分支|【本轮续接】/);
+  for (const engine of ['claude', 'codex']) {
+    for (const permissionMode of Object.values(PERMISSION_MODE)) {
+      for (const isWrite of [false, true]) {
+        for (const allowMerge of [false, true]) {
+          const stages = [];
+          const result = await dispatch({
+            project, taskType: isWrite ? 'code' : 'query',
+            taskDescription: '核对会话权限', isWrite,
+          }, {
+            engine, workdir, permissionMode, allowMerge,
+            onStage: (stage, payload) => {
+              if (stage === 'subagent_start') stages.push(payload);
+            },
+          });
+          const call = calls.at(-1);
+          const readonly = permissionMode === PERMISSION_MODE.READ_ONLY;
+          assert.equal(call.permissionMode, permissionMode);
+          assert.equal(call.threadPermissionMode, permissionMode);
+          assert.equal(result.permissionMode, permissionMode);
+          assert.equal(stages[0].mode, readonly ? 'readonly' : 'write');
+          if (engine === 'claude') {
+            assert.equal(call.allowedTools.includes('Read'), readonly);
+            if (permissionMode === PERMISSION_MODE.FULL_ACCESS) {
+              assert.deepEqual(call.disallowedTools, []);
+            }
+          }
+        }
+      }
+    }
+  }
   assert.equal(git('status', '--porcelain'), originalStatus);
 });
