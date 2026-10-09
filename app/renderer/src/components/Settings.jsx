@@ -257,15 +257,15 @@ function JoycodeSourceSection({ cfg }) {
   }
 
   return (
-    <Field label="JoyCode 模型来源" info="统一读取 JoyCode 官方模型，一次同步更新 JoyCode 引擎目录和 Codex 网关目录。Codex 使用的模型名带 -joycode 后缀。">
+    <Field label="JoyCode 模型来源" info="统一读取 JoyCode 官方模型，一次同步更新 JoyCode 引擎目录和网关模型目录。网关模型名带 -joycode 后缀，可供支持的引擎使用。">
       <Flex vertical gap={8} style={{ width: '100%' }}>
         <Flex gap={8} align="center" wrap>
           <Button icon={<SyncOutlined />} loading={syncing} disabled={loggingIn} onClick={refresh}>同步 JoyCode 模型</Button>
           <Text type="secondary">{models.length} 个模型</Text>
           {gw.available ? (
-            <Tag color="green">已同步到 Codex</Tag>
+            <Tag color="green">网关模型已同步</Tag>
           ) : (
-            <Tag color="default">Codex 待同步</Tag>
+            <Tag color="default">网关模型待同步</Tag>
           )}
           {gw.lastSyncedAt ? (
             <Text type="secondary" style={{ fontSize: 12 }}>
@@ -277,7 +277,7 @@ function JoycodeSourceSection({ cfg }) {
           <Flex gap={4} wrap>
             {models.map((model) => {
               const gatewayModel = gatewayModels.find((entry) => entry.target === model.model);
-              return <Tag key={model.model} title={gatewayModel ? `Codex 网关协议：${PROVIDER_PROTOCOL_LABEL[gatewayModel.protocol]}` : model.model}>{model.label}</Tag>;
+              return <Tag key={model.model} title={gatewayModel ? `网关协议：${PROVIDER_PROTOCOL_LABEL[gatewayModel.protocol]}` : model.model}>{model.label}</Tag>;
             })}
           </Flex>
         ) : (
@@ -298,7 +298,7 @@ function JoycodeSourceSection({ cfg }) {
           JoyCode 引擎：由 joycode-cli 执行任务，直接使用官方模型。
         </Text>
         <Text type="secondary" style={{ fontSize: 12 }}>
-          Codex 引擎：通过本地代理调用同一批 JoyCode 网关模型，复用 joycode-cli 登录态，无需 JoyCode 桌面端。
+          JoyCode 网关模型：Codex、Claude Code 等引擎可通过本地代理调用，复用 joycode-cli 登录态，无需 JoyCode 桌面端。
         </Text>
         {cfg.joycodeConfig?.model ? <Text type="secondary">CLI 当前模型：{cfg.joycodeConfig.model}</Text> : null}
         <Flex gap={8} align="center" wrap>

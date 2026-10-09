@@ -25,14 +25,17 @@ test('JoyCode 来源入口仅在模型来源展示，不在引擎模型重复展
   assert.equal((settings.match(/<JoycodeSourceSection /g) || []).length, 1);
 });
 
-test('统一来源展示一份模型列表，注明两种引擎用途，默认执行仅选择模型', () => {
+test('统一来源展示一份模型列表，注明网关可供多种引擎使用，默认执行仅选择模型', () => {
   const settings = fs.readFileSync('app/renderer/src/components/Settings.jsx', 'utf8');
   const section = settings.slice(settings.indexOf('function JoycodeSourceSection'), settings.indexOf('function JoycodeModelPicker'));
   const picker = settings.slice(settings.indexOf('function JoycodeModelPicker'), settings.indexOf('function ExecutionModelPicker'));
   assert.equal((section.match(/\{models\.map\(/g) || []).length, 1);
   assert.equal((section.match(/onClick=\{refresh\}/g) || []).length, 1);
   assert.match(section, /JoyCode 引擎：由 joycode-cli 执行任务/);
-  assert.match(section, /Codex 引擎：通过本地代理调用同一批 JoyCode 网关模型/);
+  assert.match(section, /JoyCode 网关模型：Codex、Claude Code 等引擎可通过本地代理调用/);
+  assert.match(section, /网关模型已同步/);
+  assert.match(section, /网关模型待同步/);
+  assert.doesNotMatch(section, /已同步到 Codex|Codex 网关协议|Codex 网关目录/);
   assert.match(section, /同步 JoyCode 模型/);
   assert.match(picker, /<Select[\s\S]*?onChange=\{\(defaultModel\) => onChange\(\{ defaultModel \}\)\}/);
   assert.match(picker, /onClick=\{onManageSources\}>管理 JoyCode 模型来源/);
@@ -128,7 +131,7 @@ test('登录有效且获取模型成功时才保存最新配置', async () => {
   assert.deepEqual(calls, ['models', 'config']);
 });
 
-test('一次读取同时更新 JoyCode 官方目录和 Codex 网关目录，保留原有默认模型及推理配置', async () => {
+test('一次读取同时更新 JoyCode 官方目录和网关模型目录，保留原有默认模型及推理配置', async () => {
   const discovered = { official_models: [{ model: 'test', label: 'Test' }], model: '', model_reasoning_effort: '' };
   const current = {
     defaultEngine: 'joycode',
@@ -162,7 +165,7 @@ test('一次读取同时更新 JoyCode 官方目录和 Codex 网关目录，保�
   assert.equal(result.config.joycodeGateway.modelCount, 1);
 });
 
-test('统一读取失败或返回空目录时，两种引擎的缓存均不被覆盖', async () => {
+test('统一读取失败或返回空目录时，两份模型目录的缓存均不被覆盖', async () => {
   for (const loadJoycodeConfig of [
     async () => { throw new Error('JoyCode 模型读取失败'); },
     async () => ({ official_models: [] }),
