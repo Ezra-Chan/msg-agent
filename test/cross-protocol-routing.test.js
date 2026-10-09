@@ -31,15 +31,15 @@ function configFor(engine, protocol) {
   };
 }
 
-function loadDispatcher(config, calls) {
+function loadDispatcher(config, calls, runClaude = async () => ({ result: 'ok', isError: false })) {
   const configModule = require('../app/config');
   const claudeModule = require('../lib/claude');
   const codexModule = require('../lib/codex');
   const deepseekModule = require('../lib/deepseek');
   mock.method(configModule, 'loadConfig', () => config);
-  mock.method(claudeModule, 'callClaude', async (_prompt, options) => {
+  mock.method(claudeModule, 'callClaude', async (prompt, options) => {
     calls.push(options.provider);
-    return { result: 'ok', isError: false };
+    return runClaude(prompt, options);
   });
   mock.method(codexModule, 'callCodex', async (_prompt, options) => {
     calls.push(options.provider);
@@ -93,14 +93,11 @@ test('Claude 选择 JoyCode 网关 Opus 时先将占位端口替换为本地代�
     gatewayCalls.push(options);
     return { baseUrl: 'http://127.0.0.1:8123/v1', apiKey: 'gateway-token', close: async () => {} };
   });
-  mock.method(responsesProxy, 'startChatResponsesProxy', async (upstream, apiKey) => {
-    assert.equal(upstream.baseUrl, 'http://127.0.0.1:8123/v1');
-    assert.equal(upstream.failoverCandidates[0].baseUrl, upstream.baseUrl);
-    assert.equal(apiKey, 'gateway-token');
-    return { baseUrl: 'http://127.0.0.1:8124/v1', apiKey: 'responses-token', close: async () => {} };
+  mock.method(responsesProxy, 'startChatResponsesProxy', async () => {
+    assert.fail('Claude 的 JoyCode 网关模型不应经过 Responses 转换');
   });
   mock.method(anthropicProxy, 'startAnthropicChatProxy', async () => (
-    { baseUrl: 'http://127.0.0.1:8125/v1', apiKey: 'claude-token', close: async () => {} }
+    assert.fail('Claude 的 JoyCode 网关模型不应经过 Chat 转换')
   ));
   const calls = [];
   const { callEngine } = loadDispatcher(config, calls);
@@ -108,9 +105,48 @@ test('Claude 选择 JoyCode 网关 Opus 时先将占位端口替换为本地代�
   const result = await callEngine('claude', '现在版本号多少', { model: 'opus' });
 
   assert.equal(result.result, 'ok');
-  assert.deepEqual(gatewayCalls, [{ models: ['Claude-Opus-5-hq'] }]);
-  assert.equal(calls[0].baseUrl, 'http://127.0.0.1:8125/v1');
-  assert.equal(calls[0].apiKey, 'claude-token');
+  assert.deepEqual(gatewayCalls[0].models, ['Claude-Opus-5-hq']);
+  assert.equal(typeof gatewayCalls[0].onError, 'function');
+  assert.equal(calls[0].baseUrl, 'http://127.0.0.1:8123/v1');
+  assert.equal(calls[0].apiKey, 'gateway-token');
+  assert.equal(calls[0].protocol, 'anthropic');
+});
+
+test('Claude 的 JoyCode 网关重复失败后报告上游错误，不继续静默等待', async () => {
+  const gatewayProxy = require('../lib/joycode-gateway-proxy');
+  const responsesProxy = require('../lib/responses-chat-proxy');
+  const anthropicProxy = require('../lib/anthropic-chat-proxy');
+  let notifyFailure;
+  mock.method(gatewayProxy, 'startJoyCodeGatewayProxy', async (options) => {
+    notifyFailure = options.onError;
+    return { baseUrl: 'http://127.0.0.1:8123/v1', apiKey: 'gateway-token', close: async () => {} };
+  });
+  mock.method(responsesProxy, 'startChatResponsesProxy', async () => (
+    assert.fail('不应经过 Responses 转换')
+  ));
+  mock.method(anthropicProxy, 'startAnthropicChatProxy', async () => (
+    assert.fail('不应经过 Chat 转换')
+  ));
+  const provider = { id: 'joycode_gateway', baseUrl: 'http://127.0.0.1:0/v1', protocol: 'openai-responses', source: 'joycode-gateway' };
+  const config = {
+    defaultEngine: 'claude',
+    modelProviders: [provider],
+    modelCatalog: { claude: { replaceDefaults: true, models: [
+      { value: 'opus', target: 'Claude-Opus-5-hq', provider: provider.id, protocol: provider.protocol },
+    ] } },
+    headroom: { enabled: false }, jdGateway: { autoFailover: true },
+  };
+  const { callEngine } = loadDispatcher(config, [], async (_prompt, options) => {
+    let reportedError = null;
+    const unsubscribe = options.subscribeUpstreamError((error) => { reportedError = error; });
+    notifyFailure(new Error('JoyCode 网关 1032：HTTP调用异常'));
+    assert.equal(reportedError, null);
+    notifyFailure(new Error('JoyCode 网关 1032：HTTP调用异常'));
+    unsubscribe();
+    throw reportedError;
+  });
+
+  await assert.rejects(callEngine('claude', '现在是什么版本', { model: 'opus' }), /JoyCode 网关 1032：HTTP调用异常/);
 });
 
 test('Codex 自动把 Anthropic Messages Provider 转为 OpenAI Responses', async () => {

@@ -1,11 +1,14 @@
 'use strict';
 
 const { test } = require('node:test');
+const { mock } = require('node:test');
 const assert = require('node:assert');
 
 const {
   resolveJoyCodeModel,
   createColorGatewayUrl,
+  createJoyCodeDesktopRequest,
+  JOYCODE_PROTOCOL,
   JoyCodeResponsesSseUnwrapper,
   truncateForLog,
   extractCompletionText,
@@ -29,6 +32,26 @@ test('createColorGatewayUrl 生成带签名的网关 URL', () => {
   assert.strictEqual(parsed.searchParams.get('functionId'), 'chat_completions');
   assert.ok(parsed.searchParams.get('t'), '应有 t 时间戳参数');
   assert.ok(parsed.searchParams.get('sign'), '应有 sign 签名参数');
+});
+
+test('JoyCode Claude 请求使用 Anthropic 原生网关而非 Responses 接口', () => {
+  const fs = require('fs');
+  const originalRead = fs.readFileSync;
+  mock.method(fs, 'readFileSync', (file, ...args) => file === JOYCODE_AUTH_JSON
+    ? JSON.stringify({ tokens: { access_token: 'test-token' }, login_type: 'ERP', color_base_url: 'https://api-ai.example.com' })
+    : originalRead(file, ...args));
+  try {
+    const request = createJoyCodeDesktopRequest({
+      model: 'Claude-Opus-5-hq', messages: [{ role: 'user', content: 'hello' }], stream: true,
+    }, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true, anthropicBeta: 'test-beta' });
+    assert.strictEqual(new URL(request.url).searchParams.get('functionId'), 'anthropic_completions');
+    assert.strictEqual(request.headers['anthropic-version'], '2023-06-01');
+    assert.strictEqual(request.headers['anthropic-beta'], 'test-beta');
+    assert.strictEqual(request.body.model, 'Claude-Opus-5-hq');
+    assert.strictEqual(request.body.messages[0].content, 'hello');
+  } finally {
+    mock.restoreAll();
+  }
 });
 
 test('JoyCodeResponsesSseUnwrapper 拆掉 JoyCode 多包的 data: 层', () => {
