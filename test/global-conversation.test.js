@@ -29,6 +29,7 @@ test('固定项目分发保留全局入口的预路由结果', () => {
 
   assert.equal(dispatch.taskType, TASK_TYPE.QUERY);
   assert.equal(dispatch.isWrite, false);
+  assert.equal(dispatch.reviewOnChanges, false);
   assert.equal(dispatch.confidence, 0.9);
   assert.equal(dispatch.project, project);
   assert.equal(dispatch.projectId, project.id);
@@ -36,13 +37,23 @@ test('固定项目分发保留全局入口的预路由结果', () => {
 
 test('固定项目分发在没有预路由结果时使用续接默认值', () => {
   const project = { id: 'project-a', path: '/tmp/project-a' };
-  const dispatch = buildPinnedProjectDispatch(project, '继续处理', TASK_TYPE.CODE);
+  const dispatch = buildPinnedProjectDispatch(project, '继续处理', TASK_TYPE.QUERY);
 
-  assert.equal(dispatch.taskType, TASK_TYPE.CODE);
+  assert.equal(dispatch.taskType, TASK_TYPE.QUERY);
   assert.equal(dispatch.isWrite, true);
+  assert.equal(dispatch.reviewOnChanges, true);
   assert.equal(dispatch.confidence, 1);
   assert.equal(dispatch.project, project);
   assert.equal(dispatch.projectId, project.id);
+});
+
+test('固定项目只读追问不继承上一轮写入意图', () => {
+  const project = { id: 'project-a', path: '/tmp/project-a' };
+  const dispatch = buildPinnedProjectDispatch(project, '解释页签实现', TASK_TYPE.CODE);
+
+  assert.equal(dispatch.taskType, TASK_TYPE.CODE);
+  assert.equal(dispatch.isWrite, false);
+  assert.equal(dispatch.reviewOnChanges, true);
 });
 
 test('全局入口识别与项目路由判定', () => {

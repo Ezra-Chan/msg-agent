@@ -3,13 +3,14 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mock } = require('node:test');
 const { CONTEXT_MODE } = require('../lib/session-context');
 const { setBuiltInBrowserMcpConnection } = require('../lib/browser-mcp-config');
 const { buildPinnedProjectDispatch } = require('../lib/global-conversation');
-const { resolveFollowUpTaskType, resolveFollowUpIsWrite, resolveProjectTurnDispatch, TASK_TYPE } = require('../lib/task-types');
+const { resolveFollowUpTaskType, TASK_TYPE } = require('../lib/task-types');
 
 const temporaryDirectories = [];
 
@@ -17,6 +18,21 @@ function temporaryDirectory() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-pipeline-context-'));
   temporaryDirectories.push(directory);
   return directory;
+}
+
+function temporaryGitRepository() {
+  const directory = temporaryDirectory();
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: directory, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git('init', '-q');
+  git('config', 'user.name', 'Msg Agent Test');
+  git('config', 'user.email', 'test@example.com');
+  fs.writeFileSync(path.join(directory, 'sample.txt'), '初始内容\n');
+  git('add', 'sample.txt');
+  git('commit', '-qm', 'initial');
+  return { directory, git };
 }
 
 function loadPipeline(dispatchImpl) {
@@ -715,47 +731,33 @@ test('即使路由误标成代码类型，只读任务也不触发验收', async
   assert.equal(calls, 1);
 });
 
-test('固定项目续接入口按本次代码修改意图执行自动验收', async () => {
+test('固定项目续接从只读任务切到代码修改时直接执行且保留写权限', async () => {
   const directory = temporaryDirectory();
   const project = { id: 'project-a', path: directory };
   const prior = { decision: { taskType: TASK_TYPE.CHAT, isWrite: false, taskDescription: '解释页签实现' } };
-  const dispatch = buildPinnedProjectDispatch(project, '修复页签拖拽问题', resolveFollowUpTaskType(prior));
-  const routed = [];
-  const directDispatch = await resolveProjectTurnDispatch(dispatch, '修复页签拖拽问题', prior, {
-    route: async (message, options) => {
-      routed.push({ message, options });
-      return { taskType: TASK_TYPE.CODE, isWrite: true };
-    },
-  });
+  const directDispatch = buildPinnedProjectDispatch(project, '修复页签拖拽问题', resolveFollowUpTaskType(prior));
   const calls = [];
-  const { processMessage } = loadPipeline(async (decision) => {
+  const { processMessage } = loadPipeline(async (decision, options) => {
     calls.push(decision);
-    return successfulDispatch(directory, { output: decision.taskType === 'review' ? 'VERDICT: PASS' : '已修复' });
+    if (calls.length === 1) options.onStage('activity', { kind: 'file_change', label: '已编辑页面文件' });
+    return successfulDispatch(directory, { output: calls.length === 2 ? 'VERDICT: PASS' : '已修复' });
   });
 
   const result = await processMessage('修复页签拖拽问题', {
     execute: true, allowWrite: true, autoReview: true, directDispatch,
   });
 
-  assert.equal(routed.length, 1);
-  assert.equal(routed[0].message, '修复页签拖拽问题');
-  assert.equal(routed[0].options.project, project);
-  assert.equal(routed[0].options.followUpContext, '解释页签实现');
+  assert.equal(result.status, 'executed');
   assert.equal(result.review?.status, 'passed');
   assert.equal(calls.length, 2);
-  assert.equal(calls[0].taskType, TASK_TYPE.CODE);
+  assert.equal(calls[0].taskType, TASK_TYPE.CHAT);
+  assert.equal(calls[0].isWrite, true);
 });
 
-test('粘性项目续接入口按本次只读意图跳过验收', async () => {
+test('上轮代码任务后只读提问不因继承任务类型而误触发验收', async () => {
   const directory = temporaryDirectory();
-  const prior = { decision: { taskType: TASK_TYPE.CHAT, isWrite: true, taskDescription: '修复页签' } };
-  const dispatch = {
-    project: { id: 'project-a', path: directory }, projectId: 'project-a',
-    taskType: resolveFollowUpTaskType(prior), isWrite: resolveFollowUpIsWrite(prior),
-  };
-  const directDispatch = await resolveProjectTurnDispatch(dispatch, '解释页签的实现', prior, {
-    route: async () => ({ taskType: TASK_TYPE.QUERY, isWrite: false }),
-  });
+  const prior = { decision: { taskType: TASK_TYPE.CODE, isWrite: true, taskDescription: '修复页签' } };
+  const dispatch = buildPinnedProjectDispatch({ id: 'project-a', path: directory }, '解释页签的实现', resolveFollowUpTaskType(prior));
   let calls = 0;
   const { processMessage } = loadPipeline(async () => {
     calls += 1;
@@ -763,10 +765,11 @@ test('粘性项目续接入口按本次只读意图跳过验收', async () => {
   });
 
   const result = await processMessage('解释页签的实现', {
-    execute: true, allowWrite: true, autoReview: true, directDispatch,
+    execute: true, allowWrite: true, autoReview: true, directDispatch: dispatch,
   });
 
   assert.equal(result.decision.isWrite, false);
+  assert.equal(result.decision.taskType, TASK_TYPE.CODE);
   assert.equal(result.review, null);
   assert.equal(calls, 1);
 });
@@ -774,11 +777,10 @@ test('粘性项目续接入口按本次只读意图跳过验收', async () => {
 test('回答待确认问题沿用原任务意图且不重新路由', async () => {
   const directory = temporaryDirectory();
   const prior = { decision: { taskType: TASK_TYPE.CHAT, isWrite: true } };
-  const dispatch = buildPinnedProjectDispatch({ id: 'project-a', path: directory }, '确认', TASK_TYPE.CHAT);
-  const directDispatch = await resolveProjectTurnDispatch(dispatch, '确认', prior, {
-    answeringQuestion: true,
-    route: () => { throw new Error('不应路由待确认回答'); },
-  });
+  const directDispatch = {
+    ...buildPinnedProjectDispatch({ id: 'project-a', path: directory }, '确认', resolveFollowUpTaskType(prior)),
+    reviewOnChanges: false,
+  };
   const calls = [];
   const { processMessage } = loadPipeline(async (decision) => {
     calls.push(decision);
@@ -788,6 +790,44 @@ test('回答待确认问题沿用原任务意图且不重新路由', async () =>
   const result = await processMessage('确认', { execute: true, allowWrite: true, autoReview: true, directDispatch });
   assert.equal(result.review?.status, 'passed');
   assert.equal(calls.length, 2);
+});
+
+test('已存在未提交改动时 Bash 再次修改文件仍触发本轮验收', async () => {
+  const { directory } = temporaryGitRepository();
+  const filePath = path.join(directory, 'sample.txt');
+  fs.writeFileSync(filePath, '旧的未提交修改\n');
+  let calls = 0;
+  const { processMessage } = loadPipeline(async () => {
+    calls += 1;
+    if (calls === 1) fs.writeFileSync(filePath, '本轮新的修改\n');
+    return successfulDispatch(directory, { output: calls === 2 ? 'VERDICT: PASS' : '修改完成' });
+  });
+
+  const result = await processMessage('修复问题', {
+    execute: true, allowWrite: true, autoReview: true,
+    directDispatch: buildPinnedProjectDispatch({ id: 'project-a', path: directory }, '修复问题', TASK_TYPE.QUERY),
+  });
+
+  assert.equal(result.review?.status, 'passed');
+  assert.equal(calls, 2);
+});
+
+test('已存在未提交改动但本轮只读时不触发验收', async () => {
+  const { directory } = temporaryGitRepository();
+  fs.writeFileSync(path.join(directory, 'sample.txt'), '旧的未提交修改\n');
+  let calls = 0;
+  const { processMessage } = loadPipeline(async () => {
+    calls += 1;
+    return successfulDispatch(directory, { output: '当前版本 2.4.0' });
+  });
+
+  const result = await processMessage('现在是什么版本', {
+    execute: true, allowWrite: true, autoReview: true,
+    directDispatch: buildPinnedProjectDispatch({ id: 'project-a', path: directory }, '现在是什么版本', TASK_TYPE.CODE),
+  });
+
+  assert.equal(result.review, null);
+  assert.equal(calls, 1);
 });
 
 test('自动轻量验收未通过后修复并用修复结果完成任务', async () => {

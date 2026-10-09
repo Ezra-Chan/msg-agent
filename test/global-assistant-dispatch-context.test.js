@@ -213,20 +213,12 @@ test('全局入口在任何业务正则前先执行 AI 决策', () => {
   assert.match(handler, /forceTaskBoardQuery: true/);
 });
 
-test('项目续接分类仅使用上一任务理解本次请求', () => {
-  const prompt = buildPrompt('解释页签实现', [{ id: 'project-a', path: '/tmp/project-a' }], {
-    followUpContext: '修复页签拖拽问题',
-  });
-  assert.match(prompt, /【项目续接上下文[^\n]*】\n修复页签拖拽问题/);
-  assert.match(prompt, /请根据本次请求而非上次任务判断 taskType 和 isWrite/);
-  assert.match(prompt, /【收到的消息】\n解释页签实现/);
-});
-
-test('主进程项目续接在执行入口分类，覆盖固定项目和粘性项目', () => {
+test('主进程固定项目和粘性项目续接无需额外分类即可直接执行', () => {
   const source = fs.readFileSync('app/main.js', 'utf8');
   const start = source.indexOf('async function handleMessage');
   const handler = source.slice(start);
   assert.match(handler, /buildPinnedProjectDispatch\(/);
-  assert.match(handler, /lastProject[\s\S]*?resolveFollowUpIsWrite\(followUpAgent\)/);
-  assert.match(handler, /directDispatch = await resolveProjectTurnDispatch\([\s\S]*?r = await processMessage\(/);
+  assert.match(handler, /lastProject[\s\S]*?taskType: resolveFollowUpTaskType\(followUpAgent\),\s*isWrite: isProjectTurnWrite\(message\),\s*reviewOnChanges: true/);
+  assert.match(handler, /if \(answeringQuestion && directDispatch && followUpAgent\?\.decision\)[\s\S]*?reviewOnChanges: false/);
+  assert.doesNotMatch(handler, /resolveProjectTurnDispatch/);
 });

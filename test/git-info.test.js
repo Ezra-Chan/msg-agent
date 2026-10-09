@@ -16,6 +16,7 @@ const {
   gitHistory,
   gitInfo,
   gitStage,
+  gitWorktreeFingerprint,
   switchBranch,
 } = require('../lib/git-info');
 
@@ -40,6 +41,30 @@ function createRepository() {
   git(root, 'commit', '-qm', 'initial');
   return root;
 }
+
+test('工作区指纹识别已提交、未提交和未跟踪文件的本轮改动', async (context) => {
+  const directory = createRepository();
+  context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+  const clean = await gitWorktreeFingerprint(directory);
+  assert.ok(clean);
+  assert.equal(await gitWorktreeFingerprint(directory), clean);
+
+  fs.writeFileSync(path.join(directory, 'sample.txt'), 'modified\n');
+  const modified = await gitWorktreeFingerprint(directory);
+  assert.notEqual(modified, clean);
+  git(directory, 'add', 'sample.txt');
+  git(directory, 'commit', '-qm', 'changed');
+  const committed = await gitWorktreeFingerprint(directory);
+  assert.notEqual(committed, modified);
+
+  const newFile = path.join(directory, 'new.txt');
+  fs.writeFileSync(newFile, 'untracked\n');
+  const untracked = await gitWorktreeFingerprint(directory);
+  assert.notEqual(untracked, committed);
+  fs.writeFileSync(newFile, 'untracked with more content\n');
+  assert.notEqual(await gitWorktreeFingerprint(directory), untracked);
+});
 
 test('文件差异合并展示暂存区和工作区的最终结果', async (t) => {
   const root = createRepository();

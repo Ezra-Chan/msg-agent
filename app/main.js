@@ -157,7 +157,7 @@ const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue
 const store = require('../lib/store');
 const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));
 const { buildConversationContext } = require('../lib/conversation-context');
-const { resolveFollowUpTaskType, resolveFollowUpIsWrite, resolveProjectTurnDispatch } = require('../lib/task-types');
+const { resolveFollowUpTaskType, isProjectTurnWrite } = require('../lib/task-types');
 const {
   normalizeQuestions,
   continueTask,
@@ -1132,7 +1132,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     const { loadProjects } = require('../lib/router');
     let project = loadProjects().find((p) => p.id === 'msg-agent') || null;
     if (!project) project = { id: 'msg-agent', path: CODE_ROOT, selfDev: true, capabilities: ['code', 'query'] };
-    directDispatch = { project, projectId: 'msg-agent', taskType: 'code', isWrite: true };
+    directDispatch = { project, projectId: 'msg-agent', taskType: 'code', isWrite: isProjectTurnWrite(message), reviewOnChanges: true };
   } else if (pinnedProjectId) {
     const { loadProjects } = require('../lib/router');
     const project = loadProjects().find((item) => item.id === pinnedProjectId && !item.selfDev);
@@ -1182,7 +1182,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
             project,
             projectId: lastProject,
             taskType: resolveFollowUpTaskType(followUpAgent),
-            isWrite: resolveFollowUpIsWrite(followUpAgent),
+            isWrite: isProjectTurnWrite(message),
+            reviewOnChanges: true,
           };
           followProjectId = lastProject;
         }
@@ -1413,19 +1414,13 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     .join('\n\n');
   let r;
   try {
-    if (directDispatch && !isSelfDev && !orchestrate && !extraOpts.confirmedProjectId) {
-      const { route } = require('../lib/router');
-      directDispatch = await resolveProjectTurnDispatch(directDispatch, message, followUpAgent, {
-        route,
-        answeringQuestion,
-        routedDecision: extraOpts.routedDecision,
-        routeOptions: {
-          signal: ac.signal,
-          engine: effEngine,
-          model: conv.model || null,
-          effort: normalizeReasoningEffort(effEngine, conv.effort),
-        },
-      });
+    if (answeringQuestion && directDispatch && followUpAgent?.decision) {
+      directDispatch = {
+        ...directDispatch,
+        taskType: resolveFollowUpTaskType(followUpAgent),
+        isWrite: followUpAgent.decision.isWrite !== false,
+        reviewOnChanges: false,
+      };
     }
     r = await processMessage(executionMessage, {
       execute,
