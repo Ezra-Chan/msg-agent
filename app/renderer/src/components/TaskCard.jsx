@@ -107,7 +107,18 @@ function reduceEvents(events) {
   ));
   const upsert = (key, label, sub, state) => {
     if (stageIndex[key] == null) { stageIndex[key] = stages.length; stages.push({ key, label, sub, state }); }
-    else { const r = stages[stageIndex[key]]; r.label = label; if (sub) r.sub = sub; r.state = state; }
+    else {
+      const currentIndex = stageIndex[key];
+      const currentStage = stages[currentIndex];
+      currentStage.label = label;
+      if (sub) currentStage.sub = sub;
+      currentStage.state = state;
+      if (currentIndex !== stages.length - 1) {
+        stages.splice(currentIndex, 1);
+        stages.push(currentStage);
+        stages.forEach((item, index) => { stageIndex[item.key] = index; });
+      }
+    }
   };
   const markPrevDone = (exceptKey) => stages.forEach((r) => { if (r.key !== exceptKey && r.state !== 'err') r.state = 'done'; });
 

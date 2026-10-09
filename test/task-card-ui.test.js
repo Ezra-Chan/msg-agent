@@ -3,6 +3,33 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const vm = require('node:vm');
+
+test('续接会话时复用的阶段移到步骤条末尾，只有最新阶段进行中', () => {
+  const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  const reducerSource = source.slice(source.indexOf('function reduceEvents(events) {'), source.indexOf('const WORKER_LABEL = {'));
+  const reduceEvents = vm.runInNewContext(`${reducerSource}\nreduceEvents`, {
+    STAGE_LABEL: { routed: '已路由', queued: '排队等待工作区', preparing: '准备工作区', dispatching: '调度到工作目录' },
+    stageSub: () => '',
+  });
+  const previousRun = [
+    { stage: 'routed' },
+    { stage: 'queued' },
+    { stage: 'preparing', detail: { step: '首次准备' } },
+    { stage: 'dispatching' },
+  ];
+  const resumed = [...previousRun, { stage: 'preparing', detail: { step: '重新同步索引' } }];
+  const stages = reduceEvents(resumed).stages;
+
+  assert.deepEqual(Array.from(stages, ({ key }) => key), ['routed', 'queued', 'dispatching', 'preparing']);
+  assert.deepEqual(Array.from(stages, ({ state }) => state), ['done', 'done', 'done', 'active']);
+  assert.equal(stages.at(-1).sub, '重新同步索引');
+
+  const dispatched = reduceEvents([...resumed, { stage: 'dispatching' }]).stages;
+  assert.equal(dispatched.at(-1).key, 'dispatching');
+  assert.equal(dispatched.at(-1).state, 'active');
+  assert.equal(dispatched.length, 4);
+});
 
 test('验收得出结果后清除重试提示且提示占满内容区', () => {
   const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
