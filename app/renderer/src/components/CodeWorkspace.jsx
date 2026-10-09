@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Empty, Image, Input, Modal, Spin, Tree, Tooltip } from 'antd';
+import { App, Button, Dropdown, Empty, Image, Input, Modal, Spin, Tree, Tooltip } from 'antd';
 import {
   ApartmentOutlined,
   CheckOutlined,
@@ -13,6 +13,7 @@ import {
   FolderOutlined,
   HistoryOutlined,
   MinusOutlined,
+  PaperClipOutlined,
   PlusOutlined,
   ReloadOutlined,
   RobotOutlined,
@@ -27,6 +28,7 @@ import { useResizable, useResizableHeight } from '../utils/useResizable.js';
 import { fmtSize } from '../utils/format.js';
 import { mdBlock } from '../utils/markdown.js';
 import { openLink } from '../utils/openLink.js';
+import { useStore } from '../store.js';
 import TerminalPanel from './TerminalPanel.jsx';
 import ChangeFileList from './ChangeFileList.jsx';
 
@@ -1145,6 +1147,32 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     }
   }, []);
 
+  const addFileToConversation = (filePath) => {
+    if (!workspace?.cwd || !convId || useStore.getState().currentConvId !== convId) return;
+    const absolutePath = `${workspace.cwd.replace(/[\\/]+$/, '')}/${filePath}`;
+    const state = useStore.getState();
+    const pending = state.pendingAttachmentsByConv[convId] || [];
+    if (pending.some((attachment) => attachment.path === absolutePath)) {
+      message.info('该文件已在待发送附件中');
+      return;
+    }
+    state.setPendingAttachments(convId, [...pending, { name: filePath.split('/').pop(), path: absolutePath }]);
+    if (dirty && filePath === (diffFile || selectedFile)) {
+      message.warning('已添加附件；发送前请保存修改，否则附件不含未保存内容');
+    } else {
+      message.success('已添加到当前会话的待发送附件');
+    }
+  };
+
+  const fileMenu = (filePath) => ({
+    items: [{ key: filePath, icon: <PaperClipOutlined />, label: '添加到当前会话' }],
+    onClick: () => addFileToConversation(filePath),
+  });
+
+  const renderFileTitle = (node) => node.isLeaf
+    ? <Dropdown menu={fileMenu(node.key)} trigger={['contextMenu']}>{node.title}</Dropdown>
+    : node.title;
+
   const visibleTreeData = treeData;
   const visibleExpandedKeys = expandedKeys;
   const treeBusy = loadingTree;
@@ -1328,6 +1356,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 loadedKeys={loadedKeys}
                 onLoad={(keys) => setLoadedKeys(keys)}
                 treeData={visibleTreeData}
+                titleRender={renderFileTitle}
                 expandedKeys={visibleExpandedKeys}
                 selectedKeys={(diffFile || selectedFile) ? [diffFile || selectedFile] : []}
                 onExpand={(keys) => {
@@ -1385,12 +1414,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
           <>
             <div className="code-editor-toolbar">
               <div className="code-editor-tabs">
-            <button type="button" className="code-editor-tab is-active" title={diffFile}>
-              <DiffOutlined />
-              <span>{diffFile}</span>
-              {dirty ? <i title="有未保存修改" /> : null}
-              <CloseOutlined onClick={closeDiff} aria-label={`关闭 ${diffFile} 对比`} />
-            </button>
+            <Dropdown menu={fileMenu(diffFile)} trigger={['contextMenu']}>
+              <button type="button" className="code-editor-tab is-active" title={diffFile}>
+                <DiffOutlined />
+                <span>{diffFile}</span>
+                {dirty ? <i title="有未保存修改" /> : null}
+                <CloseOutlined onClick={closeDiff} aria-label={`关闭 ${diffFile} 对比`} />
+              </button>
+            </Dropdown>
           </div>
         </div>
           <Spin spinning={loadingDiff} classNames={{ root: 'code-editor-spinner' }}>
@@ -1417,18 +1448,19 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             <div className="code-editor-toolbar">
               <div className="code-editor-tabs">
                 {openFiles.map((filePath) => (
-                  <button
-                    type="button"
-                    className={`code-editor-tab${filePath === selectedFile ? ' is-active' : ''}`}
-                    key={filePath}
-                    title={filePath}
-                    onClick={() => openFile(filePath)}
-                  >
-                    <FileOutlined />
-                    <span>{filePath}</span>
-                    {filePath === selectedFile && dirty && <i title="有未保存修改" />}
-                    <CloseOutlined onClick={(event) => closeFile(filePath, event)} aria-label={`关闭 ${filePath}`} />
-                  </button>
+                  <Dropdown key={filePath} menu={fileMenu(filePath)} trigger={['contextMenu']}>
+                    <button
+                      type="button"
+                      className={`code-editor-tab${filePath === selectedFile ? ' is-active' : ''}`}
+                      title={filePath}
+                      onClick={() => openFile(filePath)}
+                    >
+                      <FileOutlined />
+                      <span>{filePath}</span>
+                      {filePath === selectedFile && dirty && <i title="有未保存修改" />}
+                      <CloseOutlined onClick={(event) => closeFile(filePath, event)} aria-label={`关闭 ${filePath}`} />
+                    </button>
+                  </Dropdown>
                 ))}
               </div>
               {!isRasterImage ? (
@@ -1558,6 +1590,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 showIcon
                 className="code-file-search-tree"
                 treeData={searchTreeData}
+                titleRender={renderFileTitle}
                 expandedKeys={searchExpandedKeys}
                 onExpand={setSearchExpandedKeys}
               onSelect={(_, { node }) => {

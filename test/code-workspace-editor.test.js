@@ -40,6 +40,20 @@ test('编辑器选区随发送消息保存，并在用户消息下显示文件�
   assert.match(chat, /<details className="message-editor-selection">[\s\S]*?第\{editorContext\.startLine[\s\S]*?<pre>\{editorContext\.selectedText\}<\/pre>/);
 });
 
+test('文件树和已打开标签支持右键添加文件到当前会话附件', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+
+  assert.match(workspace, /const renderFileTitle = \(node\) => node\.isLeaf[\s\S]*?<Dropdown menu=\{fileMenu\(node\.key\)\} trigger=\{\['contextMenu'\]\}>/);
+  assert.equal([...workspace.matchAll(/titleRender=\{renderFileTitle\}/g)].length, 2);
+  assert.match(workspace, /<Dropdown menu=\{fileMenu\(diffFile\)\} trigger=\{\['contextMenu'\]\}>/);
+  assert.match(workspace, /<Dropdown key=\{filePath\} menu=\{fileMenu\(filePath\)\} trigger=\{\['contextMenu'\]\}>/);
+  assert.match(workspace, /workspace\.cwd\.replace\(/);
+  assert.match(workspace, /pending\.some\(\(attachment\) => attachment\.path === absolutePath\)/);
+  assert.match(workspace, /state\.setPendingAttachments\(convId, \[\.\.\.pending, \{ name: filePath\.split\('\/'\)\.pop\(\), path: absolutePath \}\]\)/);
+  assert.match(chat, /pendingAttachmentsByConv\[currentConvId \|\| ''\]/);
+});
+
 test('文件对比展示完整内容且右侧可编辑', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   const editor = fs.readFileSync('app/renderer/src/components/WorkspaceEditor.jsx', 'utf8');
