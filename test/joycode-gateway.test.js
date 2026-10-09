@@ -103,6 +103,123 @@ test('JoyCode Claude 请求兼容字符串形式的 system', () => {
   }
 });
 
+test('JoyCode Anthropic 请求移除 Bedrock 不支持的 context_management，保留工具和思考参数', () => {
+  const fs = require('fs');
+  const originalRead = fs.readFileSync;
+  mock.method(fs, 'readFileSync', (file, ...args) => file === JOYCODE_AUTH_JSON
+    ? JSON.stringify({ tokens: { access_token: 'test-token' }, login_type: 'ERP', color_base_url: 'https://api-ai.example.com' })
+    : originalRead(file, ...args));
+  const payload = {
+    model: 'Claude-Opus-5-hq',
+    messages: [
+      { role: 'user', content: '读取版本号' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'cat package.json' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: '{"version":"1.0.0"}' }] },
+    ],
+    context_management: { edits: [{ type: 'clear_thinking_20251015', keep: 'all' }] },
+    thinking: { type: 'adaptive', display: 'updates' },
+    output_config: { effort: 'high' },
+  };
+  const original = structuredClone(payload);
+  try {
+    const request = createJoyCodeDesktopRequest(payload, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
+    assert.strictEqual(Object.hasOwn(request.body, 'context_management'), false);
+    assert.deepStrictEqual(request.body.messages, payload.messages);
+    assert.deepStrictEqual(request.body.thinking, payload.thinking);
+    assert.deepStrictEqual(request.body.output_config, payload.output_config);
+    assert.deepStrictEqual(payload, original);
+    const chat = createJoyCodeDesktopRequest(payload, 'request-id', JOYCODE_PROTOCOL.CHAT, { force: true });
+    assert.deepStrictEqual(chat.body.context_management, payload.context_management);
+  } finally {
+    mock.restoreAll();
+  }
+});
+
+test('JoyCode Anthropic 缓存断点按 tools、system、messages 合计，保留最后四个且不修改输入', () => {
+  const fs = require('fs');
+  const originalRead = fs.readFileSync;
+  mock.method(fs, 'readFileSync', (file, ...args) => file === JOYCODE_AUTH_JSON
+    ? JSON.stringify({ tokens: { access_token: 'test-token' }, login_type: 'ERP', color_base_url: 'https://api-ai.example.com' })
+    : originalRead(file, ...args));
+  const cache = { type: 'ephemeral', ttl: '5m' };
+  const text = (value) => ({ type: 'text', text: value, cache_control: cache });
+  const payload = {
+    model: 'Claude-Opus-5-hq',
+    tools: [{ name: 'Bash', input_schema: { type: 'object', properties: { cache_control: { type: 'string' } } }, cache_control: cache }],
+    system: [text('instructions'), text('environment'), text('project rules')],
+    messages: [
+      { role: 'user', content: '读取版本号' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'cat package.json', cache_control: '业务数据' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: '{"version":"1.0.0"}', cache_control: cache }] },
+    ],
+  };
+  const original = structuredClone(payload);
+  try {
+    const request = createJoyCodeDesktopRequest(payload, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
+    assert.strictEqual(Object.hasOwn(request.body.tools[0], 'cache_control'), false);
+    assert.deepStrictEqual(request.body.tools[0].input_schema, payload.tools[0].input_schema);
+    assert.deepStrictEqual(request.body.system, payload.system);
+    assert.deepStrictEqual(request.body.messages, payload.messages);
+    assert.deepStrictEqual(payload, original);
+    for (const protocol of [JOYCODE_PROTOCOL.CHAT, JOYCODE_PROTOCOL.RESPONSES]) {
+      const unchanged = createJoyCodeDesktopRequest(payload, 'request-id', protocol, { force: true });
+      assert.deepStrictEqual(unchanged.body.tools, payload.tools);
+      assert.deepStrictEqual(unchanged.body.system, payload.system);
+      assert.deepStrictEqual(unchanged.body.messages, payload.messages);
+    }
+    const continued = { ...payload, messages: [
+      ...payload.messages,
+      { role: 'system', content: [text('latest reminder')] },
+      { role: 'user', content: [text('next turn'), text('latest cache')] },
+    ] };
+    const beforeContinue = structuredClone(continued);
+    const next = createJoyCodeDesktopRequest(continued, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
+    assert.deepStrictEqual(next.body.system, [
+      { type: 'text', text: 'instructions' }, { type: 'text', text: 'environment' },
+      { type: 'text', text: 'project rules' }, text('latest reminder'),
+    ]);
+    assert.strictEqual(Object.hasOwn(next.body.tools[0], 'cache_control'), false);
+    assert.deepStrictEqual(next.body.messages, continued.messages.filter(message => message.role !== 'system'));
+    assert.deepStrictEqual(continued, beforeContinue);
+    const history = {
+      model: payload.model, system: 'instructions',
+      messages: [{ role: 'user', content: [text('oldest'), text('older'), text('recent'), text('newer'), text('latest')] }],
+    };
+    const originalHistory = structuredClone(history);
+    const trimmed = createJoyCodeDesktopRequest(history, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
+    assert.deepStrictEqual(trimmed.body.messages[0].content, [
+      { type: 'text', text: 'oldest' }, text('older'), text('recent'), text('newer'), text('latest'),
+    ]);
+    assert.deepStrictEqual(history, originalHistory);
+  } finally {
+    mock.restoreAll();
+  }
+});
+
+test('JoyCode Anthropic 缓存断点未超限时保持原样，兼容字符串 system 和 content', () => {
+  const fs = require('fs');
+  const originalRead = fs.readFileSync;
+  mock.method(fs, 'readFileSync', (file, ...args) => file === JOYCODE_AUTH_JSON
+    ? JSON.stringify({ tokens: { access_token: 'test-token' }, login_type: 'ERP', color_base_url: 'https://api-ai.example.com' })
+    : originalRead(file, ...args));
+  try {
+    for (const count of [0, 1, 4]) {
+      const payload = {
+        model: 'Claude-Opus-5-hq', system: 'instructions',
+        messages: [
+          { role: 'user', content: 'hello' },
+          { role: 'user', content: Array.from({ length: count }, () => ({ type: 'text', text: 'cached', cache_control: { type: 'ephemeral' } })) },
+        ],
+      };
+      const request = createJoyCodeDesktopRequest(payload, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
+      assert.strictEqual(request.body.system, payload.system);
+      assert.deepStrictEqual(request.body.messages, payload.messages);
+    }
+  } finally {
+    mock.restoreAll();
+  }
+});
+
 test('JoyCodeResponsesSseUnwrapper 拆掉 JoyCode 多包的 data: 层', () => {
   const unwrapper = new JoyCodeResponsesSseUnwrapper();
   const encoder = new TextEncoder();
@@ -128,6 +245,23 @@ test('JoyCodeResponsesSseUnwrapper 标准 SSE 格式原样返回', () => {
   const standardInput = encoder.encode('data: {"type":"response.completed"}\n\n');
   const standardOutput = unwrapper.add(standardInput);
   assert.ok(standardOutput.includes('data: {"type":"response.completed"}'), '标准 SSE 应原样返回');
+});
+
+test('JoyCodeResponsesSseUnwrapper 合并网关分开的 event 和 data 帧，兼容任意分块', () => {
+  const input = 'data: event: message_start\r\n\r\ndata: data: {"type":"message_start","text":"你好"}\r\n\r\n'
+    + 'data: event: message_stop\r\n\r\ndata: data: {"type":"message_stop"}';
+  const expected = 'event: message_start\ndata: {"type":"message_start","text":"你好"}\n\n'
+    + 'event: message_stop\ndata: {"type":"message_stop"}';
+  const bytes = new TextEncoder().encode(input);
+  for (const chunkSize of [1, 7, bytes.length]) {
+    const unwrapper = new JoyCodeResponsesSseUnwrapper();
+    let output = '';
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      output += unwrapper.add(bytes.slice(offset, offset + chunkSize));
+    }
+    output += unwrapper.finish();
+    assert.strictEqual(output, expected);
+  }
 });
 
 test('truncateForLog 截断超长日志', () => {
