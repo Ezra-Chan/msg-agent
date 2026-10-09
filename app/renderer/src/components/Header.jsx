@@ -226,7 +226,7 @@ export default function Header({ user, browserEnabled, browserOpen, onToggleBrow
       {!children && browserEnabled && <Button className="header-browser-button" type={browserOpen ? 'primary' : 'default'} icon={<GlobalOutlined />} onClick={onToggleBrowser}>浏览器</Button>}
       <Tooltip title="查看今日 Token 明细">
         <Button className="header-token-button" icon={<BarChartOutlined />} onClick={onOpenMetrics}>
-          今日 {fmtTokens(todayTokens)} Token
+          {fmtTokens(todayTokens)}
         </Button>
       </Tooltip>
       <Tooltip title={[user?.name, user?.department].filter(Boolean).join(' · ')} >{user && <Avatar className="header-user-avatar" size={26} src={user.avatarUrl || undefined}>{(user.name || user.erp || '').slice(0, 1)}</Avatar>}</Tooltip>
