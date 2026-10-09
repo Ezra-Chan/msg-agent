@@ -54,6 +54,55 @@ test('JoyCode Claude 请求使用 Anthropic 原生网关而非 Responses 接口'
   }
 });
 
+test('JoyCode Claude 请求将对话中的 system 消息移到顶层以兼容 Bedrock', () => {
+  const fs = require('fs');
+  const originalRead = fs.readFileSync;
+  mock.method(fs, 'readFileSync', (file, ...args) => file === JOYCODE_AUTH_JSON
+    ? JSON.stringify({ tokens: { access_token: 'test-token' }, login_type: 'ERP', color_base_url: 'https://api-ai.example.com' })
+    : originalRead(file, ...args));
+  try {
+    const messages = [
+      { role: 'user', content: 'hello' },
+      { role: 'system', content: [{ type: 'text', text: 'latest reminder' }] },
+    ];
+    const request = createJoyCodeDesktopRequest({
+      model: 'Claude-Opus-5-hq', system: [{ type: 'text', text: 'original system' }], messages,
+      thinking: { type: 'adaptive' }, output_config: { effort: 'high' },
+    }, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
+    assert.deepStrictEqual(request.body.messages, [messages[0]]);
+    assert.deepStrictEqual(request.body.system, [
+      { type: 'text', text: 'original system' },
+      { type: 'text', text: 'latest reminder' },
+    ]);
+    assert.strictEqual(request.body.thinking.type, 'adaptive');
+    assert.strictEqual(request.body.output_config.effort, 'high');
+    assert.strictEqual(messages[1].role, 'system');
+  } finally {
+    mock.restoreAll();
+  }
+});
+
+test('JoyCode Claude 请求兼容字符串形式的 system', () => {
+  const fs = require('fs');
+  const originalRead = fs.readFileSync;
+  mock.method(fs, 'readFileSync', (file, ...args) => file === JOYCODE_AUTH_JSON
+    ? JSON.stringify({ tokens: { access_token: 'test-token' }, login_type: 'ERP', color_base_url: 'https://api-ai.example.com' })
+    : originalRead(file, ...args));
+  try {
+    const request = createJoyCodeDesktopRequest({
+      model: 'Claude-Opus-5-hq', system: 'original system', messages: [
+        { role: 'user', content: 'hello' }, { role: 'system', content: 'latest reminder' },
+      ],
+    }, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
+    assert.deepStrictEqual(request.body.system, [
+      { type: 'text', text: 'original system' }, { type: 'text', text: 'latest reminder' },
+    ]);
+    assert.deepStrictEqual(request.body.messages, [{ role: 'user', content: 'hello' }]);
+  } finally {
+    mock.restoreAll();
+  }
+});
+
 test('JoyCodeResponsesSseUnwrapper 拆掉 JoyCode 多包的 data: 层', () => {
   const unwrapper = new JoyCodeResponsesSseUnwrapper();
   const encoder = new TextEncoder();
