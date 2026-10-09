@@ -1,5 +1,5 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress, Modal, Tabs } from 'antd';
+import { Alert, Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress, Modal, Tabs } from 'antd';
 import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { openLink } from '../utils/openLink.js';
@@ -218,12 +218,13 @@ function renderModelOption(option, providers) {
   );
 }
 
-function JoycodeGatewaySection({ cfg, onChange }) {
+function JoycodeGatewaySection({ cfg }) {
   const setCfg = useStore((state) => state.setCfg);
   const [syncing, setSyncing] = useState(false);
+  const [loggingIn, setLoggingIn] = useState(false);
   const [error, setError] = useState('');
   const gw = cfg.joycodeGateway || {};
-  const gatewayModels = (cfg.jdGateway?.authorizedModels || []).filter((m) => m.source === 'joycode-gateway');
+  const gatewayModels = (cfg.jdGateway?.authorizedModels || []).filter((model) => model.source === JOYCODE_GATEWAY_SOURCE);
 
   async function refresh() {
     setSyncing(true);
@@ -239,11 +240,24 @@ function JoycodeGatewaySection({ cfg, onChange }) {
     }
   }
 
+  async function login() {
+    setLoggingIn(true);
+    try {
+      const result = await window.agent.loginJoycodeGateway();
+      if (!result?.ok) throw new Error(result?.error || '打开 JoyCode 登录页失败');
+      await refresh();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoggingIn(false);
+    }
+  }
+
   return (
     <Field label="JoyCode 网关" info="读取本机 joycode-cli 登录态，将其模型以 OpenAI 兼容接口暴露给 Codex 引擎使用。模型名带 -joycode 后缀。需先运行 joycode-cli auth login 登录。">
       <Flex vertical gap={8} style={{ width: '100%' }}>
         <Flex gap={8} align="center" wrap>
-          <Button icon={<SyncOutlined />} loading={syncing} onClick={refresh}>同步 JoyCode 网关模型</Button>
+          <Button icon={<SyncOutlined />} loading={syncing} disabled={loggingIn} onClick={refresh}>同步 JoyCode 网关模型</Button>
           {gw.available ? (
             <Tag color="green">{gw.modelCount || 0} 个模型可用</Tag>
           ) : (
@@ -271,7 +285,15 @@ function JoycodeGatewaySection({ cfg, onChange }) {
             暂无 JoyCode 网关模型。请确保 joycode-cli 已登录（joycode-cli auth login），然后点击同步。
           </Text>
         )}
-        {error ? <Text type="warning" style={{ fontSize: 12 }}>{error}</Text> : null}
+        {error ? (
+          <Alert
+            type="warning"
+            showIcon
+            title={error}
+            description={loggingIn ? '请在浏览器中完成 JoyCode 登录，完成后将自动重新同步模型。' : '如尚未登录或登录已失效，可点击按钮打开登录页。同步失败不会清除已缓存的模型。'}
+            action={<Button size="small" loading={loggingIn} onClick={login}>{loggingIn ? '等待登录完成' : '打开 JoyCode 登录页'}</Button>}
+          />
+        ) : null}
         <Text type="secondary" style={{ fontSize: 12 }}>
           JoyCode 网关模型在 Codex 引擎下使用，通过本地代理转发请求至 JoyCode Color Gateway。无需 JoyCode 桌面端，只需 joycode-cli 已登录。
         </Text>
@@ -531,7 +553,7 @@ function ProviderConfiguration({ cfg, onChange }) {
   );
 }
 
-function EngineModelConfiguration({ cfg, onChange, capabilities, view }) {
+function EngineModelConfiguration({ cfg, onChange, view }) {
   const { message } = App.useApp();
   const setCfg = useStore((state) => state.setCfg);
   const [syncingModels, setSyncingModels] = useState(false);
@@ -786,11 +808,6 @@ function EngineModelConfiguration({ cfg, onChange, capabilities, view }) {
         />
       </Field>
 
-      {isEngineAvailable(capabilities, 'joycode') ? (
-        <Field label="JoyCode 官方模型" info="独立读取 JoyCode CLI 的官方模型目录及当前模型配置。">
-          <JoycodeModelPicker cfg={cfg} />
-        </Field>
-      ) : null}
         </>
       )}
     </>
@@ -1262,7 +1279,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
                   <Text type="secondary">先在「模型来源」准备模型，再选择每个引擎可使用的模型。协议不一致时会自动转换。</Text>
                   <Button size="small" type="link" onClick={() => setExecutionTab('sources')}>管理模型来源</Button>
                 </div>
-                <EngineModelConfiguration cfg={cfg} onChange={patchCfg} capabilities={capabilities} view="engines" />
+                <EngineModelConfiguration cfg={cfg} onChange={patchCfg} view="engines" />
               </div>,
             },
             {
@@ -1273,8 +1290,13 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
                   <Text strong>连接与管理模型</Text>
                   <Text type="secondary">授权模型可直接刷新；接入其他服务时，先添加 Provider，再添加自定义模型。</Text>
                 </div>
-                <EngineModelConfiguration cfg={cfg} onChange={patchCfg} capabilities={capabilities} view="sources" />
-                <JoycodeGatewaySection cfg={cfg} onChange={patchCfg} />
+                <EngineModelConfiguration cfg={cfg} onChange={patchCfg} view="sources" />
+                {isEngineAvailable(capabilities, 'joycode') ? (
+                  <Field label="JoyCode 官方模型" info="独立读取 JoyCode CLI 的官方模型目录及当前模型配置。">
+                    <JoycodeModelPicker cfg={cfg} />
+                  </Field>
+                ) : null}
+                <JoycodeGatewaySection cfg={cfg} />
               </div>,
             },
             {

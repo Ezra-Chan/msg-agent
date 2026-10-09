@@ -150,8 +150,10 @@ const {
 } = require('./jd-model-gateway');
 const {
   buildJoyCodeGatewayCatalog,
+  loginJoyCodeGateway,
   mergeJoyCodeGatewayCatalog,
 } = require('../lib/joycode-gateway-config');
+const { extractLogin, readJoyCodeState } = require('../lib/joycode-gateway');
 const { dataPath, ensureDir } = require('../lib/paths');
 const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue');
 const store = require('../lib/store');
@@ -1930,8 +1932,10 @@ ipcMain.handle('jdGateway:syncModels', async () => {
 });
 ipcMain.handle('joycodeGateway:syncModels', async () => {
   try {
+    extractLogin(readJoyCodeState({ force: true }));
     // 通过 joycode-cli models --json 获取模型列表
     const managed = await buildJoyCodeGatewayCatalog();
+    if (!managed.available) throw new Error('未获取到 JoyCode 网关模型，请检查登录状态、模型权限或网络后重试。');
     const current = loadConfig();
     const patch = mergeJoyCodeGatewayCatalog(current, managed);
     const config = saveConfig({ ...current, ...patch });
@@ -1945,6 +1949,14 @@ ipcMain.handle('joycodeGateway:syncModels', async () => {
       config,
       summary: config.joycodeGateway,
     };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+ipcMain.handle('joycodeGateway:login', async () => {
+  try {
+    await loginJoyCodeGateway();
+    return { ok: true };
   } catch (error) {
     return { ok: false, error: error.message };
   }
