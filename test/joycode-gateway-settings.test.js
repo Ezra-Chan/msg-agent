@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const {
   buildJoyCodeGatewayCatalog,
+  mergeJoyCodeGatewayCatalog,
   loginJoyCodeGateway,
   JOYCODE_LOGIN_TIMEOUT_MS,
 } = require('../lib/joycode-gateway-config');
@@ -16,16 +17,31 @@ test('JoyCode 来源入口仅在模型来源展示，不在引擎模型重复展
   const engineConfiguration = settings.slice(settings.indexOf('function EngineModelConfiguration'), settings.indexOf('function QuickProfileSettings'));
   const engineTab = settings.slice(settings.indexOf("key: 'engines'"), settings.indexOf("key: 'sources'"));
   const sourcesTab = settings.slice(settings.indexOf("key: 'sources'"), settings.indexOf("key: 'advanced'"));
-  assert.doesNotMatch(engineConfiguration + engineTab, /JoycodeModelPicker|JoycodeGatewaySection|JoyCode 官方模型/);
-  assert.match(sourcesTab, /label="JoyCode 官方模型"[\s\S]*?<JoycodeModelPicker cfg=\{cfg\}/);
-  assert.match(sourcesTab, /<JoycodeGatewaySection cfg=\{cfg\}/);
-  assert.equal((settings.match(/label="JoyCode 官方模型"/g) || []).length, 1);
-  assert.equal((settings.match(/<JoycodeGatewaySection /g) || []).length, 1);
+  assert.doesNotMatch(engineConfiguration + engineTab, /JoycodeModelPicker|JoycodeSourceSection|JoyCode 官方模型/);
+  assert.match(sourcesTab, /<JoycodeSourceSection cfg=\{cfg\}/);
+  assert.doesNotMatch(settings, /label="JoyCode 官方模型"|JoycodeGatewaySection/);
+  assert.doesNotMatch(sourcesTab, /JoycodeModelPicker/);
+  assert.equal((settings.match(/label="JoyCode 模型来源"/g) || []).length, 1);
+  assert.equal((settings.match(/<JoycodeSourceSection /g) || []).length, 1);
+});
+
+test('统一来源展示一份模型列表，注明两种引擎用途，默认执行仅选择模型', () => {
+  const settings = fs.readFileSync('app/renderer/src/components/Settings.jsx', 'utf8');
+  const section = settings.slice(settings.indexOf('function JoycodeSourceSection'), settings.indexOf('function JoycodeModelPicker'));
+  const picker = settings.slice(settings.indexOf('function JoycodeModelPicker'), settings.indexOf('function ExecutionModelPicker'));
+  assert.equal((section.match(/\{models\.map\(/g) || []).length, 1);
+  assert.equal((section.match(/onClick=\{refresh\}/g) || []).length, 1);
+  assert.match(section, /JoyCode 引擎：由 joycode-cli 执行任务/);
+  assert.match(section, /Codex 引擎：通过本地代理调用同一批 JoyCode 网关模型/);
+  assert.match(section, /同步 JoyCode 模型/);
+  assert.match(picker, /<Select[\s\S]*?onChange=\{\(defaultModel\) => onChange\(\{ defaultModel \}\)\}/);
+  assert.match(picker, /onClick=\{onManageSources\}>管理 JoyCode 模型来源/);
+  assert.doesNotMatch(picker, /syncJoycode|刷新 JoyCode|打开兼容 Web 服务|useEffect/);
 });
 
 test('网关同步错误提供可见提示和登录按钮，登录完成后重新同步', () => {
   const settings = fs.readFileSync('app/renderer/src/components/Settings.jsx', 'utf8');
-  const section = settings.slice(settings.indexOf('function JoycodeGatewaySection'), settings.indexOf('function JoycodeModelPicker'));
+  const section = settings.slice(settings.indexOf('function JoycodeSourceSection'), settings.indexOf('function JoycodeModelPicker'));
   const preload = fs.readFileSync('app/preload.js', 'utf8');
   assert.match(section, /<Alert[\s\S]*?title=\{error\}/);
   assert.match(section, /action=\{<Button[^>]*loading=\{loggingIn\}[^>]*onClick=\{login\}[\s\S]*?打开 JoyCode 登录页/);
@@ -34,7 +50,7 @@ test('网关同步错误提供可见提示和登录按钮，登录完成后重�
   assert.match(preload, /loginJoycodeGateway: \(\) => ipcRenderer\.invoke\('joycodeGateway:login'\)/);
 });
 
-function gatewayHandlers(overrides = {}) {
+function gatewayHandlers({ loadJoycodeConfig = async () => ({ official_models: [{ model: 'test', label: 'Test' }] }), ...overrides } = {}) {
   const source = fs.readFileSync('app/main.js', 'utf8');
   const handlers = new Map();
   vm.runInNewContext(source.slice(
@@ -42,6 +58,10 @@ function gatewayHandlers(overrides = {}) {
     source.indexOf("ipcMain.handle('runtime:status'"),
   ), {
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+    require: (name) => {
+      assert.equal(name, '../lib/joycode-config');
+      return { loadJoycodeConfig };
+    },
     readJoyCodeState: () => ({ jdhLoginInfo: { ptKey: 'test', loginType: 'ERP', base_url: 'https://example.com' } }),
     extractLogin,
     buildJoyCodeGatewayCatalog: () => assert.fail('不应读取模型'),
@@ -57,6 +77,7 @@ function gatewayHandlers(overrides = {}) {
 
 test('未登录时同步直接返回明确错误，不清除已有模型或启动登录', async () => {
   const handlers = gatewayHandlers({
+    loadJoycodeConfig: () => assert.fail('未登录不应读取模型'),
     readJoyCodeState: (options) => {
       assert.equal(options.force, true);
       throw new GatewayError(401, '尚未登录 JoyCode，请打开登录页');
@@ -80,14 +101,21 @@ test('CLI 失败或空目录不会被保存成同步成功', async () => {
 
 test('登录有效且获取模型成功时才保存最新配置', async () => {
   const managed = { available: true, models: [{ id: 'test-joycode' }] };
+  const discovered = { official_models: [{ model: 'test', label: 'Test' }] };
   const current = { defaultEngine: 'claude' };
   const config = { ...current, joycodeGateway: { available: true, modelCount: 1 } };
   const calls = [];
   const handlers = gatewayHandlers({
-    buildJoyCodeGatewayCatalog: async () => { calls.push('models'); return managed; },
+    loadJoycodeConfig: async () => { calls.push('models'); return discovered; },
+    buildJoyCodeGatewayCatalog: async (options) => {
+      assert.equal(options.models, discovered.official_models);
+      assert.equal(options.skipCliFetch, true);
+      return managed;
+    },
     loadConfig: () => { calls.push('config'); return current; },
     mergeJoyCodeGatewayCatalog: (latest, catalog) => {
-      assert.equal(latest, current);
+      assert.equal(latest.defaultEngine, current.defaultEngine);
+      assert.equal(latest.joycodeConfig.official_models, discovered.official_models);
       assert.equal(catalog, managed);
       return config;
     },
@@ -98,6 +126,52 @@ test('登录有效且获取模型成功时才保存最新配置', async () => {
   assert.equal(result.ok, true);
   assert.equal(result.config, config);
   assert.deepEqual(calls, ['models', 'config']);
+});
+
+test('一次读取同时更新 JoyCode 官方目录和 Codex 网关目录，保留原有默认模型及推理配置', async () => {
+  const discovered = { official_models: [{ model: 'test', label: 'Test' }], model: '', model_reasoning_effort: '' };
+  const current = {
+    defaultEngine: 'joycode',
+    defaultModel: 'test',
+    themeMode: 'dark',
+    joycodeConfig: { official_models: [{ model: 'old', label: 'Old' }], model: 'test', model_reasoning_effort: 'high' },
+  };
+  let reads = 0;
+  let saves = 0;
+  const handlers = gatewayHandlers({
+    loadJoycodeConfig: async () => { reads += 1; return discovered; },
+    buildJoyCodeGatewayCatalog,
+    mergeJoyCodeGatewayCatalog,
+    loadConfig: () => current,
+    saveConfig: (value) => { saves += 1; return value; },
+    syncCodexAppProviderConfig: () => {},
+  });
+  const result = await handlers.get('joycodeGateway:syncModels')();
+  assert.equal(result.ok, true);
+  assert.equal(reads, 1);
+  assert.equal(saves, 1);
+  assert.equal(result.config.defaultEngine, 'joycode');
+  assert.equal(result.config.defaultModel, 'test');
+  assert.equal(result.config.themeMode, 'dark');
+  assert.equal(result.config.joycodeConfig.model, 'test');
+  assert.equal(result.config.joycodeConfig.model_reasoning_effort, 'high');
+  assert.deepEqual(result.config.modelCatalog.joycode.models.map((model) => model.value), ['', 'test']);
+  assert.deepEqual(result.config.jdGateway.authorizedModels.map((model) => model.target), ['test']);
+  assert.equal(result.config.jdGateway.authorizedModels[0].id, 'test-joycode');
+  assert.equal(result.config.joycodeGateway.available, true);
+  assert.equal(result.config.joycodeGateway.modelCount, 1);
+});
+
+test('统一读取失败或返回空目录时，两种引擎的缓存均不被覆盖', async () => {
+  for (const loadJoycodeConfig of [
+    async () => { throw new Error('JoyCode 模型读取失败'); },
+    async () => ({ official_models: [] }),
+  ]) {
+    const handlers = gatewayHandlers({ loadJoycodeConfig, buildJoyCodeGatewayCatalog });
+    const result = await handlers.get('joycodeGateway:syncModels')();
+    assert.equal(result.ok, false);
+    assert.match(result.error, /读取失败|未获取到/);
+  }
 });
 
 test('登录 IPC 等待 CLI 完成并返回失败提示', async () => {

@@ -106,7 +106,7 @@ test('模型同步完成后才读取最新配置，避免覆盖同步期间保�
   for (const [channel, awaitedCall] of [
     ['joycode:syncModels', "require('../lib/joycode-config').loadJoycodeConfig()"],
     ['jdGateway:syncModels', 'fetchAuthorizedModels('],
-    ['joycodeGateway:syncModels', 'buildJoyCodeGatewayCatalog()'],
+    ['joycodeGateway:syncModels', 'buildJoyCodeGatewayCatalog('],
   ]) {
     const start = source.indexOf(`ipcMain.handle('${channel}'`);
     assert.ok(start >= 0, `${channel} 必须存在`);
