@@ -81,10 +81,12 @@ function emitSelection(editor, callback) {
   const selection = editor.getSelection();
   const model = editor.getModel();
   if (!selection || !model) return;
+  const selectedText = model.getValueInRange(selection).slice(0, 4000);
   callback?.({
     startLine: selection.startLineNumber,
-    endLine: selection.endLineNumber,
-    selectedText: model.getValueInRange(selection).slice(0, 4000),
+    endLine: selectedText && selection.endColumn === 1 && selection.endLineNumber > selection.startLineNumber
+      ? selection.endLineNumber - 1 : selection.endLineNumber,
+    selectedText,
   });
 }
 

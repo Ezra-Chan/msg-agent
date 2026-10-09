@@ -842,6 +842,52 @@ textarea {
   text-decoration: underline;
 }
 
+.message-editor-selection {
+  max-width: min(640px, 100%);
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+.message-editor-selection[open] {
+  width: min(640px, 100%);
+}
+
+.message-editor-selection summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--ant-color-border);
+  border-radius: 6px;
+  background: var(--ant-color-fill-quaternary);
+  color: var(--ant-color-text-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.message-editor-selection summary::-webkit-details-marker {
+  display: none;
+}
+
+.message-editor-selection summary span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-editor-selection pre {
+  max-height: 240px;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--ant-color-border);
+  border-radius: 6px;
+  background: var(--ant-color-fill-quaternary);
+  color: var(--ant-color-text);
+  text-align: left;
+}
+
 .composer-context-bar {
   width: 100%;
   margin: 0 auto 8px !important;

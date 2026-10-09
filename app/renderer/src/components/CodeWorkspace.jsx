@@ -791,7 +791,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const publishEditorSelection = useCallback((value, start, end) => {
     if (!selectedFile && !value) return;
     const startLine = value.slice(0, start).split('\n').length;
-    const endLine = value.slice(0, end).split('\n').length;
+    const endLine = value.slice(0, end).split('\n').length - (end > start && value[end - 1] === '\n' ? 1 : 0);
     const selectedText = start === end ? '' : value.slice(start, end).slice(0, 4000);
     setEditorSelection(selectedText ? { start, end } : null);
     updateEditorContext(convId, {

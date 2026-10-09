@@ -35,6 +35,21 @@ test('会话和索引以完整 JSON 落盘', () => {
   );
 });
 
+test('用户消息保存选中的代码与行号，重新读取后仍可展示', () => {
+  const conversation = store.createConversation('选区上下文测试');
+  const editorContext = {
+    path: 'src/demo.js', startLine: 3, endLine: 4,
+    selectedText: 'const answer = 42;\nconsole.log(answer);',
+  };
+  const userMessage = store.appendMessage(conversation.id, {
+    role: 'user', text: '解释这段代码', editorContext,
+  });
+  const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'conversations', `${conversation.id}.json`), 'utf8'));
+
+  assert.deepEqual(userMessage.editorContext, editorContext);
+  assert.deepEqual(saved.messages.find((entry) => entry.id === userMessage.id).editorContext, editorContext);
+});
+
 test('全局任务入口保持唯一并写入索引标记', () => {
   const legacy = store.createConversation('旧全局入口', {
     engine: 'codex',

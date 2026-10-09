@@ -25,6 +25,21 @@ test('内置编辑器使用 Monaco 并支持 Markdown 预览', () => {
   assert.match(editor, /selectionHighlight: true/);
 });
 
+test('编辑器选区随发送消息保存，并在用户消息下显示文件、行号及代码', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const editor = fs.readFileSync('app/renderer/src/components/WorkspaceEditor.jsx', 'utf8');
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+
+  assert.match(workspace, /end > start && value\[end - 1\] === '\\n'/);
+  assert.match(editor, /selection\.endColumn === 1 && selection\.endLineNumber > selection\.startLineNumber/);
+  assert.match(main, /editorContext: extraOpts\.editorContext\?\.selectedText \? extraOpts\.editorContext : null/);
+  assert.match(main, /editorContext: editorContext\?\.selectedText \? editorContext : null/);
+  assert.match(chat, /editorContext=\{m\.editorContext\}/);
+  assert.match(chat, /editorContext=\{item\.editorContext\}/);
+  assert.match(chat, /<details className="message-editor-selection">[\s\S]*?第\{editorContext\.startLine[\s\S]*?<pre>\{editorContext\.selectedText\}<\/pre>/);
+});
+
 test('文件对比展示完整内容且右侧可编辑', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   const editor = fs.readFileSync('app/renderer/src/components/WorkspaceEditor.jsx', 'utf8');

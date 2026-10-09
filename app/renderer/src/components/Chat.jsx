@@ -65,7 +65,7 @@ function selectedPageText(container) {
 }
 
 // 用户消息气泡（右键菜单：复制/重发/分支）
-function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = true, onCancel, onStop, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
+function UserMsg({ text, attachments, editorContext, source, queued, queueLabel, cancelable = true, onCancel, onStop, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
   const [selectedText, setSelectedText] = useState('');
   const bubble = (
     <div className={queued ? undefined : 'message-context-menu'} onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))} style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
@@ -94,8 +94,8 @@ function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = t
           {bubble}
         </Dropdown>
       )}
-      {attachments && attachments.length ? (
-        <div className="message-attachments">{attachments.map((attachment, index) => (
+      {attachments?.length || editorContext?.selectedText ? (
+        <div className="message-attachments">{(attachments || []).map((attachment, index) => (
           <Tag
             className="message-attachment"
             key={attachment.path || index}
@@ -104,7 +104,18 @@ function UserMsg({ text, attachments, source, queued, queueLabel, cancelable = t
           >
             <button type="button" onClick={(event) => onOpenAttachment?.(attachment, event)} title={`打开 ${attachment.name}`}>📎 {attachment.name}</button>
           </Tag>
-        ))}</div>
+        ))}
+          {editorContext?.selectedText ? (
+            <details className="message-editor-selection">
+              <summary title={editorContext.path}>
+                <CodeOutlined /> <span>{editorContext.path} · 第{editorContext.startLine === editorContext.endLine
+                  ? editorContext.startLine
+                  : `${editorContext.startLine}-${editorContext.endLine}`}行</span>
+              </summary>
+              <pre>{editorContext.selectedText}</pre>
+            </details>
+          ) : null}
+        </div>
       ) : null}
       {queued ? (
         <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--ant-color-text-tertiary)' }}>
@@ -935,6 +946,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               text={m.text}
               source={m.source}
               attachments={m.attachments}
+              editorContext={m.editorContext}
             onCopy={(selectedText) => copyUserMessage(selectedText || m.text)}
             onResend={() => resendUserMessage(m)}
             onBranch={() => branchFromMessage(m.id)}
@@ -963,6 +975,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             key={item.id || `q-${i}`}
             text={item.message}
             attachments={item.attachments}
+            editorContext={item.editorContext}
             queued
             queueLabel={queueDeliveryLabel(item, conv?.globalEntry)}
             cancelable={!hasPendingQueueItemDeliveryStarted(item)}

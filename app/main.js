@@ -1210,6 +1210,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       role: 'user',
       text: message,
       attachments: [],
+      editorContext: extraOpts.editorContext?.selectedText ? extraOpts.editorContext : null,
       source,
       remoteDeliveryId: extraOpts.remoteDeliveryId || null,
       pendingQueueId: extraOpts.pendingQueueId || null,
@@ -2110,7 +2111,11 @@ async function steerConversation(payload) {
       const attachmentHint = attachments.length ? `\n\n附件：\n${attachments.map((file) => `- ${file}`).join('\n')}` : '';
       await steer(appendEditorContext(immediateMessage + attachmentHint, editorContext));
       try {
-      const userMsg = store.appendMessage(convId, { role: 'user', text: message, attachments: [], source, remoteDeliveryId });
+        const userMsg = store.appendMessage(convId, {
+          role: 'user', text: message, attachments: [],
+          editorContext: editorContext?.selectedText ? editorContext : null,
+          source, remoteDeliveryId,
+        });
         const copied = store.copyAttachments(convId, userMsg.id, attachments);
         if (copied.length) store.updateMessage(convId, userMsg.id, { attachments: copied });
         const updatedConversation = store.getConversation(convId);
