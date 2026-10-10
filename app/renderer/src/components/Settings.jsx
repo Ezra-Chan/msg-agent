@@ -333,7 +333,6 @@ function JoycodeModelPicker({ cfg, onChange, onManageSources }) {
 function ExecutionModelPicker({ cfg, onChange, onManageModels }) {
   const { message } = App.useApp();
   const setCfg = useStore((state) => state.setCfg);
-  const syncStartedRef = useRef(false);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState('');
   const gatewayModels = cfg.jdGateway?.authorizedModels || [];
@@ -353,7 +352,7 @@ function ExecutionModelPicker({ cfg, onChange, onManageModels }) {
   const configuredCustomModels = configuredModels.filter((model) => model.source !== JD_GATEWAY_SOURCE);
   const options = groupedModelOptions(configuredGatewayModels, configuredCustomModels, cfg.modelProviders);
 
-  async function syncModels({ silent = false } = {}) {
+  async function syncModels() {
     if (!window.agent?.syncJdGatewayModels || syncing) return;
     setSyncing(true);
     setSyncError('');
@@ -361,20 +360,14 @@ function ExecutionModelPicker({ cfg, onChange, onManageModels }) {
       const result = await window.agent.syncJdGatewayModels();
       if (!result?.ok) throw new Error(result?.error || '授权模型同步失败');
       setCfg(result.config);
-      if (!silent) message.success(`已同步 ${result.summary?.modelCount || 0} 个授权模型`);
+      message.success(`已同步 ${result.summary?.modelCount || 0} 个授权模型`);
     } catch (error) {
       setSyncError(error.message || '授权模型同步失败');
-      if (!silent) message.error(error.message || '授权模型同步失败');
+      message.error(error.message || '授权模型同步失败');
     } finally {
       setSyncing(false);
     }
   }
-
-  useEffect(() => {
-    if (syncStartedRef.current) return;
-    syncStartedRef.current = true;
-    syncModels({ silent: true });
-  }, []);
 
   return (
     <Field label="默认模型" info="仅展示上一步已分配给当前引擎的模型。模型协议与引擎协议不一致时，由应用自动转换。">
