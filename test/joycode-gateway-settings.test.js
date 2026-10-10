@@ -11,6 +11,7 @@ const {
   JOYCODE_LOGIN_TIMEOUT_MS,
 } = require('../lib/joycode-gateway-config');
 const { GatewayError, extractLogin } = require('../lib/joycode-gateway');
+const { JOYCODE_TERMINAL_ACTION } = require('../lib/joycode-terminal-constants');
 
 test('JoyCode 来源入口仅在模型来源展示，不在引擎模型重复展示', () => {
   const settings = fs.readFileSync('app/renderer/src/components/Settings.jsx', 'utf8');
@@ -73,6 +74,8 @@ function gatewayHandlers({ loadJoycodeConfig = async () => ({ official_models: [
     saveConfig: () => assert.fail('不应保存配置'),
     syncCodexAppProviderConfig: () => assert.fail('不应同步 Provider'),
     loginJoyCodeGateway: () => assert.fail('不应自动打开登录页'),
+    joycodeTerminal: { syncTerminalCatalog: async () => false },
+    JOYCODE_TERMINAL_ACTION,
     ...overrides,
   });
   return handlers;
@@ -184,6 +187,71 @@ test('登录 IPC 等待 CLI 完成并返回失败提示', async () => {
   const result = await failure.get('joycodeGateway:login')();
   assert.equal(result.ok, false);
   assert.equal(result.error, '登录超时');
+});
+
+test('同步模型复用本次官方目录刷新终端列表，失败不回滚应用内目录', async () => {
+  const discovered = { official_models: [{ model: 'GPT-6 Sol', label: 'GPT' }] };
+  const options = {
+    loadJoycodeConfig: async () => discovered,
+    buildJoyCodeGatewayCatalog,
+    mergeJoyCodeGatewayCatalog,
+    loadConfig: () => ({}),
+    saveConfig: (config) => config,
+    syncCodexAppProviderConfig: () => {},
+    joycodeTerminal: {
+      syncTerminalCatalog: async (models) => {
+        assert.equal(models, discovered.official_models);
+        return true;
+      },
+    },
+  };
+  const result = await gatewayHandlers(options).get('joycodeGateway:syncModels')();
+  assert.equal(result.ok, true);
+  assert.equal(result.terminalCatalogUpdated, true);
+  const failed = await gatewayHandlers({
+    ...options,
+    joycodeTerminal: { syncTerminalCatalog: async () => { throw new Error('写入失败'); } },
+  }).get('joycodeGateway:syncModels')();
+  assert.equal(failed.ok, true);
+  assert.match(failed.terminalCatalogError, /应用内模型已同步.*写入失败/);
+});
+
+test('终端 IPC 透传四种操作和状态，并返回明确失败', async () => {
+  const calls = [];
+  const handlers = gatewayHandlers({
+    loadJoycodeConfig: async () => ({ official_models: [{ model: 'GPT-6 Sol' }] }),
+    joycodeTerminal: {
+      terminalStatus: async () => ({ configured: true, running: false }),
+      terminalAction: async (action, options) => {
+        calls.push(action);
+        if (action === JOYCODE_TERMINAL_ACTION.SETUP) assert.deepEqual(Array.from(options.models), ['GPT-6 Sol']);
+        return { message: action, status: { configured: true } };
+      },
+    },
+  });
+  assert.equal((await handlers.get('joycodeGateway:terminalStatus')()).status.configured, true);
+  for (const action of Object.values(JOYCODE_TERMINAL_ACTION)) {
+    assert.equal((await handlers.get('joycodeGateway:terminalAction')({}, action)).message, action);
+  }
+  assert.deepEqual(calls, Object.values(JOYCODE_TERMINAL_ACTION));
+  const failed = gatewayHandlers({ joycodeTerminal: { terminalAction: async () => { throw new Error('启动失败'); } } });
+  assert.equal((await failed.get('joycodeGateway:terminalAction')({}, JOYCODE_TERMINAL_ACTION.START)).error, '启动失败');
+});
+
+test('设置展示终端操作、状态、还原确认和权限提示，preload 保持沙箱兼容', () => {
+  const settings = fs.readFileSync('app/renderer/src/components/Settings.jsx', 'utf8');
+  const controls = settings.slice(settings.indexOf('function JoycodeTerminalControls'), settings.indexOf('function JoycodeModelPicker'));
+  for (const label of ['一键配置', '启动', '停止', '还原配置']) assert.ok(controls.includes(`>${label}</Button>`));
+  assert.match(controls, /modal\.confirm/);
+  assert.match(controls, /默认跳过权限确认/);
+  assert.match(controls, /同步 JoyCode 模型/);
+  assert.match(controls, /await window\.agent\.joycodeTerminalStatus/);
+  const preload = fs.readFileSync('app/preload.js', 'utf8');
+  assert.match(preload, /joycodeTerminalAction: \(action\) => ipcRenderer\.invoke\('joycodeGateway:terminalAction', action\)/);
+  assert.doesNotMatch(preload, /require\(['"]\.\./);
+  const constantsContext = {};
+  vm.runInNewContext(preload.slice(preload.indexOf('const JOYCODE_TERMINAL_ACTION'), preload.indexOf('const APP_OPEN_CONVERSATIONS_CHANNEL')) + '\nthis.actions = JOYCODE_TERMINAL_ACTION;', constantsContext);
+  assert.deepEqual({ ...constantsContext.actions }, JOYCODE_TERMINAL_ACTION);
 });
 
 test('读取不到任何 JoyCode 登录来源时返回未登录错误', () => {

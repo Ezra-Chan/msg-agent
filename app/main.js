@@ -154,6 +154,8 @@ const {
   mergeJoyCodeGatewayCatalog,
 } = require('../lib/joycode-gateway-config');
 const { extractLogin, readJoyCodeState } = require('../lib/joycode-gateway');
+const joycodeTerminal = require('../scripts/joycode-gateway-term');
+const { JOYCODE_TERMINAL_ACTION } = require('../lib/joycode-terminal-constants');
 const { dataPath, ensureDir } = require('../lib/paths');
 const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue');
 const store = require('../lib/store');
@@ -1948,10 +1950,19 @@ ipcMain.handle('joycodeGateway:syncModels', async () => {
     } catch (error) {
       console.warn(`[joycode-gateway] 全局配置同步失败：${error.message}`);
     }
+    let terminalCatalogUpdated = false;
+    let terminalCatalogError = '';
+    try {
+      terminalCatalogUpdated = await joycodeTerminal.syncTerminalCatalog(discovered.official_models);
+    } catch (error) {
+      terminalCatalogError = `应用内模型已同步，但终端模型列表刷新失败：${error.message}`;
+    }
     return {
       ok: true,
       config,
       summary: config.joycodeGateway,
+      terminalCatalogUpdated,
+      terminalCatalogError,
     };
   } catch (error) {
     return { ok: false, error: error.message };
@@ -1961,6 +1972,24 @@ ipcMain.handle('joycodeGateway:login', async () => {
   try {
     await loginJoyCodeGateway();
     return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+ipcMain.handle('joycodeGateway:terminalStatus', async () => {
+  try {
+    return { ok: true, status: await joycodeTerminal.terminalStatus() };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+ipcMain.handle('joycodeGateway:terminalAction', async (event, action) => {
+  try {
+    if (action === JOYCODE_TERMINAL_ACTION.SETUP) extractLogin(readJoyCodeState({ force: true }));
+    const options = action === JOYCODE_TERMINAL_ACTION.SETUP
+      ? { models: (await require('../lib/joycode-config').loadJoycodeConfig()).official_models.map((model) => model.model) }
+      : {};
+    return { ok: true, ...await joycodeTerminal.terminalAction(action, options) };
   } catch (error) {
     return { ok: false, error: error.message };
   }

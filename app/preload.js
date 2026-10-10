@@ -1,5 +1,11 @@
 'use strict';
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const JOYCODE_TERMINAL_ACTION = Object.freeze({
+  SETUP: 'setup',
+  START: 'start',
+  STOP: 'stop',
+  RESTORE: 'restore',
+});
 
 const APP_OPEN_CONVERSATIONS_CHANNEL = 'app:open-conversations';
 
@@ -128,6 +134,9 @@ contextBridge.exposeInMainWorld('agent', {
   syncJoycodeModels: () => ipcRenderer.invoke('joycode:syncModels'),
   syncJoycodeGatewayModels: () => ipcRenderer.invoke('joycodeGateway:syncModels'),
   loginJoycodeGateway: () => ipcRenderer.invoke('joycodeGateway:login'),
+  joycodeTerminalActions: JOYCODE_TERMINAL_ACTION,
+  joycodeTerminalStatus: () => ipcRenderer.invoke('joycodeGateway:terminalStatus'),
+  joycodeTerminalAction: (action) => ipcRenderer.invoke('joycodeGateway:terminalAction', action),
   // 读 ~/.codex/config.toml 的 model 当前值（codex 引擎展示用）
   codexCurrentModel: () => ipcRenderer.invoke('codex:currentModel'),
   // 读取 Claude/Codex CLI 当前模型和推理强度。

@@ -61,11 +61,16 @@
       "skills/**/*",
       "scripts/discover-projects.js",
       "scripts/prepare-node-pty.js",
+      "scripts/joycode-gateway-term.js",
       "build-codegraph.sh",
       "package.json"
     ],
     "asarUnpack": [
       "node_modules/node-pty/**/*",
+      "scripts/joycode-gateway-term.js",
+      "lib/joycode-gateway.js",
+      "lib/joycode-gateway-proxy.js",
+      "lib/joycode-terminal-constants.js",
       "build-codegraph.sh"
     ],
     "mac": {

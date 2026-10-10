@@ -15,6 +15,7 @@
  *   node scripts/joycode-gateway-term.js setup        # 一键接入：登录检查→启动代理→写 codex/claude/shell 配置
  *   node scripts/joycode-gateway-term.js start       # 后台启动代理（幂等）
  *   node scripts/joycode-gateway-term.js stop        # 停止
+ *   node scripts/joycode-gateway-term.js restore     # 停止代理并还原终端配置
  *   node scripts/joycode-gateway-term.js status       # 查看状态
  *   node scripts/joycode-gateway-term.js env          # 打印终端接入用的环境变量/配置片段
  *   node scripts/joycode-gateway-term.js models       # 列出可用模型
@@ -23,7 +24,7 @@
  * 数据文件：~/.joycode/gateway-term.json（端口 + token，0600）
  * 日志文件：~/.joycode/gateway-term.log
  *
- * setup 会写入（均带 managed 标记块，可重复执行幂等覆盖）：
+ * setup 首次写入前备份到 ~/.joycode/gateway-term-backup.json，重复执行不覆盖备份：
  *   ~/.codex/config.toml                          [model_providers.joycode_gateway]
  *   ~/.codex/joycode.config.toml                  profile（codex 0.162+ 独立 profile 文件）
  *   ~/.codex/joycode-model-catalog.json           GPT 系模型目录
@@ -39,9 +40,26 @@ const http = require('http');
 const ROOT = path.join(__dirname, '..');
 const { startJoyCodeGatewayProxy } = require(path.join(ROOT, 'lib/joycode-gateway-proxy'));
 const { readJoyCodeState } = require(path.join(ROOT, 'lib/joycode-gateway'));
+const { JOYCODE_TERMINAL_ACTION } = require(path.join(ROOT, 'lib/joycode-terminal-constants'));
 
 const DEFAULT_PORT = 18789;
+const GATEWAY_HEALTH_SOURCE = 'joycode-gateway';
 const STATE_FILE = path.join(os.homedir(), '.joycode', 'gateway-term.json');
+const BACKUP_FILE = path.join(os.homedir(), '.joycode', 'gateway-term-backup.json');
+const DAEMON_START_TIMEOUT_MS = 60000;
+const CONFIG_FILES = Object.freeze([
+  { relativePath: '.codex/config.toml', managed: true },
+  { relativePath: '.zshrc', managed: true },
+  { relativePath: '.bashrc', managed: true },
+  { relativePath: '.codex/joycode.config.toml', managed: false },
+  { relativePath: '.codex/joycode-model-catalog.json', managed: false },
+  { relativePath: '.claude/profiles/joycode-gateway.json', managed: false },
+]);
+let terminalOperationRunning = false;
+
+function daemonScriptPath() {
+  return __filename.replace(/\.asar([/\\])/, '.asar.unpacked$1');
+}
 
 function readState() {
   try {
@@ -60,8 +78,14 @@ function writeState(state) {
 function healthCheck(port, timeoutMs = 1500) {
   return new Promise((resolve) => {
     const request = http.get({ host: '127.0.0.1', port, path: '/healthz', timeout: timeoutMs }, (response) => {
-      response.resume();
-      resolve(response.statusCode === 200);
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { body += chunk; });
+      response.on('end', () => {
+        try {
+          resolve(response.statusCode === 200 && JSON.parse(body).source === GATEWAY_HEALTH_SOURCE);
+        } catch (_) { resolve(false); }
+      });
     });
     request.on('error', () => resolve(false));
     request.on('timeout', () => { request.destroy(); resolve(false); });
@@ -89,22 +113,31 @@ function fetchModels(port, token, timeoutMs = 30000) {
   });
 }
 
-function stopDaemon() {
+async function stopDaemon() {
   const state = readState();
   if (!state?.pid) return console.log('未发现运行中的守护进程');
+  if (!await healthCheck(state.port)) {
+    writeState({ ...state, pid: 0 });
+    return console.log('终端代理已不在运行，已清理过期状态');
+  }
   try {
     process.kill(state.pid, 'SIGTERM');
     console.log(`已停止守护进程 (pid ${state.pid})`);
   } catch (error) {
     if (error.code === 'ESRCH') console.log('守护进程已不在运行');
-    else console.log(`停止失败：${error.message}`);
+    else throw new Error(`停止失败：${error.message}`);
+  }
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (!await healthCheck(state.port, 100)) break;
+    if (attempt === 49) throw new Error('代理尚未停止，请稍后重试');
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
   writeState({ ...state, pid: 0 });
 }
 
 function listModelsCli() {
   // 复用 joycode-cli 拉模型（与设置面板「同步 JoyCode 模型」同源）
-  const candidates = ['/usr/local/bin/joycode-cli', path.join(os.homedir(), '.npm-global/bin/joycode-cli'), 'joycode-cli'];
+  const candidates = [process.env.MSG_AGENT_JOYCODE_BIN, path.join(os.homedir(), '.volta/bin/joycode-cli'), '/usr/local/bin/joycode-cli', path.join(os.homedir(), '.npm-global/bin/joycode-cli'), 'joycode-cli'].filter(Boolean);
   for (const candidate of candidates) {
     try {
       const stdout = require('child_process').execFileSync(candidate, ['models', '--json'], {
@@ -123,15 +156,45 @@ async function startDaemon({ foreground = false } = {}) {
   try {
     readJoyCodeState({ force: true });
   } catch (error) {
-    console.error(`✗ ${error.publicMessage || error.message}`);
-    console.error('  请先执行: joycode-cli login');
-    process.exit(1);
+    throw new Error(`${error.publicMessage || error.message}；请先执行 joycode-cli login`);
   }
 
   const existing = readState();
   if (existing?.port && await healthCheck(existing.port)) {
     console.log(`守护进程已在运行: http://127.0.0.1:${existing.port}/v1 (pid ${existing.pid})`);
-    return;
+    return existing;
+  }
+
+  if (!foreground) {
+    fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+    const logPath = path.join(path.dirname(STATE_FILE), 'gateway-term.log');
+    const logFd = fs.openSync(logPath, 'a');
+    const env = { ...process.env, JOYCODE_GATEWAY_TERM_CHILD: '1', ELECTRON_RUN_AS_NODE: '1' };
+    delete env.PKG_EXECPATH;
+    let child;
+    try {
+      child = require('child_process').spawn(process.execPath, [daemonScriptPath(), 'start'], {
+        env, detached: true, stdio: ['ignore', logFd, logFd],
+      });
+    } finally {
+      fs.closeSync(logFd);
+    }
+    let startError = null;
+    child.on('error', (error) => { startError = error; });
+    child.on('exit', (code) => { startError = new Error(`代理进程退出（${code}）`); });
+    child.unref();
+    const deadline = Date.now() + DAEMON_START_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      if (startError) throw new Error(`${startError.message}，查看日志：${logPath}`);
+      const state = readState();
+      if (state?.pid === child.pid && await healthCheck(state.port)) {
+        console.log(`✓ 终端代理运行中: http://127.0.0.1:${state.port}/v1 (pid ${state.pid})`);
+        return state;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    child.kill('SIGTERM');
+    throw new Error(`代理启动超时，查看日志：${logPath}`);
   }
 
   const port = existing?.port || DEFAULT_PORT;
@@ -165,8 +228,7 @@ async function startDaemon({ foreground = false } = {}) {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  if (foreground) return; // 前台模式（daemon 子进程）：保持进程挂住
-  // 后台模式不会走到这里：父进程 spawn 脱离终端的子进程以 foreground 模式运行（见文件尾部）
+  return adapter;
 }
 
 async function printStatus() {
@@ -275,15 +337,14 @@ function isCodexGatewayModel(modelId) {
   return /^gpt/i.test(modelId);
 }
 
-async function writeCodexCatalog() {
+async function writeCodexCatalog(modelIds) {
   const state = readState();
-  const models = state?.port && await healthCheck(state.port)
+  const models = modelIds || (state?.port && await healthCheck(state.port)
     ? await fetchModels(state.port, state.token)
-    : listModelsCli();
+    : listModelsCli());
   const codexModels = models.filter(isCodexGatewayModel);
   if (!codexModels.length) {
-    console.error('✗ 未取到 GPT 系模型（JoyCode 模型列表为空或无 GPT 模型），未写入 catalog');
-    process.exit(1);
+    throw new Error('未取到 GPT 系模型（JoyCode 模型列表为空或无 GPT 模型），未写入 catalog');
   }
   const catalog = { models: codexModels.map(buildCodexCatalogEntry) };
   const outPath = path.join(os.homedir(), '.codex', 'joycode-model-catalog.json');
@@ -293,12 +354,10 @@ async function writeCodexCatalog() {
 }
 
 // ---- setup：一键接入 ----
-// 所有写入都只动自己的 managed 块，重复执行幂等；用户已有配置不动。
-
 const MANAGED_TOML_START = '# >>> msg-agent joycode gateway >>>';
 const MANAGED_TOML_END = '# <<< msg-agent joycode gateway <<<';
 
-function replaceManagedBlock(text, block) {
+function removeManagedBlock(text) {
   // 循环剥离所有旧块（可能因历史遗留出现重复标记，全部清干净）
   let base = text;
   for (;;) {
@@ -309,11 +368,112 @@ function replaceManagedBlock(text, block) {
   }
   // 清掉历史遗留的游离结束标记（防止其反复堆积）
   base = base.split(MANAGED_TOML_END).join('');
-  base = base.trimEnd();
+  return base.trimEnd();
+}
+
+function replaceManagedBlock(text, block) {
+  const base = removeManagedBlock(text);
   return `${base}${base ? '\n\n' : ''}${MANAGED_TOML_START}\n${block}\n${MANAGED_TOML_END}\n`;
 }
 
-function setupCodex(state) {
+function isGeneratedFile(relativePath, content) {
+  if (relativePath === '.codex/joycode.config.toml') return content.includes('# JoyCode 网关 profile（由 msg-agent');
+  try {
+    const parsed = JSON.parse(content);
+    if (relativePath === '.codex/joycode-model-catalog.json') {
+      return Array.isArray(parsed.models) && parsed.models.every((model) => isCodexGatewayModel(model.slug) && model.base_instructions === CODEX_BASE_INSTRUCTIONS);
+    }
+    if (relativePath === '.claude/profiles/joycode-gateway.json') {
+      return /^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(parsed.env?.ANTHROPIC_BASE_URL || '') && !!parsed.env?.ANTHROPIC_AUTH_TOKEN;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function backupConfig() {
+  if (fs.existsSync(BACKUP_FILE)) {
+    readBackup();
+    return;
+  }
+  const configPath = path.join(os.homedir(), '.codex', 'config.toml');
+  const legacyConfigured = fs.existsSync(configPath) && fs.readFileSync(configPath, 'utf8').includes(MANAGED_TOML_START);
+  const files = CONFIG_FILES.map(({ relativePath, managed }) => {
+    const filePath = path.join(os.homedir(), relativePath);
+    if (!fs.existsSync(filePath)) return { relativePath, existed: false };
+    let content = fs.readFileSync(filePath);
+    if (legacyConfigured && !managed && isGeneratedFile(relativePath, content.toString('utf8'))) return { relativePath, existed: false };
+    if (managed && content.includes(MANAGED_TOML_START)) {
+      const cleaned = removeManagedBlock(content.toString('utf8'));
+      content = Buffer.from(cleaned ? `${cleaned}\n` : '');
+    }
+    return { relativePath, existed: true, content: content.toString('base64'), mode: fs.statSync(filePath).mode & 0o777 };
+  });
+  fs.mkdirSync(path.dirname(BACKUP_FILE), { recursive: true });
+  fs.writeFileSync(BACKUP_FILE, `${JSON.stringify({ files }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+}
+
+function readBackup() {
+  if (!fs.existsSync(BACKUP_FILE)) return null;
+  const backup = JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf8'));
+  if (!Array.isArray(backup.files) || backup.files.length !== CONFIG_FILES.length || CONFIG_FILES.some(({ relativePath }) => {
+    const matches = backup.files.filter((file) => file.relativePath === relativePath);
+    return matches.length !== 1 || typeof matches[0].existed !== 'boolean' || (matches[0].existed && (typeof matches[0].content !== 'string' || !Number.isInteger(matches[0].mode)));
+  })) throw new Error('终端配置备份无效，请先检查 ~/.joycode/gateway-term-backup.json');
+  return backup;
+}
+
+async function restoreConfig() {
+  const backup = readBackup();
+  await stopDaemon();
+  for (const { relativePath, managed } of CONFIG_FILES) {
+    const filePath = path.join(os.homedir(), relativePath);
+    const saved = backup?.files.find((file) => file.relativePath === relativePath);
+    const original = saved?.existed ? Buffer.from(saved.content, 'base64') : null;
+    const current = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
+    if (managed) {
+      if (current === null) continue;
+      const cleaned = removeManagedBlock(current);
+      if (original && cleaned === removeManagedBlock(original.toString('utf8'))) {
+        fs.writeFileSync(filePath, original);
+        fs.chmodSync(filePath, saved.mode);
+      } else if (current.includes(MANAGED_TOML_START)) {
+        if (!cleaned && saved && !saved.existed) fs.unlinkSync(filePath);
+        else fs.writeFileSync(filePath, cleaned ? `${cleaned}\n` : '');
+      }
+    } else if (original) {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, original, { mode: saved.mode });
+      fs.chmodSync(filePath, saved.mode);
+    } else if (current !== null && (saved || isGeneratedFile(relativePath, current))) {
+      fs.unlinkSync(filePath);
+    }
+  }
+  if (backup) fs.unlinkSync(BACKUP_FILE);
+  return backup
+    ? '已还原终端配置并停止代理；共享配置中的其他改动保留。请重开终端。'
+    : '已清理旧版终端接入配置并停止代理；旧版未备份，无法找回此前被覆盖的同名文件。请重开终端。';
+}
+
+async function terminalStatus() {
+  const state = readState();
+  const configPath = path.join(os.homedir(), '.codex', 'config.toml');
+  return {
+    configured: fs.existsSync(configPath) && fs.readFileSync(configPath, 'utf8').includes(MANAGED_TOML_START),
+    backedUp: fs.existsSync(BACKUP_FILE),
+    running: !!state?.port && await healthCheck(state.port),
+    port: state?.port || DEFAULT_PORT,
+  };
+}
+
+async function syncTerminalCatalog(models) {
+  if (!(await terminalStatus()).configured) return false;
+  if (terminalOperationRunning) throw new Error('终端接入操作进行中，请稍后重新同步模型');
+  backupConfig();
+  await writeCodexCatalog(models.map((model) => model.model));
+  return true;
+}
+
+function setupCodex(state, models) {
   const codexDir = path.join(os.homedir(), '.codex');
   fs.mkdirSync(codexDir, { recursive: true });
 
@@ -332,11 +492,11 @@ function setupCodex(state) {
 
   // 2. joycode.config.toml: profile（codex 0.162+ 要求 profile 独立文件，整体覆盖即可）
   const profilePath = path.join(codexDir, 'joycode.config.toml');
-  const gptModels = listModelsCli().filter(isCodexGatewayModel);
+  const gptModels = models.filter(isCodexGatewayModel);
   const defaultGpt = gptModels.includes('GPT-6 Sol') ? 'GPT-6 Sol' : (gptModels[0] || 'GPT-6 Sol');
   fs.writeFileSync(profilePath, [
     `# JoyCode 网关 profile（由 msg-agent scripts/joycode-gateway-term.js setup 生成）`,
-    `# 刷新模型列表: node ${path.join(__dirname)} write-catalog`,
+    `# 刷新模型列表: 在 msg-agent 设置中点击「同步 JoyCode 模型」`,
     `model = "${defaultGpt}"`,
     `model_provider = "joycode_gateway"`,
     `model_reasoning_effort = "high"`,
@@ -367,17 +527,21 @@ async function setupClaude(state, claudeModel) {
 }
 
 function setupShell() {
-  const scriptPath = path.join(__dirname, 'joycode-gateway-term.js');
+  const scriptPath = daemonScriptPath();
+  const startCommand = process.versions.electron
+    ? `ELECTRON_RUN_AS_NODE=1 ${JSON.stringify(process.execPath)} ${JSON.stringify(scriptPath)} start`
+    : `node ${JSON.stringify(scriptPath)} start`;
+  const port = readState()?.port || DEFAULT_PORT;
   // 注意：block 不带首尾标记，由 replaceManagedBlock 统一包裹
   const block = [
     `# 海外模型直连：jcodex (GPT) / jclaude (Claude)，代理未运行会自动拉起`,
-    `# 管理: node ${scriptPath} start|stop|status`,
+    `# 管理: 在 msg-agent 设置中配置、启动、停止或还原`,
     `_jc_ensure_daemon() {`,
-    `  curl -fsS -m 1 http://127.0.0.1:${DEFAULT_PORT}/healthz >/dev/null 2>&1 || \\`,
-    `    node ${scriptPath} start >/dev/null`,
+    `  curl -fsS -m 1 http://127.0.0.1:${port}/healthz >/dev/null 2>&1 || \\`,
+    `    ${startCommand} >/dev/null`,
     `}`,
-    `jcodex() { _jc_ensure_daemon; command codex --profile joycode "$@"; }`,
-    `jclaude() { _jc_ensure_daemon; command claude --settings ~/.claude/profiles/joycode-gateway.json "$@"; }`,
+    `jcodex() { _jc_ensure_daemon && command codex --profile joycode "$@"; }`,
+    `jclaude() { _jc_ensure_daemon && command claude --settings ~/.claude/profiles/joycode-gateway.json "$@"; }`,
   ].join('\n');
 
   const written = [];
@@ -391,16 +555,14 @@ function setupShell() {
   return written;
 }
 
-async function runSetup() {
+async function runSetup(options = {}) {
   console.log('== JoyCode 网关终端接入 setup ==\n');
 
   // 0. 登录态检查（startDaemon 内部也会查，这里提前给出友好提示）
   try {
     readJoyCodeState({ force: true });
   } catch (error) {
-    console.error(`✗ ${error.publicMessage || error.message}`);
-    console.error('  请先执行: joycode-cli login，完成后重跑 setup');
-    process.exit(1);
+    throw new Error(`${error.publicMessage || error.message}；请先完成 JoyCode 登录后重试`);
   }
   console.log('✓ JoyCode 登录态有效');
 
@@ -408,21 +570,23 @@ async function runSetup() {
   await startDaemon();
   const state = readState();
   if (!state?.port || !await healthCheck(state.port)) {
-    console.error('✗ 代理启动失败，查看日志: ~/.joycode/gateway-term.log');
-    process.exit(1);
+    throw new Error('代理启动失败，查看日志: ~/.joycode/gateway-term.log');
   }
   console.log(`✓ 网关代理运行中: http://127.0.0.1:${state.port}/v1`);
 
   // 2. 拉模型列表，确定默认模型
-  const models = await fetchModels(state.port, state.token);
+  const models = options.models || await fetchModels(state.port, state.token);
   const claudeModels = models.filter((id) => /^claude/i.test(id));
   const claudeModel = claudeModels[0] || '';
   if (!claudeModels.length) console.warn('! 模型列表无 Claude 系，jclaude 将用 codex 默认模型名（可能不可用）');
   if (!models.some(isCodexGatewayModel)) console.warn('! 模型列表无 GPT 系，jcodex /model 列表将为空');
 
+  if (!models.some(isCodexGatewayModel)) throw new Error('未获取到 GPT 系模型，终端配置未修改，请同步 JoyCode 模型后重试');
+  backupConfig();
+
   // 3. 写 codex 配置 + catalog
-  setupCodex(state);
-  await writeCodexCatalog();
+  setupCodex(state, models);
+  await writeCodexCatalog(models);
   console.log(`✓ Codex: ~/.codex/config.toml (provider) + joycode.config.toml (profile) + 模型目录已写入`);
 
   // 4. 写 claude 配置
@@ -439,17 +603,37 @@ async function runSetup() {
   if (claudeModel) console.log(`Claude 默认模型: ${claudeModel}`);
   const gptList = models.filter(isCodexGatewayModel);
   if (gptList.length) console.log(`Codex  可选模型: ${gptList.join(' / ')}`);
+  return '终端接入配置完成，代理已启动。请重开终端后使用 jcodex / jclaude（jclaude 默认跳过权限确认）。';
+}
+
+async function terminalAction(action, options = {}) {
+  if (!Object.values(JOYCODE_TERMINAL_ACTION).includes(action)) throw new Error('不支持的终端接入操作');
+  if (terminalOperationRunning) throw new Error('终端接入操作进行中，请稍后重试');
+  terminalOperationRunning = true;
+  try {
+    let message;
+    switch (action) {
+      case JOYCODE_TERMINAL_ACTION.SETUP: message = await runSetup(options); break;
+      case JOYCODE_TERMINAL_ACTION.START: await startDaemon(); message = '终端代理已启动'; break;
+      case JOYCODE_TERMINAL_ACTION.STOP: await stopDaemon(); message = '终端代理已停止，配置保留'; break;
+      case JOYCODE_TERMINAL_ACTION.RESTORE: message = await restoreConfig(); break;
+    }
+    return { message, status: await terminalStatus() };
+  } finally {
+    terminalOperationRunning = false;
+  }
 }
 
 async function main() {
   const command = process.argv[2] || 'status';
   switch (command) {
-    case 'start': return startDaemon();
+    case 'start': return startDaemon({ foreground: process.env.JOYCODE_GATEWAY_TERM_CHILD === '1' });
     case 'stop': return stopDaemon();
     case 'status': return printStatus();
     case 'env': return printEnv();
     case 'write-catalog': return writeCodexCatalog();
     case 'setup': return runSetup();
+    case 'restore': return console.log(await restoreConfig());
     case 'models': {
       const state = readState();
       if (!state?.port || !await healthCheck(state.port)) return console.log('守护进程未运行');
@@ -458,23 +642,13 @@ async function main() {
       return undefined;
     }
     default:
-      console.log('用法: node scripts/joycode-gateway-term.js start|stop|status|env|models|write-catalog');
+      console.log('用法: node scripts/joycode-gateway-term.js setup|start|stop|restore|status|env|models|write-catalog');
       return process.exit(1);
   }
 }
 
-// 后台化：父进程 spawn 一个脱离 stdio 的子进程跑 foreground start，父进程立即退出
-if (process.argv[2] === 'start' && !process.env.JOYCODE_GATEWAY_TERM_CHILD) {
-  const logFd = fs.openSync(path.join(os.homedir(), '.joycode', 'gateway-term.log'), 'a');
-  const child = require('child_process').spawn(process.execPath, [__filename, 'start'], {
-    env: { ...process.env, JOYCODE_GATEWAY_TERM_CHILD: '1' },
-    detached: true,
-    stdio: ['ignore', logFd, logFd],
-  });
-  child.unref();
-  // 等 daemon 就绪（写完状态文件）再退出，保证 start 返回时代理可用
-  setTimeout(() => process.exit(0), 800);
-} else {
-  if (process.env.JOYCODE_GATEWAY_TERM_CHILD) process.env.JOYCODE_GATEWAY_TERM_CHILD = '1';
-  main().catch((error) => { console.error(error.message); process.exit(1); });
+if (require.main === module) {
+  main().catch((error) => { console.error(error.message); process.exitCode = 1; });
 }
+
+module.exports = { terminalAction, terminalStatus, syncTerminalCatalog };

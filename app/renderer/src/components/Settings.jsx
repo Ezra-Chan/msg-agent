@@ -18,6 +18,7 @@ import { UPDATE_CHECK_CACHE_KEY } from '../utils/dailyUpdate.mjs';
 
 const { Text } = Typography;
 const HEADROOM_STATUS_POLL_INTERVAL_MS = 1000;
+const JOYCODE_TERMINAL_ACTION = window.agent.joycodeTerminalActions;
 
 // 分组小标题：把设置按类别分区，减少平铺杂乱
 function Section({ title, info, children, hidden = false }) {
@@ -238,6 +239,7 @@ function JoycodeSourceSection({ cfg }) {
       const result = await window.agent.syncJoycodeGatewayModels();
       if (!result?.ok) throw new Error(result?.error || 'JoyCode 模型同步失败');
       setCfg(result.config);
+      if (result.terminalCatalogError) setError(result.terminalCatalogError);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -259,7 +261,7 @@ function JoycodeSourceSection({ cfg }) {
   }
 
   return (
-    <Field label="JoyCode 模型来源" info="统一读取 JoyCode 官方模型，一次同步更新 JoyCode 引擎目录和网关模型目录。网关模型名带 -joycode 后缀，可供支持的引擎使用。">
+    <Field label="JoyCode 模型来源" info="统一读取 JoyCode 官方模型，一次同步更新 JoyCode 引擎目录、网关模型目录及已配置的终端 GPT 列表。网关模型名带 -joycode 后缀，可供支持的引擎使用。">
       <Flex vertical gap={8} style={{ width: '100%' }}>
         <Flex gap={8} align="center" wrap>
           <Button icon={<SyncOutlined />} loading={syncing} disabled={loggingIn} onClick={refresh}>同步 JoyCode 模型</Button>
@@ -302,11 +304,76 @@ function JoycodeSourceSection({ cfg }) {
         <Text type="secondary" style={{ fontSize: 12 }}>
           JoyCode 网关模型：Codex、Claude Code 等引擎可通过本地代理调用，复用 joycode-cli 登录态，无需 JoyCode 桌面端。
         </Text>
+        <JoycodeTerminalControls disabled={syncing || loggingIn} />
         {cfg.joycodeConfig?.model ? <Text type="secondary">CLI 当前模型：{cfg.joycodeConfig.model}</Text> : null}
         <Flex gap={8} align="center" wrap>
           <Button size="small" onClick={() => window.agent.openExternal('http://127.0.0.1:19876')}>打开兼容 Web 服务</Button>
           <Text type="secondary" style={{ fontSize: 12 }}>旧版 CLI 不支持读取模型时，可先运行 joycode-cli web，再同步。</Text>
         </Flex>
+      </Flex>
+    </Field>
+  );
+}
+
+function JoycodeTerminalControls({ disabled }) {
+  const [status, setStatus] = useState(null);
+  const [busyAction, setBusyAction] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const { modal } = App.useApp();
+
+  async function refreshStatus() {
+    try {
+      const result = await window.agent.joycodeTerminalStatus();
+      if (!result?.ok) throw new Error(result?.error || '读取终端代理状态失败');
+      setStatus(result.status);
+    } catch (error) {
+      setFeedback({ type: 'error', message: error.message });
+    }
+  }
+
+  useEffect(() => { refreshStatus(); }, []);
+
+  async function runAction(action) {
+    setBusyAction(action);
+    setFeedback(null);
+    try {
+      const result = await window.agent.joycodeTerminalAction(action);
+      if (!result?.ok) throw new Error(result?.error || '终端接入操作失败');
+      setStatus(result.status);
+      setFeedback({ type: 'success', message: result.message });
+    } catch (error) {
+      setFeedback({ type: 'error', message: error.message });
+      await refreshStatus();
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  function confirmRestore() {
+    modal.confirm({
+      title: '还原终端接入配置？',
+      content: status?.backedUp
+        ? '将停止终端代理、恢复接入前的专用配置，并移除 Shell 包装函数。其他共享配置改动、JoyCode 登录态和 msg-agent 内模型配置保留。请在完成后重开终端。'
+        : '旧版接入没有备份：仅清理可识别的接入配置并停止代理，无法找回此前被覆盖的同名文件。不影响 JoyCode 登录态和应用内模型配置。请在完成后重开终端。',
+      okText: '还原配置',
+      cancelText: '取消',
+      okButtonProps: { danger: true },
+      onOk: () => runAction(JOYCODE_TERMINAL_ACTION.RESTORE),
+    });
+  }
+
+  return (
+    <Field label="终端接入" info="仅配置终端 jcodex / jclaude，不改变普通 codex / claude 的默认入口。首次配置自动备份；停止代理不会删除配置，也不影响 msg-agent 内独立代理。">
+      <Flex vertical gap={8}>
+        <Flex gap={8} align="center" wrap>
+          <Button disabled={disabled || !!busyAction} loading={busyAction === JOYCODE_TERMINAL_ACTION.SETUP} onClick={() => runAction(JOYCODE_TERMINAL_ACTION.SETUP)}>一键配置</Button>
+          <Button disabled={disabled || !!busyAction || status?.running} loading={busyAction === JOYCODE_TERMINAL_ACTION.START} onClick={() => runAction(JOYCODE_TERMINAL_ACTION.START)}>启动</Button>
+          <Button disabled={disabled || !!busyAction || !status?.running} loading={busyAction === JOYCODE_TERMINAL_ACTION.STOP} onClick={() => runAction(JOYCODE_TERMINAL_ACTION.STOP)}>停止</Button>
+          <Button danger disabled={disabled || !!busyAction || (!status?.configured && !status?.backedUp)} loading={busyAction === JOYCODE_TERMINAL_ACTION.RESTORE} onClick={confirmRestore}>还原配置</Button>
+          {status ? <Text type="secondary">{status.configured ? '已配置' : '未配置'} · {status.running ? `运行中（${status.port}）` : '已停止'}</Text> : null}
+        </Flex>
+        <Text type="secondary" style={{ fontSize: 12 }}>配置后重开终端使用 jcodex / jclaude；jclaude 默认跳过权限确认。终端 GPT 模型列表随「同步 JoyCode 模型」一起刷新。</Text>
+        {feedback ? <Alert showIcon type={feedback.type} title={feedback.message} /> : null}
       </Flex>
     </Field>
   );

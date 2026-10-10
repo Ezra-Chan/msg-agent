@@ -252,6 +252,11 @@ setup 幂等可重复执行，会自动完成：
 3. 写 claude 配置：`~/.claude/profiles/joycode-gateway.json`（Anthropic 环境变量 + bypassPermissions）
 4. 在 `~/.zshrc` / `~/.bashrc` 注入 `jcodex` / `jclaude` 包装函数（managed 块，代理未运行自动拉起）
 
+也可在设置的「JoyCode 模型来源 → 终端接入」中点击「一键配置」「启动」「停止」「还原配置」。
+首次写入前自动备份到 `~/.joycode/gateway-term-backup.json`，重复配置不会覆盖备份。
+「同步 JoyCode 模型」会同时刷新已配置终端的 GPT 模型列表，无需另设刷新按钮。
+终端代理与 msg-agent 内代理独立，停止或还原不会修改应用内模型配置或 JoyCode 登录态。
+
 ### 使用
 
 ```bash
@@ -264,9 +269,13 @@ jclaude           # = claude --settings joycode-gateway.json，默认 Claude-Opu
 ```bash
 node scripts/joycode-gateway-term.js status        # 代理状态
 node scripts/joycode-gateway-term.js stop          # 停止代理
+node scripts/joycode-gateway-term.js restore       # 停止代理并还原终端配置
 node scripts/joycode-gateway-term.js write-catalog # JoyCode 上新 GPT 模型后刷新 codex 列表
 node scripts/joycode-gateway-term.js models        # 列出网关可用模型
 ```
+
+还原后请重开终端。还原只移除共享配置中的接入块，保留其他改动；专用配置恢复备份，原本不存在的文件删除。
+旧版 setup 没有备份时，只清理可识别的接入配置，无法找回此前被覆盖的同名文件；不会删除 `~/.joycode/auth.json`。
 
 ### 已知限制（网关侧行为，实测确认）
 
