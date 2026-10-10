@@ -55,7 +55,6 @@ export async function readRuntimeStatus(runtimeId, { refresh = false } = {}) {
   return runtimeState.get(runtimeId) || null;
 }
 
-// 更新引擎：无论是否已安装都重新执行安装命令拉取最新版本。
 export function updateRuntime(runtimeId, { modal, message }) {
   const cached = runtimeState.get(runtimeId);
   const label = cached?.label || runtimeId;
@@ -65,55 +64,86 @@ export function updateRuntime(runtimeId, { modal, message }) {
   }
   return new Promise((resolve) => {
     let settled = false;
+    let operation = null;
+    const operationId = crypto.randomUUID();
+    const action = cached?.installed ? '更新' : '安装';
     const finish = (status) => {
       if (settled) return;
       settled = true;
       resolve(status);
     };
     const prompt = modal.confirm({
-      title: `更新 ${label}`,
+      title: `${action} ${label}`,
       content: cached?.installed
-        ? `当前版本 ${cached.version || '未知'}，确认后将重新安装并升级到最新版本。`
+        ? `当前版本 ${cached.version || '未知'}，将先检测最新版本，仅在有新版本时更新。`
         : `未检测到 ${label}，确认后将安装最新版本。`,
-      okText: '立即更新',
+      okText: cached?.installed ? '检测并更新' : '立即安装',
       cancelText: '取消',
       centered: true,
-      onCancel: () => finish(null),
-      onOk: async () => {
+      onCancel: async () => {
+        if (!operation) {
+          finish(null);
+          return;
+        }
         prompt.update({
-          content: <RuntimeInstallProgress action="更新" label={label} progress={{ percent: 0, step: '准备更新…' }} />,
-          okButtonProps: { loading: true, disabled: true },
-          cancelButtonProps: { disabled: true },
-        });
-        const removeProgress = window.agent.onRuntimeInstallProgress?.((progress) => {
-          if (progress?.id !== runtimeId) return;
-          prompt.update({ content: <RuntimeInstallProgress action="更新" label={label} progress={progress} /> });
+          cancelText: '正在取消…',
+          cancelButtonProps: { loading: true, disabled: true },
         });
         try {
-          const result = await window.agent.updateRuntimes([runtimeId]);
-          await refreshRuntimeStatus([runtimeId]);
-          const status = runtimeState.get(runtimeId);
-          if (!status?.installed) {
+          await window.agent.cancelRuntimeUpdate(operationId);
+        } catch (error) {
+          prompt.update({ cancelText: '取消', cancelButtonProps: { loading: false, disabled: false } });
+          message.error(error?.message || '取消失败，请重试');
+          throw error;
+        }
+        await operation;
+      },
+      onOk: () => {
+        if (operation) return operation;
+        prompt.update({
+          content: <RuntimeInstallProgress action={action} label={label} progress={{ percent: 0, step: '检测最新版本…' }} />,
+          okButtonProps: { loading: true, disabled: true },
+          cancelButtonProps: { disabled: false },
+        });
+        const removeProgress = window.agent.onRuntimeInstallProgress?.((progress) => {
+          if (progress?.id !== runtimeId || progress.operationId !== operationId) return;
+          prompt.update({ content: <RuntimeInstallProgress action={action} label={label} progress={progress} /> });
+        });
+        operation = (async () => {
+          try {
+            const result = await window.agent.updateRuntimes([runtimeId], operationId);
+            await refreshRuntimeStatus([runtimeId]);
+            const status = runtimeState.get(runtimeId);
+            const updated = result?.runtimes?.find((runtime) => runtime.id === runtimeId);
+            if (result?.cancelled) {
+              message.info(`已取消${action} ${label}`);
+              finish(status || null);
+              return;
+            }
+            if (!result?.ok || !status?.installed) {
+              modal.error({
+                title: `${action}失败`,
+                content: result?.error || `${label} ${action}失败，请检查网络与本机运行环境后重试。`,
+                centered: true,
+              });
+              finish(status || null);
+              return;
+            }
+            if (updated?.upToDate) message.info(`${label} 当前版本 ${status.version}，暂无更新`);
+            else message.success(`${label} 已${action}至 ${status.version || '最新版本'}`);
+            finish(status);
+          } catch (error) {
             modal.error({
-              title: '更新失败',
-              content: result?.error || `${label} 更新失败，请检查网络与本机运行环境后重试。`,
+              title: `${action}失败`,
+              content: error?.message || `${label} ${action}失败，请稍后重试。`,
               centered: true,
             });
-            finish(status || null);
-            return;
+            finish(null);
+          } finally {
+            removeProgress?.();
           }
-          message.success(`${label} 已更新至 ${status.version || '最新版本'}`);
-          finish(status);
-        } catch (error) {
-          modal.error({
-            title: '更新失败',
-            content: error?.message || `${label} 更新失败，请稍后重试。`,
-            centered: true,
-          });
-          finish(null);
-        } finally {
-          removeProgress?.();
-        }
+        })();
+        return operation;
       },
     });
   });

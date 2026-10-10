@@ -1971,9 +1971,27 @@ ipcMain.handle('runtime:status', (event, runtimeIds) => runtimeSetup.checkRuntim
 ipcMain.handle('runtime:install', (event, runtimeIds) => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
   event.sender.send('runtime:install-progress', progress);
 }, runtimeSetupOptions));
-ipcMain.handle('runtime:update', (event, runtimeIds) => runtimeSetup.updateRuntimes(runtimeIds, (progress) => {
-  event.sender.send('runtime:install-progress', progress);
-}, runtimeSetupOptions));
+const runtimeUpdates = new Map();
+ipcMain.handle('runtime:update', async (event, runtimeIds, operationId) => {
+  const key = `${event.sender.id}:${operationId}`;
+  if (runtimeUpdates.has(key)) return { ok: false, error: '该更新任务正在进行中' };
+  const controller = new AbortController();
+  runtimeUpdates.set(key, controller);
+  const cancel = () => controller.abort();
+  event.sender.once('destroyed', cancel);
+  try {
+    return await runtimeSetup.updateRuntimes(runtimeIds, (progress) => {
+      if (!event.sender.isDestroyed()) event.sender.send('runtime:install-progress', { ...progress, operationId });
+    }, { ...runtimeSetupOptions, signal: controller.signal });
+  } finally {
+    event.sender.removeListener('destroyed', cancel);
+    runtimeUpdates.delete(key);
+  }
+});
+ipcMain.handle('runtime:cancel-update', (event, operationId) => {
+  runtimeUpdates.get(`${event.sender.id}:${operationId}`)?.abort();
+  return { ok: true };
+});
 ipcMain.handle('headroom:status', () => headroom.getStatus(loadConfig().headroom));
 ipcMain.handle('headroom:install', async (event) => {
   try {

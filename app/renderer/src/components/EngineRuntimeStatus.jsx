@@ -16,6 +16,7 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
   const { modal, message } = App.useApp();
   const [status, setStatus] = useState(null);
   const [checking, setChecking] = useState(true);
+  const [updating, setUpdating] = useState(false);
 
   const load = useCallback(async (refresh) => {
     setChecking(true);
@@ -50,6 +51,7 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
         size="small"
         type="text"
         icon={<SyncOutlined spin={checking} />}
+        disabled={checking || updating}
         onClick={() => load(true)}
       >
         检测
@@ -58,10 +60,16 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
         size="small"
         type="text"
         icon={<CloudDownloadOutlined />}
-        disabled={status?.supported === false}
+        disabled={checking || updating || status?.supported === false}
+        loading={updating}
         onClick={async () => {
-          const updated = await updateRuntime(runtimeId, { modal, message });
-          if (updated) setStatus(updated);
+          setUpdating(true);
+          try {
+            const updated = await updateRuntime(runtimeId, { modal, message });
+            if (updated) setStatus(updated);
+          } finally {
+            setUpdating(false);
+          }
         }}
       >
         {status?.installed ? '更新' : '安装'}

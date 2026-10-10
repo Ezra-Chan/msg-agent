@@ -9,6 +9,8 @@ const {
   installRuntimes,
   parseVersion,
   updateRuntimes,
+  compareVersions,
+  latestRuntimeVersion,
 } = require('../lib/runtime-setup');
 const { createCapabilities, engineAvailabilityError, isEngineAvailable } = require('../app/capabilities');
 
@@ -238,20 +240,21 @@ test('检测结果带上可展示的版本号', async () => {
   assert.deepEqual(status.missing, []);
 });
 
-test('更新引擎即使已安装也重新执行安装命令并返回新版本', async () => {
+test('更新引擎检测到新版本才执行安装命令并返回新版本', async () => {
   const calls = [];
   let checked = 0;
   const result = await updateRuntimes(['joycode'], null, {
     runtimes: { joycode: { id: 'joycode', label: 'JoyCode CLI', resolve: () => '/tmp/joycode' } },
     platform: 'darwin',
     arch: 'arm64',
+    latestVersion: async () => '1.0.11',
     run: async (command, args) => {
       calls.push(command);
       if (command === '/tmp/joycode') {
         checked += 1;
         return { ok: true, stdout: `joycode-cli 1.0.${checked === 1 ? '10' : '11'}`, stderr: '' };
       }
-      assert.ok(args.includes('@joycode/joycode-cli'));
+      assert.ok(args.includes('@joycode/joycode-cli@1.0.11'));
       return { ok: true, stdout: '', stderr: '' };
     },
   });
@@ -281,6 +284,7 @@ test('更新失败时报告更新失败而不是安装失败', async () => {
   const result = await updateRuntimes(['codex'], null, {
     runtimes: { codex: { id: 'codex', label: 'Codex CLI', resolve: () => '/tmp/codex' } },
     platform: 'darwin',
+    latestVersion: async () => '1.2.3',
     run: async (command) => (command === '/tmp/codex'
       ? { ok: false, stdout: '', stderr: 'not found', error: '退出码 127' }
       : { ok: false, stdout: '', stderr: '', error: '网络不可达' }),
@@ -288,4 +292,166 @@ test('更新失败时报告更新失败而不是安装失败', async () => {
 
   assert.equal(result.ok, false);
   assert.match(result.error, /Codex CLI：网络不可达/);
+});
+
+test('版本比较按数值比较且保留预发布版本', () => {
+  assert.equal(compareVersions('1.0.9', '1.0.10'), -1);
+  assert.equal(compareVersions('2.1.295', '2.1.295'), 0);
+  assert.equal(compareVersions('2.1.296', '2.1.295'), 1);
+  assert.equal(compareVersions('0.1.5rc1', '0.1.5rc2'), -1);
+  assert.equal(compareVersions('0.1.5rc1', '0.1.5'), -1);
+  assert.equal(compareVersions('1.0.0-beta.9', '1.0.0-beta.10'), -1);
+  assert.equal(parseVersion('codex-cli 1.0.0-alpha.3'), '1.0.0-alpha.3');
+  assert.equal(parseVersion('0.1.5rc1'), '0.1.5rc1');
+  assert.throws(() => compareVersions('未知', '1.0.0'), /无法识别版本号/);
+});
+
+test('四个引擎从各自发布源查询最新版本', async () => {
+  const responses = new Map([
+    ['https://downloads.claude.ai/claude-code-releases/latest', '2.1.296\n'],
+    ['https://releases.openai.com/codex/channels/latest', { tag_name: 'rust-v0.162.1' }],
+    ['http://registry.m.jd.com/%40joycode%2Fjoycode-cli/latest', { version: '1.0.11' }],
+    ['https://pypi.org/pypi/deepseek-harness-sdk/json', { info: { version: '0.1.5rc1' } }],
+  ]);
+  const expected = { claude: '2.1.296', codex: '0.162.1', joycode: '1.0.11', deepseek: '0.1.5rc1' };
+  for (const [id, version] of Object.entries(expected)) {
+    const result = await latestRuntimeVersion({ id }, {
+      fetch: async (url, options) => {
+        assert.ok(responses.has(url));
+        assert.ok(options.signal);
+        return { ok: true, text: async () => responses.get(url), json: async () => responses.get(url) };
+      },
+    });
+    assert.equal(result, version);
+  }
+});
+
+test('Codex 官方发布源不可用时回退到 GitHub', async () => {
+  const calls = [];
+  const version = await latestRuntimeVersion({ id: 'codex' }, {
+    fetch: async (url) => {
+      calls.push(url);
+      if (calls.length === 1) throw new Error('网络不可达');
+      return { ok: true, json: async () => ({ tag_name: 'rust-v0.162.1' }) };
+    },
+  });
+  assert.equal(version, '0.162.1');
+  assert.equal(calls[1], 'https://api.github.com/repos/openai/codex/releases/latest');
+});
+
+test('已是最新版本或更高版本时不运行安装命令', async () => {
+  for (const version of ['1.0.11', '1.0.12']) {
+    const calls = [];
+    const progress = [];
+    const result = await updateRuntimes(['joycode'], (event) => progress.push(event), {
+      runtimes: { joycode: { id: 'joycode', label: 'JoyCode CLI', resolve: () => '/tmp/joycode' } },
+      latestVersion: async () => '1.0.11',
+      run: async (command) => {
+        calls.push(command);
+        return { ok: true, stdout: `joycode-cli ${version}` };
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.runtimes[0].upToDate, true);
+    assert.deepEqual(calls, ['/tmp/joycode']);
+    assert.match(progress.at(-1).step, /暂无更新/);
+  }
+});
+
+test('版本检测失败或返回非法版本时不盲目重装', async () => {
+  for (const latestVersion of [async () => { throw new Error('版本查询失败'); }, async () => '<html>']) {
+    let installs = 0;
+    const result = await updateRuntimes(['claude'], null, {
+      runtimes: { claude: { id: 'claude', label: 'Claude Code', resolve: () => '/tmp/claude', install: async () => { installs += 1; } } },
+      latestVersion,
+      run: async () => ({ ok: true, stdout: '2.1.295' }),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(installs, 0);
+    assert.match(result.error, /版本查询失败|无法识别版本号/);
+  }
+});
+
+test('安装退出失败且旧版本仍可用时不能误报更新成功', async () => {
+  const result = await updateRuntimes(['codex'], null, {
+    runtimes: { codex: { id: 'codex', label: 'Codex CLI', resolve: () => '/tmp/codex' } },
+    latestVersion: async () => '1.2.4',
+    run: async (command) => command === '/tmp/codex'
+      ? { ok: true, stdout: 'codex-cli 1.2.3' }
+      : { ok: false, error: '下载失败' },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.runtimes[0].installed, true);
+  assert.match(result.error, /下载失败/);
+});
+
+test('DeepSeek 更新传递检测到的版本与取消信号', async () => {
+  let installed = false;
+  const controller = new AbortController();
+  const result = await updateRuntimes(['deepseek'], null, {
+    signal: controller.signal,
+    latestVersion: async () => '0.1.5rc1',
+    runtimes: {
+      deepseek: {
+        id: 'deepseek', label: 'DeepSeek Harness',
+        check: async () => ({ installed: true, version: installed ? '0.1.5rc1' : '0.1.1rc1' }),
+        install: async (_report, options) => {
+          assert.equal(options.version, '0.1.5rc1');
+          assert.equal(options.signal, controller.signal);
+          installed = true;
+        },
+      },
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.runtimes[0].version, '0.1.5rc1');
+});
+
+test('查询最新版本时可取消且不会继续安装', async () => {
+  const controller = new AbortController();
+  let installed = false;
+  const progress = [];
+  const result = await updateRuntimes(['claude'], (event) => progress.push(event), {
+    signal: controller.signal,
+    runtimes: { claude: { id: 'claude', label: 'Claude Code', check: async () => ({ installed: true, version: '2.1.295' }), install: async () => { installed = true; } } },
+    fetch: async (_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      controller.abort();
+    }),
+  });
+  assert.equal(result.cancelled, true);
+  assert.equal(installed, false);
+  assert.equal(progress.at(-1).status, 'cancelled');
+});
+
+test('安装期间取消后不验证、不继续更新下一个引擎', async () => {
+  const controller = new AbortController();
+  const calls = [];
+  const result = await updateRuntimes(['claude', 'codex'], null, {
+    signal: controller.signal,
+    latestVersion: async () => '2.1.296',
+    runtimes: {
+      claude: { id: 'claude', label: 'Claude Code', resolve: () => '/tmp/claude' },
+      codex: { id: 'codex', label: 'Codex CLI', resolve: () => '/tmp/codex' },
+    },
+    run: async (command, _args, _timeout, _env, signal) => {
+      calls.push(command);
+      assert.equal(signal, controller.signal);
+      if (command === '/tmp/claude') return { ok: true, stdout: '2.1.295' };
+      controller.abort();
+      return { ok: false, cancelled: true };
+    },
+  });
+  assert.equal(result.cancelled, true);
+  assert.deepEqual(calls, ['/tmp/claude', '/bin/bash']);
+});
+
+test('已取消的更新不启动任何命令', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const result = await updateRuntimes(['claude'], null, {
+    signal: controller.signal,
+    run: async () => { throw new Error('不应运行'); },
+  });
+  assert.equal(result.cancelled, true);
 });
