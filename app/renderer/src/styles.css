@@ -4818,3 +4818,21 @@ textarea {
   width: max-content;
   white-space: nowrap;
 }
+.cache-category {
+  padding: 14px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 10px;
+}
+
+.cache-category summary {
+  cursor: pointer;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+}
+
+.cache-location {
+  margin-top: 6px;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

@@ -82,7 +82,7 @@ async function handle(message) {
       fs.writeFileSync(filePath, Buffer.from(result.data, 'base64'), { mode: 0o600 });
       return { content: [
         { type: 'image', data: result.data, mimeType: result.mimeType },
-        { type: 'text', text: `截图已保存到 ${filePath}。请在最终回复中原样保留 [[SCREENSHOT:${filePath}]] 标记，以便结果归档。` },
+        { type: 'text', text: `截图已保存到 ${filePath}。请在最终回复中原样保留 [[SCREENSHOT:${filePath}]] 标记，以便查看本地截图；不会自动上传 JoySpace。` },
       ] };
     }
     return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };

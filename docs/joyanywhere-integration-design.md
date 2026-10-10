@@ -133,7 +133,7 @@ flowchart TB
 
 **JoyAnywhere 只是一条消息渠道，不是新的执行引擎。**
 
-移动端消息与桌面输入框消息最终必须走同一个 `handleMessage` / `control.steer`。这样路由、权限、分支纪律、上下文恢复、自动验收、结果归档等能力都只保留一份，不在 Bridge 内重复实现。
+移动端消息与桌面输入框消息最终必须走同一个 `handleMessage` / `control.steer`。这样路由、权限、分支纪律、上下文恢复、自动验收、会话结果保存等能力都只保留一份，不在 Bridge 内重复实现。
 
 **用户主动选择的项目高于 Agent 路由结果。** Conversation 创建时只要带有 `initialProjectId`，后续消息中的项目名、路由模型判断、恢复逻辑和 backup 调度都无权改变目标项目目录；目录不可用时应排队或报错，不能静默切换。
 

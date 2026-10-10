@@ -62,7 +62,7 @@ const HELP = `消息驱动的多项目自动化 Agent
 选项:
   -e, --execute   真正执行（默认只 dry-run）
   -y, --yes       跳过写操作二次确认
-  -n, --notify    完成后发桌面通知（点击可打开归档）
+  -n, --notify    完成后发桌面通知
   -c, --chat      把输入当作聊天记录，先抽取多个任务再逐个处理
   -h, --help      显示帮助
 
@@ -103,7 +103,6 @@ async function main() {
       console.log(`── 任务 ${i + 1} ──`);
       if (r.decision) console.log('  项目:', r.decision.projectId || '(未匹配)', '| 状态:', r.status);
       else console.log('  状态:', r.status);
-      if (r.file) console.log('  归档:', r.file);
     });
     if (opts.notify) { try { await notifyResult({ status: 'executed', decision: { taskDescription: `批量处理 ${tasks.length} 个任务` } }, message); } catch (e) {} }
     return;
@@ -148,7 +147,6 @@ async function main() {
       console.log('🙋 subAgent 需要你拍板才能继续：');
       (r.questions || []).forEach((q, i) => console.log(`  ${i + 1}. ${q}`));
       console.log('\n补充上面的信息后重新发一次即可。');
-      if (r.file) console.log('📄 详情已归档:', r.file);
       break;
     case 'executed':
       if (r.prepSteps && r.prepSteps.length) {
@@ -159,7 +157,6 @@ async function main() {
       console.log('=== subAgent 执行结果 ===');
       console.log(r.result);
       console.log('\n(权限模式:', r.permissionMode || 'n/a', '| session:', r.sessionId || 'n/a', ')');
-      if (r.file) console.log('\n📄 结果已归档:', r.file);
       break;
     case 'dispatch_error':
       console.error('执行失败:', r.reason);
@@ -172,4 +169,3 @@ async function main() {
 }
 
 main();
-

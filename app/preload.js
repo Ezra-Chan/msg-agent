@@ -144,7 +144,10 @@ contextBridge.exposeInMainWorld('agent', {
   startOrchestration: (convId, msgId, editedPlan, resumeFrom, replyContext) => ipcRenderer.invoke('orchestration:start', convId, msgId, editedPlan, resumeFrom, replyContext),
   // 环境信息
   envInfo: () => ipcRenderer.invoke('env:info'),
-  // 打开归档文件
+  cache: {
+    scan: () => ipcRenderer.invoke('cache:scan'),
+    clear: (categories) => ipcRenderer.invoke('cache:clear', categories),
+  },
   openFile: (file) => ipcRenderer.invoke('open:file', file),
   showItemInFolder: (file) => ipcRenderer.invoke('show:itemInFolder', file),
   revealPath: (file, workdir) => ipcRenderer.invoke('reveal:path', file, workdir),

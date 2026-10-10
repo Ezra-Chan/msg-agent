@@ -306,7 +306,13 @@ function ResultBody({ msg, convId, onFixReview }) {
   const hasRepairSummary = Boolean(originalResult && repairResult);
   const renderResult = (value) => {
     const body = enhanceMarkdownLocalPaths(stripMarkers(value));
-    return body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} /> : null;
+    const screenshots = [...new Set([...String(value || '').matchAll(/\[\[SCREENSHOT:\s*([^\]]+)\]\]/g)].map((match) => match[1].trim()))];
+    return <>
+      {body ? <div className="md-body" style={{ marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdBlock(body) }} /> : null}
+      {screenshots.length > 0 ? <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+        {screenshots.map((file, index) => <Button key={file} size="small" onClick={() => window.agent.openFile(file)}>查看本地截图 {index + 1}</Button>)}
+      </div> : null}
+    </>;
   };
   const badges = [];
   if (d.projectId) badges.push(<Tag key="p">{d.projectId}</Tag>);
@@ -314,8 +320,6 @@ function ResultBody({ msg, convId, onFixReview }) {
   if (d.scaffold) badges.push(<Tag key="s">{d.scaffold}</Tag>);
   if (d.taskType) badges.push(<Tag key="t" color={d.isWrite ? 'orange' : 'blue'}>{d.isWrite ? '写操作' : '只读'}</Tag>);
   if (msg.isBackup) badges.push(<Tag key="b">backup 副本</Tag>);
-  if (msg.file) badges.push(<Tag key="f" color="geekblue" style={{ cursor: 'pointer' }} onClick={() => window.agent.openFile(msg.file)}>📄 打开归档</Tag>);
-  if (msg.docLink) badges.push(<Tag key="doc" color="purple" style={{ cursor: 'pointer' }} onClick={() => openLink(msg.docLink)}>🖼 效果文档</Tag>);
   const reviewStatus = getReviewStatus(msg.review);
   if (msg.review && status !== 'needs_input') {
     const reviewMeta = reviewStatus === REVIEW_STATUS.PASSED

@@ -938,7 +938,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                 </button>
               ))}
             </div>
-            <span className="empty-hint">{conv?.globalEntry ? '查询看板 · 分发任务 · 跟踪状态' : '支持文件拖入 · 明确项目归档 · 全程可打断'}</span>
+            <span className="empty-hint">{conv?.globalEntry ? '查询看板 · 分发任务 · 跟踪状态' : '支持文件拖入 · 按项目执行 · 全程可打断'}</span>
           </div>
         ) : null}
 

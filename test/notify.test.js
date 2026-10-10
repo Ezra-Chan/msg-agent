@@ -44,7 +44,6 @@ test('任务通知只展示项目、任务内容和结果', () => {
     title: 'msg-agent · ✅ 已完成',
     subtitle: '项目：msg-agent',
     message: '任务：修复完工通知内容\n结果：已完成修复并通过测试',
-    openFile: null,
   });
   assert.doesNotMatch(JSON.stringify(notification), /claude|codex/i);
 });
