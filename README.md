@@ -226,3 +226,47 @@ rm -f .watch.lock
 - **front-utils 分支即插件**：切分支后 codegraph 需重新 sync(dispatcher 已自动处理)；索引只反映当前分支的文件
 - **消息接入**：目前靠 inbox 文件投递。真正接咚咚需额外做浏览器自动化桥接(未实现)
 - **codegraph 索引**：是纯文件快照(无分支维度)，dispatcher 每次执行前自动 sync 对齐
+
+## 终端直连 JoyCode 海外模型（jcodex / jclaude）
+
+让裸终端的 `codex` / `claude` 命令也能通过 JoyCode 登录态访问海外模型
+（GPT-6 Sol / GPT-6 Astra / Claude-Opus-5-hq 等），复用本仓库 `lib/joycode-gateway-proxy.js`
+的网关代理（v2.5.0 应用内同款路径），与 dongcc 等其他代理互不冲突。
+
+### 一键接入
+
+```bash
+# 前提：安装并登录 joycode-cli（joycode-cli login），之后：
+node scripts/joycode-gateway-term.js setup
+```
+
+setup 幂等可重复执行，会自动完成：
+1. 启动长驻网关代理（`127.0.0.1:18789`，token 落在 `~/.joycode/gateway-term.json`，跨重启稳定）
+2. 写 codex 配置：`~/.codex/config.toml`（provider，managed 块）+ `joycode.config.toml`（profile）+ 模型目录
+3. 写 claude 配置：`~/.claude/profiles/joycode-gateway.json`（Anthropic 环境变量 + bypassPermissions）
+4. 在 `~/.zshrc` / `~/.bashrc` 注入 `jcodex` / `jclaude` 包装函数（managed 块，代理未运行自动拉起）
+
+### 使用
+
+```bash
+jcodex            # = codex --profile joycode，默认 GPT-6 Sol，/model 可切 GPT 系
+jclaude           # = claude --settings joycode-gateway.json，默认 Claude-Opus-5-hq，bypassPermissions
+```
+
+### 常用管理命令
+
+```bash
+node scripts/joycode-gateway-term.js status        # 代理状态
+node scripts/joycode-gateway-term.js stop          # 停止代理
+node scripts/joycode-gateway-term.js write-catalog # JoyCode 上新 GPT 模型后刷新 codex 列表
+node scripts/joycode-gateway-term.js models        # 列出网关可用模型
+```
+
+### 已知限制（网关侧行为，实测确认）
+
+- 网关 `/v1/responses` 端点只支持 **GPT 系**模型，`/v1/messages`（Anthropic）端点只支持
+  **Claude 系**——传错模型名会报 `1032 HTTP调用异常`。因此 codex 模型列表只收 GPT 系、
+  claude 只用 Claude 系。
+- 依赖 `~/.joycode/auth.json` 登录态；401 时跑一次 `joycode-cli login` 再重启代理
+  （`stop` 后 `start`，或直接 `jcodex`/`jclaude` 自动拉起）。
+- 日志在 `~/.joycode/gateway-term.log`。
