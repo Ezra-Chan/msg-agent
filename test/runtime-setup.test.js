@@ -7,6 +7,8 @@ const {
   joycodeInstallCommand,
   checkRuntimes,
   installRuntimes,
+  parseVersion,
+  updateRuntimes,
 } = require('../lib/runtime-setup');
 const { createCapabilities, engineAvailabilityError, isEngineAvailable } = require('../app/capabilities');
 
@@ -216,4 +218,74 @@ test('受限运行时不执行检测或安装命令', async () => {
   assert.equal(installed.ok, false);
   assert.equal(installed.runtimes[0].supported, false);
   assert.equal(installed.runtimes[0].error, INTEL_MAC_JOYCODE_DISABLED_REASON);
+});
+
+test('运行时版本只保留版本号，忽略 CLI 名称与后缀', () => {
+  assert.equal(parseVersion('joycode-cli 1.0.10'), '1.0.10');
+  assert.equal(parseVersion('2.1.295 (Claude Code)'), '2.1.295');
+  assert.equal(parseVersion('codex-cli 26.1002.52244\n额外输出'), '26.1002.52244');
+  assert.equal(parseVersion(''), '');
+});
+
+test('检测结果带上可展示的版本号', async () => {
+  const status = await checkRuntimes(['codex'], {
+    runtimes: { codex: { id: 'codex', label: 'Codex CLI', resolve: () => '/tmp/codex' } },
+    run: async () => ({ ok: true, stdout: 'codex-cli 26.1002.52244\n', stderr: '' }),
+  });
+
+  assert.equal(status.runtimes[0].installed, true);
+  assert.equal(status.runtimes[0].version, '26.1002.52244');
+  assert.deepEqual(status.missing, []);
+});
+
+test('更新引擎即使已安装也重新执行安装命令并返回新版本', async () => {
+  const calls = [];
+  let checked = 0;
+  const result = await updateRuntimes(['joycode'], null, {
+    runtimes: { joycode: { id: 'joycode', label: 'JoyCode CLI', resolve: () => '/tmp/joycode' } },
+    platform: 'darwin',
+    arch: 'arm64',
+    run: async (command, args) => {
+      calls.push(command);
+      if (command === '/tmp/joycode') {
+        checked += 1;
+        return { ok: true, stdout: `joycode-cli 1.0.${checked === 1 ? '10' : '11'}`, stderr: '' };
+      }
+      assert.ok(args.includes('@joycode/joycode-cli'));
+      return { ok: true, stdout: '', stderr: '' };
+    },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.runtimes[0].version, '1.0.11');
+  assert.deepEqual(calls, ['/tmp/joycode', 'npm', '/tmp/joycode']);
+});
+
+test('安装（非更新）时已安装的运行时直接跳过安装命令', async () => {
+  const calls = [];
+  const result = await installRuntimes(['joycode'], null, {
+    runtimes: { joycode: { id: 'joycode', label: 'JoyCode CLI', resolve: () => '/tmp/joycode' } },
+    platform: 'darwin',
+    arch: 'arm64',
+    run: async (command) => {
+      calls.push(command);
+      return { ok: true, stdout: 'joycode-cli 1.0.10', stderr: '' };
+    },
+  });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, ['/tmp/joycode']);
+});
+
+test('更新失败时报告更新失败而不是安装失败', async () => {
+  const result = await updateRuntimes(['codex'], null, {
+    runtimes: { codex: { id: 'codex', label: 'Codex CLI', resolve: () => '/tmp/codex' } },
+    platform: 'darwin',
+    run: async (command) => (command === '/tmp/codex'
+      ? { ok: false, stdout: '', stderr: 'not found', error: '退出码 127' }
+      : { ok: false, stdout: '', stderr: '', error: '网络不可达' }),
+  });
+
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Codex CLI：网络不可达/);
 });

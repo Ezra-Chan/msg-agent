@@ -7,6 +7,7 @@ import ProjectSettings from './ProjectSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
 import JoyAnywhereSettings from './JoyAnywhereSettings.jsx';
+import EngineRuntimeStatus from './EngineRuntimeStatus.jsx';
 import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelForEngine } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS, shortcutLabel, shortcutsConflict } from '../utils/shortcuts.js';
@@ -727,6 +728,7 @@ function EngineModelConfiguration({ cfg, onChange, view }) {
         <>
       <Field className="settings-execution-section" label="Claude 模型配置" info="配置 Claude 可用的默认模型和三个别名映射。可选择任意协议模型，运行时会自动转换为 Claude Code 使用的 Anthropic Messages。">
         <Flex vertical gap={8} style={{ width: '100%' }}>
+          <EngineRuntimeStatus runtimeId="claude" label={ENGINE_LABEL.claude} />
           {claudeSlots.map((slot) => (
             <Flex key={slot.key} align="center" gap={8}>
               <Text style={{ width: 108, flexShrink: 0 }}>{slot.label}</Text>
@@ -748,35 +750,45 @@ function EngineModelConfiguration({ cfg, onChange, view }) {
       </Field>
 
       <Field label="Codex 模型配置" info="选择允许在 Codex 中使用的一个或多个模型。Anthropic Messages 与 OpenAI Chat 模型会自动转换为 Responses。">
-        <Select
-          mode="multiple"
-          allowClear
-          showSearch
-          style={{ width: '100%' }}
-          value={engineModelConfig.codex || []}
-          placeholder="选择 Codex 模型"
-          optionFilterProp="searchText"
-          popupMatchSelectWidth={720}
-          options={optionsForEngine('codex')}
-          optionRender={(option) => renderModelOption(option, cfg.modelProviders)}
-          onChange={(models) => updateEngineConfig('codex', models)}
-        />
+        <Flex vertical gap={8} style={{ width: '100%' }}>
+          <EngineRuntimeStatus runtimeId="codex" label={ENGINE_LABEL.codex} />
+          <Select
+            mode="multiple"
+            allowClear
+            showSearch
+            style={{ width: '100%' }}
+            value={engineModelConfig.codex || []}
+            placeholder="选择 Codex 模型"
+            optionFilterProp="searchText"
+            popupMatchSelectWidth={720}
+            options={optionsForEngine('codex')}
+            optionRender={(option) => renderModelOption(option, cfg.modelProviders)}
+            onChange={(models) => updateEngineConfig('codex', models)}
+          />
+        </Flex>
       </Field>
 
       <Field label="DSH 模型配置" info="选择允许在 DSH 中使用的一个或多个模型。Anthropic Messages 与 OpenAI Responses 模型会自动转换为 Chat Completions。">
-        <Select
-          mode="multiple"
-          allowClear
-          showSearch
-          style={{ width: '100%' }}
-          value={engineModelConfig.deepseek || []}
-          placeholder="选择 DSH 模型"
-          optionFilterProp="searchText"
-          popupMatchSelectWidth={720}
-          options={optionsForEngine('deepseek')}
-          optionRender={(option) => renderModelOption(option, cfg.modelProviders)}
-          onChange={(models) => updateEngineConfig('deepseek', models)}
-        />
+        <Flex vertical gap={8} style={{ width: '100%' }}>
+          <EngineRuntimeStatus runtimeId="deepseek" label={ENGINE_LABEL.deepseek} />
+          <Select
+            mode="multiple"
+            allowClear
+            showSearch
+            style={{ width: '100%' }}
+            value={engineModelConfig.deepseek || []}
+            placeholder="选择 DSH 模型"
+            optionFilterProp="searchText"
+            popupMatchSelectWidth={720}
+            options={optionsForEngine('deepseek')}
+            optionRender={(option) => renderModelOption(option, cfg.modelProviders)}
+            onChange={(models) => updateEngineConfig('deepseek', models)}
+          />
+        </Flex>
+      </Field>
+
+      <Field label="JoyCode 引擎" info="JoyCode 引擎的可用模型在「模型来源」统一同步，这里只检测与更新 joycode-cli 版本。">
+        <EngineRuntimeStatus runtimeId="joycode" label={ENGINE_LABEL.joycode} />
       </Field>
 
         </>

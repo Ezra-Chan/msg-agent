@@ -132,3 +132,31 @@ test('Codex 持续遇到 429 时达到总重试上限后退出', async () => {
     delete require.cache[require.resolve('../lib/dispatcher')];
   }
 });
+
+test('设置-执行的每个引擎都展示版本状态行', () => {
+  const settings = fs.readFileSync('app/renderer/src/components/Settings.jsx', 'utf8');
+
+  for (const runtimeId of ['claude', 'codex', 'deepseek', 'joycode']) {
+    assert.match(settings, new RegExp(`<EngineRuntimeStatus runtimeId="${runtimeId}"`));
+  }
+});
+
+test('引擎版本行展示未安装、支持重新检测与更新', () => {
+  const source = fs.readFileSync('app/renderer/src/components/EngineRuntimeStatus.jsx', 'utf8');
+
+  assert.match(source, /readRuntimeStatus\(runtimeId, \{ refresh \}\)/);
+  assert.match(source, /load\(true\)/);
+  assert.match(source, /'未安装'/);
+  assert.match(source, /status\?\.supported === false/);
+  assert.match(source, /updateRuntime\(runtimeId, \{ modal, message \}\)/);
+});
+
+test('更新引擎走独立的强制安装通道并刷新版本缓存', () => {
+  const runtimeInstall = fs.readFileSync('app/renderer/src/utils/runtimeInstall.jsx', 'utf8');
+  const preload = fs.readFileSync('app/preload.js', 'utf8');
+  const main = fs.readFileSync('app/main.js', 'utf8');
+
+  assert.match(runtimeInstall, /await window\.agent\.updateRuntimes\(\[runtimeId\]\);[\s\S]*?await refreshRuntimeStatus\(\[runtimeId\]\)/);
+  assert.match(preload, /updateRuntimes: \(runtimeIds\) => ipcRenderer\.invoke\('runtime:update', runtimeIds\)/);
+  assert.match(main, /ipcMain\.handle\('runtime:update',[\s\S]*?runtimeSetup\.updateRuntimes\(runtimeIds,[\s\S]*?runtimeSetupOptions\)\)/);
+});

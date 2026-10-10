@@ -92,6 +92,7 @@ contextBridge.exposeInMainWorld('agent', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   runtimeStatus: (runtimeIds) => ipcRenderer.invoke('runtime:status', runtimeIds),
   installRuntimes: (runtimeIds) => ipcRenderer.invoke('runtime:install', runtimeIds),
+  updateRuntimes: (runtimeIds) => ipcRenderer.invoke('runtime:update', runtimeIds),
   onRuntimeInstallProgress: (callback) => {
     const listener = (event, progress) => callback(progress);
     ipcRenderer.on('runtime:install-progress', listener);

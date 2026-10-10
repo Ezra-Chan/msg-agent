@@ -1971,6 +1971,9 @@ ipcMain.handle('runtime:status', (event, runtimeIds) => runtimeSetup.checkRuntim
 ipcMain.handle('runtime:install', (event, runtimeIds) => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
   event.sender.send('runtime:install-progress', progress);
 }, runtimeSetupOptions));
+ipcMain.handle('runtime:update', (event, runtimeIds) => runtimeSetup.updateRuntimes(runtimeIds, (progress) => {
+  event.sender.send('runtime:install-progress', progress);
+}, runtimeSetupOptions));
 ipcMain.handle('headroom:status', () => headroom.getStatus(loadConfig().headroom));
 ipcMain.handle('headroom:install', async (event) => {
   try {
