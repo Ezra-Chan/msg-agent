@@ -106,10 +106,10 @@ async function handleFile(fname) {
 
     const proj = r.decision ? (r.decision.projectId || (r.decision.scaffold ? '新建应用' : '-')) : '-';
     const bak = r.isBackup ? ' [backup]' : '';
-    log(`   → ${STATUS_TEXT[r.status] || r.status} | 项目: ${proj}${bak}${r.file ? ' | 归档: ' + path.basename(r.file) : ''}`);
+    log(`   → ${STATUS_TEXT[r.status] || r.status} | 项目: ${proj}${bak}`);
     if (r.reason && (r.status === 'route_error' || r.status === 'dispatch_error')) log(`   ⚠️ ${r.reason}`);
 
-    // 结果回传：发桌面通知(点击可打开归档)
+    // 结果回传：发桌面通知
     try { await notifyResult(r, message); } catch (e) { /* 通知失败不阻断 */ }
 
     moveToProcessed(fname, r.status);

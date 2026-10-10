@@ -62,8 +62,6 @@ const DEFAULTS = {
   defaultPermissionMode: DEFAULT_PERMISSION_MODE,
   quickMessages: ['继续'], // 输入框上方的快捷发送内容
   sourceDir: '',           // 源码目录(git 仓库)，空=默认 ~/msg-agent；用于自检更新
-  outputsRetainDays: 30,   // 归档保留天数(超过则清理)
-  outputsMaxCount: 500,    // 归档最多保留个数(超过则清理最旧的)
   mailBridge: {            // 邮件桥接：手机发邮件→电脑处理→回信。用 jdmail(需先登录)
     mode: 'off',           // 开关模式：off(关) | on(常开) | auto(跟随锁屏:锁屏=离开=开,解锁=回来=关)
     whitelist: [],         // 发件人白名单(只处理这些邮箱发来的)

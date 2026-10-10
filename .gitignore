@@ -17,6 +17,7 @@ app/build-info.json
 app/native/bin/
 runtimes/
 headroom/
+cache/
 
 # inbox 投递箱：保留目录结构，忽略消息文件和处理归档
 inbox/*

@@ -38,10 +38,8 @@ function temporaryGitRepository() {
 
 function loadPipeline(dispatchImpl) {
   const dispatcherModule = require('../lib/dispatcher');
-  const resultsModule = require('../lib/results');
   const loggerModule = require('../lib/logger');
   mock.method(dispatcherModule, 'dispatch', dispatchImpl);
-  mock.method(resultsModule, 'saveResult', () => null);
   mock.method(loggerModule, 'audit', () => {});
   delete require.cache[require.resolve('../lib/pipeline')];
   return require('../lib/pipeline');
@@ -73,6 +71,27 @@ test.afterEach(() => {
   mock.restoreAll();
   delete require.cache[require.resolve('../lib/pipeline')];
   while (temporaryDirectories.length) fs.rmSync(temporaryDirectories.pop(), { recursive: true, force: true });
+});
+
+test('任务保留本地截图标记，不再生成 HTML 归档或效果文档链接', async () => {
+  const directory = temporaryDirectory();
+  const screenshot = path.join(directory, 'result.png');
+  fs.writeFileSync(screenshot, 'screenshot');
+  const output = `已完成验证\n[[SCREENSHOT:${screenshot}]]`;
+  const { processMessage } = loadPipeline(async () => successfulDispatch(directory, { output }));
+  const stages = [];
+  const result = await processMessage('查看效果截图', {
+    execute: true,
+    allowWrite: true,
+    directDispatch: { project: { id: 'project-a', path: directory }, projectId: 'project-a', taskType: 'query', isWrite: false },
+    onStage: (stage, detail) => stages.push({ stage, detail }),
+  });
+  assert.equal(result.status, 'executed');
+  assert.equal(result.result, output);
+  assert.ok(fs.existsSync(screenshot));
+  assert.ok(!Object.hasOwn(result, 'file'));
+  assert.ok(!Object.hasOwn(result, 'docLink'));
+  assert.ok(!JSON.stringify(stages).includes('归档'));
 });
 
 test('模型返回空内容时不标记完成或发起轻量验收', async () => {

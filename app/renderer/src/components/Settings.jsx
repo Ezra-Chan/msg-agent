@@ -8,6 +8,7 @@ import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
 import JoyAnywhereSettings from './JoyAnywhereSettings.jsx';
 import EngineRuntimeStatus from './EngineRuntimeStatus.jsx';
+import CacheSettings from './CacheSettings.jsx';
 import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelForEngine } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS, shortcutLabel, shortcutsConflict } from '../utils/shortcuts.js';
@@ -1419,7 +1420,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       <Section title="通知与监听" hidden={activeSection !== 'notifications'}>
         <SwitchRow label="内置 inbox 监听" info="开启后，往 inbox/ 丢文件也会自动处理"
           checked={!!cfg.inboxWatch} onChange={(v) => patchCfg({ inboxWatch: v })} />
-        <SwitchRow label="完成后桌面通知" info="点击通知可打开归档 HTML"
+        <SwitchRow label="完成后桌面通知" info="点击通知可回到应用查看执行结果"
           checked={!!cfg.notify} onChange={(v) => patchCfg({ notify: v })} />
         <SwitchRow label="任务完成提示音" info="仅在整个任务执行完成时播放；关闭后仍显示桌面通知"
           checked={cfg.completionSound !== false} disabled={!cfg.notify} onChange={(value) => patchCfg({ completionSound: value })} />
@@ -1513,17 +1514,8 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         </Field>
       </Section>
 
-      <Section title="归档与版本" hidden={activeSection !== 'archive'}>
-      <Field label="归档清理" info="任务归档(outputs)自动清理阈值，启动时执行；两个上限谁先命中删谁">
-        <Flex align="center" gap={8} wrap>
-          <span style={{ fontSize: 13 }}>保留</span>
-          <InputNumber size="small" min={1} max={3650} value={cfg.outputsRetainDays ?? 30} onChange={(v) => v && patchCfg({ outputsRetainDays: v })} style={{ width: 70 }} />
-          <span style={{ fontSize: 13 }}>天，最多</span>
-          <InputNumber size="small" min={10} max={100000} value={cfg.outputsMaxCount ?? 500} onChange={(v) => v && patchCfg({ outputsMaxCount: v })} style={{ width: 90 }} />
-          <span style={{ fontSize: 13 }}>个</span>
-        </Flex>
-      </Field>
-
+      {activeSection === 'cache' ? <CacheSettings /> : null}
+      <Section title="版本与更新" hidden={activeSection !== 'updates'}>
         <Field label="版本与更新" info="检查并安装 msg-agent 的最新正式版本">
           <Flex gap={20} wrap style={{ marginBottom: 8 }}>
             <Text style={{ fontSize: 13 }}>当前版本：{ver === '—' || ver.startsWith('v') ? ver : `v${ver}`}</Text>
@@ -1570,7 +1562,8 @@ const Settings = React.forwardRef(function Settings({ initialSection = 'general'
     { key: 'joyanywhere', label: 'JoyAnywhere' },
     { key: 'mail', label: '邮件插件' },
     ...(isMac ? [{ key: 'voice', label: '语音插件' }] : []),
-    { key: 'archive', label: '归档与版本' },
+    { key: 'cache', label: '缓存管理' },
+    { key: 'updates', label: '版本与更新' },
   ];
   const currentSection = sections.find((section) => section.key === activeSection) || sections[0];
 

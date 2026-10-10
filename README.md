@@ -1,6 +1,6 @@
 # msg-agent — 消息驱动的多项目自动化 Agent
 
-把你收到的消息丢进来，AI 自动判断该去哪个项目、干什么活，拉起 subAgent（`claude -p`）在对应目录完成任务，结果归档成 HTML 并发桌面通知。
+把你收到的消息丢进来，AI 自动判断该去哪个项目、干什么活，拉起 subAgent 在对应目录完成任务，结果保存在会话中并发送桌面通知。
 
 ## 核心链路
 
@@ -15,9 +15,7 @@ AI 路由(router)          判断项目 + 任务类型 + 是否写操作 + 分�
    ↓
 subAgent 执行            Claude/Codex 新会话统一使用最高权限
    ↓
-结果归档(results)        存成可在浏览器打开的 HTML
-   ↓
-结果回传(notify)         桌面通知，点击打开归档
+结果回传                保存在会话中，桌面通知点击返回应用
 ```
 
 ## 快速上手
@@ -48,7 +46,7 @@ node watch.js --execute --concurrent 3 # 最多并行 3 个任务
 命令行之外，还打包了一个 macOS 桌面应用（对话界面 + 实时进度 + 会话树 + 开关配置）。
 
 **日常使用**：双击 `/Applications/msg-agent.app`（或启动台搜 msg-agent）。
-- 聊天框发消息 → 实时看路由/准备/执行各阶段 → 结果带徽章(项目/只读或写/打开归档)
+- 聊天框发消息 → 实时看路由/准备/执行各阶段 → 在会话中查看执行结果和本地截图
 - 右上角 ⚙️ 设置：默认引擎/模型、模型供应商（Base URL、协议、加密 API Key）、并发数、inbox 监听、桌面通知
 - Codex 可直连 Responses Provider；仅支持 Chat Completions 的服务会自动经过应用内临时兼容代理。Claude 可直连 Anthropic Messages 兼容服务。
 - 设置 → 通用 → 执行可按需启用应用私有 Headroom；默认关闭，启用后在本机代理压缩 Claude/Codex 上下文，异常时自动降级直连。
@@ -87,7 +85,7 @@ npm start        # electron . 启动，改完 app/ 或 lib/ 重启即可看到�
 
 **数据位置**（打包版）：`~/Library/Application Support/msg-agent/`
 - `projects.json` 项目注册表（首次启动从代码拷入，**打包版改这里**）
-- `logs/` `outputs/` `inbox/` 审计日志、结果归档、投递箱
+- `logs/` `cache/` `inbox/` 审计日志、文档读取缓存、投递箱
 
 ### 如何更新 app（改了代码后）
 
@@ -131,14 +129,22 @@ lib/
   git-info.js       只读 git 查询(分支/改动文件/单文件 diff/工作区是否干净)，供工作区面板与调度器用
   claude.js         claude -p headless 调用封装(权限模式/工具白名单/超时)
   pipeline.js       核心流程 processMessage()，CLI/watch/桌面应用共用
-  results.js        结果落盘成 HTML(内置 Markdown 渲染)
+  cache.js          本产品缓存分类统计与安全清理
   notify.js         桌面通知(terminal-notifier，回退 osascript)
   logger.js         审计日志(logs/audit-YYYY-MM-DD.jsonl)
 inbox/              投递箱：丢 .txt/.md/.message 文件即触发
 inbox/processed/    处理后归档(带时间戳+状态+原名)
-outputs/            每次任务结果的 HTML
+cache/joyspace/     文档读取导出的 Markdown 缓存
 logs/               审计日志 + watch 运行日志
 ```
+
+## 缓存管理
+
+在「设置 → 通用 → 缓存管理」查看各分类的磁盘占用、文件数和保存位置，可选择分类清理或一键清理全部缓存。分类包含文档读取缓存、临时截图、运行临时文件、运行日志、旧版结果文件和浏览器缓存。任务、语音转写或更新安装运行时暂停清理。
+
+JoySpace 阅读导出统一保存到应用数据目录的 `cache/joyspace/`，历史文件仅纳入本产品会话执行记录可确认的临时 Markdown。不会扫描删除整个 `/tmp` 或第三方 CLI 缓存。会话、附件、项目源码、看板数据、模型、Cookie、书签和登录信息不在清理范围内。
+
+不再生成结果 HTML 或自动将结果、截图写入 JoySpace。旧版 `outputs/` 文件可通过缓存管理主动清理；会话文字结果仍然保留。本地截图清理后不可再打开，显式要求发布 JoySpace 文档的能力不受影响。
 
 ## 安全设计
 

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, Notification, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut, protocol } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut, protocol, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createCapabilities, engineAvailabilityError, JOYCODE_INTEL_MAC_DISABLED_REASON } = require('./capabilities');
@@ -70,7 +70,7 @@ function requireEngineAvailable(engine) {
     }
   } catch (e) {}
   // 建好可写子目录
-  for (const d of ['logs', 'outputs', 'inbox', path.join('inbox', 'processed')]) {
+  for (const d of ['logs', 'inbox', path.join('inbox', 'processed')]) {
     try { fs.mkdirSync(path.join(dataDir, d), { recursive: true }); } catch (e) {}
   }
 }
@@ -1577,14 +1577,12 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     repairResult: r.repairResult || null,
     reason: r.reason || null,
     questions: questions.length ? questions : null,
-    file: r.file || null,
     isBackup: r.isBackup || false,
     durationMs: r.durationMs || null,
     reviewDurationMs: r.reviewDurationMs || null,
     tokensUsed: r.tokensUsed || null,
     tokenBreakdown: r.tokenBreakdown || null,
     review: r.review || null,
-    docLink: r.docLink || null,
     projectId: projectId || null,
     sessionId: r.sessionId || null,
     workdir: r.workdir || null,
@@ -1644,7 +1642,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   }
 
   const ctxConv = store.getConversation(convId);
-  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, originalResult: r.originalResult || null, repairResult: r.repairResult || null, reason: r.reason || null, file: r.file || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null, review: r.review || null, docLink: r.docLink || null,
+  send('task:done', { id, convId, msgId: agentMsg.id, status: r.status, decision: agentPatch.decision, result: r.result || null, originalResult: r.originalResult || null, repairResult: r.repairResult || null, reason: r.reason || null, isBackup: r.isBackup || false, questions: r.questions || null, durationMs: r.durationMs || null, tokensUsed: r.tokensUsed || null, tokenBreakdown: r.tokenBreakdown || null, review: r.review || null,
     contextTokens: ctxConv ? (ctxConv.contextTokens || 0) : 0,
     contextWindow: ctxConv ? (ctxConv.contextWindow || 200000) : 200000,
   });
@@ -1968,9 +1966,9 @@ ipcMain.handle('joycodeGateway:login', async () => {
   }
 });
 ipcMain.handle('runtime:status', (event, runtimeIds) => runtimeSetup.checkRuntimes(runtimeIds, runtimeSetupOptions));
-ipcMain.handle('runtime:install', (event, runtimeIds) => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
+ipcMain.handle('runtime:install', (event, runtimeIds) => withCacheOperation(() => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
   event.sender.send('runtime:install-progress', progress);
-}, runtimeSetupOptions));
+}, runtimeSetupOptions)));
 const runtimeUpdates = new Map();
 ipcMain.handle('runtime:update', async (event, runtimeIds, operationId) => {
   const key = `${event.sender.id}:${operationId}`;
@@ -1995,7 +1993,7 @@ ipcMain.handle('runtime:cancel-update', (event, operationId) => {
 ipcMain.handle('headroom:status', () => headroom.getStatus(loadConfig().headroom));
 ipcMain.handle('headroom:install', async (event) => {
   try {
-    await headroom.install(loadConfig().headroom, (progress) => event.sender.send('headroom:progress', progress));
+    await withCacheOperation(() => headroom.install(loadConfig().headroom, (progress) => event.sender.send('headroom:progress', progress)));
     if (loadConfig().headroom.enabled) await headroom.configure(loadConfig().headroom);
     return { ok: true, status: await headroom.getStatus(loadConfig().headroom) };
   } catch (error) {
@@ -2007,7 +2005,7 @@ ipcMain.handle('headroom:setEnabled', async (event, enabled) => {
   const cfg = saveConfig({ ...current, headroom: { ...current.headroom, enabled: !!enabled } });
   try {
     if (enabled) {
-      await headroom.install(cfg.headroom, (progress) => event.sender.send('headroom:progress', progress));
+      await withCacheOperation(() => headroom.install(cfg.headroom, (progress) => event.sender.send('headroom:progress', progress)));
       await headroom.configure(cfg.headroom);
     } else {
       await headroom.stopAll();
@@ -2216,13 +2214,35 @@ function getJoyAnywhereBridge() {
 ipcMain.handle('joyanywhere:status', () => getJoyAnywhereBridge().getStatus());
 ipcMain.handle('joyanywhere:refresh', () => getJoyAnywhereBridge().refresh());
 ipcMain.handle('joyanywhere:install', async (event) => {
-  await installJoyAnywherePackages((progress) => {
+  await withCacheOperation(() => installJoyAnywherePackages((progress) => {
     if (!event.sender.isDestroyed()) event.sender.send('joyanywhere:install-progress', progress);
-  });
+  }));
   return getJoyAnywhereBridge().refresh();
 });
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
 registerFileIpc({ app, clipboard, dialog, getMainWindow: () => mainWindow, ipcMain, nativeImage, shell, store });
+
+let cacheOperations = 0;
+const { createCacheManager } = require('../lib/cache');
+const { BROWSER_PARTITION, JD_AUTH_PARTITION } = require('./browser/jd-auth');
+const cacheManager = createCacheManager({
+  userDataDir: app.getPath('userData'),
+  browserSessions: () => [session.defaultSession, session.fromPartition(BROWSER_PARTITION), session.fromPartition(JD_AUTH_PARTITION)],
+  isBusy: () => running.size > 0 || cacheOperations > 0 || runtimeUpdates.size > 0,
+});
+ipcMain.handle('cache:scan', async () => {
+  try { return { ok: true, ...await cacheManager.scan() }; }
+  catch (error) { return { ok: false, error: error.message }; }
+});
+ipcMain.handle('cache:clear', async (event, categories) => {
+  try { return await cacheManager.clear(categories); }
+  catch (error) { return { ok: false, error: error.message }; }
+});
+async function withCacheOperation(operation) {
+  cacheOperations += 1;
+  try { return await operation(); }
+  finally { cacheOperations -= 1; }
+}
 
 // ---- 会话工作区：Git、文件编辑与外部应用打开 ----
 const workspaceIpc = registerWorkspaceIpc({
@@ -2467,7 +2487,7 @@ ipcMain.handle('whisper:status', (e, model) => whisper.checkReady(model || (load
 // 一键安装 whisper(brew + 下模型),进度经 whisper:progress 推给渲染进程
 ipcMain.handle('whisper:install', async (e, model) => {
   const m = model || (loadConfig().voice && loadConfig().voice.model) || 'small';
-  return whisper.install(m, (progress) => e.sender.send('whisper:progress', progress));
+  return withCacheOperation(() => whisper.install(m, (progress) => e.sender.send('whisper:progress', progress)));
 });
 // 语音转文字:渲染进程录音(16kHz WAV)→ base64 传来 → 写临时文件 → whisper 转 → 术语纠正 → 返文字。
 ipcMain.handle('audio:transcribe', async (e, payload) => {
@@ -2480,6 +2500,7 @@ ipcMain.handle('audio:transcribe', async (e, payload) => {
   if (!ready.ready) return { ok: false, error: `whisper 模型未就绪(${ready.modelPath})`, needSetup: true };
 
   const tmpWav = path.join(os.tmpdir(), `msgagent-rec-${Date.now()}.wav`);
+  cacheOperations += 1;
   try {
     fs.writeFileSync(tmpWav, Buffer.from(data, 'base64'));
     const r = await whisper.transcribe(tmpWav, { model: useModel });
@@ -2492,6 +2513,7 @@ ipcMain.handle('audio:transcribe', async (e, payload) => {
     return { ok: false, error: err.message };
   } finally {
     try { fs.unlinkSync(tmpWav); } catch (_) {}
+    cacheOperations -= 1;
   }
 });
 // 生成"在终端里继续这个会话"的完整命令：claude --resume 是目录绑定的，必须先 cd 到对应工作目录。
@@ -2702,7 +2724,7 @@ ipcMain.handle('update:perform', async () => {
     });
     if (response !== 1) return { ok: false, canceled: true };
   }
-  const r = await updater.performUpdate(loadConfig(), (progress) => send('update:progress', progress), getUpdateOptions());
+  const r = await withCacheOperation(() => updater.performUpdate(loadConfig(), (progress) => send('update:progress', progress), getUpdateOptions()));
   if (r.ok) {
     setTimeout(() => {
       if (r.restartMode === 'relaunch') app.relaunch();
@@ -3100,7 +3122,7 @@ app.whenReady().then(async () => {
   } catch (error) {
     console.warn(`[codex-provider] 全局配置同步失败：${error.message}`);
   }
- headroom.ensureDefault(loadConfig().headroom).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
+ withCacheOperation(() => headroom.ensureDefault(loadConfig().headroom)).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
  getJoyAnywhereBridge().start().catch((error) => console.warn(`[joyanywhere] 启动失败：${error.message}`));
   await browserController.start().catch((error) => console.warn(`[browser] Agent 桥接启动失败：${error.message}`));
   createWindow();
@@ -3112,14 +3134,6 @@ app.whenReady().then(async () => {
   syncInboxWatch();
   scheduleMemoryBranchCleanup();
   app.on('activate', showMainWindow);
-  // 启动后延迟清理旧归档(保留天数/个数可在设置里配)，非阻塞
-  setTimeout(() => {
-    try {
-      const c = loadConfig();
-      const n = require('../lib/results').cleanupOutputs({ maxAgeDays: c.outputsRetainDays, maxCount: c.outputsMaxCount });
-      if (n > 0) console.log(`[cleanup] 清理了 ${n} 个旧归档`);
-    } catch (e) {}
-  }, 5000);
   // 邮件桥接：按 mode(off/on/auto)+ 锁屏态自动启停。auto=锁屏(离开)开、解锁(回来)关。
   try {
     const { startMailBridge } = require('../lib/mail-bridge');

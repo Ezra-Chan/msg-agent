@@ -4,7 +4,7 @@
 
 ## 这是什么
 
-msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语言消息 → 路由判断该交给哪个京东前端项目、干什么活 → 拉起一个 claude -p headless subAgent 在目标项目目录里执行 → 结果归档 + 通知。
+msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语言消息 → 路由判断该交给哪个京东前端项目、干什么活 → 拉起 subAgent 在目标项目目录里执行 → 会话保存结果 + 通知。
 
 两个入口：
 - CLI：node agent.js（单条）、node watch.js（监听 inbox/）
@@ -14,7 +14,7 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
 
 用户消息
   → router.js       LLM 路由：判断 projectId / taskType / isWrite / confidence
-  → pipeline.js     编排：路由→(写确认)→dispatch→归档→记忆，产出结构化结果
+  → pipeline.js     编排：路由→(写确认)→dispatch→记忆，产出结构化结果
   → scheduler.js    并发控制 + 工作区目录锁 + backup 副本「干净优先」选目录
   → dispatcher.js   执行前准备(切分支/codegraph sync/joycode) + 拉起 subAgent + 超时兜底
   → claude.js       claude -p headless 调用封装(权限模式/工具白名单/stream-json/超时/abort)
@@ -27,6 +27,7 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
 - lib/dispatcher.js：准备工作区 + 构造 taskPrompt + 调 claude；describeEvent/toolLabel 把 stream 事件转中文进度；makeTodoTracker 累积任务清单；超时分级
 - lib/claude.js：callClaude spawn claude -p。支持 streamJson+onEvent 逐行事件、resumeSessionId 续接、signal 打断。usageToContextTokens 算上下文占用
 - lib/pipeline.js：processMessage 全流程编排，返回结构化结果(decision/status/result/sessionId/contextTokens 等)
+- lib/cache.js：设置中的分类缓存统计与清理；只删除本产品可确认的缓存，不删除会话、附件或登录态。文档导出放 cache/joyspace，不再生成 HTML 归档或自动上传截图到 JoySpace。
 - lib/store.js：会话持久化(conversations/)：会话树(parentId/children)、projectSessions、setProjectWorkdir(只写目录不要求 sessionId)、setContextUsage、deleteConversation(级联清子节点+附件)
 - lib/scheduler.js：并发上限 + 工作区锁 + backup「干净优先」选目录(异步单飞 pump)
 - lib/projects-store.js：projects.json 读写(设置面板用)，过滤 selfDev
