@@ -105,7 +105,25 @@ export function modelForEngine(engine, model, modelCatalog) {
     : (modelsForEngine(normalizedEngine, modelCatalog)[0]?.value ?? ENGINE_DEFAULT_MODEL[normalizedEngine] ?? '');
 }
 
-export function modelLabel(engine, model, modelCatalog) {
-  const hit = modelsForEngine(engine, modelCatalog).find((item) => item.value === (model || ''));
-  return hit ? hit.label : (model || '跟随默认');
+export function modelLabel(engine, model, modelCatalog, cliModel = '') {
+  const models = modelsForEngine(engine, modelCatalog);
+  const hit = models.find((item) => item.value === (model || ''));
+  if (hit?.target) return hit.target;
+  if (!model && cliModel) {
+    return models.find((item) => item.value === cliModel)?.target || cliModel;
+  }
+  return hit?.label || model || '跟随默认';
+}
+
+export function modelChoicesForEngine(engine, modelCatalog, cliModel = '', selectedModel = '') {
+  const choices = new Map();
+  for (const model of modelsForEngine(engine, modelCatalog)) {
+    const identity = model.modelRef || (model.target
+      ? JSON.stringify([model.target, model.provider || '', model.protocol || ''])
+      : model.value);
+    if (!choices.has(identity) || model.value === selectedModel) {
+      choices.set(identity, { ...model, label: modelLabel(engine, model.value, modelCatalog, cliModel) });
+    }
+  }
+  return [...choices.values()];
 }

@@ -167,6 +167,8 @@ test('引擎选择配置生成 Claude 映射及 Codex、DSH 多模型目录', ()
 
   assert.equal(resolveConfiguredModel(normalized, 'claude', ''), 'claude-custom');
   assert.equal(resolveConfiguredModel(normalized, 'claude', 'sonnet'), 'claude-custom');
+  assert.equal(normalized.modelCatalog.claude.models[0].label, 'Claude Custom');
+  assert.equal(normalized.modelCatalog.claude.models[1].label, 'Claude Custom');
   assert.deepEqual(normalized.modelCatalog.codex.models.map((model) => model.value), ['', 'chat-custom']);
   assert.deepEqual(normalized.modelCatalog.deepseek.models.map((model) => model.value), ['chat-custom']);
   assert.equal(resolveModelRuntime(normalized, 'deepseek', 'chat-custom').provider.id, 'chat');

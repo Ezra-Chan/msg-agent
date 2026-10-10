@@ -9,7 +9,7 @@ import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
 import ExternalSessionImportModal from './ExternalSessionImportModal.jsx';
-import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
+import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelChoicesForEngine, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
 import { DELIVERY_MODE, deliveryModeForTaskStage } from '../constants/deliveryModes.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 import { hasPendingQueueItemDeliveryStarted } from '../utils/pendingQueue.mjs';
@@ -286,11 +286,17 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   // 实际生效引擎(用于取模型下拉列表和算模型标签)：选了就用选的，没选则全局默认。
   const effEngineSel = normalizeEngine(curEngineSel || cfg?.defaultEngine || 'claude');
   const availableEngineModels = engineModelCatalog(cfg?.modelCatalog);
-  const availableEngineEntries = Object.entries(availableEngineModels)
-    .filter(([engine]) => isEngineAvailable(capabilities, engine));
   const effectiveModelSel = curEngineSel
     ? modelForEngine(effEngineSel, curModelSel, cfg?.modelCatalog)
     : modelForEngine(effEngineSel, cfg?.defaultModel || '', cfg?.modelCatalog);
+  const availableEngineEntries = Object.keys(availableEngineModels)
+    .filter((engine) => isEngineAvailable(capabilities, engine))
+    .map((engine) => [engine, modelChoicesForEngine(
+      engine,
+      cfg?.modelCatalog,
+      cliDefaults?.[engine]?.model || (engine === 'codex' ? codexCurrentModel : ''),
+      engine === effEngineSel ? effectiveModelSel : '',
+    )]);
   const availableEfforts = effortsForEngine(effEngineSel);
   const currentEffort = currentConvId
     ? conv?.effort
@@ -310,9 +316,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       key: `${engine}:${model.value || DEFAULT_MODEL_OPTION}`,
       engine,
       model: model.value || '',
-      label: model.value === ''
-        ? (cliDefaults?.[engine]?.model || (engine === 'codex' ? codexCurrentModel : '') || model.label)
-        : model.label,
+      label: model.label,
     }))
   ));
   const modelMenuItems = availableEngineEntries.map(([engine, models]) => ({
@@ -321,9 +325,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     popupClassName: 'composer-engine-model-popup composer-engine-model-popup--models',
     children: models.map((model) => {
       const key = `${engine}:${model.value || DEFAULT_MODEL_OPTION}`;
-      const label = model.value === ''
-        ? (cliDefaults?.[engine]?.model || (engine === 'codex' ? codexCurrentModel : '') || model.label)
-        : model.label;
+      const label = model.label;
       return {
         key,
         className: selectedEngineModelKey === key ? 'composer-engine-model-popup__selected' : '',
@@ -337,11 +339,12 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     }),
   }));
   const currentEngineLabel = ENGINE_LABEL[effEngineSel] || effEngineSel;
-  const currentModelLabel = effEngineSel === 'codex' && !effectiveModelSel && codexCurrentModel
-    ? codexCurrentModel
-    : (!effectiveModelSel && cliDefaults?.[effEngineSel]?.model)
-      ? cliDefaults[effEngineSel].model
-      : modelLabel(effEngineSel, effectiveModelSel, cfg?.modelCatalog);
+  const currentModelLabel = modelLabel(
+    effEngineSel,
+    effectiveModelSel,
+    cfg?.modelCatalog,
+    cliDefaults?.[effEngineSel]?.model || (effEngineSel === 'codex' ? codexCurrentModel : ''),
+  );
   const currentEffortLabel = REASONING_EFFORT_LABEL[effectiveEffortSel];
   const currentMultiAgentModeLabel = MULTI_AGENT_MODE_LABEL[effectiveMultiAgentMode];
   const engineModelMenuItems = [
@@ -412,7 +415,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       className: selected ? 'composer-engine-model-popup__selected' : '',
       label: (
         <span className="composer-engine-model-popup__option">
-          <span>{ENGINE_LABEL[profile.engine]} · {model.label} · {REASONING_EFFORT_LABEL[profile.effort] || '跟随引擎默认'}</span>
+          <span>{ENGINE_LABEL[profile.engine]} · {modelLabel(profile.engine, profile.model, cfg?.modelCatalog, cliDefaults?.[profile.engine]?.model || (profile.engine === 'codex' ? codexCurrentModel : ''))} · {REASONING_EFFORT_LABEL[profile.effort] || '跟随引擎默认'}</span>
           {selected ? <CheckOutlined /> : null}
         </span>
       ),
