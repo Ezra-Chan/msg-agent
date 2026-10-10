@@ -135,7 +135,7 @@ test('JoyCode Anthropic 请求移除 Bedrock 不支持的 context_management，�
   }
 });
 
-test('JoyCode Anthropic 缓存断点按 tools、system、messages 合计，保留最后四个且不修改输入', () => {
+test('JoyCode Anthropic 缓存断点按 tools、system、messages 合计，为网关预留一个并保留最后三个且不修改输入', () => {
   const fs = require('fs');
   const originalRead = fs.readFileSync;
   mock.method(fs, 'readFileSync', (file, ...args) => file === JOYCODE_AUTH_JSON
@@ -158,7 +158,9 @@ test('JoyCode Anthropic 缓存断点按 tools、system、messages 合计，保�
     const request = createJoyCodeDesktopRequest(payload, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
     assert.strictEqual(Object.hasOwn(request.body.tools[0], 'cache_control'), false);
     assert.deepStrictEqual(request.body.tools[0].input_schema, payload.tools[0].input_schema);
-    assert.deepStrictEqual(request.body.system, payload.system);
+    assert.deepStrictEqual(request.body.system, [
+      { type: 'text', text: 'instructions' }, text('environment'), text('project rules'),
+    ]);
     assert.deepStrictEqual(request.body.messages, payload.messages);
     assert.deepStrictEqual(payload, original);
     for (const protocol of [JOYCODE_PROTOCOL.CHAT, JOYCODE_PROTOCOL.RESPONSES]) {
@@ -176,7 +178,7 @@ test('JoyCode Anthropic 缓存断点按 tools、system、messages 合计，保�
     const next = createJoyCodeDesktopRequest(continued, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
     assert.deepStrictEqual(next.body.system, [
       { type: 'text', text: 'instructions' }, { type: 'text', text: 'environment' },
-      { type: 'text', text: 'project rules' }, text('latest reminder'),
+      { type: 'text', text: 'project rules' }, { type: 'text', text: 'latest reminder' },
     ]);
     assert.strictEqual(Object.hasOwn(next.body.tools[0], 'cache_control'), false);
     assert.deepStrictEqual(next.body.messages, continued.messages.filter(message => message.role !== 'system'));
@@ -188,7 +190,7 @@ test('JoyCode Anthropic 缓存断点按 tools、system、messages 合计，保�
     const originalHistory = structuredClone(history);
     const trimmed = createJoyCodeDesktopRequest(history, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
     assert.deepStrictEqual(trimmed.body.messages[0].content, [
-      { type: 'text', text: 'oldest' }, text('older'), text('recent'), text('newer'), text('latest'),
+      { type: 'text', text: 'oldest' }, { type: 'text', text: 'older' }, text('recent'), text('newer'), text('latest'),
     ]);
     assert.deepStrictEqual(history, originalHistory);
   } finally {
@@ -203,7 +205,7 @@ test('JoyCode Anthropic 缓存断点未超限时保持原样，兼容字符串 s
     ? JSON.stringify({ tokens: { access_token: 'test-token' }, login_type: 'ERP', color_base_url: 'https://api-ai.example.com' })
     : originalRead(file, ...args));
   try {
-    for (const count of [0, 1, 4]) {
+    for (const count of [0, 1, 3]) {
       const payload = {
         model: 'Claude-Opus-5-hq', system: 'instructions',
         messages: [
@@ -214,6 +216,52 @@ test('JoyCode Anthropic 缓存断点未超限时保持原样，兼容字符串 s
       const request = createJoyCodeDesktopRequest(payload, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
       assert.strictEqual(request.body.system, payload.system);
       assert.deepStrictEqual(request.body.messages, payload.messages);
+    }
+  } finally {
+    mock.restoreAll();
+  }
+});
+
+test('JoyCode Anthropic 四个客户端缓存断点裁剪为三个，保留读图工具结果及业务字段', () => {
+  const fs = require('fs');
+  const originalRead = fs.readFileSync;
+  mock.method(fs, 'readFileSync', (file, ...args) => file === JOYCODE_AUTH_JSON
+    ? JSON.stringify({ tokens: { access_token: 'test-token' }, login_type: 'ERP', color_base_url: 'https://api-ai.example.com' })
+    : originalRead(file, ...args));
+  const cache = { type: 'ephemeral' };
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'mock-image' } };
+  const payload = {
+    model: 'Claude-Opus-5-hq',
+    tools: [{ name: 'Read', input_schema: { type: 'object', properties: { cache_control: { type: 'string' } } }, cache_control: cache }],
+    system: [
+      { type: 'text', text: 'instructions', cache_control: cache },
+      { type: 'text', text: 'project rules', cache_control: cache },
+    ],
+    messages: [
+      { role: 'user', content: '读取三张图片' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'read-1', name: 'Read', input: { file_path: 'image.png', cache_control: '业务数据' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'read-1', content: [image, image, image], cache_control: cache }] },
+    ],
+  };
+  const original = structuredClone(payload);
+  try {
+    const request = createJoyCodeDesktopRequest(payload, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
+    assert.strictEqual(Object.hasOwn(request.body.tools[0], 'cache_control'), false);
+    assert.deepStrictEqual(request.body.tools[0].input_schema, payload.tools[0].input_schema);
+    assert.deepStrictEqual(request.body.system, payload.system);
+    assert.deepStrictEqual(request.body.messages, payload.messages);
+    assert.deepStrictEqual(payload, original);
+    const systemOnly = createJoyCodeDesktopRequest({
+      model: payload.model, messages: [{ role: 'user', content: 'OK' }],
+      system: Array.from({ length: 4 }, (_, index) => ({ type: 'text', text: `instructions ${index}`, cache_control: cache })),
+    }, 'request-id', JOYCODE_PROTOCOL.ANTHROPIC, { force: true });
+    assert.strictEqual(Object.hasOwn(systemOnly.body.system[0], 'cache_control'), false);
+    assert.strictEqual(systemOnly.body.system.filter(block => block.cache_control).length, 3);
+    for (const protocol of [JOYCODE_PROTOCOL.CHAT, JOYCODE_PROTOCOL.RESPONSES]) {
+      const unchanged = createJoyCodeDesktopRequest(payload, 'request-id', protocol, { force: true });
+      assert.deepStrictEqual(unchanged.body.tools, payload.tools);
+      assert.deepStrictEqual(unchanged.body.system, payload.system);
+      assert.deepStrictEqual(unchanged.body.messages, payload.messages);
     }
   } finally {
     mock.restoreAll();
