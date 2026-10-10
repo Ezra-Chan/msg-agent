@@ -49,6 +49,15 @@ test('JoyCode 续接校验模型、沙箱和 MCP 版本', () => {
   assert.equal(sessionResumeReason(session, { ...options, mcpBridgeVersion: 3 }), 'mcp_bridge_changed');
 });
 
+test('切换到 DSH 或再次使用 DSH 时从产品记录重建底层会话', () => {
+  const options = { engine: 'deepseek', model: 'deepseek-test' };
+  const session = { sessionId: 'old-session', engine: 'deepseek', model: 'deepseek-test' };
+  assert.equal(sessionResumeReason({ ...session, engine: 'codex' }, options), 'engine_changed');
+  assert.equal(sessionResumeReason(session, options), 'resume_unsupported');
+  assert.equal(canResumeSession(session, options), false);
+  assert.equal(resolveContextMode({ previousSessionId: session.sessionId }), CONTEXT_MODE.REHYDRATE);
+});
+
 test('压缩和手动修复入口都执行统一 Session 兼容校验', () => {
   const source = fs.readFileSync('app/main.js', 'utf8');
   const compactEntry = source.slice(
@@ -126,6 +135,7 @@ test('只把底层会话不可用错误识别为可重建错误', () => {
   assert.equal(isResumeUnavailableError(new Error('No conversation found with session id abc')), true);
   assert.equal(isResumeUnavailableError(new Error('找不到可续接的会话(可能已过期，或该会话在别的目录建立)')), true);
   assert.equal(isResumeUnavailableError(new Error('thread expired')), true);
+  assert.equal(isResumeUnavailableError(new Error('DeepSeek Harness 旧会话无法恢复，请根据对话记录重建上下文')), true);
   assert.equal(isResumeUnavailableError(new Error('npm test failed')), false);
   assert.equal(isResumeUnavailableError(new Error('aborted')), false);
 });

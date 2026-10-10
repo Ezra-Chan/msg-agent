@@ -144,6 +144,7 @@ logs/               审计日志 + watch 运行日志
 
 - **默认 dry-run**：不加 `--execute` 只路由不执行
 - **统一最高权限**：新会话固定使用最高权限，Claude=`bypassPermissions`，Codex=`--dangerously-bypass-approvals-and-sandbox`；历史低权限 Codex 线程不续接
+- **DSH 上下文恢复**：DSH SDK 不支持跨进程恢复旧会话；后续消息用任务记录和对话上下文新建底层会话，避免旧会话 ID 与持久化日志冲突。运行失败保留模型服务的实际错误详情。
 - **写操作确认**：CLI 交互确认；watch 无人值守默认跳过写操作交人工(除非 `--allow-write`)
 - **切分支护栏**：仅 front-utils 这类分支即插件的库才切；有未提交改动就中止，绝不硬切/stash
 - **总超时兜底**：dispatch 硬超时(只读任务 12 分钟 / 写任务 21 分钟)，防任何一步 hang 卡死工作区锁；内部 subAgent 超时只读 10 分 / 写 18 分，超时前 1 分钟推临近预警，超时/中断时在错误里附带"最后进行的操作"便于回溯卡点

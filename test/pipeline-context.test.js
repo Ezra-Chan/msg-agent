@@ -289,6 +289,39 @@ test('resume 返回失效错误时自动新建 session 并注入 Recovery 上下
   assert.ok(contextEvents.some((event) => event.reason === 'resume_unavailable'));
 });
 
+test('DSH 旧会话恢复失败时自动用完整上下文创建新会话', async () => {
+  const { callDeepSeek } = require('../lib/deepseek');
+  const directory = temporaryDirectory();
+  const calls = [];
+  const { processMessage } = loadPipeline(async (decision, options) => {
+    calls.push(options);
+    if (options.resumeSessionId) return callDeepSeek('继续', options);
+    return successfulDispatch(directory, { sessionId: 'dsh-new-session' });
+  });
+  const result = await processMessage('继续完成任务', {
+    execute: true,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a',
+      taskType: 'query',
+      isWrite: false,
+    },
+    engine: 'deepseek',
+    resumeSessionId: 'dsh-old-session',
+    lockedWorkdir: directory,
+    sessionContext: { policyVersion: 'old-policy' },
+    contextMode: CONTEXT_MODE.RESUME,
+    recoveryContext: '完整任务及对话记录',
+  });
+  assert.equal(result.status, 'executed');
+  assert.equal(result.sessionId, 'dsh-new-session');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].resumeSessionId, null);
+  assert.equal(calls[1].sessionContext, null);
+  assert.equal(calls[1].contextMode, CONTEXT_MODE.REHYDRATE);
+  assert.equal(calls[1].conversationContext, '完整任务及对话记录');
+});
+
 test('编排 worker 拍板后续接原 session 并只把答案作为本轮消息', async () => {
   const directory = temporaryDirectory();
   const calls = [];

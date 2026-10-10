@@ -81,6 +81,121 @@ test('DeepSeek 下载阶段不再使用模拟百分比', () => {
   assert.equal(pipProgress('Successfully installed', 85), 95);
 });
 
+test('DeepSeek 拒绝直接复用持久化会话 ID，避免跨进程日志冲突', () => {
+  assert.throws(() => callDeepSeek('继续', { resumeSessionId: 'old-session' }), /旧会话无法恢复/);
+});
+
+for (const partialText of ['', '已经完成第一步']) {
+  test(`DeepSeek turn/end 失败保留错误详情，不被${partialText ? '部分输出' : '空结果'}掩盖`, async (t) => {
+    const sessionRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-dsh-error-'));
+    t.after(() => fs.rmSync(sessionRoot, { recursive: true, force: true }));
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    let sessionId;
+    const resultPromise = callDeepSeek('测试任务', {
+      cwd: sessionRoot,
+      sessionRoot,
+      spawn: () => child,
+      onEvent: (event) => { if (event.subtype === 'init') sessionId = event.session_id; },
+    });
+    const details = { message: '模型服务调用失败', code: 'INVALID_REQUEST', status: 400, requestId: 'request-test' };
+    child.stdout.write(`${JSON.stringify({ type: 'notification', method: 'session.event', params: {
+      sessionId, event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: partialText }] } } },
+    } })}\n`);
+    child.stdout.write(`${JSON.stringify({
+      type: 'notification', method: 'session.event', params: {
+        sessionId: 'other-session', event: { type: 'turn/end', data: { reason: { kind: 'error', error: { message: '子 Agent 错误' } } } },
+      },
+    })}\n`);
+    child.stdout.write(`${JSON.stringify({ type: 'notification', method: 'session.event', params: {
+      sessionId, event: { type: 'turn/end', data: { reason: { kind: 'error', error: details } } },
+    } })}\n`);
+    child.stdout.write(`${JSON.stringify({ type: 'result', sessionId, result: partialText, finishReason: 'error' })}\n`);
+    child.emit('close', 0);
+    await assert.rejects(resultPromise, (error) => {
+      assert.match(error.message, /模型服务调用失败/);
+      assert.match(error.message, /400/);
+      assert.match(error.message, /request-test/);
+      assert.deepEqual(error.details, details);
+      assert.equal(error.sessionId, sessionId);
+      assert.equal(error.partialResult, partialText);
+      return true;
+    });
+  });
+}
+
+test('DeepSeek 缺少主会话错误详情时不使用子 Agent 错误或返回成功', async (t) => {
+  const sessionRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-dsh-no-error-'));
+  t.after(() => fs.rmSync(sessionRoot, { recursive: true, force: true }));
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  const resultPromise = callDeepSeek('测试任务', { cwd: sessionRoot, sessionRoot, spawn: () => child });
+  child.stdout.write(`${JSON.stringify({ type: 'notification', method: 'session.event', params: {
+    sessionId: 'other-session', event: { type: 'turn/end', data: { reason: { kind: 'error', error: { message: '子 Agent 错误' } } } },
+  } })}\n`);
+  child.stdout.write('{"type":"result","finishReason":"error"}\n');
+  child.emit('close', 0);
+  await assert.rejects(resultPromise, /模型服务未返回错误详情/);
+});
+
+for (const modernSdk of [false, true]) {
+  test(`DeepSeek bridge 兼容${modernSdk ? 'dsh_home' : 'session_root'} SDK 并保持原会话日志目录`, async (t) => {
+    const sessionRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-dsh-sdk-'));
+    t.after(() => fs.rmSync(sessionRoot, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(sessionRoot, 'deepseek_harness.py'), `
+import json
+from dataclasses import dataclass
+
+@dataclass
+class DeepSeekHarnessConfig:
+    provider: str
+    model: str
+    cwd: str
+    runtime_cwd: str
+    base_url: str | None
+    api_key: str | None
+    ${modernSdk ? 'dsh_home: str\n    patches: tuple' : 'session_root: str'}
+
+class Result:
+    final_response = "完成"
+    finish_reason = "completed"
+
+class DeepSeekHarness:
+    def __init__(self, config):
+        self.config = config
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def run(self, prompt, session_id, on_notification):
+        ${modernSdk ? `assert self.config.dsh_home == self.config.cwd
+        with open(self.config.patches[0], encoding="utf-8") as patch:
+            rows = json.load(patch)
+        assert rows == [{"id": "session-persistence-jsonl", "config": {"root": self.config.cwd}}]` : 'assert self.config.session_root == self.config.cwd'}
+        result = Result()
+        result.session_id = session_id
+        return result
+`);
+    const result = await callDeepSeek('测试任务', {
+      cwd: sessionRoot,
+      sessionRoot,
+      harnessHome: sessionRoot,
+      python: 'python3',
+      spawn: (command, args, options) => spawn(command, args, {
+        ...options,
+        env: { ...options.env, PYTHONPATH: sessionRoot },
+      }),
+    });
+    assert.equal(result.result, '完成');
+    assert.equal(result.isError, false);
+  });
+}
+
 test('DeepSeek bridge 就绪后可追加消息并等待接收确认', async (t) => {
   const commands = [];
   const child = new EventEmitter();
