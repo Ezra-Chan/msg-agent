@@ -399,7 +399,7 @@ test('编排 worker 拍板后续接原 session 并只把答案作为本轮消息
   assert.ok(workerPatches.some(({ patch }) => patch.status === 'done'));
 });
 
-test('独立轻量验收会预先打开并显式挂载内置浏览器', async (t) => {
+test('独立轻量验收只挂载内置浏览器工具，不提前打开窗口', async (t) => {
   const directory = temporaryDirectory();
   const fixedDirectory = temporaryDirectory();
   const calls = [];
@@ -425,10 +425,34 @@ test('独立轻量验收会预先打开并显式挂载内置浏览器', async (t
 
   assert.equal(review.passed, true);
   assert.equal(calls.length, 1);
-  assert.equal(browserOpenCount, 1);
+  assert.equal(browserOpenCount, 0);
   assert.equal(calls[0].options.workdir, path.resolve(fixedDirectory));
   assert.equal(calls[0].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
   assert.equal(calls[0].options.mcpServers['msg-agent-browser'].env.MSG_AGENT_BROWSER_BRIDGE_URL, 'http://127.0.0.1:4567');
+});
+
+test('非页面轻量验收不准备或打开内置浏览器', async () => {
+  const directory = temporaryDirectory();
+  const calls = [];
+  let browserOpenCount = 0;
+  const { runLightReview } = loadPipeline(async (decision, options) => {
+    calls.push({ decision, options });
+    return successfulDispatch(directory, { output: 'VERDICT: PASS' });
+  });
+
+  const review = await runLightReview({
+    message: '修复模型配置备份与还原逻辑',
+    result: '功能已完成',
+    project: { id: 'project-a', path: directory },
+    projectId: 'project-a',
+    engine: 'claude',
+    ensureBuiltInBrowser: () => { browserOpenCount += 1; },
+  });
+
+  assert.equal(review.passed, true);
+  assert.equal(browserOpenCount, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.mcpServers, undefined);
 });
 
 test('轻量验收首次接口失败后自动重试并返回通过', async () => {
@@ -545,10 +569,11 @@ test('轻量验收修复在旧 Session 不兼容时重建产品上下文', async
   assert.match(calls[1].options.conversationContext, /旧模型执行结果/);
 });
 
-test('编排执行与编排 reviewer 都透传内置浏览器打开能力', async () => {
+test('编排执行与编排 reviewer 透传浏览器能力但不提前打开窗口', async () => {
   const directory = temporaryDirectory();
   const calls = [];
-  const ensureBuiltInBrowser = () => {};
+  let browserOpenCount = 0;
+  const ensureBuiltInBrowser = () => { browserOpenCount += 1; };
   const { runOrchestration } = loadPipeline(async (decision, options) => {
     calls.push({ decision, options });
     const output = decision.taskType === 'review' ? 'VERDICT: PASS' : '页面功能已完成';
@@ -577,6 +602,7 @@ test('编排执行与编排 reviewer 都透传内置浏览器打开能力', asyn
 
   assert.equal(result.status, 'done');
   assert.equal(calls.length, 2);
+  assert.equal(browserOpenCount, 0);
   assert.equal(calls[0].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
   assert.equal(calls[1].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
   assert.equal(calls[1].options.permissionMode, PERMISSION_MODE.READ_ONLY);
@@ -691,10 +717,11 @@ test('编排验收最多自动返工一次', async () => {
   assert.ok(workerPatches.some(({ patch }) => patch.status === 'review_failed'));
 });
 
-test('自动轻量验收向 reviewer 透传内置浏览器打开能力', async () => {
+test('自动轻量验收透传浏览器能力但不因进入验收而打开窗口', async () => {
   const directory = temporaryDirectory();
   const calls = [];
-  const ensureBuiltInBrowser = () => {};
+  let browserOpenCount = 0;
+  const ensureBuiltInBrowser = () => { browserOpenCount += 1; };
   const { processMessage } = loadPipeline(async (decision, options) => {
     calls.push({ decision, options });
     const output = decision.taskType === 'review' ? 'VERDICT: PASS' : '功能已完成';
@@ -717,6 +744,7 @@ test('自动轻量验收向 reviewer 透传内置浏览器打开能力', async (
 
   assert.equal(result.status, 'executed');
   assert.equal(calls.length, 2);
+  assert.equal(browserOpenCount, 0);
   assert.equal(calls[1].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
 });
 

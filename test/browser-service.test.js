@@ -184,6 +184,15 @@ test('Agent 首次调用浏览器工具时才自动显示内置浏览器', async
   assert.equal(opened, 1);
   assert.equal(service.getState().visible, true);
   assert.equal(service.getState().url, 'https://example.com/');
+
+  await service.invokeAgent('getAgentState');
+  assert.equal(opened, 1);
+
+  service.close();
+  assert.equal(service.getState().visible, false);
+  await service.invokeAgent('getAgentState');
+  assert.equal(opened, 2);
+  assert.equal(service.getState().visible, true);
 });
 
 test('Agent 可通过受控地址打开带真实 IPC 的产品页面', async () => {
