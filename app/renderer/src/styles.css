@@ -254,6 +254,19 @@ textarea {
   font-size: 13px;
 }
 
+.global-assistant-message__retry {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--ant-color-warning-border);
+  border-radius: 8px;
+  background: var(--ant-color-warning-bg);
+  color: var(--ant-color-warning-text);
+  font-size: 13px;
+}
+
 .global-assistant-message__summary {
   margin: 8px 0 0;
   color: var(--ant-color-text-secondary);

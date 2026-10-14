@@ -151,7 +151,7 @@ function reduceEvents(events) {
       });
       continue;
     }
-    if (stage === 'warn') { warn = detail.text || '接近超时上限，仍在执行中…'; continue; }
+    if (stage === 'warn') { warn = detail.clear ? null : (detail.text || '接近超时上限，仍在执行中…'); continue; }
     if (stage === 'todos') {
       const items = normalizeTodoItems(detail.items);
       if (items.length) todos = { items, done: items.filter((i) => i.status === 'completed').length };

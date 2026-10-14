@@ -41,6 +41,12 @@ export default function GlobalAssistantMessage({ msg, live, taskId }) {
   const child = childId ? convs.find((item) => item.id === childId) : null;
   const childStatus = childId && runningByConv[childId] ? 'running' : (child?.lastStatus || data.status);
   const body = useMemo(() => mdBlock(enhanceMarkdownLocalPaths(text)), [text]);
+  // 全局助理自己也会跑引擎调用，遇到限流/超时同样要让用户看到「正在重试」而不是干等。
+  // 复用引擎下发的 warn 事件(clear 表示引擎已恢复干活)，取最后一条的状态。
+  const retryNotice = useMemo(() => (live?.events || []).reduce(
+    (current, { stage, detail }) => (stage === 'warn' ? (detail?.clear ? null : detail?.text || current) : current),
+    null,
+  ), [live?.events]);
 
   const confirmDispatch = async () => {
     const pending = data.pendingDispatch;
@@ -95,6 +101,12 @@ export default function GlobalAssistantMessage({ msg, live, taskId }) {
           <Tag icon={childStatus === 'running' ? <LoadingOutlined /> : childStatus === 'executed' ? <CheckOutlined /> : <ClockCircleOutlined />}>
             {STATUS_LABEL[childStatus] || '已分发'}
           </Tag>
+        </div>
+      ) : null}
+      {retryNotice ? (
+        <div className="global-assistant-message__retry">
+          <LoadingOutlined spin />
+          <span>{retryNotice}</span>
         </div>
       ) : null}
       {body ? <div className="md-body global-assistant-message__body" onClick={handleBodyClick} dangerouslySetInnerHTML={{ __html: body }} /> : null}
