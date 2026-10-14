@@ -125,6 +125,33 @@ for (const partialText of ['', '已经完成第一步']) {
   });
 }
 
+// 停止任务只靠 close 事件收尾会卡住：harness 的工具子进程可能继续持有继承来的 stdio 管道，
+// close 永不触发，任务就一直停在「停止中」直到 60 分钟无输出看门狗。
+for (const abortedUpfront of [false, true]) {
+  test(`DeepSeek ${abortedUpfront ? '入参 signal 已打断' : '执行中打断'}时立即结束，不等 close 事件`, async (t) => {
+    const sessionRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-dsh-abort-'));
+    t.after(() => fs.rmSync(sessionRoot, { recursive: true, force: true }));
+    const child = new EventEmitter();
+    child.pid = 999999;
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdin = new Writable({ write(chunk, encoding, callback) { callback(); } });
+    let killed = false;
+    child.kill = () => { killed = true; return true; };   // 刻意不发 close
+    const controller = new AbortController();
+    if (abortedUpfront) controller.abort();
+    const resultPromise = callDeepSeek('测试任务', {
+      cwd: sessionRoot,
+      sessionRoot,
+      spawn: () => child,
+      signal: controller.signal,
+    });
+    if (!abortedUpfront) controller.abort();
+    await assert.rejects(resultPromise, /^Error: aborted$/);
+    assert.equal(killed, true);
+  });
+}
+
 test('DeepSeek 缺少主会话错误详情时不使用子 Agent 错误或返回成功', async (t) => {
   const sessionRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-dsh-no-error-'));
   t.after(() => fs.rmSync(sessionRoot, { recursive: true, force: true }));
