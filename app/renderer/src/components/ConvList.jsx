@@ -3,7 +3,7 @@ import { Dropdown, App as AntApp, Button, Checkbox, Empty, Input, Tag } from 'an
 import { CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
-import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
+import { deriveState, isActiveState, StatusBadge } from '../utils/convStatus.jsx';
 import { isInboxConversation } from '../utils/conversationListState.mjs';
 
 const INITIAL_VISIBLE = 5;
@@ -90,7 +90,7 @@ export default function ConvList() {
   const filterableTags = conversationTags.filter((tag) => usedTagIds.has(tag.id));
   const selectedTag = tagFilter ? tagById.get(tagFilter) : null;
   const filtered = items.filter((conversation) => {
-    if (statusFilter === 'active' && conversation._state !== 'running') return false;
+    if (statusFilter === 'active' && !isActiveState(conversation._state)) return false;
     if (statusFilter === 'needs' && conversation._state !== 'needs') return false;
     if (statusFilter === 'done' && conversation._state !== 'done') return false;
     if (selectedTag && !(conversation.tags || []).includes(selectedTag.id)) return false;

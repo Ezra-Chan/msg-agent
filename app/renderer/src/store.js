@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { DELIVERY_MODE, deliveryModeForTaskStage, isImmediateDeliveryMode } from './constants/deliveryModes.js';
+import { advanceTaskStage } from './constants/taskStages.js';
 import {
   findDeliverableImmediateQueueItem,
   isPendingQueueItemDeliverable,
@@ -193,7 +194,8 @@ export const useStore = create((set, get) => ({
 
   setTaskStage: (taskId, stage) => set((s) => {
     const next = { ...s.taskStageById };
-    if (stage) next[taskId] = stage; else delete next[taskId];
+    const nextStage = advanceTaskStage(next[taskId], stage);
+    if (nextStage) next[taskId] = nextStage; else delete next[taskId];
     return { taskStageById: next };
   }),
 

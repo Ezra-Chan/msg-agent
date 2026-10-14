@@ -1,0 +1,15 @@
+{
+  "ROUTED": "routed",
+  "REVIEWING": "reviewing",
+  "REVIEW_FIXING": "review_fixing",
+  "REVIEWED": "reviewed",
+  "STOPPING": "stopping",
+  "ACTIVITY": "activity",
+  "TEXT": "text",
+  "SESSION": "session",
+  "USAGE": "usage",
+  "WARN": "warn",
+  "TODOS": "todos",
+  "MEMORY_HIT": "memory_hit",
+  "WORKER": "worker"
+}

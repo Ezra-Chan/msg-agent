@@ -12,6 +12,7 @@ const { setBuiltInBrowserMcpConnection } = require('../lib/browser-mcp-config');
 const { buildPinnedProjectDispatch } = require('../lib/global-conversation');
 const { resolveFollowUpTaskType, TASK_TYPE } = require('../lib/task-types');
 const { PERMISSION_MODE } = require('../lib/permissions');
+const TASK_STAGE = Object.freeze(require('../lib/task-stages.json'));
 
 const temporaryDirectories = [];
 
@@ -507,6 +508,7 @@ test('轻量验收连续两次无明确结论时标记操作失败', async () =>
 test('轻量验收未通过时自动修复并重新验收', async () => {
   const directory = temporaryDirectory();
   const calls = [];
+  const stages = [];
   const { runLightReview } = loadPipeline(async (decision, options) => {
     calls.push({ decision, options });
     if (calls.length === 1) return successfulDispatch(directory, { output: 'VERDICT: FAIL - 缺少边界处理' });
@@ -523,6 +525,7 @@ test('轻量验收未通过时自动修复并重新验收', async () => {
     projectId: 'project-a',
     engine: 'claude',
     autoFix: true,
+    onStage: (stage) => stages.push(stage),
     resumeSessionId: 'original-session',
     lockedWorkdir: directory,
   });
@@ -534,6 +537,8 @@ test('轻量验收未通过时自动修复并重新验收', async () => {
   assert.equal(calls.length, 3);
   assert.equal(calls[1].decision.taskType, 'code');
   assert.equal(calls[1].options.resumeSessionId, 'original-session');
+  assert.ok(stages.includes('review_fixing'));
+  assert.ok(stages.lastIndexOf('reviewing') > stages.indexOf('review_fixing'));
 });
 
 test('轻量验收修复在旧 Session 不兼容时重建产品上下文', async () => {
@@ -715,6 +720,95 @@ test('编排验收最多自动返工一次', async () => {
   assert.equal(result.workers?.length || 0, 0);
   assert.equal(workerPatches.filter(({ patch }) => patch.status === 'running').length, 2);
   assert.ok(workerPatches.some(({ patch }) => patch.status === 'review_failed'));
+});
+
+test('编排验收、返工和复验同步会话状态，worker 进度不覆盖验收且新子任务恢复执行中', async () => {
+  const directory = temporaryDirectory();
+  const { useStore } = await import('../app/renderer/src/store.js');
+  const { advanceTaskStage } = await import('../app/renderer/src/constants/taskStages.js');
+  const { deriveState, isActiveState, CONVERSATION_STATE } = await import('../app/renderer/src/utils/convStatus.mjs');
+  const events = [];
+  const taskId = 'orchestration-review-test';
+  let reviewCount = 0;
+  let executionCount = 0;
+  let browserOpenCount = 0;
+  const { runOrchestration } = loadPipeline(async (decision, options) => {
+    const expectedState = decision.taskType === 'review' ? CONVERSATION_STATE.REVIEWING : CONVERSATION_STATE.RUNNING;
+    const state = () => deriveState(true, null, false, useStore.getState().taskStageById[taskId]);
+    assert.equal(state(), expectedState);
+    assert.equal(isActiveState(state()), true);
+    options.onStage(TASK_STAGE.ACTIVITY, { kind: 'tool', label: '检查功能' });
+    options.onStage(TASK_STAGE.TEXT, { text: '检查进度' });
+    assert.equal(state(), expectedState);
+    if (decision.taskType === 'review') {
+      reviewCount += 1;
+      return successfulDispatch(directory, { output: reviewCount === 1 ? 'VERDICT: FAIL - 需要返工' : 'VERDICT: PASS' });
+    }
+    executionCount += 1;
+    return successfulDispatch(directory, { output: `完成执行 ${executionCount}` });
+  });
+
+  try {
+    const result = await runOrchestration({
+      projectId: 'project-a',
+      project: { id: 'project-a', path: directory },
+      background: '完成两项功能',
+      review: true,
+      subtasks: [{ id: 'worker-1', title: '第一项', goal: '实现第一项', isWrite: true }, { id: 'worker-2', title: '第二项', goal: '实现第二项', isWrite: true }],
+      workers: [],
+    }, {
+      engine: 'claude',
+      allowWrite: true,
+      ensureBuiltInBrowser: () => { browserOpenCount += 1; },
+      onStage: (stage, detail) => {
+        events.push({ stage, detail });
+        useStore.getState().setTaskStage(taskId, stage);
+      },
+      onWorker: (subtaskId, patch) => {
+        useStore.getState().setTaskStage(taskId, TASK_STAGE.WORKER);
+      },
+    });
+    assert.equal(result.status, 'done');
+    assert.equal(reviewCount, 3);
+    assert.equal(executionCount, 3);
+    assert.equal(browserOpenCount, 0);
+    const lifecycle = events.filter(({ stage }) => [TASK_STAGE.REVIEWING, TASK_STAGE.REVIEWED, TASK_STAGE.REVIEW_FIXING].includes(stage));
+    assert.deepEqual(lifecycle.map(({ stage }) => stage), [
+      TASK_STAGE.REVIEWING, TASK_STAGE.REVIEWED, TASK_STAGE.REVIEW_FIXING,
+      TASK_STAGE.REVIEWING, TASK_STAGE.REVIEWED,
+      TASK_STAGE.REVIEWING, TASK_STAGE.REVIEWED,
+    ]);
+    for (const [index, event] of events.entries()) {
+      if (event.stage !== TASK_STAGE.WORKER || !event.detail.review) continue;
+      const restored = events.slice(0, index + 1).reduce((stage, entry) => advanceTaskStage(stage, entry.stage), null);
+      assert.equal(restored, TASK_STAGE.REVIEWING);
+      assert.equal(isActiveState(deriveState(true, null, false, restored)), true);
+    }
+  } finally {
+    useStore.getState().setTaskStage(taskId, null);
+  }
+});
+
+test('只读或关闭验收的编排不发送会话验收阶段', async () => {
+  const directory = temporaryDirectory();
+  const { runOrchestration } = loadPipeline(async () => successfulDispatch(directory));
+  for (const { isWrite, review } of [{ isWrite: false, review: true }, { isWrite: true, review: false }]) {
+    const stages = [];
+    const result = await runOrchestration({
+      projectId: 'project-a',
+      project: { id: 'project-a', path: directory },
+      subtasks: [{ id: 'worker-1', title: '功能检查', goal: '检查功能', isWrite }],
+      review,
+    }, {
+      engine: 'claude',
+      allowWrite: true,
+      onStage: (stage) => stages.push(stage),
+    });
+    assert.equal(result.status, 'done');
+    assert.ok(!stages.includes(TASK_STAGE.REVIEWING));
+    assert.ok(!stages.includes(TASK_STAGE.REVIEW_FIXING));
+    assert.ok(!stages.includes(TASK_STAGE.REVIEWED));
+  }
 });
 
 test('自动轻量验收透传浏览器能力但不因进入验收而打开窗口', async () => {

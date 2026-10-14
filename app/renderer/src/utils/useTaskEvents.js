@@ -1,14 +1,12 @@
 import { useEffect } from 'react';
 import { useStore } from '../store.js';
 import { speakTask } from './voice.js';
+import { advanceTaskStage, TASK_STAGE } from '../constants/taskStages.js';
 
 // preload 用 ipcRenderer.on 订阅且未暴露解绑，重复调用会叠加监听。
 // 用模块级 flag 保证整个应用生命周期只订阅一次(StrictMode 双挂载也安全)。
 let subscribed = false;
 const finishedTaskIds = new Set();
-const TASK_STAGE = Object.freeze({
-  ROUTED: 'routed',
-});
 
 // 订阅主进程推来的任务事件，驱动实时进度 + 收件箱刷新 + 上下文占用。
 export function useTaskEvents() {
@@ -64,7 +62,7 @@ export function useTaskEvents() {
           if (finishedTaskIds.has(task.id)) continue;
           s().setConvRunning(task.convId, task.id);
           const events = task.events || [];
-          s().setTaskStage(task.id, events.length ? events[events.length - 1].stage : null);
+          s().setTaskStage(task.id, events.reduce((stage, event) => advanceTaskStage(stage, event.stage), null));
           s().startLive(task.id, {
             convId: task.convId,
             msgId: task.msgId,

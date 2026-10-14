@@ -186,10 +186,7 @@ const { ensureGlobalGitIgnore } = require('../lib/git-global-ignore');
 const { createNotchController } = require('./notch-window');
 const { createBrowserController } = require('./browser/browser-controller');
 
-const TASK_STAGE = Object.freeze({
-  ROUTED: 'routed',
-  STOPPING: 'stopping',
-});
+const TASK_STAGE = Object.freeze(require('../lib/task-stages.json'));
 
 // 一次性迁移：把旧 projects.json 里的 project.dev(单需求↔分支手填) 转成项目「需求」类记忆，
 // 之后需求↔分支改由对话自动沉淀。幂等，跑多次无副作用。
@@ -3089,7 +3086,12 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
           const cm = cur && (cur.messages || []).find((x) => x.id === msgId);
           send('task:stage', { id: taskId, convId, msgId, stage: 'worker', detail: { workers: cm ? cm.orchestration.workers : [] } });
         },
-        onStage: (evt, detail) => { send('task:stage', { id: taskId, convId, msgId, stage: evt, detail }); },
+        onStage: (evt, detail) => {
+          if ([TASK_STAGE.REVIEWING, TASK_STAGE.REVIEW_FIXING, TASK_STAGE.REVIEWED].includes(evt)) {
+            store.appendStage(convId, msgId, evt, detail);
+          }
+          send('task:stage', { id: taskId, convId, msgId, stage: evt, detail });
+        },
       }
     );
     running.delete(taskId);

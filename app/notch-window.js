@@ -4,13 +4,11 @@ const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const { existsSync } = require('fs');
 const { spawn } = require('child_process');
 const path = require('path');
+const TASK_STAGE = Object.freeze(require('../lib/task-stages.json'));
 
 const COMPLETED_VISIBLE_MS = 6000;
 const WINDOW_WIDTH = 512;
 const WINDOW_HEIGHT = 60;
-const TASK_STAGE = Object.freeze({
-  REVIEWING: 'reviewing',
-});
 const STICKY_STATUSES = new Set(['needs_input', 'awaiting_orchestration', 'low_confidence']);
 const STATUS_META = {
   executed: { tone: 'success', label: '已完成' },
@@ -32,7 +30,7 @@ function compactText(value, maxLength) {
   return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
 }
 
-function stageText(stage, detail) {
+function stageText(stage, detail, reviewing = false) {
   if (typeof detail === 'string') return compactText(detail, 30);
   if (detail && typeof detail === 'object') {
     const text = detail.label || detail.text || detail.message || detail.name;
@@ -42,11 +40,11 @@ function stageText(stage, detail) {
     route: '正在识别项目',
     dispatch: '正在启动执行',
     session: '会话已连接',
-    activity: '正在执行',
+    activity: reviewing ? '正在验收' : '正在执行',
     result: '正在整理结果',
-    warn: '执行中有提示',
+    warn: reviewing ? '验收中有提示' : '执行中有提示',
   };
-  return labels[stage] || '正在处理';
+  return labels[stage] || (reviewing ? '正在验收' : '正在处理');
 }
 
 function createNotchController({ openMainWindow }) {
@@ -197,7 +195,7 @@ function createNotchController({ openMainWindow }) {
     sendPayload({
       visible: true,
       tone: selected.tone,
-      label: active.length > 1 ? `${active.length} 个会话执行中` : selected.label,
+      label: active.length > 1 ? `${selected.label} · ${active.length}` : selected.label,
       message: selected.message,
       detail: selected.detail,
       activeCount: active.length,
@@ -220,6 +218,7 @@ function createNotchController({ openMainWindow }) {
         id: payload.id,
         convId: payload.convId,
         running: true,
+        stage: null,
         tone: 'running',
         label: '执行中',
         message: compactText(payload.message, 34) || '新会话',
@@ -235,10 +234,15 @@ function createNotchController({ openMainWindow }) {
 
     if (channel === 'task:stage') {
       if (payload.stage === TASK_STAGE.REVIEWING) {
+        session.stage = TASK_STAGE.REVIEWING;
         session.tone = 'running';
         session.label = '验收中';
+      } else if (payload.stage === TASK_STAGE.REVIEW_FIXING || payload.stage === TASK_STAGE.REVIEWED) {
+        session.stage = payload.stage;
+        session.tone = 'running';
+        session.label = '执行中';
       }
-      session.detail = payload.stage === TASK_STAGE.REVIEWING ? '正在验收' : stageText(payload.stage, payload.detail);
+      session.detail = stageText(payload.stage, payload.detail, session.stage === TASK_STAGE.REVIEWING);
       session.updatedAt = Date.now();
       render();
       return;
