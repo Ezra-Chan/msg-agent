@@ -59,6 +59,9 @@ test('会话状态更新与任务订阅使用统一阶段与进行中判断', as
   const list = fs.readFileSync('app/renderer/src/components/ConvList.jsx', 'utf8');
   const events = fs.readFileSync('app/renderer/src/utils/useTaskEvents.js', 'utf8');
   assert.match(list, /statusFilter === 'active' && !isActiveState\(conversation\._state\)/);
+  // 验收中同样是「进行中」：保持高亮行样式，且不能标记为已完成。
+  assert.match(list, /!isActiveState\(conversation\._state\) && conversation\._state !== 'done'/);
+  assert.match(list, /isActiveState\(conversation\._state\) \? ' conv-row-running' : ''/);
   assert.match(events, /events\.reduce\(\(stage, event\) => advanceTaskStage\(stage, event\.stage\), null\)/);
 });
 

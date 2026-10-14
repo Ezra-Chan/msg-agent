@@ -253,7 +253,7 @@ export default function ConvList() {
   };
 
   const menuFor = (conversation) => {
-    const canMarkDone = conversation._state !== 'running' && conversation._state !== 'done';
+    const canMarkDone = !isActiveState(conversation._state) && conversation._state !== 'done';
     const menuItems = [];
     menuItems.push({ key: 'pin', label: conversation.pinned ? '取消置顶' : '置顶' });
     if (canMarkDone) menuItems.push({ key: 'markDone', label: '标记为已完成' });
@@ -407,7 +407,7 @@ export default function ConvList() {
     return (
       <Dropdown key={conversation.id} menu={menuFor(conversation)} trigger={batchMode ? [] : ['contextMenu']} disabled={batchMode}>
         <div
-          className={`conversation-row${conversation._state === 'running' ? ' conv-row-running' : ''}${currentConvId === conversation.id ? ' is-selected' : ''}${checked ? ' is-batch-selected' : ''}${batchMode ? ' is-batch-mode' : ''}`}
+          className={`conversation-row${isActiveState(conversation._state) ? ' conv-row-running' : ''}${currentConvId === conversation.id ? ' is-selected' : ''}${checked ? ' is-batch-selected' : ''}${batchMode ? ' is-batch-mode' : ''}`}
           onClick={() => batchMode ? toggleSelected(conversation) : openConv(conversation.id)}
           aria-disabled={batchMode && selectionDisabled}
         >
