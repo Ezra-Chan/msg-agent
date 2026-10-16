@@ -856,3 +856,74 @@ test('跨窗口迁移复用原始页签视图并将事件切换到目标适配�
   source.destroy();
   target.destroy();
 });
+
+test('关闭页签后聚焦最近的一个：优先右边，关最后一个则退回左边', async () => {
+  // 每个场景都用全新适配层，避免页签在场景间残留
+  const withTabs = async (count) => {
+    const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+    adapter.setMainWindow(createMainWindow());
+    const ids = [];
+    for (let index = 0; index < count; index += 1) {
+      await adapter.createTab(`https://example.com/${index + 1}`);
+      ids.push(adapter.getState().activeTabId);
+    }
+    assert.deepEqual(adapter.getState().tabs.map((tab) => tab.id), ids, '初始展示顺序应与打开顺序一致');
+    return { adapter, ids };
+  };
+
+  // 3 个页签，关第 3 个(最后一个) → 聚焦第 2 个
+  {
+    const { adapter, ids: [, two, three] } = await withTabs(3);
+    adapter.selectTab(three);
+    adapter.closeTab(three);
+    assert.equal(adapter.getState().activeTabId, two);
+    adapter.destroy();
+  }
+
+  // 关第 2 个(中间) → 聚焦原第 3 个，而不是回到第 1 个
+  {
+    const { adapter, ids: [, two, three] } = await withTabs(3);
+    adapter.selectTab(two);
+    adapter.closeTab(two);
+    assert.equal(adapter.getState().activeTabId, three);
+    adapter.destroy();
+  }
+
+  // 关第 1 个 → 聚焦第 2 个
+  {
+    const { adapter, ids: [one, two] } = await withTabs(3);
+    adapter.selectTab(one);
+    adapter.closeTab(one);
+    assert.equal(adapter.getState().activeTabId, two);
+    adapter.destroy();
+  }
+
+  // 关的不是当前页签 → 焦点不动
+  {
+    const { adapter, ids: [one, , three] } = await withTabs(3);
+    adapter.selectTab(one);
+    adapter.closeTab(three);
+    assert.equal(adapter.getState().activeTabId, one);
+    adapter.destroy();
+  }
+
+  // 钉住的页签排在最前，“最近”要按展示顺序算而不是打开顺序
+  {
+    const { adapter, ids: [one, , three] } = await withTabs(3);
+    adapter.pinTab(three, true);
+    assert.deepEqual(adapter.getState().tabs.map((tab) => tab.id), [three, one, adapter.getState().tabs[2].id]);
+    adapter.selectTab(three);
+    adapter.closeTab(three);
+    assert.equal(adapter.getState().activeTabId, one);
+    adapter.destroy();
+  }
+
+  // 关掉仅剩的一个 → 没有可聚焦的页签
+  {
+    const { adapter, ids: [only] } = await withTabs(1);
+    adapter.selectTab(only);
+    adapter.closeTab(only);
+    assert.equal(adapter.getState().activeTabId, null);
+    adapter.destroy();
+  }
+});

@@ -761,6 +761,12 @@ async recoverJdNavigation(tab) {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
     const wasActive = this.activeTabId === tabId;
+    // 关掉当前页签后聚焦最近的一个：优先右边那个(删掉后正好顶上同一个位置)，
+    // 关的是最后一个就退回左边。按展示顺序(钉住的在前)算，不是 Map 的插入顺序。
+    const order = wasActive ? sortedTabIds(this.tabs) : null;
+    const nearestTabId = order
+      ? (order[order.indexOf(tabId) + 1] || order[order.indexOf(tabId) - 1] || null)
+      : null;
     if (options.remember !== false && !tab.incognito && !tab.appPreview) {
       try { this.library?.closed({ url: tab.view.webContents.getURL(), title: tab.view.webContents.getTitle() }); } catch (_) {}
     }
@@ -772,7 +778,7 @@ async recoverJdNavigation(tab) {
     }
     if (tab.incognito && ![...this.tabs.values()].some((item) => item.incognito)) this.privatePartition = null;
     if (tabId === this.appPreviewTabId) this.appPreviewTabId = null;
-    if (wasActive) this.activeTabId = this.tabs.keys().next().value || null;
+    if (wasActive) this.activeTabId = nearestTabId;
     if (options.closeWebContents !== false && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();
     if (this.attached) this.attachActiveView();
     this.emitState();
