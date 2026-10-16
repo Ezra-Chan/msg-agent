@@ -1,6 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Alert, Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress, Modal, Tabs } from 'antd';
-import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, InfoCircleOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
+import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, HolderOutlined, InfoCircleOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { openLink } from '../utils/openLink.js';
 import ProjectSettings from './ProjectSettings.jsx';
@@ -15,6 +15,7 @@ import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 import { downloadDetail, installPercent } from '../utils/installProgress.js';
 import { UPDATE_CHECK_CACHE_KEY } from '../utils/dailyUpdate.mjs';
+import { moveItem } from '../utils/listReorder.mjs';
 
 const { Text } = Typography;
 const HEADROOM_STATUS_POLL_INTERVAL_MS = 1000;
@@ -873,13 +874,67 @@ function QuickProfileSettings({ cfg, onChange, capabilities }) {
     quickProfiles: profiles.map((profile, position) => position === index ? { ...profile, ...patch } : profile),
   });
 
+  // 拖拽排序：组合的顺序就是会话右键菜单里的顺序。拖动时只改本地预览(不逐帧写配置)，
+  // 松手才落盘；且提交的是预览出来的顺序，不是 drop 命中的那一行——实时预览已经把行换了位置，
+  // 按命中行算会错位。
+  const [dragPreview, setDragPreview] = useState(null);
+  const dragFrom = useRef(null);
+  const rows = dragPreview || profiles;
+
+  const startDrag = (event, index) => {
+    dragFrom.current = index;
+    setDragPreview(profiles);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(index));
+  };
+  const hoverRow = (event, index) => {
+    const from = dragFrom.current;
+    if (from === null) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const next = moveItem(rows, from, index);
+    if (next === rows) return;
+    dragFrom.current = index;
+    setDragPreview(next);
+  };
+  const endDrag = async () => {
+    // onDrop 和 onDragEnd 各会触发一次，靠 dragFrom 判断是否已收尾过。
+    if (dragFrom.current === null) return;
+    dragFrom.current = null;
+    const next = dragPreview;
+    // 等配置落盘后再撤预览，否则 cfg 还没回来，列表会先闪回旧顺序。
+    if (next && next.some((profile, position) => profile !== profiles[position])) {
+      await onChange({ quickProfiles: next });
+    }
+    setDragPreview(null);
+  };
+
   return (
     <div className="settings-execution-card">
       <span className="settings-execution-step">4 · 常用组合</span>
-      <Text type="secondary">右键点击会话的引擎、模型区域，即可快速切换已保存的组合。</Text>
+      <Text type="secondary">右键点击会话的引擎、模型区域，即可快速切换已保存的组合；拖动左侧手柄可调整顺序。</Text>
       <Flex vertical gap={8} style={{ marginTop: 12 }}>
-        {profiles.map((profile, index) => (
-          <Flex key={index} gap={8} align="center" wrap>
+        {rows.map((profile, index) => (
+          <Flex
+            key={index}
+            gap={8}
+            align="center"
+            wrap
+            onDragOver={(event) => hoverRow(event, index)}
+            onDrop={(event) => { event.preventDefault(); endDrag(); }}
+            style={dragFrom.current === index ? { opacity: 0.5 } : undefined}
+          >
+            <Tooltip title="拖动调整顺序">
+              <span
+                aria-label={`拖动调整组合 ${index + 1} 的顺序`}
+                draggable
+                onDragStart={(event) => startDrag(event, index)}
+                onDragEnd={endDrag}
+                style={{ cursor: 'grab', color: 'var(--ant-color-text-tertiary)', padding: '0 2px', lineHeight: 1 }}
+              >
+                <HolderOutlined />
+              </span>
+            </Tooltip>
             <Select
               aria-label={`组合 ${index + 1} 的引擎`}
               style={{ width: 125 }}
