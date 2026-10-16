@@ -924,17 +924,15 @@ function QuickProfileSettings({ cfg, onChange, capabilities }) {
             onDrop={(event) => { event.preventDefault(); endDrag(); }}
             style={dragFrom.current === index ? { opacity: 0.5 } : undefined}
           >
-            <Tooltip title="拖动调整顺序">
-              <span
-                aria-label={`拖动调整组合 ${index + 1} 的顺序`}
-                draggable
-                onDragStart={(event) => startDrag(event, index)}
-                onDragEnd={endDrag}
-                style={{ cursor: 'grab', color: 'var(--ant-color-text-tertiary)', padding: '0 2px', lineHeight: 1 }}
-              >
-                <HolderOutlined />
-              </span>
-            </Tooltip>
+            <span
+              aria-label={`拖动调整组合 ${index + 1} 的顺序`}
+              draggable
+              onDragStart={(event) => startDrag(event, index)}
+              onDragEnd={endDrag}
+              style={{ cursor: 'grab', color: 'var(--ant-color-text-tertiary)', padding: '0 2px', lineHeight: 1 }}
+            >
+              <HolderOutlined />
+            </span>
             <Select
               aria-label={`组合 ${index + 1} 的引擎`}
               style={{ width: 125 }}

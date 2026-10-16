@@ -34,6 +34,8 @@ test('常用组合支持拖拽排序：预览顺序落盘、不逐帧写配置',
   );
 
   assert.match(section, /draggable/, '需要可拖拽手柄');
+  // 手柄上不要挂 Tooltip：悬浮气泡会干扰拖拽手感，顺序提示已经写在上方说明文案里
+  assert.ok(!/Tooltip/.test(section), '拖拽手柄不得包 Tooltip');
   assert.match(section, /onDragStart=\{\(event\) => startDrag\(event, index\)\}/);
   assert.match(section, /onDragOver=\{\(event\) => hoverRow\(event, index\)\}/);
   assert.match(section, /onDragEnd=\{endDrag\}/);
