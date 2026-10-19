@@ -32,6 +32,7 @@ const REVIEW_CHILD_STAGES = new Set([
   'dispatching',
   'context',
   'subagent_start',
+  'executed',
 ]);
 
 function getReviewStatus(review) {
@@ -102,6 +103,7 @@ function reduceEvents(events) {
   let liveTokens = 0;  // 实时累计 token
   let workers = null;  // 编排 worker 快照(最新一次 worker 事件的整表)
   let activeReviewStage = null;
+  let reviewAborted = false;
   const innerEvents = events.flatMap(({ stage, detail = {} }) => (
     stage === 'worker' && detail.inner ? [detail.inner] : []
   ));
@@ -158,6 +160,7 @@ function reduceEvents(events) {
       continue;
     }
     if (stage === 'review_fixing') {
+      reviewAborted = false;
       warn = null;
       markPrevDone('review_fixing');
       upsert('review_fixing', STAGE_LABEL.review_fixing, detail.text || '', 'active');
@@ -165,6 +168,7 @@ function reduceEvents(events) {
       continue;
     }
     if (stage === 'reviewing') {
+      reviewAborted = false;
       markPrevDone('reviewing');
       upsert('reviewing', '验收中', '', 'active');
       activeReviewStage = 'reviewing';
@@ -172,12 +176,33 @@ function reduceEvents(events) {
     }
     if (stage === 'reviewed') {
       warn = null;
-      markPrevDone('reviewing');
       const duration = detail.durationMs ? fmtDuration(detail.durationMs) : '';
+      if (detail.aborted || reviewAborted) {
+        reviewAborted = true;
+        const reviewStage = activeReviewStage || 'reviewing';
+        markPrevDone(reviewStage);
+        upsert(reviewStage, reviewStage === 'review_fixing' ? '自动修复已停止' : '验收已停止',
+          duration ? `轻量验收 ${duration} · 已停止` : '原执行结果已保留，可重新验收', 'err');
+        activeReviewStage = null;
+        continue;
+      }
+      markPrevDone('reviewing');
       upsert('reviewing', '验收完成', duration ? `轻量验收 ${duration}` : '', 'done');
       activeReviewStage = null;
       continue;
     }
+    if (activeReviewStage && stage === STOPPING_STAGE) {
+      warn = null;
+      upsert(activeReviewStage, activeReviewStage === 'review_fixing' ? '正在停止自动修复…' : '正在停止验收…', '正在等待当前操作退出', 'active');
+      continue;
+    }
+    if (activeReviewStage && stage === 'aborted') {
+      reviewAborted = true;
+      warn = null;
+      upsert(activeReviewStage, activeReviewStage === 'review_fixing' ? '自动修复已停止' : '验收已停止', '原执行结果已保留，可重新验收', 'err');
+      continue;
+    }
+    if (reviewAborted && stage === 'executed') continue;
     if (activeReviewStage && REVIEW_CHILD_STAGES.has(stage)) continue;
     if (stage === 'preparing') { markPrevDone('preparing'); upsert('preparing', STAGE_LABEL.preparing, detail.step || '', 'active'); continue; }
     if (stage === 'error') {
@@ -190,7 +215,7 @@ function reduceEvents(events) {
     markPrevDone(stage);
     upsert(stage, STAGE_LABEL[stage] || stage, stageSub(stage, detail), 'active');
   }
-  return { stages, activity, todos, warn, liveTokens, liveTokenBreakdown, workers };
+  return { stages, activity, todos, warn, liveTokens, liveTokenBreakdown, workers, reviewAborted };
 }
 
 const WORKER_LABEL = {
@@ -803,8 +828,9 @@ const SUCCESS_STATUSES = new Set(['executed', 'routed', 'routed_only', 'memory_s
 const ERROR_STATUSES = new Set(['error', 'route_error', 'aborted', 'review_failed']);
 const WAITING_STATUSES = new Set(['needs_input', 'low_confidence', 'no_match']);
 
-function taskStatusMeta(live, status) {
+function taskStatusMeta(live, status, reviewAborted) {
   if (live) return { tone: 'running', label: '执行中', icon: <LoadingOutlined spin /> };
+  if (reviewAborted) return { tone: 'waiting', label: '验收已停止', icon: <ExclamationCircleOutlined /> };
   if (SUCCESS_STATUSES.has(status)) return { tone: 'success', label: '已完成', icon: <CheckOutlined /> };
   if (ERROR_STATUSES.has(status)) return { tone: 'error', label: status === 'aborted' ? '已停止' : '执行异常', icon: <ExclamationCircleOutlined /> };
   if (WAITING_STATUSES.has(status)) return { tone: 'waiting', label: '等待处理', icon: <ExclamationCircleOutlined /> };
@@ -856,6 +882,9 @@ function TaskCard({ live, msg, taskId }) {
   const [stopRequested, setStopRequested] = useState(false);
   const [resolvedWorkdir, setResolvedWorkdir] = useState('');
   useEffect(() => {
+    setStopRequested(false);
+  }, [taskId, live?.startedAt]);
+  useEffect(() => {
     setAutoReview(Boolean(msg?.autoReview ?? live?.autoReview ?? false));
   }, [live?.autoReview, msg?.autoReview, msg?.id]);
 
@@ -869,8 +898,8 @@ function TaskCard({ live, msg, taskId }) {
   const source = live
     ? [...(live.source === 'manual-review' ? (msg?.stages || []) : []), ...(live.events || [])]
     : (msg && msg.stages) || [];
-  const stopping = stopRequested || source.some(({ stage }) => stage === STOPPING_STAGE);
-  const { stages, activity, todos, warn, liveTokens, liveTokenBreakdown, workers: eventWorkers } = reduceEvents(source);
+  const stopping = Boolean(live) && (stopRequested || (live?.events || []).some(({ stage }) => stage === STOPPING_STAGE));
+  const { stages, activity, todos, warn, liveTokens, liveTokenBreakdown, workers: eventWorkers, reviewAborted } = reduceEvents(source);
   const orch = (msg && msg.orchestration) || (live && live.orchestration) || null;
   const workers = (eventWorkers && eventWorkers.length) ? eventWorkers : (orch && orch.workers) || [];
   const runningStages = live
@@ -883,7 +912,7 @@ function TaskCard({ live, msg, taskId }) {
   const visibleStages = live && runningStages.length === 1
     ? [{ key: 'task_received', label: '任务已接收', sub: '', state: 'done' }, ...runningStages]
     : runningStages;
-  const statusMeta = taskStatusMeta(live, msg && msg.status);
+  const statusMeta = taskStatusMeta(live, msg && msg.status, reviewAborted || msg?.review?.aborted);
 
   useEffect(() => {
     if (!live || !live.startedAt) return undefined;

@@ -13,6 +13,7 @@ const { buildPinnedProjectDispatch } = require('../lib/global-conversation');
 const { resolveFollowUpTaskType, TASK_TYPE } = require('../lib/task-types');
 const { PERMISSION_MODE } = require('../lib/permissions');
 const { GLOBAL_ASSISTANT_SERVER } = require('../lib/global-assistant-tools');
+const { createScheduler } = require('../lib/scheduler');
 const TASK_STAGE = Object.freeze(require('../lib/task-stages.json'));
 
 const temporaryDirectories = [];
@@ -123,6 +124,68 @@ test('模型返回空内容时不标记完成或发起轻量验收', async () =>
   assert.equal(dispatchCount, 1);
   assert.ok(!stages.includes('reviewing'));
   assert.ok(!stages.includes('executed'));
+});
+
+test('同项目第二个任务排队时停止立即返回 aborted，不启动引擎也不释放第一个任务的锁', { timeout: 2000 }, async (context) => {
+  const directory = temporaryDirectory();
+  const project = { id: 'project-a', path: directory };
+  const scheduler = createScheduler({ maxConcurrent: 2 });
+  const first = await scheduler.acquire(project, { exactDir: directory });
+  context.after(first.release);
+  let dispatchCount = 0;
+  const { processMessage } = loadPipeline(async () => {
+    dispatchCount += 1;
+    return successfulDispatch(directory);
+  });
+  const controller = new AbortController();
+  const stages = [];
+  const pending = processMessage('第二个任务', {
+    execute: true,
+    allowWrite: true,
+    directDispatch: { project, projectId: project.id, taskType: TASK_TYPE.QUERY, isWrite: false },
+    fixedWorkdir: directory,
+    scheduler,
+    signal: controller.signal,
+    onStage: (stage) => stages.push(stage),
+  });
+  assert.equal(scheduler.status().waiting, 1);
+  controller.abort();
+  const result = await pending;
+  assert.equal(result.status, 'aborted');
+  assert.equal(stages.at(-1), 'aborted');
+  assert.ok(!stages.includes('dispatching'));
+  assert.equal(dispatchCount, 0);
+  assert.deepEqual(scheduler.status(), { running: 1, maxConcurrent: 2, busyDirs: [directory], waiting: 0 });
+});
+
+test('工作区刚授予时停止会释放自己的锁且不启动引擎', async () => {
+  const directory = temporaryDirectory();
+  const controller = new AbortController();
+  let released = false;
+  let dispatched = false;
+  const { processMessage } = loadPipeline(async () => {
+    dispatched = true;
+    return successfulDispatch(directory);
+  });
+  const stages = [];
+  const result = await processMessage('取消刚分配的任务', {
+    execute: true,
+    allowWrite: true,
+    directDispatch: { project: { id: 'project-a', path: directory }, projectId: 'project-a', taskType: TASK_TYPE.QUERY, isWrite: false },
+    signal: controller.signal,
+    scheduler: {
+      acquire: async (_project, options) => {
+        assert.equal(options.signal, controller.signal);
+        controller.abort();
+        return { dir: directory, release: () => { released = true; }, isBackup: false };
+      },
+    },
+    onStage: (stage) => stages.push(stage),
+  });
+  assert.equal(result.status, 'aborted');
+  assert.equal(released, true);
+  assert.equal(dispatched, false);
+  assert.ok(!stages.includes('dispatching'));
 });
 
 test('固定目录通过调度器串行获取并保留同目录 session', async () => {
@@ -1273,6 +1336,38 @@ test('自动轻量验收被停止时保留原执行结果并允许重新验收',
   assert.equal(result.review.aborted, true);
   assert.match(result.review.note, /验收已由用户停止/);
   assert.equal(callCount, 2);
+});
+
+test('自动修复停止按验收中断处理，不误报验收失败且不再复验', async () => {
+  const directory = temporaryDirectory();
+  const controller = new AbortController();
+  let callCount = 0;
+  const stages = [];
+  const { processMessage } = loadPipeline(async (decision) => {
+    callCount += 1;
+    if (callCount === 1) return successfulDispatch(directory, { output: '原任务已完成' });
+    if (decision.taskType === 'review') return successfulDispatch(directory, { output: 'VERDICT: FAIL - 需要修改' });
+    controller.abort();
+    throw new Error('aborted');
+  });
+  const result = await processMessage('完成代码修改', {
+    execute: true,
+    allowWrite: true,
+    autoReview: true,
+    signal: controller.signal,
+    directDispatch: {
+      project: { id: 'project-a', path: directory },
+      projectId: 'project-a', taskType: TASK_TYPE.CODE, isWrite: true,
+    },
+    onStage: (stage, detail) => stages.push({ stage, detail }),
+  });
+  assert.equal(callCount, 3);
+  assert.equal(result.status, 'executed');
+  assert.equal(result.result, '原任务已完成');
+  assert.equal(result.review.status, 'error');
+  assert.equal(result.review.aborted, true);
+  assert.match(result.review.note, /验收已由用户停止/);
+  assert.equal(stages.find(event => event.stage === TASK_STAGE.REVIEWED).detail.aborted, true);
 });
 
 test('浏览器验收环境失败时不触发自动修复', async () => {

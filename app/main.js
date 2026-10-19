@@ -86,7 +86,7 @@ const { installJoyAnywherePackages } = require('../lib/joyanywhere/installer');
 const { inspectDeliveryRecovery } = require('../lib/joyanywhere/recovery');
 const { audit } = require('../lib/logger');
 const { CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
-const { isCodexProtocolEngine } = require('../lib/engines');
+const { ENGINE, isCodexProtocolEngine } = require('../lib/engines');
 const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
 const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 const { normalizeMultiAgentMode, codexReasoningEffort, codexMultiAgentArgs } = require('../lib/multi-agent-mode');
@@ -2608,6 +2608,9 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
     }
   }
   if (!sess) return { ok: false, error: '该会话还没跑过任务，没有可续接的终端会话' };
+  if (sessEngine === ENGINE.DEEPSEEK) {
+    return { ok: false, error: 'DSH 会话暂不支持终端续接，请在应用内发送消息继续任务' };
+  }
   requireEngineAvailable(sessEngine);
   model = resolveConfiguredModel(loadConfig(), sessEngine, model);
   const effort = normalizeReasoningEffort(sessEngine, conv.effort);

@@ -167,11 +167,21 @@ test('DeepSeek 缺少主会话错误详情时不使用子 Agent 错误或返回�
   await assert.rejects(resultPromise, /模型服务未返回错误详情/);
 });
 
-for (const modernSdk of [false, true]) {
-  test(`DeepSeek bridge 兼容${modernSdk ? 'dsh_home' : 'session_root'} SDK 并保持原会话日志目录`, async (t) => {
+for (const [sdkVersion, modernSdk, customProvider] of [
+  ['0.1.1rc1', false, false], ['0.1.1rc1', false, true],
+  ['0.1.2rc1', true, false], ['0.1.2rc1', true, true],
+  ['0.1.5rc1', true, false], ['0.1.5rc1', true, true],
+  ['0.2.1rc2', true, false], ['0.2.1rc2', true, true],
+]) {
+  test(`DeepSeek bridge 兼容 ${sdkVersion} 的${customProvider ? '自定义网关' : '官方服务'}并保持会话日志目录`, async (t) => {
     const sessionRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-dsh-sdk-'));
     t.after(() => fs.rmSync(sessionRoot, { recursive: true, force: true }));
+    const usesChatAdapter = sdkVersion === '0.2.1rc2' && customProvider;
+    const metadataDir = path.join(sessionRoot, `deepseek_harness_sdk-${sdkVersion}.dist-info`);
+    fs.mkdirSync(metadataDir);
+    fs.writeFileSync(path.join(metadataDir, 'METADATA'), `Metadata-Version: 2.1\nName: deepseek-harness-sdk\nVersion: ${sdkVersion}\n`);
     fs.writeFileSync(path.join(sessionRoot, 'deepseek_harness.py'), `
+from __future__ import annotations
 import json
 from dataclasses import dataclass
 
@@ -200,10 +210,27 @@ class DeepSeekHarness:
         pass
 
     def run(self, prompt, session_id, on_notification):
+        ${customProvider ? `assert self.config.model == "DeepSeek-V4.1-Flash-A-joybuilder"
+        assert self.config.base_url == "http://127.0.0.1:12345/v1"
+        assert self.config.api_key == "test-provider-secret"` : `assert self.config.base_url is None
+        assert self.config.api_key is None`}
         ${modernSdk ? `assert self.config.dsh_home == self.config.cwd
         with open(self.config.patches[0], encoding="utf-8") as patch:
             rows = json.load(patch)
-        assert rows == [{"id": "session-persistence-jsonl", "config": {"root": self.config.cwd}}]` : 'assert self.config.session_root == self.config.cwd'}
+        assert rows[0] == {"id": "session-persistence-jsonl", "config": {"root": self.config.cwd}}
+        ${usesChatAdapter ? `assert self.config.provider == "msg-agent-chat"
+        assert rows[1] == {"id": "llm-pi-ai", "config": {"providers": {"msg-agent-chat": {
+            "api": "openai-completions",
+            "baseURL": self.config.base_url,
+            "apiKeyEnv": "DEEPSEEK_API_KEY",
+            "models": [{"id": self.config.model}],
+            "compat": {"supportsStore": False, "supportsDeveloperRole": False, "maxTokensField": "max_tokens"},
+            "retryPolicy": {"mode": "normal", "maxRetries": 0},
+        }}}}
+        assert self.config.api_key not in json.dumps(rows)
+        assert len(rows) == 2` : `assert self.config.provider == "deepseek-official"
+        assert len(rows) == 1`}` : `assert self.config.session_root == self.config.cwd
+        assert self.config.provider == "deepseek-official"`}
         result = Result()
         result.session_id = session_id
         return result
@@ -212,6 +239,9 @@ class DeepSeekHarness:
       cwd: sessionRoot,
       sessionRoot,
       harnessHome: sessionRoot,
+      ...(customProvider ? { model: 'DeepSeek-V4.1-Flash-A-joybuilder', provider: {
+        protocol: 'openai-chat', baseUrl: 'http://127.0.0.1:12345/v1', apiKey: 'test-provider-secret',
+      } } : {}),
       python: 'python3',
       spawn: (command, args, options) => spawn(command, args, {
         ...options,
@@ -222,6 +252,13 @@ class DeepSeekHarness:
     assert.equal(result.isError, false);
   });
 }
+
+test('DSH 终端续接入口不生成错误的 Claude 命令', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../app/main.js'), 'utf8');
+  const handler = source.slice(source.indexOf("ipcMain.handle('conv:resumeCmd'"), source.indexOf("ipcMain.handle('conv:markDone'"));
+  assert.match(handler, /if \(sessEngine === ENGINE\.DEEPSEEK\)\s*\{\s*return \{ ok: false, error: 'DSH 会话暂不支持终端续接，请在应用内发送消息继续任务' \}/);
+  assert.ok(handler.indexOf('sessEngine === ENGINE.DEEPSEEK') < handler.indexOf('claude --resume'));
+});
 
 test('DeepSeek bridge 就绪后可追加消息并等待接收确认', async (t) => {
   const commands = [];

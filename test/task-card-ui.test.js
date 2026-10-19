@@ -5,6 +5,82 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const vm = require('node:vm');
 
+function reviewView(events) {
+  const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  const reducerSource = source.slice(source.indexOf('function reduceEvents(events) {'), source.indexOf('const WORKER_LABEL = {'));
+  const constants = source.slice(source.indexOf('const STAGE_LABEL = {'), source.indexOf('function getReviewStatus'));
+  const reduceEvents = vm.runInNewContext(`${constants}\n${reducerSource}\nreduceEvents`, {
+    stageSub: () => '',
+    fmtDuration: () => '2分57秒',
+  });
+  return reduceEvents(events);
+}
+
+for (const phase of ['reviewing', 'review_fixing']) {
+  test(`${phase} 停止过程复用当前步骤，结束后不追加验收完成或任务完成`, () => {
+    const started = [{ stage: 'subagent_start' }, { stage: 'reviewing' }];
+    if (phase === 'review_fixing') started.push({ stage: phase });
+    const stopping = [...started, { stage: 'stopping' }];
+    const pending = reviewView(stopping);
+    assert.equal(pending.stages.at(-1).key, phase);
+    assert.equal(pending.stages.at(-1).state, 'active');
+    assert.match(pending.stages.at(-1).label, /正在停止/);
+    const stopped = reviewView([
+      ...stopping,
+      { stage: 'aborted' },
+      { stage: 'reviewed', detail: { status: 'failed', durationMs: 177000 } },
+      { stage: 'executed' },
+    ]);
+    assert.equal(stopped.reviewAborted, true);
+    assert.equal(stopped.stages.at(-1).key, phase);
+    assert.equal(stopped.stages.at(-1).state, 'err');
+    assert.match(stopped.stages.at(-1).label, /已停止/);
+    assert.ok(stopped.stages.every(stage => stage.state !== 'active'));
+    assert.ok(stopped.stages.every(stage => !['stopping', 'aborted', 'executed'].includes(stage.key)));
+    assert.ok(stopped.stages.every(stage => stage.label !== '验收完成'));
+  });
+}
+
+test('验收直接返回 aborted 标记时展示停止，重新验收后可正常完成', () => {
+  const interrupted = [
+    { stage: 'executed' },
+    { stage: 'reviewing' },
+    { stage: 'stopping' },
+    { stage: 'reviewed', detail: { status: 'error', aborted: true } },
+  ];
+  assert.equal(reviewView(interrupted).stages.at(-1).label, '验收已停止');
+  const resumed = reviewView([
+    ...interrupted,
+    { stage: 'reviewing' },
+    { stage: 'reviewed', detail: { status: 'passed', durationMs: 177000 } },
+    { stage: 'executed' },
+  ]);
+  assert.equal(resumed.reviewAborted, false);
+  assert.equal(resumed.stages.at(-1).key, 'executed');
+  assert.equal(resumed.stages.find(stage => stage.key === 'reviewing').state, 'done');
+});
+
+test('正常验收修复的内部完成事件不提前显示任务完成', () => {
+  const stages = reviewView([
+    { stage: 'subagent_start' },
+    { stage: 'reviewing' },
+    { stage: 'review_fixing' },
+    { stage: 'executed' },
+  ]).stages;
+  assert.equal(stages.at(-1).key, 'review_fixing');
+  assert.equal(stages.at(-1).state, 'active');
+  assert.ok(stages.every(stage => stage.key !== 'executed'));
+});
+
+test('停止按钮只读取本轮运行事件，验收停止后卡片不显示成功状态', () => {
+  const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  assert.match(source, /live\?\.events \|\| \[\]/);
+  assert.doesNotMatch(source, /const stopping =[^;]*source\.some/);
+  assert.match(source, /setStopRequested\(false\);\s*\}, \[taskId, live\?\.startedAt\]\)/);
+  assert.match(source, /reviewAborted \|\| msg\?\.review\?\.aborted/);
+  assert.match(source, /label: '验收已停止'/);
+});
+
 test('续接会话时复用的阶段移到步骤条末尾，只有最新阶段进行中', () => {
   const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
   const reducerSource = source.slice(source.indexOf('function reduceEvents(events) {'), source.indexOf('const WORKER_LABEL = {'));
