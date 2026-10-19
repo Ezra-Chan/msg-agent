@@ -10,6 +10,7 @@ import {
   updateCheckPeriodKey,
 } from '../utils/dailyUpdate.mjs';
 import BackgroundTerminals from './BackgroundTerminals.jsx';
+import { confirmUpdate } from './UpdateNotes.jsx';
 
 const { Text } = Typography;
 const HIDDEN_BRAND_STATES = new Set(['done', 'idle']);
@@ -99,6 +100,12 @@ export default function Header({ user, browserEnabled, browserOpen, onToggleBrow
       document.removeEventListener('visibilitychange', checkWhenVisible);
     };
   }, []);
+
+  // 先弹窗展示本次更新内容，确认后才开始装。
+  const promptUpdate = () => {
+    if (updating || !updateInfo?.hasUpdate) return;
+    confirmUpdate(modal, updateInfo, performUpdate);
+  };
 
   const performUpdate = async () => {
     if (updating || !updateInfo?.hasUpdate) return;
@@ -216,7 +223,7 @@ export default function Header({ user, browserEnabled, browserOpen, onToggleBrow
         <Tooltip title={selfDevEnabled ? '点击切换到会话页签 · 双击开发 msg-agent' : '切换到会话页签'}>{brand}</Tooltip>
         {updateInfo?.hasUpdate ? (
           <Tooltip title={`发现新版本 ${updateInfo.latestVersion || ''}，点击更新`}>
-            <Button className="header-update-button" type="primary" ghost size="small" loading={updating} onClick={performUpdate}>有更新</Button>
+            <Button className="header-update-button" type="primary" ghost size="small" loading={updating} onClick={promptUpdate}>有更新</Button>
           </Tooltip>
         ) : null}
       </Flex>

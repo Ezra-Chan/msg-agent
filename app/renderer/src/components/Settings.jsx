@@ -16,6 +16,7 @@ import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 import { downloadDetail, installPercent } from '../utils/installProgress.js';
 import { UPDATE_CHECK_CACHE_KEY } from '../utils/dailyUpdate.mjs';
 import { moveItem } from '../utils/listReorder.mjs';
+import { confirmUpdate } from './UpdateNotes.jsx';
 
 const { Text } = Typography;
 const HEADROOM_STATUS_POLL_INTERVAL_MS = 1000;
@@ -1271,6 +1272,12 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     else setUpdResult('✓ 已是最新版本');
   }
 
+  // 和顶部「有更新」入口一致：先弹窗展示更新内容，确认后才装。
+  function promptUpdate() {
+    if (updating || !upd?.hasUpdate) return;
+    confirmUpdate(modal, upd, doUpdate);
+  }
+
   async function doUpdate() {
     setUpdating('开始更新…');
     setUpdateProgress(0);
@@ -1643,7 +1650,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
           </Flex>
           <Flex gap={8} wrap>
             <Button size="small" loading={checking} onClick={checkUpdate}>检查更新</Button>
-            {upd && upd.hasUpdate ? <Button size="small" type="primary" loading={!!updating} onClick={doUpdate}>⬆️ 立即更新</Button> : null}
+            {upd && upd.hasUpdate ? <Button size="small" type="primary" loading={!!updating} onClick={promptUpdate}>⬆️ 立即更新</Button> : null}
             {upd?.releasePage ? <Button size="small" onClick={() => openLink(upd.releasePage)}>查看发行版</Button> : null}
           </Flex>
           {updating ? <Flex vertical gap={4} style={{ marginTop: 8 }}>

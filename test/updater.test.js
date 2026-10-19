@@ -84,3 +84,61 @@ test('公开版检查更新复用注入的登录态请求', async () => {
   assert.equal(result.hasUpdate, true);
   assert.equal(result.latestVersion, '1.1.0');
 });
+
+test('源码版检查更新带回待拉取的提交标题，供更新弹窗展示更新内容', async (context) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-updater-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const remote = path.join(root, 'remote');
+  const local = path.join(root, 'local');
+  const git = (cwd, ...args) => execFileSync('git', args, {
+    cwd,
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'test', GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'test', GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
+  }).toString();
+
+  fs.mkdirSync(remote);
+  git(remote, 'init', '--quiet', '--initial-branch=main');
+  fs.writeFileSync(path.join(remote, 'package.json'), JSON.stringify({ version: '2.5.0' }));
+  git(remote, 'add', '.');
+  git(remote, 'commit', '--quiet', '-m', '基线提交');
+
+  git(root, 'clone', '--quiet', remote, local);
+
+  // 远端多出两个提交，本地落后
+  fs.writeFileSync(path.join(remote, 'package.json'), JSON.stringify({ version: '2.6.0' }));
+  git(remote, 'commit', '--quiet', '-am', 'feat: 第一个新功能');
+  fs.writeFileSync(path.join(remote, 'another.txt'), 'x');
+  git(remote, 'add', '.');
+  git(remote, 'commit', '--quiet', '-m', 'fix: 第二个修复');
+
+  const result = await checkUpdate({ sourceDir: local });
+
+  assert.equal(result.channel, 'source');
+  assert.equal(result.hasUpdate, true);
+  assert.equal(result.behind, 2);
+  assert.equal(result.latestVersion, '2.6.0');
+  // 更新内容按从新到旧给出，弹窗直接列这些标题
+  assert.deepEqual(result.commits, ['fix: 第二个修复', 'feat: 第一个新功能']);
+
+  // build-info 里记的 commit 不在本仓库时(换过 checkout/重新 clone)，退回 HEAD 而不是算成"已最新"
+  assert.equal(result.localCommit, git(local, 'rev-parse', 'HEAD').trim());
+
+  // 更新内容最多列 50 条，避免弹窗里刷出几百行
+  for (let index = 0; index < 55; index += 1) {
+    fs.writeFileSync(path.join(remote, `file-${index}.txt`), 'x');
+    git(remote, 'add', '.');
+    git(remote, 'commit', '--quiet', '-m', `chore: 第 ${index} 条`);
+  }
+  const capped = await checkUpdate({ sourceDir: local });
+  assert.equal(capped.behind, 57);
+  assert.equal(capped.commits.length, 50);
+  assert.equal(capped.commits[0], 'chore: 第 54 条');
+});

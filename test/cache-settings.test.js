@@ -38,5 +38,7 @@ test('不再生成结果归档和上传截图，保留本地截图查看与版�
   assert.match(dispatcher, /attachDirs\.push\(exportDirectory\)/);
   assert.match(dispatcher, /不要自动将任务结果或截图上传 JoySpace/);
   assert.match(settings, /key: 'updates', label: '版本与更新'/);
-  assert.match(settings, /onClick=\{doUpdate\}/);
+  // 更新入口仍在，只是改成先弹窗展示更新内容、确认后才执行 doUpdate
+  assert.match(settings, /onClick=\{promptUpdate\}/);
+  assert.match(settings, /confirmUpdate\(modal, upd, doUpdate\)/);
 });
