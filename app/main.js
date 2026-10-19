@@ -2,6 +2,7 @@
 const { app, BrowserWindow, Menu, Notification, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut, protocol, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { createHash } = require('crypto');
 const { createCapabilities, engineAvailabilityError, JOYCODE_INTEL_MAC_DISABLED_REASON } = require('./capabilities');
 const { attachSelectionCopyMenu } = require('./selection-copy-menu');
 const { registerAppPreviewScheme } = require('./browser/app-preview-protocol');
@@ -78,6 +79,7 @@ function requireEngineAvailable(engine) {
 // 3) 复用现有核心逻辑（此时 paths.js 已能读到 MSG_AGENT_DATA）
 const { processMessage, runOrchestration, runLightReview } = require('../lib/pipeline');
 const { callEngine } = require('../lib/dispatcher');
+const { withGlobalAssistantBridge, canUseGlobalAssistant } = require('./global-assistant-bridge');
 const { generateCommitMessage } = require('../lib/commit-message');
 const { createJoyAnywhereBridge } = require('../lib/joyanywhere/bridge');
 const { installJoyAnywherePackages } = require('../lib/joyanywhere/installer');
@@ -161,7 +163,7 @@ const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue
 const store = require('../lib/store');
 const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));
 const { buildConversationContext } = require('../lib/conversation-context');
-const { resolveFollowUpTaskType, isProjectTurnWrite } = require('../lib/task-types');
+const { TASK_TYPE, resolveFollowUpTaskType, isProjectTurnWrite } = require('../lib/task-types');
 const {
   normalizeQuestions,
   continueTask,
@@ -611,9 +613,10 @@ async function dispatchFromGlobal(entryConversation, message, source, decision, 
       engine: cfg.defaultEngine,
       model: cfg.defaultModel,
       effort: normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort),
+      sourceConversationId: options.sourceConversation?.id,
     },
   );
-  const executionMessage = buildGlobalDispatchExecutionMessage(message, entryConversation);
+  const executionMessage = options.executionMessage || buildGlobalDispatchExecutionMessage(message, entryConversation);
   const projectName = decision.project?.name || decision.project?.label || decision.projectId;
   const dispatchRecord = appendGlobalExchange(entryConversation, options.globalUserMessage || message, source, `已分发到 ${projectName}，将在独立项目会话中执行。`, ASSISTANT_KIND.DISPATCH, {
     conversationId: conversation.id,
@@ -628,38 +631,74 @@ async function dispatchFromGlobal(entryConversation, message, source, decision, 
     remoteDeliveryId: extraOpts.remoteDeliveryId,
     pendingQueueId: extraOpts.pendingQueueId || options.pendingQueueId || null,
   });
-  try {
-    const result = await handleMessage(message, source, conversation.id, attachmentPaths, execOverride, {
-      ...extraOpts,
-      executionMessage,
-      fromGlobalEntry: true,
-      originConversationId: entryConversation.id,
-      confirmedProjectId: decision.projectId,
-      confirmedTaskType: decision.taskType,
-      confirmedIsWrite: decision.isWrite,
-      routedDecision: decision,
-    });
-    const latest = store.getConversation(entryConversation.id)?.messages?.find((item) => item.id === dispatchRecord.msgId);
-    store.updateMessage(entryConversation.id, dispatchRecord.msgId, {
-      status: result.status === 'executed' ? 'executed' : result.status,
-      assistantData: {
-        ...(latest?.assistantData || {}),
-        status: result.status,
-        resultSummary: String(result.result || result.reason || '').replace(/\s+/g, ' ').trim().slice(0, 160),
-        updatedAt: new Date().toISOString(),
-      },
-    });
-    send('conv:updated', { convId: entryConversation.id, msgId: dispatchRecord.msgId, assistantKind: ASSISTANT_KIND.DISPATCH });
-    return result;
-  } catch (error) {
-    const latest = store.getConversation(entryConversation.id)?.messages?.find((item) => item.id === dispatchRecord.msgId);
-    store.updateMessage(entryConversation.id, dispatchRecord.msgId, {
-      status: 'dispatch_error',
-      assistantData: { ...(latest?.assistantData || {}), status: 'dispatch_error', resultSummary: error.message, updatedAt: new Date().toISOString() },
-    });
-    send('conv:updated', { convId: entryConversation.id, msgId: dispatchRecord.msgId, assistantKind: ASSISTANT_KIND.DISPATCH });
-    throw error;
+  const dispatchRecords = [dispatchRecord];
+  if (options.sourceConversation && options.sourceConversation.id !== entryConversation.id) {
+    const record = store.getConversation(entryConversation.id)?.messages?.find((item) => item.id === dispatchRecord.msgId);
+    dispatchRecords.push(appendGlobalExchange(options.sourceConversation, '', source,
+      `已通过全局助理在 ${projectName} 创建独立会话。`, ASSISTANT_KIND.DISPATCH,
+      record.assistantData, { skipUserMessage: true, status: 'dispatched' }));
   }
+  const updateRecords = (status, summary) => {
+    for (const record of dispatchRecords) {
+      const latest = store.getConversation(record.convId)?.messages?.find((item) => item.id === record.msgId);
+      store.updateMessage(record.convId, record.msgId, {
+        status,
+        assistantData: {
+          ...(latest?.assistantData || {}), status,
+          resultSummary: String(summary || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+          updatedAt: new Date().toISOString(),
+        },
+      });
+      send('conv:updated', { convId: record.convId, msgId: record.msgId, assistantKind: ASSISTANT_KIND.DISPATCH });
+    }
+  };
+  const execution = handleMessage(message, source, conversation.id, attachmentPaths, execOverride, {
+    ...extraOpts,
+    executionMessage,
+    fromGlobalEntry: true,
+    originConversationId: entryConversation.id,
+    confirmedProjectId: decision.projectId,
+    confirmedTaskType: decision.taskType,
+    confirmedIsWrite: decision.isWrite,
+    routedDecision: decision,
+  }).then((result) => {
+    updateRecords(result.status, result.result || result.reason);
+    return result;
+  }).catch((error) => {
+    updateRecords('dispatch_error', error.message);
+    throw error;
+  });
+  if (options.background) {
+    execution.catch((error) => console.warn(`[global-assistant] 委派执行失败：${error.message}`));
+    return { status: 'dispatched', conversationId: conversation.id, globalConversationId: entryConversation.id, projectId: decision.projectId, title: conversation.title };
+  }
+  return execution;
+}
+
+function withConversationGlobalAssistant(conversation, signal, run) {
+  return withGlobalAssistantBridge({
+    getConversation: () => store.getConversation(conversation.id),
+    loadProjects: () => require('../lib/router').loadProjects(),
+    signal,
+    dispatch: (sourceConversation, project, request) => {
+      const entry = getGlobalConversation();
+      const dispatchId = JSON.stringify([sourceConversation.id, request.requestId]);
+      const requestHash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+      const previous = [...(sourceConversation.messages || []), ...(entry.messages || [])].find((item) => item.assistantKind === ASSISTANT_KIND.DISPATCH
+        && item.assistantData?.dispatchId === dispatchId);
+      if (previous) {
+        if (previous.assistantData.requestHash !== requestHash) throw new Error('requestId 已用于其他委派');
+        if (!store.getConversation(previous.assistantData.conversationId)) throw new Error('原委派会话已删除，请使用新的 requestId');
+        return { ...previous.assistantData, globalConversationId: entry.id };
+      }
+      const executionMessage = `${request.message}\n\n【跨项目委派上下文】\n来源会话：${sourceConversation.title}（${sourceConversation.id}）\n${request.context}`;
+      return dispatchFromGlobal(entry, request.message, 'chat',
+        buildPinnedProjectDispatch(project, request.message, TASK_TYPE.CODE), [], null, {}, {
+          background: true, sourceConversation, executionMessage,
+          dispatchMeta: { dispatchId, requestHash, sourceConversationId: sourceConversation.id },
+        });
+    },
+  }, run);
 }
 
 async function handleGlobalMessage(message, source, entryConversation, attachmentPaths, execOverride, extraOpts) {
@@ -1111,9 +1150,9 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
   const codexSandbox = codexPermissionOptions(permissionMode).sandbox;
   const previousMessages = Array.isArray(conv.messages) ? conv.messages : [];
-  const lastAgent = [...previousMessages].reverse().find((m) => m.role === 'agent');
+  const lastAgent = [...previousMessages].reverse().find((m) => m.role === 'agent' && (conv.globalEntry || !m.assistantKind));
   const replyContext = extraOpts.replyContext || {};
-  const pendingQuestion = findPendingQuestion(previousMessages, replyContext);
+  const pendingQuestion = findPendingQuestion(conv.globalEntry ? previousMessages : previousMessages.filter((item) => !item.assistantKind), replyContext);
   const hasReplyReference = !!(replyContext.replyToMessageId
     || replyContext.questionId
     || (Array.isArray(replyContext.answers) && replyContext.answers.length));
@@ -1424,7 +1463,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
         reviewOnChanges: false,
       };
     }
-    r = await processMessage(executionMessage, {
+    r = await withConversationGlobalAssistant(conv, ac.signal, (mcpServers) => processMessage(executionMessage, {
+      mcpServers,
       execute,
       allowWrite,
       source,
@@ -1541,7 +1581,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       }
       send('task:stage', { id, convId, msgId: agentMsg.id, stage, detail });
     },
-    });
+    }));
   } catch (error) {
     running.delete(id);
     const reason = error && error.message ? error.message : String(error);
@@ -2866,7 +2906,8 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
     if (conv.initialProjectId && target.workdir && path.resolve(target.workdir) !== fixedWorkdir) {
       throw new Error('历史任务不属于当前锁定目录，不能在其他目录执行验收');
     }
-    const reviewRun = await runLightReview({
+    const reviewRun = await withConversationGlobalAssistant(conv, abortController.signal, (mcpServers) => runLightReview({
+      mcpServers,
       message: originalMessage,
       taskDescription: target.decision?.taskDescription,
       result: target.result || target.text || '',
@@ -2894,7 +2935,7 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
         if (stage === 'text' && detail?.text) store.appendLiveText(convId, msgId, detail.text);
         send('task:stage', { id: taskId, convId, msgId, stage, detail });
       },
-    });
+    }));
     const { repair, ...review } = reviewRun;
     const reviewDurationMs = Date.now() - reviewStartedAt;
     const reviewed = { ...review, durationMs: reviewDurationMs };
@@ -2915,13 +2956,14 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       } : {}),
     };
     store.updateMessage(convId, msgId, messagePatch);
-    if (repaired && repair.sessionId) {
-      conv.sessionId = repair.sessionId;
-      conv.sessionEngine = engine;
-      conv.sessionModel = conv.model || null;
-      conv.sessionContextState = repair.contextState || conv.sessionContextState || null;
-      if (repair.workdir) conv.workdir = repair.workdir;
-      store.saveConversation(conv);
+    const latestConversation = store.getConversation(convId);
+    if (repaired && repair.sessionId && latestConversation) {
+      latestConversation.sessionId = repair.sessionId;
+      latestConversation.sessionEngine = engine;
+      latestConversation.sessionModel = conv.model || null;
+      latestConversation.sessionContextState = repair.contextState || latestConversation.sessionContextState || null;
+      if (repair.workdir) latestConversation.workdir = repair.workdir;
+      store.saveConversation(latestConversation);
       store.updateProjectSession(
         convId,
         projectId,
@@ -3069,9 +3111,11 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
   send('task:stage', { id: taskId, convId, msgId, stage: 'orchestration', detail: { status: 'running' } });
 
   try {
-    const result = await runOrchestration(
+    const result = await withConversationGlobalAssistant(conv, ac.signal, (mcpServers) => runOrchestration(
       { projectId: orch.projectId, project, background: orch.background, subtasks: orch.plan, workers: orch.workers || [], review: orch.review !== false },
       {
+        mcpServers,
+        permissionMode: canUseGlobalAssistant(conv) ? PERMISSION_MODE.FULL_ACCESS : normalizePermissionMode(conv.permissionMode),
         scheduler: getScheduler(), signal: ac.signal, allowWrite: true, model: conv.model || null, effort: normalizeReasoningEffort(conv.engine || loadConfig().defaultEngine || 'claude', conv.effort), multiAgentMode: normalizeMultiAgentMode(conv.engine || loadConfig().defaultEngine || 'claude', conv.multiAgentMode), engine: conv.engine || loadConfig().defaultEngine || 'claude', resumeFrom: startFrom,
         fixedWorkdir,
         resumeAnswer: answerText || null,
@@ -3093,7 +3137,7 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
           send('task:stage', { id: taskId, convId, msgId, stage: evt, detail });
         },
       }
-    );
+    ));
     running.delete(taskId);
     const ORCHESTRATION_DONE_STATUS = 'orchestration_done';
     const finalStatus = result.status === 'done' ? ORCHESTRATION_DONE_STATUS

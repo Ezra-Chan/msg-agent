@@ -12,6 +12,7 @@ const { setBuiltInBrowserMcpConnection } = require('../lib/browser-mcp-config');
 const { buildPinnedProjectDispatch } = require('../lib/global-conversation');
 const { resolveFollowUpTaskType, TASK_TYPE } = require('../lib/task-types');
 const { PERMISSION_MODE } = require('../lib/permissions');
+const { GLOBAL_ASSISTANT_SERVER } = require('../lib/global-assistant-tools');
 const TASK_STAGE = Object.freeze(require('../lib/task-stages.json'));
 
 const temporaryDirectories = [];
@@ -507,6 +508,7 @@ test('轻量验收连续两次无明确结论时标记操作失败', async () =>
 
 test('轻量验收未通过时自动修复并重新验收', async () => {
   const directory = temporaryDirectory();
+  const mcpServers = { [GLOBAL_ASSISTANT_SERVER]: { command: process.execPath, args: ['assistant-client.js'] } };
   const calls = [];
   const stages = [];
   const { runLightReview } = loadPipeline(async (decision, options) => {
@@ -525,6 +527,8 @@ test('轻量验收未通过时自动修复并重新验收', async () => {
     projectId: 'project-a',
     engine: 'claude',
     autoFix: true,
+    permissionMode: PERMISSION_MODE.FULL_ACCESS,
+    mcpServers,
     onStage: (stage) => stages.push(stage),
     resumeSessionId: 'original-session',
     lockedWorkdir: directory,
@@ -537,6 +541,12 @@ test('轻量验收未通过时自动修复并重新验收', async () => {
   assert.equal(calls.length, 3);
   assert.equal(calls[1].decision.taskType, 'code');
   assert.equal(calls[1].options.resumeSessionId, 'original-session');
+  assert.equal(calls[1].options.mcpServers, mcpServers);
+  assert.equal(calls[1].options.permissionMode, PERMISSION_MODE.FULL_ACCESS);
+  for (const call of [calls[0], calls[2]]) {
+    assert.equal(call.options.permissionMode, PERMISSION_MODE.READ_ONLY);
+    assert.equal(call.options.mcpServers?.[GLOBAL_ASSISTANT_SERVER], undefined);
+  }
   assert.ok(stages.includes('review_fixing'));
   assert.ok(stages.lastIndexOf('reviewing') > stages.indexOf('review_fixing'));
 });

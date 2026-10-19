@@ -9,6 +9,7 @@ const path = require('node:path');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-store-'));
 process.env.MSG_AGENT_DATA = dataDir;
 const store = require('../lib/store');
+const { ASSISTANT_KIND } = require('../lib/global-assistant');
 const {
   createTaskState,
   continueTask,
@@ -33,6 +34,24 @@ test('会话和索引以完整 JSON 落盘', () => {
     fs.readdirSync(path.join(dataDir, 'conversations')).filter((file) => file.endsWith('.tmp')),
     [],
   );
+});
+
+test('项目会话的全局助理回执不覆盖原任务状态或手动完成锚点', () => {
+  const conversation = store.createConversation('来源项目', { sourceConversationId: 'parent-a' });
+  const task = store.appendMessage(conversation.id, { role: 'agent', status: 'needs_input', text: '需要确认接口' });
+  const receipt = store.appendMessage(conversation.id, {
+    role: 'agent', status: 'dispatched', assistantKind: ASSISTANT_KIND.DISPATCH,
+    assistantData: { conversationId: 'target-b' },
+  });
+  assert.equal(store.getConversation(conversation.id).sourceConversationId, 'parent-a');
+  assert.equal(store.listConversations().find((item) => item.id === conversation.id).lastStatus, 'needs_input');
+  store.setManualDone(conversation.id);
+  assert.equal(store.getConversation(conversation.id).manualDoneAt, task.id);
+  store.updateMessage(conversation.id, receipt.id, { status: 'dispatch_error' });
+  assert.equal(store.listConversations().find((item) => item.id === conversation.id).lastStatus, 'executed');
+  const global = store.createConversation('全局', { globalEntry: true });
+  store.appendMessage(global.id, { role: 'agent', status: 'dispatched', assistantKind: ASSISTANT_KIND.DISPATCH });
+  assert.equal(store.listConversations().find((item) => item.id === global.id).lastStatus, 'dispatched');
 });
 
 test('用户消息保存选中的代码与行号，重新读取后仍可展示', () => {

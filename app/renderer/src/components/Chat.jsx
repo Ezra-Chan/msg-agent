@@ -599,7 +599,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     }
 
     if (command.id === SLASH_COMMAND.REVIEW) {
-      const target = [...messages].reverse().find((item) => item.role === 'agent' && item.status === 'executed');
+      const target = [...messages].reverse().find((item) => item.role === 'agent' && !item.assistantKind && item.status === 'executed');
       if (!target) {
         message.warning('当前会话没有可验收的已完成任务');
         return;
@@ -958,7 +958,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             />
           );
           if (m.id && liveMsgIds.has(m.id)) return null;   // 正在 live 的，用下方进度卡渲染
-          if (conv?.globalEntry) return <GlobalAssistantMessage key={m.id} msg={m} />;
+          if (conv?.globalEntry || m.assistantKind) return <GlobalAssistantMessage key={m.id} msg={m} />;
           return (
             <BranchableTaskCard
               key={m.id}
