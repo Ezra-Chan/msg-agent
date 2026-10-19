@@ -3,6 +3,41 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const vm = require('node:vm');
+
+test('更改列表在平铺和树形视图中均支持右键查看源文件，左键仍打开对比', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const changeList = fs.readFileSync('app/renderer/src/components/ChangeFileList.jsx', 'utf8');
+
+  assert.match(workspace, /<ChangeFileList[\s\S]*?files=\{group\.files\}[\s\S]*?activePath=\{diffFile \|\| selectedFile\}[\s\S]*?getFileMenu=\{changeFileMenu\}[\s\S]*?onOpen=\{openDiff\}/);
+  assert.match(changeList, /<Dropdown menu=\{getFileMenu\(file\)\} trigger=\{\['contextMenu'\]\}>/);
+  assert.equal((changeList.match(/getFileMenu=\{getFileMenu\}/g) || []).length, 2);
+  assert.match(changeList, /onClick=\{\(\) => onOpen\(file\)\}/);
+  assert.match(changeList, /onClick=\{\(\) => onStage\(action, file\)\}/);
+});
+
+test('查看源文件复用正常文件打开流程，使用当前路径并禁用已删除文件', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const statusSource = workspace.match(/const FILE_STATUS = Object\.freeze\([\s\S]*?\);/)[0];
+  const menuSource = workspace.match(/const changeFileMenu = \(file\) => \(\{[\s\S]*?\n  \}\);/)[0];
+  const opened = [];
+  const { changeFileMenu, FILE_STATUS } = vm.runInNewContext(
+    `${statusSource}\n${menuSource.replace('<FileOutlined />', 'null')}\n({ changeFileMenu, FILE_STATUS });`,
+    { openFile: (filePath) => opened.push(filePath) },
+  );
+
+  for (const status of [FILE_STATUS.MODIFIED, FILE_STATUS.ADDED, FILE_STATUS.RENAMED]) {
+    const file = { path: 'src/新的文件.js', oldPath: 'src/old.js', status };
+    const menu = changeFileMenu(file);
+    assert.equal(menu.items[0].label, '查看源文件');
+    assert.equal(menu.items[0].disabled, false);
+    menu.onClick();
+    assert.equal(opened.at(-1), file.path);
+  }
+  const deletedMenu = changeFileMenu({ path: 'src/deleted.js', status: FILE_STATUS.DELETED });
+  assert.equal(deletedMenu.items[0].disabled, true);
+  assert.equal(opened.length, 3);
+});
 
 test('更改和暂存的更改支持平铺与树形展示', async () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');

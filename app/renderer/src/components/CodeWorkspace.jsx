@@ -1184,6 +1184,16 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     onClick: () => addFileToConversation(filePath),
   });
 
+  const changeFileMenu = (file) => ({
+    items: [{
+      key: file.path,
+      icon: <FileOutlined />,
+      label: '查看源文件',
+      disabled: file.status === FILE_STATUS.DELETED,
+    }],
+    onClick: () => openFile(file.path),
+  });
+
   const renderFileTitle = (node) => node.isLeaf
     ? <Dropdown menu={fileMenu(node.key)} trigger={['contextMenu']}>{node.title}</Dropdown>
     : node.title;
@@ -1301,12 +1311,13 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 <ChangeFileList
                   files={group.files}
                   tree={changeView === FILE_SEARCH_VIEW.TREE}
-                  activePath={diffFile}
+                  activePath={diffFile || selectedFile}
                   action={group.action}
                   actionTitle={group.actionTitle}
                   actionIcon={group.icon}
                   stageBusy={stageBusy}
                   getStatus={(file) => FILE_STATUS_META[file.status] || FILE_STATUS_META[FILE_STATUS.MODIFIED]}
+                  getFileMenu={changeFileMenu}
                   onOpen={openDiff}
                   onStage={changeStage}
                 />
