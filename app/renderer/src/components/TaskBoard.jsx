@@ -21,7 +21,9 @@ const ALL_COLUMN_KEYS = [
   'mainProduct', 'xqStatus', 'startDate', 'deadline', 'debugStartDate', 'debugEndDate', 'testStartDate',
   'testEndDate', 'releaseDate', 'progress', 'priority', 'product', 'remark',
 ];
-const FINISHED = new Set([STATUS.ONLINE, STATUS.ONHOLD]);
+// 不再需要我跟进的状态：默认不进「我的状态」筛选，也不计入逾期。已转交的任务责任人已经换人了，
+// 继续算我的逾期没有意义。
+const FINISHED = new Set([STATUS.ONLINE, STATUS.ONHOLD, STATUS.TRANSFERRED]);
 const REQUIREMENT_SHARED_FIELDS = taskBoardFields.requirementShared;
 const TASK_ROW_FIELDS = taskBoardFields.taskRow;
 const RANGE_FIELDS = Object.freeze([

@@ -49,3 +49,31 @@ test('需求接口鉴权失败不调用交互式认证，不返回模拟数据',
   const service = new TaskBoardService({ authSession: { fetch: async () => ({ status: 302, ok: false }) } });
   await assert.rejects(service.request('requirements'), /登录已失效/);
 });
+
+test('个人状态支持「已转交」：可写入与记日志，且不算我的逾期、默认不进筛选', async (context) => {
+  const statuses = JSON.parse(fs.readFileSync('app/task-board/statuses.json', 'utf8'));
+  const transferred = statuses.find((item) => item.label === '已转交');
+  assert.ok(transferred, '状态枚举里必须有「已转交」');
+  assert.equal(STATUS.TRANSFERRED, transferred.value);
+  // 颜色要落在甘特条已定义的色调里，否则条形图会退回无样式
+  assert.ok(['default', 'blue', 'cyan', 'green', 'orange', 'purple', 'red'].includes(transferred.color));
+  // 已转交不是排期里程碑，不该进「提前完成」统计
+  const milestones = JSON.parse(fs.readFileSync('app/task-board/status-milestones.json', 'utf8'));
+  assert.equal(milestones.some((item) => item.status === transferred.value), false);
+
+  // 服务层：能作为合法状态写入，状态日志也认它
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'task-board-transferred-'));
+  context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const service = new TaskBoardService({ getStatus: async () => ({ loggedIn: true, userInfo: { erp: 'me' } }) }, directory);
+  await service.save({ erp: 'me', localData: { custom_a: {
+    requirementName: '转交给别人的需求',
+    devStatus: STATUS.TRANSFERRED,
+    statusHistory: [{ fromStatus: STATUS.DEV, toStatus: STATUS.TRANSFERRED, changedAt: '2026-10-19T08:00:00+08:00' }],
+  } } });
+  assert.equal(service.read('me').custom_a.devStatus, STATUS.TRANSFERRED);
+  assert.equal(service.read('me').custom_a.statusHistory[0].toStatus, STATUS.TRANSFERRED);
+
+  // 渲染层：已转交要和已上线、挂起一样进 FINISHED(逾期统计与默认筛选都排除它)
+  const board = fs.readFileSync('app/renderer/src/components/TaskBoard.jsx', 'utf8');
+  assert.match(board, /const FINISHED = new Set\(\[STATUS\.ONLINE, STATUS\.ONHOLD, STATUS\.TRANSFERRED\]\)/);
+});

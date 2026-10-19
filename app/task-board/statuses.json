@@ -8,5 +8,6 @@
   {"value":"testing","label":"测试中","color":"orange"},
   {"value":"test_done","label":"测试完成","color":"green"},
   {"value":"online","label":"已上线","color":"green"},
-  {"value":"onhold","label":"挂起","color":"red"}
+  {"value":"onhold","label":"挂起","color":"red"},
+  {"value":"transferred","label":"已转交","color":"default"}
 ]
