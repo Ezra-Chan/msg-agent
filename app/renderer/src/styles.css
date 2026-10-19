@@ -4784,6 +4784,11 @@ textarea {
   background: var(--ant-color-fill-tertiary);
 }
 
+.code-file-search-flat button.is-active {
+  background: var(--ant-color-primary-bg);
+  color: var(--ant-color-primary-text);
+}
+
 .code-file-search-flat button.is-ignored {
   color: var(--ant-color-text-quaternary);
 }

@@ -28,6 +28,7 @@ import { useResizable, useResizableHeight } from '../utils/useResizable.js';
 import { fmtSize } from '../utils/format.js';
 import { mdBlock } from '../utils/markdown.js';
 import { openLink } from '../utils/openLink.js';
+import { quickOpenKey } from '../utils/quickOpenKeys.mjs';
 import { useStore } from '../store.js';
 import TerminalPanel from './TerminalPanel.jsx';
 import ChangeFileList from './ChangeFileList.jsx';
@@ -469,6 +470,8 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const [searchExpandedKeys, setSearchExpandedKeys] = useState([]);
   const [searchView, setSearchView] = useState(FILE_SEARCH_VIEW.FLAT);
   const [searchTruncated, setSearchTruncated] = useState(false);
+  const [searchActiveIndex, setSearchActiveIndex] = useState(0);
+  const activeResultRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState('');
   const [openFiles, setOpenFiles] = useState([]);
   const [content, setContent] = useState('');
@@ -690,6 +693,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       }
     const nextTree = buildSearchTree(result.entries);
     setSearchEntries(result.entries);
+    setSearchActiveIndex(0);   // 每次出新结果都默认选中第一个
     setSearchTreeData(nextTree);
       setSearchExpandedKeys(collectDirectoryKeys(nextTree));
       setSearchTruncated(!!result.truncated);
@@ -844,6 +848,17 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       if (location) editorRef.current?.revealLocation(location);
     });
   }, [confirmDiscard, convId, diffFile, message, revealFileInTree, selectedFile]);
+
+  useEffect(() => {
+    activeResultRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [searchActiveIndex, searchEntries]);
+
+  // 搜索文件弹窗里选中一个文件：关弹窗、清关键词、打开它。三个入口(回车、点列表、点树节点)共用。
+  const openSearchResult = useCallback((filePath) => {
+    setFileSearchOpen(false);
+    setTreeQuery('');
+    openFile(filePath);
+  }, [openFile]);
 
   useEffect(() => {
     const handleOpenFile = (event) => {
@@ -1559,6 +1574,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
           setTreeQuery('');
           setSearchEntries([]);
           setSearchTreeData([]);
+          setSearchActiveIndex(0);
         }}
       >
         <Input
@@ -1568,6 +1584,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
           placeholder="输入文件名或路径 (⌘P)"
           value={treeQuery}
           onChange={(event) => setTreeQuery(event.target.value)}
+          onKeyDown={(event) => {
+            // 焦点始终留在输入框：边改关键词边用上下键选、回车打开，不用去点列表。
+            const action = quickOpenKey(event.key, searchActiveIndex, searchEntries.length);
+            if (!action) return;
+            event.preventDefault();
+            if (action.open) openSearchResult(searchEntries[searchActiveIndex].path);
+            else setSearchActiveIndex(action.index);
+          }}
         />
         {searchTruncated && <div className="code-search-hint">仅显示前 500 个结果</div>}
         <div className="code-file-search-results">
@@ -1575,12 +1599,14 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             {treeQuery.trim() && searchEntries.length ? (
               searchView === FILE_SEARCH_VIEW.FLAT ? (
                 <div className="code-file-search-flat">
-                  {searchEntries.map((entry) => (
-                    <button type="button" key={entry.path} className={entry.ignored ? 'is-ignored' : ''} onClick={() => {
-                      setFileSearchOpen(false);
-                      setTreeQuery('');
-                      openFile(entry.path);
-                    }}>
+                  {searchEntries.map((entry, index) => (
+                    <button
+                      type="button"
+                      key={entry.path}
+                      className={[entry.ignored ? 'is-ignored' : '', index === searchActiveIndex ? 'is-active' : ''].filter(Boolean).join(' ')}
+                      ref={index === searchActiveIndex ? activeResultRef : null}
+                      onClick={() => openSearchResult(entry.path)}
+                    >
                       <FileOutlined /><span>{entry.path}</span>
                     </button>
                   ))}
@@ -1593,6 +1619,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 titleRender={renderFileTitle}
                 expandedKeys={searchExpandedKeys}
                 onExpand={setSearchExpandedKeys}
+              selectedKeys={searchEntries[searchActiveIndex] ? [searchEntries[searchActiveIndex].path] : []}
               onSelect={(_, { node }) => {
                 if (!node.isLeaf) {
                   setSearchExpandedKeys((keys) => keys.includes(node.key)
@@ -1600,9 +1627,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                     : [...keys, node.key]);
                   return;
                 }
-                setFileSearchOpen(false);
-                setTreeQuery('');
-                openFile(node.key);
+                openSearchResult(node.key);
               }}
               />
             ) : treeQuery.trim() && !searchingTree ? (
