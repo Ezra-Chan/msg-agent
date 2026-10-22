@@ -11,6 +11,20 @@ const ST = {
   R: { c: '#3B82F6', t: '重命名' },
 };
 
+function buildBranchMenuItems(info, search) {
+  const query = search.trim().toLocaleLowerCase();
+  const branches = (info?.branches || []).filter((branch) => branch.toLocaleLowerCase().includes(query));
+  const remoteBranches = new Set(info?.remoteBranches || []);
+  const localItems = branches.filter((branch) => !remoteBranches.has(branch)).map((branch) => ({ key: branch, label: branch }));
+  const remoteItems = branches.filter((branch) => remoteBranches.has(branch)).map((branch) => ({ key: branch, label: branch }));
+  return [
+    ...(localItems.length ? [{ type: 'group', label: '本地分支', children: localItems }] : []),
+    ...(localItems.length && remoteItems.length ? [{ type: 'divider' }] : []),
+    ...(remoteItems.length ? [{ type: 'group', label: '远程分支', children: remoteItems }] : []),
+    ...(!branches.length ? [{ key: '__empty__', label: '未找到匹配分支', disabled: true }] : []),
+  ];
+}
+
 // 单文件 diff 逐行着色
 function DiffView({ text }) {
   const lines = String(text || '').split('\n');
@@ -202,10 +216,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
   const files = (info && info.files) || [];
   const isRepo = info && info.isRepo;
   const branches = (info && info.branches) || [];
-  const normalizedBranchSearch = branchSearch.trim().toLocaleLowerCase();
-  const filteredBranches = normalizedBranchSearch
-    ? branches.filter((branch) => branch.toLocaleLowerCase().includes(normalizedBranchSearch))
-    : branches;
+  const branchMenuItems = buildBranchMenuItems(info, branchSearch);
   const externalDefaultOpener = openers.find((opener) => opener.id === defaultWorkspaceOpener)
     || openers.find((opener) => opener.id === 'vscode')
     || openers[0];
@@ -261,9 +272,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
                 </div>
               )}
               menu={{
-                items: filteredBranches.length
-                  ? filteredBranches.map((branch) => ({ key: branch, label: branch }))
-                  : [{ key: '__empty__', label: '未找到匹配分支', disabled: true }],
+                items: branchMenuItems,
                 selectedKeys: info.branch ? [info.branch] : [],
                 onClick: ({ key, domEvent }) => {
                   domEvent.stopPropagation();

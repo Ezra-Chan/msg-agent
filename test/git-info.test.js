@@ -278,10 +278,50 @@ test('工作区分支列表包含远端分支并可创建本地跟踪分支', as
 
   const info = await gitInfo(root);
   assert.ok(info.branches.includes('origin/feature/remote-only'));
+  assert.deepEqual(info.remoteBranches, ['origin/feature/remote-only']);
+  assert.equal(info.branches.at(-1), 'origin/feature/remote-only');
 
   const result = await switchBranch(root, 'origin/feature/remote-only');
   assert.equal(result.ok, true);
   assert.equal(result.branch, 'feature/remote-only');
   assert.equal(gitOutput(root, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/remote-only');
   assert.equal(gitOutput(root, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feature/remote-only');
+});
+
+test('分支列表优先当前和最近切换的本地分支，忽略已删除分支', async (context) => {
+  const root = createRepository();
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  git(root, 'branch', '-M', 'main');
+  git(root, 'checkout', '-qb', 'a-earlier');
+  git(root, 'checkout', '-qb', 'z-recent');
+  git(root, 'checkout', '-qb', 'deleted');
+  git(root, 'checkout', '-q', 'main');
+  git(root, 'branch', '-D', 'deleted');
+  git(root, 'branch', 'feature/HEAD');
+  git(root, 'update-ref', 'refs/remotes/upstream/feature/test', 'HEAD');
+  git(root, 'symbolic-ref', 'refs/remotes/upstream/HEAD', 'refs/remotes/upstream/feature/test');
+
+  const info = await gitInfo(root);
+  assert.deepEqual(info.branches, ['main', 'z-recent', 'a-earlier', 'feature/HEAD', 'upstream/feature/test']);
+  assert.deepEqual(info.remoteBranches, ['upstream/feature/test']);
+});
+
+test('没有切换记录的分支按最近提交排序，本地和远程仍分开', async (context) => {
+  const root = createRepository();
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  git(root, 'branch', '-M', 'main');
+  for (const [branch, date] of [['a-old', '2020-01-01T00:00:00Z'], ['z-new', '2021-01-01T00:00:00Z']]) {
+    git(root, 'checkout', '-qb', branch, 'main');
+    const commit = spawnSync('git', ['commit', '--allow-empty', '-qm', branch], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date },
+    });
+    assert.equal(commit.status, 0, commit.stderr);
+    git(root, 'update-ref', `refs/remotes/origin/${branch}`, 'HEAD');
+  }
+  git(root, 'checkout', '-q', 'main');
+  git(root, 'reflog', 'expire', '--expire=all', '--all');
+
+  const info = await gitInfo(root);
+  assert.deepEqual(info.branches, ['main', 'z-new', 'a-old', 'origin/z-new', 'origin/a-old']);
+  assert.deepEqual(info.remoteBranches, ['origin/z-new', 'origin/a-old']);
 });

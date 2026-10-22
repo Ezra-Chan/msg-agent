@@ -32,6 +32,7 @@ for (const engine of Object.values(ENGINE)) {
   for (const [kindLabel, failure] of [
     ['429 限流', () => Object.assign(new Error('API Error: 429 too many requests'), { retryAfterMs: 1 })],
     ['请求超时', () => Object.assign(new Error('request failed: ETIMEDOUT'), { retryAfterMs: 1 })],
+    ['流式连接提前关闭', () => Object.assign(new Error('stream closed before response.completed'), { retryAfterMs: 1 })],
   ]) {
     test(`${ENGINE_LABELS[engine]} 遇到${kindLabel}会自动重试，并在会话界面给出重试提示`, async () => {
       let calls = 0;
@@ -68,6 +69,71 @@ for (const engine of Object.values(ENGINE)) {
     assert.equal(events.some((event) => event.retry), false);
   });
 }
+
+for (const engine of [ENGINE.CODEX, ENGINE.JOYCODE]) {
+  for (const steerable of [false, true]) {
+    test(`${ENGINE_LABELS[engine]} ${steerable ? 'App Server' : 'exec'} 断流后续接原会话`, async () => {
+      const calls = [];
+      const events = [];
+      const implementation = async (prompt, options) => {
+        calls.push({ prompt, ...options });
+        if (calls.length === 1) {
+          throw Object.assign(new Error('stream disconnected before completion: stream closed before response.completed'), {
+            sessionId: 'thread-stream', partialResult: '已检查配置', hadToolActivity: true, retryAfterMs: 1,
+          });
+        }
+        return { result: '完成', isError: false, sessionId: 'thread-stream' };
+      };
+      if (steerable) {
+        const [modulePath, exportName] = ENGINE_ENTRY[engine];
+        mock.method(require(modulePath), `${exportName}Steerable`, implementation);
+      }
+      const { callEngine } = loadDispatcher(engine, implementation);
+      const result = await callEngine(engine, '检查项目', {
+        jsonOutput: steerable, onEvent: (event) => events.push(event),
+      });
+      assert.equal(result.result, '完成');
+      assert.equal(calls.length, 2);
+      assert.equal(calls[1].resumeSessionId, 'thread-stream');
+      assert.match(calls[1].prompt, /不要重复已经完成的操作/);
+      assert.equal(events.find((event) => event.retry)?.session_id, 'thread-stream');
+    });
+  }
+
+  test(`${ENGINE_LABELS[engine]} 已执行工具却没有会话 ID 时不盲目重发`, async () => {
+    let calls = 0;
+    const { callEngine } = loadDispatcher(engine, async () => {
+      calls += 1;
+      throw Object.assign(new Error('stream closed before response.completed'), { hadToolActivity: true, retryAfterMs: 1 });
+    });
+    await assert.rejects(callEngine(engine, '检查项目'), /stream closed/);
+    assert.equal(calls, 1);
+  });
+}
+
+test('Codex 持续断流最多重试五次，保留最后一次错误', async () => {
+  let calls = 0;
+  const events = [];
+  const error = Object.assign(new Error('stream closed before response.completed'), { retryAfterMs: 1 });
+  const { callEngine } = loadDispatcher(ENGINE.CODEX, async () => { calls += 1; throw error; });
+  await assert.rejects(callEngine(ENGINE.CODEX, '检查项目', { onEvent: (event) => events.push(event) }), error);
+  assert.equal(calls, 6);
+  assert.equal(events.filter((event) => event.retry).length, 5);
+});
+
+test('Codex 重试等待期间用户停止，不再执行下一次请求', async () => {
+  let calls = 0;
+  const controller = new AbortController();
+  const { callEngine } = loadDispatcher(ENGINE.CODEX, async () => {
+    calls += 1;
+    throw new Error('stream closed before response.completed');
+  });
+  await assert.rejects(callEngine(ENGINE.CODEX, '检查项目', {
+    signal: controller.signal,
+    onEvent: (event) => { if (event.retry) setImmediate(() => controller.abort()); },
+  }), { message: 'aborted' });
+  assert.equal(calls, 1);
+});
 
 test('DSH 已产出部分结果时不重发，避免同一批改动做第二遍', async () => {
   let calls = 0;
