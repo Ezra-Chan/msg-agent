@@ -507,7 +507,9 @@ class ElectronBrowserAdapter {
   }
 
   attachActiveView() {
-    const tab = this.ensureActiveTab();
+    // 关掉最后一个页签后不能再借 ensureActiveTab 造出空白页，否则浏览器会停在无页签可关的空工作区
+    const tab = this.tabs.get(this.activeTabId);
+    if (!tab || tab.view.webContents.isDestroyed()) return null;
     if (!this.attached) return tab;
     if (!this.overlayOpen && tab.view.webContents.getURL() !== EMPTY_PAGE_URL
       && tab.view.webContents.getURL() && Array.from(this.mainWindow.contentView.children).includes(tab.view)) return tab;
@@ -530,6 +532,7 @@ class ElectronBrowserAdapter {
   show() {
     this.ensureWindow();
     this.attached = true;
+    this.ensureActiveTab();
     this.attachActiveView();
     this.emitState();
   }

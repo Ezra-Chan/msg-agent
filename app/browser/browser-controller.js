@@ -204,6 +204,26 @@ function createBrowserController({ ipcMain }) {
     return getBrowserState(agentService, state);
   };
 
+  // 最后一个网页页签关闭后整体收起浏览器并回到会话页签，
+  // 否则会留下一个没有页签、也无法再用 ⌘W 关掉的空工作区。
+  const closeBrowserOnLastTab = (targetService, state) => {
+    if (state.tabs.length > 0 || !state.visible) return false;
+    if (targetService === agentService) {
+      closeAgentBrowser();
+      return true;
+    }
+    if (targetService === userService) {
+      closeUserBrowser();
+      return true;
+    }
+    const window = windowForService(targetService);
+    if (window && !window.isDestroyed()) {
+      setImmediate(() => { if (!window.isDestroyed()) window.close(); });
+      return true;
+    }
+    return false;
+  };
+
 
   const ensureBrowserWindow = () => {
     if (browserWindow && !browserWindow.isDestroyed()) return browserWindow;
@@ -272,7 +292,9 @@ function createBrowserController({ ipcMain }) {
     detachedBrowserServices.set(detachedWindow, detachedService);
     detachedService.setMainWindow(detachedWindow);
     detachedService.setStateListener((state) => {
-      if (!destroying) sendToWindow(detachedWindow, 'browser:state', getBrowserState(detachedService, state));
+      if (destroying) return;
+      if (closeBrowserOnLastTab(detachedService, state)) return;
+      sendToWindow(detachedWindow, 'browser:state', getBrowserState(detachedService, state));
     });
     detachedService.setDebugListener((data) => sendToWindow(detachedWindow, 'browser:debug', data));
     detachedWindow.once('ready-to-show', () => detachedWindow.show());
@@ -328,6 +350,7 @@ function createBrowserController({ ipcMain }) {
 
   userService.setStateListener((state) => {
     if (destroying) return;
+    if (closeBrowserOnLastTab(userService, state)) return;
     if (restored && !restoring && !destroying) {
       try { library.remember(state.tabs); } catch (_) {}
     }
@@ -336,6 +359,7 @@ function createBrowserController({ ipcMain }) {
   userService.setDebugListener((data) => sendToWindow(mainWindow, 'browser:debug', data));
   agentService.setStateListener((state) => {
     if (destroying) return;
+    if (closeBrowserOnLastTab(agentService, state)) return;
     setBuiltInBrowserMcpAuthorized(state.visible && state.agentAllowed);
     sendToWindow(browserWindow, 'browser:state', getBrowserState(agentService, state));
   });

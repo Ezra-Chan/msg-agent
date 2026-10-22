@@ -131,8 +131,26 @@ test('网页调用 window.close 只关闭对应页签，不关闭产品窗口', 
   adapter.closeTab(first.id);
   assert.equal(first.view.webContents.isDestroyed(), true);
   assert.deepEqual(closed.map((entry) => entry.url), ['https://example.com/second', 'https://example.com/first']);
-  assert.equal(adapter.getState().tabs.length, 1);
+  // 最后一个页签关掉就真的没有页签了，不能再自动补一个关不掉的空白页
+  assert.equal(adapter.getState().tabs.length, 0);
+  assert.equal(adapter.getState().activeTabId, null);
   assert.equal(window.destroyed, false);
+  adapter.destroy();
+});
+
+test('关掉最后一个页签不重建空白页，重新打开浏览器时才补新标签页', async () => {
+  const adapter = new ElectronBrowserAdapter({ shell: { async openExternal() {} }, dialog: {} });
+  adapter.setMainWindow(createMainWindow());
+  await adapter.createTab('https://example.com/only');
+  adapter.show();
+
+  adapter.closeTab();
+  assert.equal(adapter.getState().tabs.length, 0);
+  assert.equal(adapter.getState().activeTabId, null);
+
+  adapter.show();
+  assert.equal(adapter.getState().tabs.length, 1);
+  assert.ok(adapter.getState().activeTabId);
   adapter.destroy();
 });
 
