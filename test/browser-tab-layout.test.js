@@ -23,6 +23,14 @@ test('浏览器页签弹性收缩并在窄宽度只显示网页图标', () => {
   assert.match(styles, /@container \(max-width: 72px\) \{ \.browser-tab-title, \.browser-tab-close \{ display: none;/);
 });
 
+test('没有浏览器页签时页签区域仍铺满标题栏并可拖拽窗口', () => {
+  const workspaceCss = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+
+  assert.match(workspaceCss, /\.workspace-tabs \{[^}]*align-self: stretch;[^}]*-webkit-app-region: no-drag;/);
+  assert.match(workspaceCss, /\.workspace-tab-list \{[^}]*flex: 1 1 auto;[^}]*align-self: stretch;/);
+  assert.match(workspaceCss, /\.workspace-tab-list \{[^}]*align-self: stretch;[^}]*-webkit-app-region: drag;/);
+});
+
 test('浏览器页签操作按钮更紧凑且任务入口使用短名称', () => {
   const tabs = fs.readFileSync('app/renderer/src/components/WorkspaceTabs.jsx', 'utf8');
   const standalone = fs.readFileSync('app/renderer/src/components/BrowserWorkspace.jsx', 'utf8');

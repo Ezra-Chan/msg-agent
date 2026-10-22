@@ -1,4 +1,4 @@
-.workspace-tabs { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; gap: 0; -webkit-app-region: no-drag; }
+.workspace-tabs { display: flex; align-items: center; align-self: stretch; flex: 1 1 auto; min-width: 0; gap: 0; -webkit-app-region: no-drag; }
 .app-header.native-mac-titlebar { padding-left: 78px !important; }
 .product-header > .ant-flex:first-child { flex-shrink: 0; }
 .product-header .product-brand { min-width: 0; height: 32px; padding: 2px 6px; border-radius: 7px; background: transparent; color: var(--ant-color-text); font: inherit; gap: 6px; }
@@ -12,7 +12,7 @@
 .product-header .ant-btn { height: 28px; }
 .workspace-fixed-tabs { display: flex; gap: 4px; flex-shrink: 0; }
 .workspace-tabs > .ant-btn { flex: 0 0 28px; width: 28px; height: 28px; padding: 0; }
-.workspace-tab-list { display: flex; flex: 1 1 auto; align-items: center; gap: 2px; min-width: 0; overflow: hidden; -webkit-app-region: drag; }
+.workspace-tab-list { display: flex; flex: 1 1 auto; align-self: stretch; align-items: center; gap: 2px; min-width: 0; overflow: hidden; -webkit-app-region: drag; }
 .workspace-tab-pin { display: inline-flex; padding: 4px; color: var(--ant-color-primary); font-size: 10px; }
 .compact-bookmarks .bookmark-strip { overflow: hidden; scrollbar-width: none; }
 .compact-bookmarks .bookmark-item { min-width: 108px; max-width: 150px; }
