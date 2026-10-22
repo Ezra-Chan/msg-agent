@@ -13,6 +13,7 @@ const { DEFAULT_HEADROOM_CONFIG, normalizeHeadroomConfig } = require('../lib/hea
 const { DEFAULT_JOYANYWHERE_CONFIG } = require('../lib/joyanywhere/constants');
 const { normalizeConfig: normalizeJoyAnywhereConfig } = require('../lib/joyanywhere/bridge');
 const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
+const { DEFAULT_SCREENSHOT_MAX_MB, normalizeComputerUseConfig } = require('../lib/computer-use-service');
 
 const CONFIG_PATH = dataPath('config.json');
 const LEGACY_NEW_CONVERSATION_SHORTCUT = 'CommandOrControl+N';
@@ -26,6 +27,11 @@ const DEFAULTS = {
   autoReview: true,        // 代码任务完成后是否默认执行轻量验收
   showNotch: true,         // 是否展示灵动岛状态窗
   builtInBrowserEnabled: true,
+  computerUse: {          // 电脑操作：默认关闭，按应用授权，截图只进缓存
+    enabled: false,
+    allowedApps: [],       // 用户选择“始终允许”的应用 bundle id
+    screenshotMaxMB: DEFAULT_SCREENSHOT_MAX_MB,
+  },
   joyAnywhere: DEFAULT_JOYANYWHERE_CONFIG,
   shortcuts: {
     showApp: 'CommandOrControl+1',
@@ -109,6 +115,7 @@ function loadConfig() {
     cfg.defaultEffort = normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort);
     cfg.headroom = normalizeHeadroomConfig(cfg.headroom);
     cfg.joyAnywhere = normalizeJoyAnywhereConfig(cfg.joyAnywhere);
+    cfg.computerUse = normalizeComputerUseConfig(cfg.computerUse);
     return cfg;
   } catch (e) {
     return { ...DEFAULTS, headroom: { ...DEFAULT_HEADROOM_CONFIG } };
@@ -130,6 +137,7 @@ function saveConfig(cfg) {
     jdGateway: { ...DEFAULTS.jdGateway, ...modelConfig.jdGateway },
     headroom: normalizeHeadroomConfig(cfg && cfg.headroom),
     joyAnywhere: normalizeJoyAnywhereConfig(cfg && cfg.joyAnywhere),
+    computerUse: normalizeComputerUseConfig(cfg && cfg.computerUse),
   };
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 2) + '\n');
   return merged;

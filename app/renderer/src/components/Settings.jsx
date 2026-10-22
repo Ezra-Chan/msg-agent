@@ -9,6 +9,7 @@ import MetricsPanel from './MetricsPanel.jsx';
 import JoyAnywhereSettings from './JoyAnywhereSettings.jsx';
 import EngineRuntimeStatus from './EngineRuntimeStatus.jsx';
 import CacheSettings from './CacheSettings.jsx';
+import ComputerUseSettings from './ComputerUseSettings.jsx';
 import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelForEngine } from '../constants/engines.js';
 import { THEME_OPTIONS } from '../constants/theme.js';
 import { createShortcutEventTracker, DEFAULT_SHORTCUTS, MODIFIER_TAP_INTERVAL_MS, shortcutLabel, shortcutsConflict } from '../utils/shortcuts.js';
@@ -1336,6 +1337,10 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         </Text>
       </Section>
 
+      <Section title="电脑操作" info="Agent 通过 macOS 辅助功能和屏幕录制读取应用界面，并在已授权应用里执行点击、输入、滚动。默认关闭" hidden={activeSection !== 'computer'}>
+        <ComputerUseSettings cfg={cfg} patchCfg={patchCfg} />
+      </Section>
+
       <Section title="快捷键" info="点击输入框后按下组合键；Mac 可单按 Control/Option/Command，或连续按两次修饰键；Delete 或 Backspace 可清空" hidden={activeSection !== 'shortcuts'}>
         <Field label="唤醒并打开应用（系统全局）">
           <ShortcutInput value={shortcuts.showApp} onChange={(value) => patchShortcut('showApp', value)} />
@@ -1683,6 +1688,7 @@ const Settings = React.forwardRef(function Settings({ initialSection = 'general'
     { key: 'account', label: '账号' },
     { key: 'appearance', label: '外观' },
     { key: 'browser', label: '内置浏览器' },
+    ...(isMac ? [{ key: 'computer', label: '电脑操作' }] : []),
     { key: 'shortcuts', label: '快捷键' },
     { key: 'execution', label: '执行' },
     { key: 'permissions', label: '权限' },

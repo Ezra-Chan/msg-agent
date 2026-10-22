@@ -9,6 +9,30 @@ const { spawnSync } = require('node:child_process');
 
 const DEFAULT_IDENTITY_NAME = 'msg-agent Local Development Code Signing';
 const IDENTITY_ENV_NAME = 'MSG_AGENT_OWNER_SIGNING_IDENTITY';
+const PUBLIC_IDENTITY_ENV_NAME = 'MSG_AGENT_PUBLIC_SIGNING_IDENTITY';
+const KEYCHAIN_ENV_NAME = 'MSG_AGENT_SIGNING_KEYCHAIN';
+const SHA1_PATTERN = /^[0-9A-F]{40}$/;
+
+function defaultKeychainPath() {
+  return path.join(os.homedir(), 'Library', 'Keychains', 'login.keychain-db');
+}
+
+function resolveKeychainPath(options = {}) {
+  return options.keychainPath || process.env[KEYCHAIN_ENV_NAME] || defaultKeychainPath();
+}
+
+// 公开版必须按 SHA-1 pin 住证书。证书名称在不同构建机上会重复，但证书根不同，
+// 一旦用错，用户更新后 identifier 不变、证书根变了，TCC 授权会整体失效且极难排查。
+function validatePinnedIdentity(value) {
+  const pinned = String(value || '').trim().toUpperCase();
+  if (pinned && !SHA1_PATTERN.test(pinned)) {
+    throw new Error(
+      `${PUBLIC_IDENTITY_ENV_NAME} 必须是证书 SHA-1（40 位十六进制），不能填证书名称`
+      + '：同名证书在不同构建机上证书根不同，用户更新后辅助功能/屏幕录制授权会全部失效。',
+    );
+  }
+  return pinned;
+}
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -104,8 +128,7 @@ function ensureOwnerCodeSigningIdentity(options = {}) {
     throw new Error('个人开发版固定签名仅支持 macOS');
   }
 
-  const keychainPath = options.keychainPath
-    || path.join(os.homedir(), 'Library', 'Keychains', 'login.keychain-db');
+  const keychainPath = resolveKeychainPath(options);
   const configuredIdentity = String(
     options.identity || process.env[IDENTITY_ENV_NAME] || DEFAULT_IDENTITY_NAME,
   ).trim();
@@ -130,6 +153,45 @@ function ensureOwnerCodeSigningIdentity(options = {}) {
   return identity.hash;
 }
 
+function ensurePublicCodeSigningIdentity(options = {}) {
+  if (process.platform !== 'darwin') {
+    throw new Error('公开版固定签名仅支持 macOS');
+  }
+
+  const keychainPath = resolveKeychainPath(options);
+  const pinned = validatePinnedIdentity(
+    options.identity !== undefined ? options.identity : process.env[PUBLIC_IDENTITY_ENV_NAME],
+  );
+  const readIdentities = options.readIdentities || (() => listCodeSigningIdentities(keychainPath));
+  const identity = findIdentity(readIdentities(), pinned || DEFAULT_IDENTITY_NAME);
+
+  if (pinned && !identity) {
+    throw new Error(
+      `找不到 ${PUBLIC_IDENTITY_ENV_NAME} 指定的签名身份：${pinned}。`
+      + '请先把证书导入构建机的钥匙串（见 docs/releasing.md），不能退回 adhoc 签名。',
+    );
+  }
+
+  if (!pinned && options.requirePin) {
+    const hint = identity
+      ? `本机已有固定证书，请显式指定：${PUBLIC_IDENTITY_ENV_NAME}=${identity.hash} npm run release:build`
+      : '本机还没有固定证书，请先执行 npm run setup:owner-signing，再设置 ' + PUBLIC_IDENTITY_ENV_NAME;
+    throw new Error(
+      `公开发行版必须显式指定固定签名身份，拒绝退回 adhoc 签名。${hint}。`,
+    );
+  }
+
+  if (!identity) {
+    throw new Error(
+      '公开版构建未找到固定签名身份，拒绝退回 adhoc 签名。'
+      + `请先执行 npm run setup:owner-signing，并设置 ${PUBLIC_IDENTITY_ENV_NAME}=<证书 SHA-1>。`,
+    );
+  }
+
+  console.log(`公开版使用固定签名：${identity.name} (${identity.hash})`);
+  return identity.hash;
+}
+
 if (require.main === module) {
   try {
     ensureOwnerCodeSigningIdentity();
@@ -142,7 +204,11 @@ if (require.main === module) {
 module.exports = {
   DEFAULT_IDENTITY_NAME,
   IDENTITY_ENV_NAME,
+  KEYCHAIN_ENV_NAME,
+  PUBLIC_IDENTITY_ENV_NAME,
   ensureOwnerCodeSigningIdentity,
+  ensurePublicCodeSigningIdentity,
   findIdentity,
   parseCodeSigningIdentities,
+  validatePinnedIdentity,
 };

@@ -1,6 +1,6 @@
 {
   "name": "msg-agent",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "消息驱动的多项目自动化 Agent — 把消息路由到项目并拉起 subAgent 完成任务",
   "main": "app/main.js",
   "scripts": {
@@ -9,7 +9,8 @@
     "build:notch-helper": "node scripts/build-notch-helper.js",
     "build:embedding-helper": "node scripts/build-embedding-helper.js",
     "build:modifier-shortcut-helper": "node scripts/build-modifier-shortcut-helper.js",
-    "build:native-helpers": "npm run build:notch-helper && npm run build:embedding-helper && npm run build:modifier-shortcut-helper",
+    "build:computer-use-helper": "node scripts/build-computer-use-helper.js",
+    "build:native-helpers": "npm run build:notch-helper && npm run build:embedding-helper && npm run build:modifier-shortcut-helper && npm run build:computer-use-helper",
     "build:app": "npm run build:native-helpers && npm run build:renderer",
     "prestart": "npm run build:app",
     "start": "electron .",
@@ -94,6 +95,10 @@
         {
           "from": "app/native/bin/modifier-shortcut-helper",
           "to": "modifier-shortcut-helper"
+        },
+        {
+          "from": "app/native/bin/computer-use-helper",
+          "to": "computer-use-helper"
         }
       ]
     },

@@ -187,6 +187,12 @@ const headroom = require('../lib/headroom');
 const { ensureGlobalGitIgnore } = require('../lib/git-global-ignore');
 const { createNotchController } = require('./notch-window');
 const { createBrowserController } = require('./browser/browser-controller');
+const { createBrowserBridgeServer } = require('./browser/browser-bridge-server');
+const { ComputerUseService } = require('../lib/computer-use-service');
+const {
+  setComputerUseMcpAuthorized,
+  setComputerUseMcpConnection,
+} = require('../lib/computer-use-mcp-config');
 
 const TASK_STAGE = Object.freeze(require('../lib/task-stages.json'));
 
@@ -205,6 +211,28 @@ let registeredShowAppShortcut = '';
 const modifierShortcutMonitor = createModifierShortcutMonitor({ app, onTrigger: toggleMainWindow });
 let notchController = null;
 const browserController = createBrowserController({ ipcMain });
+const computerUseService = new ComputerUseService({
+  helperPath: app.isPackaged
+    ? path.join(process.resourcesPath, 'computer-use-helper')
+    : path.join(__dirname, 'native', 'bin', 'computer-use-helper'),
+  getConfig: loadConfig,
+  saveConfig,
+  authorizeApp: async (appInfo) => {
+    const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+    const result = await dialog.showMessageBox(parent, {
+      type: 'question',
+      title: '允许电脑操作？',
+      message: `msg-agent 想操作「${appInfo.name || appInfo.bundleId}」`,
+      detail: '仅在你确认后才会读取该应用的界面并发起点击或输入。选择“始终允许”会记住这个应用，可在设置中移除。终端、系统设置、密码管理和 msg-agent 自身始终禁止操作。',
+      buttons: ['拒绝', '仅本次', '始终允许'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    return ['deny', 'once', 'always'][result.response] || 'deny';
+  },
+});
+const computerUseBridge = createBrowserBridgeServer(computerUseService);
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
 let inboxWatcher = null;      // fs.watch 句柄
 let mailBridge = null;        // 邮件桥接控制器 { start, stop, isRunning }
@@ -2098,7 +2126,30 @@ ipcMain.handle('config:set', async (e, patch) => {
   try { await headroom.configure(cfg.headroom); } catch (error) { console.warn(`[headroom] 配置应用失败：${error.message}`); }
  }
  if (patch.joyAnywhere) await getJoyAnywhereBridge().applyConfig(cfg.joyAnywhere);
+ if (patch.computerUse) {
+   setComputerUseMcpAuthorized(cfg.computerUse?.enabled === true);
+   if (cfg.computerUse?.enabled === false || Array.isArray(patch.computerUse.allowedApps)) computerUseService.revokeSessionGrants();
+ }
  return cfg;
+});
+ipcMain.handle('computerUse:status', () => computerUseService.getStatus());
+ipcMain.handle('computerUse:listApps', () => computerUseService.listApps({ refresh: true }));
+ipcMain.handle('computerUse:requestPermissions', async () => {
+  const result = await computerUseService.requestPermissions();
+  if (!result.permissions.accessibility) {
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility').catch(() => {});
+  }
+  if (!result.permissions.screenRecording) {
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture').catch(() => {});
+  }
+  return result;
+});
+ipcMain.handle('computerUse:openPermissions', async (event, kind) => {
+  const target = kind === 'screenRecording'
+    ? 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
+    : 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
+  await shell.openExternal(target);
+  return { ok: true };
 });
 ipcMain.handle('msg:send', (e, payload) => {
   // 兼容旧签名(纯字符串)与新签名({message, convId, attachments, orchestrate})
@@ -3203,6 +3254,26 @@ app.whenReady().then(async () => {
  withCacheOperation(() => headroom.ensureDefault(loadConfig().headroom)).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
  getJoyAnywhereBridge().start().catch((error) => console.warn(`[joyanywhere] 启动失败：${error.message}`));
   await browserController.start().catch((error) => console.warn(`[browser] Agent 桥接启动失败：${error.message}`));
+  await computerUseService.start().catch((error) => console.warn(`[computer-use] 初始化失败：${error.message}`));
+  // 启动即记录一次权限快照：应用视角 + helper 视角，便于排查“系统里勾了却显示未授权”。
+  computerUseService.getStatus().then((status) => {
+    audit('computer_use_permission_snapshot', {
+      enabled: status.enabled,
+      permissionSource: status.permissionSource,
+      permissions: status.permissions,
+      helperPermissions: status.helperPermissions,
+      mismatch: status.mismatch,
+      helperAvailable: status.helperAvailable,
+      error: status.error || '',
+      launchPpid: process.ppid,
+    });
+  }).catch(() => {});
+  await computerUseBridge.start()
+    .then((info) => {
+      setComputerUseMcpConnection(info);
+      setComputerUseMcpAuthorized(loadConfig().computerUse?.enabled === true);
+    })
+    .catch((error) => console.warn(`[computer-use] 桥接启动失败：${error.message}`));
   createWindow();
   syncShowAppShortcut();
   notchController = createNotchController({
@@ -3261,6 +3332,10 @@ app.on('before-quit', () => {
  globalShortcut.unregisterAll();
   modifierShortcutMonitor.destroy();
   browserController.destroy();
+  setComputerUseMcpConnection(null);
+  setComputerUseMcpAuthorized(false);
+  computerUseBridge.stop().catch(() => {});
+  computerUseService.stop().catch(() => {});
   workspaceIpc.destroy();
   headroom.stopAll().catch(() => {});
 });

@@ -34,3 +34,5 @@ node_modules/
 !.claude/settings.json
 .claude/settings.local.json
 .codegraph/
+.tmp
+.tmp-modcache

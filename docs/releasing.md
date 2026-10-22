@@ -33,17 +33,17 @@
 
 ## 发布操作
 
-当前平台一键完成测试、公开版打包、校验文件生成和上传：
+当前平台一键完成测试、公开版打包、校验文件生成和上传（发行构建要求固定签名，需先导出证书 SHA-1，见下文）：
 
 ```bash
-npm run release
+MSG_AGENT_PUBLIC_SIGNING_IDENTITY=<证书 SHA-1> npm run release
 ```
 
 也可以分步执行：
 
 ```bash
 npm test
-npm run release:build
+MSG_AGENT_PUBLIC_SIGNING_IDENTITY=<证书 SHA-1> npm run release:build
 npm run release:publish
 ```
 
@@ -62,3 +62,33 @@ npm run release:publish -- --notes-file ./release-notes.md
 发布脚本优先读取 `JD_SSO_TOKEN`，否则读取 `~/.jd-sso/cache.json` 中未过期的登录态。脚本会拒绝脏工作区、非 `main` 分支、未同步远端或重复版本。多平台发布时，先分别执行 `release:build`，把各平台产物及校验文件汇总到 `dist-app/release/`，再执行一次 `release:publish`。
 
 首次包含更新器的版本仍需用户手动安装；从该版本开始，后续正式发行版可以在产品内一键更新。
+
+## macOS 固定签名（公开发行版必须）
+
+公开版安装包也用固定的本机自签名证书签名，不再使用 `codesign --sign -`（adhoc）。原因：辅助功能、屏幕录制这类系统授权绑定的是「bundle identifier + 证书根」，adhoc 签名下实际绑定 cdhash，产品内更新替换 `.app` 后 cdhash 变化，用户的电脑操作授权会全部失效。
+
+发行构建必须显式指定证书 SHA-1，脚本不会自动挑选同名证书，也不会退回 adhoc：
+
+```bash
+security find-identity -v -p codesigning "$HOME/Library/Keychains/login.keychain-db"
+MSG_AGENT_PUBLIC_SIGNING_IDENTITY=83A60F324BDE1443B6E44FEEA62D62463F5368E1 npm run release:build
+```
+
+- 证书名称相同不代表同一张证书：换构建机后用同名证书自动生成的新证书根不同，签出来的包 identifier 一致，用户更新后授权会整体失效且很难排查，所以 pin 的是 SHA-1。
+- `MSG_AGENT_PUBLIC_SIGNING_IDENTITY` 只接受 40 位十六进制 SHA-1，填证书名称会直接报错。
+- 构建机首次使用可先执行 `npm run setup:owner-signing` 创建证书，命令会打印证书 SHA-1。
+- 服务端 CI 需把 `.p12` 导入临时钥匙串，并用 `MSG_AGENT_SIGNING_KEYCHAIN` 指向该钥匙串：
+
+```bash
+security create-keychain -p "$KEYCHAIN_PW" build.keychain
+security import sign.p12 -k build.keychain -P "$P12_PW" -T /usr/bin/codesign
+security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PW" build.keychain
+security unlock-keychain -p "$KEYCHAIN_PW" build.keychain
+MSG_AGENT_SIGNING_KEYCHAIN="$PWD/build.keychain" \
+MSG_AGENT_PUBLIC_SIGNING_IDENTITY=83A60F324BDE1443B6E44FEEA62D62463F5368E1 \
+npm run release:build
+```
+
+- 脚本会先用同一张证书给 `Contents/Resources` 下的原生 helper（含 `computer-use-helper`）按稳定 identifier 单独签名，再整体签名 `.app`；helper 不在 `--deep` 的覆盖范围内。
+- 该证书只解决「更新后授权不丢」，不等于 Apple 公证：对外分发仍需 Developer ID 证书 + hardened runtime + notarize，否则用户首次打开会被 Gatekeeper 拦截。
+

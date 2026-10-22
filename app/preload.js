@@ -94,6 +94,12 @@ contextBridge.exposeInMainWorld('agent', {
       return () => ipcRenderer.removeListener('browser:debug', listener);
     },
   },
+  computerUse: {
+    status: () => ipcRenderer.invoke('computerUse:status'),
+    listApps: () => ipcRenderer.invoke('computerUse:listApps'),
+    requestPermissions: () => ipcRenderer.invoke('computerUse:requestPermissions'),
+    openPermissions: (kind) => ipcRenderer.invoke('computerUse:openPermissions', kind),
+  },
   // 配置
   getConfig: () => ipcRenderer.invoke('config:get'),
   runtimeStatus: (runtimeIds) => ipcRenderer.invoke('runtime:status', runtimeIds),
