@@ -3,6 +3,7 @@ import { DELIVERY_MODE, deliveryModeForTaskStage, isImmediateDeliveryMode } from
 import { advanceTaskStage } from './constants/taskStages.js';
 import {
   findDeliverableImmediateQueueItem,
+  hasPendingQueueItemDeliveryStarted,
   isPendingQueueItemDeliverable,
   preparePendingQueueItem,
   queueUnsentImmediateItems,
@@ -71,6 +72,13 @@ export const useStore = create((set, get) => ({
       [convId || '']: list,
     },
   })),
+  pendingEditorContextByConv: {},
+  setPendingEditorContext: (convId, context) => set((state) => {
+    const pending = { ...state.pendingEditorContextByConv };
+    if (context) pending[convId || ''] = context;
+    else delete pending[convId || ''];
+    return { pendingEditorContextByConv: pending };
+  }),
   // 空会话(点"写新消息"还没发消息，currentConvId=null)时选的引擎/模型/推理强度/协同模式：先暂存，发消息建会话后应用。
   // null=未选，沿用全局默认；'' 是引擎/模型的合法值(claude 的"CLI默认")故用 undefined 表示"未暂存"。
   pendingEngine: undefined,
@@ -230,18 +238,44 @@ export const useStore = create((set, get) => ({
     const next = { ...s.queueByConv }; delete next[convId];
     return { queueByConv: next };
   }),
-  // 取消排队中的某一条(尚未发出)。index 为该会话队列里的下标。
-  dequeue: (convId, index) => {
-    set((s) => {
-      const q = s.queueByConv[convId] || [];
-      if (index < 0 || index >= q.length) return {};
-      const rest = q.filter((_, i) => i !== index);
-      const map = { ...s.queueByConv };
-      if (rest.length) map[convId] = rest; else delete map[convId];
-      return { queueByConv: map };
+  dequeue: (convId, itemId) => {
+    let cancelled = false;
+    set((state) => {
+      const queue = state.queueByConv[convId] || [];
+      const item = queue.find((entry) => entry.id === itemId);
+      if (!item || hasPendingQueueItemDeliveryStarted(item)) return state;
+      const rest = queue.filter((entry) => entry.id !== itemId);
+      const queueByConv = { ...state.queueByConv };
+      if (rest.length) queueByConv[convId] = rest;
+      else delete queueByConv[convId];
+      const paths = new Set();
+      const attachments = [...(state.pendingAttachmentsByConv[convId] || []), ...(item.attachments || [])]
+        .filter((attachment) => {
+          if (!attachment?.path || paths.has(attachment.path)) return false;
+          paths.add(attachment.path);
+          return true;
+        });
+      cancelled = true;
+      return {
+        queueByConv,
+        draftByConv: {
+          ...state.draftByConv,
+          [convId]: [item.message, state.draftByConv[convId]].filter(Boolean).join('\n\n'),
+        },
+        pendingAttachmentsByConv: { ...state.pendingAttachmentsByConv, [convId]: attachments },
+        pendingEditorContextByConv: item.editorContext ? {
+          ...state.pendingEditorContextByConv,
+          [convId]: item.editorContext,
+        } : state.pendingEditorContextByConv,
+        focusRequest: state.currentConvId === convId
+          ? { target: 'composer', seq: state.focusRequest.seq + 1 }
+          : state.focusRequest,
+      };
     });
+    if (!cancelled) return false;
     get().pumpSteer(convId);
     get().pump(convId);
+    return true;
   },
   stopGlobalRouting: async (convId, itemId) => {
     if (!window.agent?.abortGlobalRouting) return false;
@@ -381,7 +415,7 @@ export const useStore = create((set, get) => ({
       });
   },
   // 运行中支持补充当前目标、加入当前批次；显式排队则等待当前任务结束后执行。
-  submitMessage: async (convId, message, attachments, orchestrate, replyContext = null, deliveryMode = DELIVERY_MODE.QUEUE) => {
+  submitMessage: async (convId, message, attachments, orchestrate, replyContext = null, deliveryMode = DELIVERY_MODE.QUEUE, editorContext = window.__msgAgentEditorContexts?.[convId] || null) => {
     const state = useStore.getState();
     const taskId = state.runningByConv[convId];
     const requestedDeliveryMode = deliveryMode === 'steer' ? DELIVERY_MODE.SUPPLEMENT : deliveryMode;
@@ -393,7 +427,7 @@ export const useStore = create((set, get) => ({
         orchestrate: false,
         deliveryMode: normalizedDeliveryMode,
         sending: false,
-        editorContext: window.__msgAgentEditorContexts?.[convId] || null,
+        editorContext,
       });
       useStore.getState().pumpSteer(convId);
       return;
@@ -403,7 +437,7 @@ export const useStore = create((set, get) => ({
       attachments: attachments || [],
       orchestrate: !!orchestrate,
       replyContext,
-      editorContext: window.__msgAgentEditorContexts?.[convId] || null,
+      editorContext,
     });
     useStore.getState().pump(convId);
   },

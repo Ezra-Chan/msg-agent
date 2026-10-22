@@ -174,6 +174,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const sendTick = useStore((s) => s.sendTick);
   const pendingAttachments = useStore((s) => s.pendingAttachmentsByConv[currentConvId || ''] || EMPTY_ATTACHMENTS);
   const setPendingAttachments = useStore((s) => s.setPendingAttachments);
+  const pendingEditorContext = useStore((s) => s.pendingEditorContextByConv[currentConvId || '']);
+  const setPendingEditorContext = useStore((s) => s.setPendingEditorContext);
   // 空会话(currentConvId=null)时切的引擎/模型/推理强度/协同模式暂存在这，发消息建会话后应用
   const pendingEngine = useStore((s) => s.pendingEngine);
   const pendingModel = useStore((s) => s.pendingModel);
@@ -199,7 +201,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [engineModelOpen, setEngineModelOpen] = useState(false);
   const [slashCommandIndex, setSlashCommandIndex] = useState(0);
   const [dismissedSlashValue, setDismissedSlashValue] = useState(null);
-  const [editorContext, setEditorContext] = useState(null);
+  const [liveEditorContext, setEditorContext] = useState(null);
+  const editorContext = pendingEditorContext || liveEditorContext;
   const [capabilities, setCapabilities] = useState(ENGINE_CAPABILITIES_PENDING);
   const stickRef = useRef(true);        // 是否"贴底跟随":用户滚到接近底部时 true，往上翻查看历史时 false
   const composingRef = useRef(false);   // 输入法组合中(拼中文/选候选词)，此时回车是确认而非发送
@@ -254,11 +257,13 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   useEffect(() => {
     setEditorContext(window.__msgAgentEditorContexts?.[currentConvId] || null);
     const handleEditorContext = (event) => {
-      if (event.detail?.convId === currentConvId) setEditorContext(event.detail.context || null);
+      if (event.detail?.convId !== currentConvId) return;
+      setEditorContext(event.detail.context || null);
+      if (event.detail.context?.selectedText) setPendingEditorContext(currentConvId, null);
     };
     window.addEventListener('code-workspace:editor-context', handleEditorContext);
     return () => window.removeEventListener('code-workspace:editor-context', handleEditorContext);
-  }, [currentConvId]);
+  }, [currentConvId, setPendingEditorContext]);
 
   useEffect(() => {
     if (currentConvId || !window.agent) return;
@@ -664,7 +669,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     setPendingAttachments(currentConvId, []);
     // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
     const effectiveOrchestrate = deliveryMode === DELIVERY_MODE.QUEUE ? orchestrate : false;
-    useStore.getState().submitMessage(cid, msg, atts, effectiveOrchestrate, null, deliveryMode);
+    useStore.getState().submitMessage(cid, msg, atts, effectiveOrchestrate, null, deliveryMode, editorContext);
+    setPendingEditorContext(currentConvId, null);
   }
 
   function selectSlashCommand(command) {
@@ -982,7 +988,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             queued
             queueLabel={queueDeliveryLabel(item, conv?.globalEntry)}
             cancelable={!hasPendingQueueItemDeliveryStarted(item)}
-            onCancel={() => dequeue(currentConvId, i)}
+            onCancel={() => dequeue(currentConvId, item.id)}
             onStop={conv?.globalEntry && item.sending && !item.stopping ? async () => {
               try {
                 if (!await stopGlobalRouting(currentConvId, item.id)) message.info('当前阶段无法停止，请等待处理完成');
