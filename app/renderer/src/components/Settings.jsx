@@ -267,6 +267,7 @@ function JoycodeSourceSection({ cfg }) {
       <Flex vertical gap={8} style={{ width: '100%' }}>
         <Flex gap={8} align="center" wrap>
           <Button icon={<SyncOutlined />} loading={syncing} disabled={loggingIn} onClick={refresh}>同步 JoyCode 模型</Button>
+          {!error ? <Button loading={loggingIn} disabled={syncing} onClick={login}>打开 JoyCode 登录页</Button> : null}
           <Text type="secondary">{models.length} 个模型</Text>
           {gw.available ? (
             <Tag color="green">网关模型已同步</Tag>

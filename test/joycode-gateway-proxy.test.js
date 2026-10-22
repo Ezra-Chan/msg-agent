@@ -4,6 +4,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mock } = require('node:test');
 
+test.beforeEach(() => {
+  mock.method(require('../lib/joycode-gateway'), 'readJoyCodeState', () => ({
+    jdhLoginInfo: { ptKey: 'test-token', loginType: 'ERP', base_url: 'https://fake-gateway.invalid' },
+  }));
+});
+
 test.afterEach(() => {
   mock.restoreAll();
   delete require.cache[require.resolve('../lib/joycode-gateway-proxy')];

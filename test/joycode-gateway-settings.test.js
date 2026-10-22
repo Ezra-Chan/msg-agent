@@ -51,6 +51,7 @@ test('网关同步错误提供可见提示和登录按钮，登录完成后重�
   assert.match(section, /action=\{<Button[^>]*loading=\{loggingIn\}[^>]*onClick=\{login\}[\s\S]*?打开 JoyCode 登录页/);
   assert.match(section, /await window\.agent\.loginJoycodeGateway\(\)[\s\S]*?await refresh\(\)/);
   assert.match(section, /disabled=\{loggingIn\} onClick=\{refresh\}/);
+  assert.match(section, /\{!error \? <Button[^>]*loading=\{loggingIn\}[^>]*onClick=\{login\}>打开 JoyCode 登录页/);
   assert.match(preload, /loginJoycodeGateway: \(\) => ipcRenderer\.invoke\('joycodeGateway:login'\)/);
 });
 

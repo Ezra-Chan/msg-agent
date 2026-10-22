@@ -283,6 +283,5 @@ node scripts/joycode-gateway-term.js models        # 列出网关可用模型
 - 网关 `/v1/responses` 端点只支持 **GPT 系**模型，`/v1/messages`（Anthropic）端点只支持
   **Claude 系**——传错模型名会报 `1032 HTTP调用异常`。因此 codex 模型列表只收 GPT 系、
   claude 只用 Claude 系。
-- 依赖 `~/.joycode/auth.json` 登录态；401 时跑一次 `joycode-cli login` 再重启代理
-  （`stop` 后 `start`，或直接 `jcodex`/`jclaude` 自动拉起）。
+- 依赖 `~/.joycode/auth.json` 登录态；任务启动前检查本地登录信息。网关返回登录失效（包括 HTTP 200 包裹的业务 401）时，会立即提示重新登录，不再显示为空响应错误。可在「设置 → 执行 → 模型来源」打开 JoyCode 登录页，或运行 `joycode-cli login`，完成后重试原任务；鉴权失败时会清除旧凭据缓存，但不会清除会话或模型配置。
 - 日志在 `~/.joycode/gateway-term.log`。

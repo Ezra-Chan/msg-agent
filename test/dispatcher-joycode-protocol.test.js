@@ -6,6 +6,12 @@ const { mock } = require('node:test');
 const { MODEL_SOURCE, PROVIDER_PROTOCOL } = require('../lib/model-config');
 const { JOYCODE_PROTOCOL } = require('../lib/joycode-gateway');
 
+test.beforeEach(() => {
+  mock.method(require('../lib/joycode-gateway'), 'readJoyCodeState', () => ({
+    jdhLoginInfo: { ptKey: 'test-token', loginType: 'ERP', base_url: 'https://fake-gateway.invalid' },
+  }));
+});
+
 test.afterEach(() => {
   mock.restoreAll();
   delete require.cache[require.resolve('../lib/dispatcher')];
