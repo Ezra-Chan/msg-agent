@@ -72,6 +72,82 @@ test('Apple Silicon 上安装 JoyCode 主包时强制 npm 按 arm64 解析依赖
   });
 });
 
+test('Volta 托管的 JoyCode 改用 volta install 而不是 npm 全局安装', () => {
+  assert.deepEqual(
+    joycodeInstallCommand('darwin', 'arm64', '1.0.13', {
+      launcher: '/Users/me/.volta/bin/joycode-cli',
+      env: { VOLTA_HOME: '/Users/me/.volta' },
+    }),
+    {
+      command: '/Users/me/.volta/bin/volta',
+      args: ['install', '@joycode/joycode-cli@1.0.13'],
+      env: {},
+    },
+  );
+  // Volta 安装出来的原生二进制也归 Volta 管理
+  assert.deepEqual(
+    joycodeInstallCommand('darwin', 'arm64', '1.0.13', {
+      launcher: '/Users/me/.volta/tools/image/packages/@joycode/joycode-cli/node_modules/@joycode/joycode-cli-darwin-arm64/joycode-cli',
+      env: { VOLTA_HOME: '/Users/me/.volta' },
+    }),
+    {
+      command: '/Users/me/.volta/bin/volta',
+      args: ['install', '@joycode/joycode-cli@1.0.13'],
+      env: {},
+    },
+  );
+  // 非 Volta 路径仍走原来的 npm 源安装
+  assert.equal(
+    joycodeInstallCommand('darwin', 'arm64', '1.0.13', { launcher: '/usr/local/bin/joycode-cli', env: {} }).command,
+    'npm',
+  );
+});
+
+test('Volta 更新后按 shim 校验版本，不会读到旧的原生二进制', async (t) => {
+  const previous = process.env.MSG_AGENT_JOYCODE_BIN;
+  t.after(() => {
+    if (previous == null) delete process.env.MSG_AGENT_JOYCODE_BIN;
+    else process.env.MSG_AGENT_JOYCODE_BIN = previous;
+  });
+  const voltaHome = '/Users/me/.volta';
+  const shim = `${voltaHome}/bin/joycode-cli`;
+  const oldNative = `${voltaHome}/tools/image/packages/@joycode/joycode-cli/node_modules/@joycode/joycode-cli-darwin-arm64/joycode-cli`;
+  const env = { ...process.env, VOLTA_HOME: voltaHome, MSG_AGENT_JOYCODE_BIN: oldNative };
+  let installed = false;
+  const calls = [];
+  const runtime = {
+    id: 'joycode',
+    label: 'JoyCode CLI',
+    resolve: () => shim,
+    resolveCandidates: (options = {}) => {
+      const pinned = (options.env || process.env).MSG_AGENT_JOYCODE_BIN;
+      return [...new Set([pinned, shim].filter(Boolean))];
+    },
+  };
+  const run = async (command, args) => {
+    calls.push({ command, args });
+    if (command === oldNative) return { ok: true, stdout: 'joycode-cli 1.0.10', stderr: '' };
+    if (command === shim) return { ok: true, stdout: `joycode-cli ${installed ? '1.0.13' : '1.0.10'}`, stderr: '' };
+    assert.equal(command, `${voltaHome}/bin/volta`);
+    assert.deepEqual(args, ['install', '@joycode/joycode-cli@1.0.13']);
+    installed = true;
+    return { ok: true, stdout: '', stderr: '' };
+  };
+
+  const result = await updateRuntimes(['joycode'], null, {
+    runtimes: { joycode: runtime },
+    platform: 'darwin',
+    arch: 'arm64',
+    env,
+    latestVersion: async () => '1.0.13',
+    run,
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.runtimes[0].version, '1.0.13');
+  assert.deepEqual(calls.map((call) => call.command), [oldNative, `${voltaHome}/bin/volta`, shim]);
+});
+
 test('Codex 已安装时跳过重复安装', async () => {
   let installCalls = 0;
   const runtime = {
