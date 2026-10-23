@@ -3,7 +3,9 @@ import { App, Button, Tag } from 'antd';
 import { AppstoreOutlined, ArrowRightOutlined, CheckOutlined, ClockCircleOutlined, CloseCircleOutlined, LoadingOutlined, RobotOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { enhanceMarkdownLocalPaths, mdBlock } from '../utils/markdown.js';
+import { stripMarkers } from '../utils/markers.js';
 import { openLink } from '../utils/openLink.js';
+import NeedsInput from './NeedsInput.jsx';
 
 const KIND_LABEL = Object.freeze({
   reply: '助理回复',
@@ -40,7 +42,15 @@ export default function GlobalAssistantMessage({ msg, live, taskId }) {
   const childId = data.conversationId;
   const child = childId ? convs.find((item) => item.id === childId) : null;
   const childStatus = childId && runningByConv[childId] ? 'running' : (child?.lastStatus || data.status);
-  const body = useMemo(() => mdBlock(enhanceMarkdownLocalPaths(text)), [text]);
+  const body = useMemo(() => mdBlock(enhanceMarkdownLocalPaths(stripMarkers(text))), [text]);
+  // 全局助理跑引擎时同样会停下来等用户拍板：把问题渲染成和任务卡一致的选项卡片，
+  // 否则正文里只有一段无法点击的文字，用户不知道可以选。
+  const resolvedQuestionIds = new Set(Array.isArray(msg?.resolvedQuestionIds) ? msg.resolvedQuestionIds : []);
+  const questions = !processing && msg?.status === 'needs_input' && !msg?.questionResolvedAt && Array.isArray(msg?.questions)
+    ? msg.questions.filter((question) => typeof question === 'string' || !resolvedQuestionIds.has(question.id))
+    : null;
+  // 电脑操作等结果会带 [[SCREENSHOT:...]] 标记，剥掉标记的同时要给出打开入口，不能让截图信息消失。
+  const screenshots = useMemo(() => [...new Set([...String(text || '').matchAll(/\[\[SCREENSHOT:\s*([^\]]+)\]\]/g)].map((match) => match[1].trim()))], [text]);
   // 全局助理自己也会跑引擎调用，遇到限流/超时同样要让用户看到「正在重试」而不是干等。
   // 复用引擎下发的 warn 事件(clear 表示引擎已恢复干活)，取最后一条的状态。
   const retryNotice = useMemo(() => (live?.events || []).reduce(
@@ -116,6 +126,10 @@ export default function GlobalAssistantMessage({ msg, live, taskId }) {
           <span>{kind === 'board_query' ? '正在查询任务看板…' : '正在处理你的请求…'}</span>
         </div>
       ) : null}
+      {screenshots.length ? <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+        {screenshots.map((file, index) => <Button key={file} size="small" onClick={() => window.agent.openFile(file)}>查看本地截图 {index + 1}</Button>)}
+      </div> : null}
+      {questions?.length ? <NeedsInput questions={questions} convId={currentConvId} messageId={msg.id} /> : null}
       {kind === 'dispatch' && data.resultSummary ? <p className="global-assistant-message__summary">{data.resultSummary}</p> : null}
       <footer className="global-assistant-message__actions">
         {live && taskId ? <Button size="small" danger icon={<CloseCircleOutlined />} loading={stopping} onClick={async () => {

@@ -64,6 +64,26 @@ test('全局助理分发后停留在全局会话并使用轻量卡片', () => {
   assert.match(list, /filter\(isInboxConversation\)/);
 });
 
+test('全局助理的待拍板问题渲染为可交互选项卡片', () => {
+  const card = fs.readFileSync('app/renderer/src/components/GlobalAssistantMessage.jsx', 'utf8');
+  const needsInput = fs.readFileSync('app/renderer/src/components/NeedsInput.jsx', 'utf8');
+  const taskCard = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  const markers = fs.readFileSync('app/renderer/src/utils/markers.js', 'utf8');
+
+  assert.match(card, /import NeedsInput from '\.\/NeedsInput\.jsx'/);
+  assert.match(card, /msg\?\.status === 'needs_input'/);
+  assert.match(card, /questions\?\.length \? <NeedsInput questions=\{questions\}/);
+  assert.match(card, /stripMarkers\(text\)/);
+  assert.match(card, /screenshots\.length/);
+  assert.match(card, /查看本地截图/);
+  assert.match(markers, /NEEDS_INPUT/);
+  assert.match(needsInput, /需要你拍板才能继续/);
+  assert.match(needsInput, /replyToMessageId: messageId/);
+  assert.match(needsInput, /submitMessage\(convId/);
+  assert.match(taskCard, /import NeedsInput from '\.\/NeedsInput\.jsx'/);
+  assert.doesNotMatch(taskCard, /function NeedsInput/);
+});
+
 test('全局助理不打开内置编辑器或终端', () => {
   const app = fs.readFileSync('app/renderer/src/App.jsx', 'utf8');
 
