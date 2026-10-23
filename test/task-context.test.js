@@ -98,3 +98,14 @@ test('未显式关联时不会误答更早的历史问题', () => {
   ]);
   assert.equal(target, null);
 });
+
+test('纯命令记录不改变任务锚点', () => {
+  const { rebuildTaskState } = require('../lib/task-context');
+  const state = createTaskState({ id: 't1', requestMessageId: 'u1', rawRequest: '实现需求', ts: 1 });
+  const rebuilt = rebuildTaskState(state, [
+    { id: 'u1', role: 'user', text: '实现需求', ts: 1 },
+    { id: 'u2', role: 'user', text: '完成目标', slashCommand: 'goal', commandOnly: true, ts: 2 },
+  ]);
+  assert.equal(rebuilt.originalRequest, '实现需求');
+  assert.equal(rebuilt.requests.length, 1);
+});

@@ -13,7 +13,7 @@ import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGEN
 import { DELIVERY_MODE, deliveryModeForTaskStage } from '../constants/deliveryModes.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
 import { hasPendingQueueItemDeliveryStarted } from '../utils/pendingQueue.mjs';
-import { SLASH_COMMAND, matchingSlashCommands, parseSlashCommand } from '../utils/slashCommands.mjs';
+import { SLASH_COMMAND, SLASH_COMMANDS, matchingSlashCommands, parseSlashCommand } from '../utils/slashCommands.mjs';
 import { navigateMessageHistory, sentMessageHistory } from '../utils/composerHistory.mjs';
 
 const DEFAULT_MODEL_OPTION = '__default_model__';
@@ -67,11 +67,44 @@ function selectedPageText(container) {
   return text;
 }
 
+// 消息气泡里标出这条消息是通过哪个 / 快捷命令发起的
+function SlashCommandTag({ id, queued }) {
+  if (!id) return null;
+  const command = SLASH_COMMANDS.find((item) => item.id === id);
+  const Icon = SLASH_COMMAND_ICONS[id];
+  return (
+    <span
+      className="message-slash-command"
+      title="本条消息通过快捷命令发起"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        marginRight: 6,
+        padding: '0 6px',
+        borderRadius: 6,
+        fontSize: 11,
+        lineHeight: '18px',
+        background: queued ? 'rgba(0,0,0,.06)' : 'rgba(255,255,255,.22)',
+      }}
+    >
+      {Icon ? <Icon /> : null}
+      {command ? command.name : `/${id}`}
+    </span>
+  );
+}
+
+function userMessageCopyText(message) {
+  const command = SLASH_COMMANDS.find((item) => item.id === message?.slashCommand);
+  if (!command) return message?.text || '';
+  return message.text ? `${command.name} ${message.text}` : command.name;
+}
+
 // 用户消息气泡（右键菜单：复制/重发/分支）
-function UserMsg({ text, attachments, editorContext, source, queued, queueLabel, cancelable = true, onCancel, onStop, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
+function UserMsg({ text, slashCommand, commandOnly, attachments, editorContext, source, queued, queueLabel, cancelable = true, onCancel, onStop, onCopy, onResend, onBranch, onOpenAttachment, onDeleteAttachment }) {
   const [selectedText, setSelectedText] = useState('');
   const bubble = (
-    <div className={queued ? undefined : 'message-context-menu'} onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))} style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}>{text}</div>
+    <div className={queued ? undefined : 'message-context-menu'} onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))} style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}><SlashCommandTag id={slashCommand} queued={queued} />{text}</div>
   );
   return (
     <Flex vertical align="flex-end" style={{ marginBottom: 12 }}>
@@ -83,7 +116,7 @@ function UserMsg({ text, attachments, editorContext, source, queued, queueLabel,
             items: [
               ...(selectedText ? [{ key: 'copy-selection', icon: <CopyOutlined />, label: '复制选中文字' }] : []),
               { key: 'copy', icon: <CopyOutlined />, label: '复制整条消息', disabled: !text },
-              { key: 'resend', icon: <RedoOutlined />, label: '重发' },
+              ...(commandOnly ? [] : [{ key: 'resend', icon: <RedoOutlined />, label: '重发' }]),
               { key: 'branch', icon: <BranchesOutlined />, label: '从此消息分支' },
             ],
             onClick: ({ key }) => {
@@ -569,6 +602,13 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
   }
 
+  // 所有斜杠命令都在消息流里留下带命令标识的记录；/computer 的记录由真实任务消息承载。
+  async function recordSlashCommand(commandId, text) {
+    if (!currentConvId || !window.agent?.appendSlashCommand) return;
+    await window.agent.appendSlashCommand(currentConvId, { command: commandId, text }).catch(() => {});
+    await useStore.getState().reloadCurrent();
+  }
+
   async function executeSlashCommand(parsed) {
     const { command, argument } = parsed;
     if (!currentConvId && command.id !== SLASH_COMMAND.COMPUTER) {
@@ -615,7 +655,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         }
         message.success('已开启电脑操作');
       }
-      await doSend(DELIVERY_MODE.QUEUE, { message: argument, skipSlash: true, computerUse: true });
+      await doSend(DELIVERY_MODE.QUEUE, { message: argument, skipSlash: true, computerUse: true, slashCommand: SLASH_COMMAND.COMPUTER });
       return;
     }
 
@@ -624,7 +664,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       try {
         const result = await window.agent.compactConversation(currentConvId);
         if (!result?.ok) throw new Error(result?.error || '压缩失败');
-        await useStore.getState().reloadCurrent();
+        await recordSlashCommand(SLASH_COMMAND.COMPACT, '已压缩当前会话上下文');
         message.success('上下文压缩完成');
       } catch (error) {
         message.error(`压缩失败：${error.message}`);
@@ -642,6 +682,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       const defaultMode = cfg?.defaultPermissionMode === 'plan' ? 'acceptEdits' : (cfg?.defaultPermissionMode || 'acceptEdits');
       const nextMode = currentPermissionMode === 'plan' ? defaultMode : 'plan';
       if (await selectPermissionMode(nextMode, false)) {
+        await recordSlashCommand(SLASH_COMMAND.PLAN, nextMode === 'plan' ? '已进入只读规划模式' : '已退出只读规划模式');
         message.info(nextMode === 'plan' ? '已进入只读规划模式' : '已退出只读规划模式');
       }
       return;
@@ -653,6 +694,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         message.warning('当前会话没有可验收的已完成任务');
         return;
       }
+      await recordSlashCommand(SLASH_COMMAND.REVIEW, '验收最近完成的任务');
       const result = await window.agent.runTaskReview(currentConvId, target.id);
       if (!result?.ok) message.error(result?.error || '代码审查失败');
       else message.success('代码审查完成');
@@ -671,7 +713,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         message.error(result?.error || '目标设置失败');
         return;
       }
-      await useStore.getState().reloadCurrent();
+      await recordSlashCommand(SLASH_COMMAND.GOAL, clearGoal ? '已清除持续目标' : argument);
       message.success(clearGoal ? '已清除持续目标' : '已设置持续目标');
     }
   }
@@ -713,7 +755,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     setPendingAttachments(currentConvId, []);
     // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
     const effectiveOrchestrate = !options.computerUse && deliveryMode === DELIVERY_MODE.QUEUE ? orchestrate : false;
-    useStore.getState().submitMessage(cid, msg, atts, effectiveOrchestrate, null, deliveryMode, editorContext, { computerUse: options.computerUse === true });
+    useStore.getState().submitMessage(cid, msg, atts, effectiveOrchestrate, null, deliveryMode, editorContext, { computerUse: options.computerUse === true, slashCommand: options.slashCommand || null });
     setPendingEditorContext(currentConvId, null);
   }
 
@@ -901,6 +943,15 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   }
 
   function resendUserMessage(userMessage) {
+    if (userMessage.slashCommand === SLASH_COMMAND.COMPUTER) {
+      doSend(DELIVERY_MODE.QUEUE, {
+        message: userMessage.text || '',
+        skipSlash: true,
+        computerUse: true,
+        slashCommand: SLASH_COMMAND.COMPUTER,
+      });
+      return;
+    }
     useStore.getState().submitMessage(
       currentConvId,
       userMessage.text || '',
@@ -997,10 +1048,12 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             <UserMsg
               key={m.id}
               text={m.text}
+              slashCommand={m.slashCommand}
+              commandOnly={m.commandOnly}
               source={m.source}
               attachments={m.attachments}
               editorContext={m.editorContext}
-            onCopy={(selectedText) => copyUserMessage(selectedText || m.text)}
+            onCopy={(selectedText) => copyUserMessage(selectedText || userMessageCopyText(m))}
             onResend={() => resendUserMessage(m)}
             onBranch={() => branchFromMessage(m.id)}
             onOpenAttachment={openAttachment}
@@ -1027,6 +1080,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           <UserMsg
             key={item.id || `q-${i}`}
             text={item.message}
+            slashCommand={item.slashCommand}
             attachments={item.attachments}
             editorContext={item.editorContext}
             queued

@@ -1280,6 +1280,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       source,
       remoteDeliveryId: extraOpts.remoteDeliveryId || null,
       pendingQueueId: extraOpts.pendingQueueId || null,
+      slashCommand: normalizeSlashCommandId(extraOpts.slashCommand),
       replyToMessageId: pendingQuestion ? pendingQuestion.message.id : null,
       questionId: replyContext.questionId || (selectedQuestion && selectedQuestion.id) || null,
       answers: replyContext.answers || null,
@@ -2152,16 +2153,23 @@ ipcMain.handle('computerUse:openPermissions', async (event, kind) => {
   await shell.openExternal(target);
   return { ok: true };
 });
+// 斜杠命令 id 只允许小写字母/连字符，避免把任意字符串写进消息元数据。
+function normalizeSlashCommandId(value) {
+  const id = String(value || '').trim().toLowerCase();
+  return /^[a-z-]+$/.test(id) ? id : null;
+}
+
 ipcMain.handle('msg:send', (e, payload) => {
   // 兼容旧签名(纯字符串)与新签名({message, convId, attachments, orchestrate, computerUse})
   if (typeof payload === 'string') return handleMessage(payload, 'chat');
-  const { message, convId, attachments, orchestrate, editorContext, replyContext, pendingQueueId, computerUse } = payload || {};
+  const { message, convId, attachments, orchestrate, editorContext, replyContext, pendingQueueId, computerUse, slashCommand } = payload || {};
   return handleMessage(message, 'chat', convId || null, attachments || [], null, {
     orchestrate: !!orchestrate,
     editorContext,
     replyContext,
     pendingQueueId: pendingQueueId || null,
     computerUse: computerUse === true,
+    slashCommand: normalizeSlashCommandId(slashCommand),
   });
 });
 ipcMain.handle('msg:abortGlobalRouting', (e, pendingQueueId) => {
@@ -2592,6 +2600,20 @@ ipcMain.handle('conv:setPermission', (e, id, permissionMode) => {
 ipcMain.handle('conv:setGoal', (e, id, objective) => {
   const conv = store.setConversationGoal(id, objective);
   return conv ? { ok: true, goal: conv.goal } : { ok: false, error: '会话不存在' };
+});
+// /goal /compact /plan /review 不产生 agent turn，但也要在消息流里留下带命令标识的记录。
+ipcMain.handle('conv:appendSlashCommand', (e, id, payload) => {
+  const command = normalizeSlashCommandId(payload?.command);
+  if (!command) return { ok: false, error: '无效的斜杠命令' };
+  const message = store.appendMessage(id, {
+    role: 'user',
+    text: String(payload?.text || ''),
+    slashCommand: command,
+    commandOnly: true,
+  });
+  if (!message) return { ok: false, error: '会话不存在' };
+  send('conv:updated', { convId: id, msgId: message.id });
+  return { ok: true, message };
 });
 
 // 语音播报(TTS)：渲染进程在 agent 出结果时调 voice:speak 念出来；开麦/新播报前调 voice:stop 打断。

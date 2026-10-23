@@ -392,7 +392,7 @@ export const useStore = create((set, get) => ({
       pendingByConv: { ...st.pendingByConv, [convId]: item.id },
     }));
     if (!window.agent) return;
-    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext, replyContext: item.replyContext || null, pendingQueueId: item.id, computerUse: item.computerUse === true })
+    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext, replyContext: item.replyContext || null, pendingQueueId: item.id, computerUse: item.computerUse === true, slashCommand: item.slashCommand || null })
       .then(async (result) => {
         if (result?.ok === false) throw new Error(result.error || '消息发送失败');
         useStore.getState().acknowledgePending(convId, item.id);
@@ -418,6 +418,7 @@ export const useStore = create((set, get) => ({
   submitMessage: async (convId, message, attachments, orchestrate, replyContext = null, deliveryMode = DELIVERY_MODE.QUEUE, editorContext = window.__msgAgentEditorContexts?.[convId] || null, options = {}) => {
     const state = useStore.getState();
     const computerUse = options.computerUse === true;
+    const slashCommand = options.slashCommand || null;
     const requestedMode = computerUse ? DELIVERY_MODE.QUEUE : deliveryMode;
     const taskId = state.runningByConv[convId];
     const requestedDeliveryMode = requestedMode === 'steer' ? DELIVERY_MODE.SUPPLEMENT : requestedMode;
@@ -431,6 +432,7 @@ export const useStore = create((set, get) => ({
         sending: false,
         editorContext,
         computerUse,
+        slashCommand,
       });
       useStore.getState().pumpSteer(convId);
       return;
@@ -442,6 +444,7 @@ export const useStore = create((set, get) => ({
       replyContext,
       editorContext,
       computerUse,
+      slashCommand,
     });
     useStore.getState().pump(convId);
   },

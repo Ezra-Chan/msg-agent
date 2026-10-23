@@ -191,6 +191,7 @@ contextBridge.exposeInMainWorld('agent', {
   conversationSize: (id) => ipcRenderer.invoke('conv:size', id),
   compactConversation: (id) => ipcRenderer.invoke('conv:compact', id),
   setConversationGoal: (id, objective) => ipcRenderer.invoke('conv:setGoal', id, objective),
+  appendSlashCommand: (id, payload) => ipcRenderer.invoke('conv:appendSlashCommand', id, payload),
   setConvModel: (id, model) => ipcRenderer.invoke('conv:setModel', id, model),
   setConvEngine: (id, engine) => ipcRenderer.invoke('conv:setEngine', id, engine),
   setConvEffort: (id, effort) => ipcRenderer.invoke('conv:setEffort', id, effort),

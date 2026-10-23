@@ -1,6 +1,6 @@
 export function sentMessageHistory(messages) {
   return (Array.isArray(messages) ? messages : [])
-    .filter((message) => message?.role === 'user' && String(message.text || '').trim())
+    .filter((message) => message?.role === 'user' && !message.commandOnly && String(message.text || '').trim())
     .map((message) => String(message.text));
 }
 
