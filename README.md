@@ -13,7 +13,7 @@ AI 路由(router)          判断项目 + 任务类型 + 是否写操作 + 分�
    ↓
 执行前准备(dispatcher)   按需切分支 → codegraph sync → 直接注入 .joycode 规则/技能索引
    ↓
-subAgent 执行            Claude/Codex 新会话统一使用最高权限
+subAgent 执行            Claude/Codex/DSH 按会话权限档位执行
    ↓
 结果回传                保存在会话中，桌面通知点击返回应用
 ```
@@ -159,7 +159,7 @@ JoySpace 阅读导出统一保存到应用数据目录的 `cache/joyspace/`，�
 ## 安全设计
 
 - **默认 dry-run**：不加 `--execute` 只路由不执行
-- **统一最高权限**：新会话固定使用最高权限，Claude=`bypassPermissions`，Codex=`--dangerously-bypass-approvals-and-sandbox`；历史低权限 Codex 线程不续接
+- **权限跟随会话档位**：只读 / 工作区写入 / 完全访问会映射到各引擎：Claude=`plan`/`acceptEdits`/`bypassPermissions`，Codex=`read-only`/`workspace-write`/`danger-full-access`，DSH=`DSH_PERMISSION_MODE=read-only/workspace-write/danger-full-access`；历史低权限 Codex 线程不续接
 - **DSH 上下文恢复**：应用内后续消息用任务记录和对话上下文新建底层会话，避免旧会话 ID 与持久化日志冲突；暂不支持终端续接，请在应用内继续任务。运行失败保留模型服务的实际错误详情。
 - **DSH 网关兼容**：`0.1.x` 保留原生 Chat Completions 请求，包括已支持 `dsh_home` 的 `0.1.2/0.1.5`；`0.2.x` 起自定义网关通过原生 pi-ai 适配器明确使用 Chat Completions，避免官方 Provider 改用 Messages 后协议错配。SDK 配置格式与请求协议分别判断，无需降级 SDK；超时、限流重试继续使用应用现有提示。
 - **写操作确认**：CLI 交互确认；watch 无人值守默认跳过写操作交人工(除非 `--allow-write`)

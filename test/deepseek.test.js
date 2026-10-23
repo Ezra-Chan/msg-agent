@@ -11,6 +11,7 @@ const { PassThrough, Writable } = require('node:stream');
 const { BRIDGE_SCRIPT, callDeepSeek, deepseekToClaudeEvent, mapUsage } = require('../lib/deepseek');
 const { pipProgress } = require('../lib/deepseek-runtime');
 const { ENGINE, normalizeEngine } = require('../lib/engines');
+const { PERMISSION_MODE } = require('../lib/permissions');
 
 test('DeepSeek 是可归一化的第三引擎', () => {
   assert.equal(ENGINE.DEEPSEEK, 'deepseek');
@@ -250,6 +251,38 @@ class DeepSeekHarness:
     });
     assert.equal(result.result, '完成');
     assert.equal(result.isError, false);
+  });
+}
+
+for (const [permissionMode, expectedSandbox] of [
+  [undefined, 'workspace-write'],
+  [PERMISSION_MODE.READ_ONLY, 'read-only'],
+  [PERMISSION_MODE.WORKSPACE_WRITE, 'workspace-write'],
+  [PERMISSION_MODE.FULL_ACCESS, 'danger-full-access'],
+]) {
+  test(`DSH 通过 DSH_PERMISSION_MODE 把${expectedSandbox}沙箱透传给 harness`, async (t) => {
+    const sessionRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-dsh-sandbox-'));
+    t.after(() => fs.rmSync(sessionRoot, { recursive: true, force: true }));
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    let spawnEnv;
+    const resultPromise = callDeepSeek('测试任务', {
+      cwd: sessionRoot,
+      sessionRoot,
+      python: 'python-test',
+      ...(permissionMode ? { permissionMode } : {}),
+      spawn: (_command, _args, options) => {
+        spawnEnv = options.env;
+        return child;
+      },
+    });
+    child.stdout.write('{"type":"result","sessionId":"s","result":"完成","finishReason":"completed"}\n');
+    child.emit('close', 0);
+    const result = await resultPromise;
+    assert.equal(result.result, '完成');
+    // SDK 会把父进程环境透传给 dsh 运行时，harness 据此决定 sandbox-policy 与审批策略。
+    assert.equal(spawnEnv.DSH_PERMISSION_MODE, expectedSandbox);
   });
 }
 

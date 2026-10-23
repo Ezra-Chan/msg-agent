@@ -9,6 +9,7 @@ const {
   DEFAULT_PERMISSION_MODE,
   LEGACY_PERMISSION_MODE,
   normalizePermissionMode,
+  deepseekSandboxMode,
   codexPermissionOptions,
 } = require('../lib/permissions');
 
@@ -21,6 +22,14 @@ test('默认权限只允许工作区写入', () => {
     sandbox: 'workspace-write',
     sandboxPolicy: { type: 'workspaceWrite' },
   });
+});
+
+test('DSH 沙箱档位跟随会话权限模式', () => {
+  assert.equal(deepseekSandboxMode(PERMISSION_MODE.READ_ONLY), 'read-only');
+  assert.equal(deepseekSandboxMode(PERMISSION_MODE.WORKSPACE_WRITE), 'workspace-write');
+  assert.equal(deepseekSandboxMode(PERMISSION_MODE.FULL_ACCESS), 'danger-full-access');
+  assert.equal(deepseekSandboxMode(), 'workspace-write');
+  assert.equal(deepseekSandboxMode('unknown'), 'workspace-write');
 });
 
 test('执行链入口不再默认完全访问权限', () => {
