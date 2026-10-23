@@ -58,7 +58,7 @@ test('切换到 DSH 或再次使用 DSH 时从产品记录重建底层会话', (
   assert.equal(resolveContextMode({ previousSessionId: session.sessionId }), CONTEXT_MODE.REHYDRATE);
 });
 
-test('压缩和手动修复入口都执行统一 Session 兼容校验', () => {
+test('非 DSH 压缩和手动修复入口执行统一 Session 兼容校验', () => {
   const source = fs.readFileSync('app/main.js', 'utf8');
   const compactEntry = source.slice(
     source.indexOf("ipcMain.handle('conv:compact'"),
@@ -69,6 +69,13 @@ test('压缩和手动修复入口都执行统一 Session 兼容校验', () => {
     source.indexOf("ipcMain.handle('task:listRunning'"),
   );
 
+  assert.match(compactEntry, /sessEngine === ENGINE\.DEEPSEEK/);
+  assert.match(compactEntry, /String\(selectedEngine\)\.toLowerCase\(\) === ENGINE\.DEEPSEEK/);
+  assert.match(compactEntry, /compactDeepSeekConversation\(/);
+  assert.ok(
+    compactEntry.indexOf('sessEngine === ENGINE.DEEPSEEK')
+      < compactEntry.indexOf('sessionResumeReason(session, compactCompatibility)'),
+  );
   assert.match(compactEntry, /sessionResumeReason\(session, compactCompatibility\)/);
   assert.match(compactEntry, /请先发送一条消息，系统会根据产品记录重建新会话后再压缩/);
   assert.match(reviewEntry, /canResumeSession\(previousSession, reviewCompatibility\)/);

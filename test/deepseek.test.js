@@ -75,6 +75,40 @@ test('DeepSeek usage 使用现有 token 字段', () => {
   });
 });
 
+test('DSH 上下文占用取最后一次模型请求，整轮累加只用于 tokensUsed', async (t) => {
+  const sessionRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-dsh-usage-'));
+  t.after(() => fs.rmSync(sessionRoot, { recursive: true, force: true }));
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  let sessionId;
+  const resultPromise = callDeepSeek('测试任务', {
+    cwd: sessionRoot,
+    sessionRoot,
+    spawn: () => child,
+    onEvent: (event) => { if (event.subtype === 'init') sessionId = event.session_id; },
+  });
+  const writeUsage = (inputTokens, cacheReadTokens, outputTokens) => {
+    child.stdout.write(`${JSON.stringify({ type: 'notification', method: 'session.event', params: {
+      sessionId,
+      event: { type: 'assistant/message', data: {
+        message: { id: `m-${inputTokens}`, content: [{ type: 'text', text: '继续' }] },
+        usage: { inputTokens, cacheReadTokens, outputTokens },
+      } },
+    } })}\n`);
+  };
+  writeUsage(100, 50, 1);
+  writeUsage(10, 200, 2);
+  child.stdout.write(`${JSON.stringify({ type: 'result', sessionId, result: '完成', finishReason: 'completed' })}\n`);
+  child.emit('close', 0);
+
+  const result = await resultPromise;
+  assert.equal(result.contextUsage.input_tokens, 10);
+  assert.equal(result.contextUsage.cache_read_input_tokens, 200);
+  assert.equal(result.usage.input_tokens, 110);
+  assert.equal(result.usage.cache_read_input_tokens, 250);
+});
+
 test('DeepSeek 下载阶段不再使用模拟百分比', () => {
   assert.equal(pipProgress('Collecting deepseek-harness-sdk', 35), 40);
   assert.equal(pipProgress('Downloading runtime wheel', 40), 40);
@@ -253,6 +287,70 @@ class DeepSeekHarness:
     assert.equal(result.isError, false);
   });
 }
+
+test('DSH 摘要请求通过 patch 禁用工具插件', async (t) => {
+  const sessionRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-dsh-no-tools-'));
+  t.after(() => fs.rmSync(sessionRoot, { recursive: true, force: true }));
+  const metadataDir = path.join(sessionRoot, 'deepseek_harness_sdk-0.2.1rc2.dist-info');
+  fs.mkdirSync(metadataDir);
+  fs.writeFileSync(path.join(metadataDir, 'METADATA'), 'Metadata-Version: 2.1\nName: deepseek-harness-sdk\nVersion: 0.2.1rc2\n');
+  fs.writeFileSync(path.join(sessionRoot, 'deepseek_harness.py'), `
+from __future__ import annotations
+from dataclasses import dataclass
+import json
+
+@dataclass
+class DeepSeekHarnessConfig:
+    provider: str
+    model: str
+    cwd: str
+    runtime_cwd: str
+    base_url: str | None
+    api_key: str | None
+    dsh_home: str
+    patches: tuple
+
+class Result:
+    final_response = "摘要完成"
+    finish_reason = "completed"
+
+class DeepSeekHarness:
+    def __init__(self, config):
+        self.config = config
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def run(self, prompt, session_id, on_notification):
+        with open(self.config.patches[0], encoding="utf-8") as patch:
+            rows = json.load(patch)
+        disabled = {row["id"] for row in rows if row.get("disabled")}
+        for tool_id in (
+            "tool-working-directory", "tool-bash", "tool-fs", "tool-fs-search",
+            "tool-web", "tool-skill", "tool-subagent", "tool-workflow",
+        ):
+            assert tool_id in disabled, tool_id
+        assert "tool-result-pruner" not in disabled
+        result = Result()
+        result.session_id = session_id
+        return result
+`);
+  const result = await callDeepSeek('测试任务', {
+    cwd: sessionRoot,
+    sessionRoot,
+    harnessHome: sessionRoot,
+    disableTools: true,
+    python: 'python3',
+    spawn: (command, args, options) => spawn(command, args, {
+      ...options,
+      env: { ...options.env, PYTHONPATH: sessionRoot },
+    }),
+  });
+  assert.equal(result.result, '摘要完成');
+});
 
 for (const [permissionMode, expectedSandbox] of [
   [undefined, 'workspace-write'],

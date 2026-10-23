@@ -326,6 +326,42 @@ test('导入的外部 Session 元数据随会话持久化', () => {
   assert.equal(store.getConversation(conversation.id).importedSession, null);
 });
 
+test('上下文压缩摘要随会话持久化，清空会话时移除', () => {
+  const conversation = store.createConversation('压缩摘要');
+  store.appendMessage(conversation.id, { role: 'user', id: 'm-context-1', text: '第一轮需求' });
+
+  const compaction = store.setContextCompaction(conversation.id, {
+    summary: '已完成第一轮改造',
+    throughMessageId: 'm-context-1',
+    coveredMessageIds: ['m-context-1'],
+    before: 12000,
+  });
+  assert.equal(compaction.summary, '已完成第一轮改造');
+  assert.deepEqual(compaction.coveredMessageIds, ['m-context-1']);
+  assert.equal(store.getConversation(conversation.id).contextCompaction.throughMessageId, 'm-context-1');
+
+  store.clearConversation(conversation.id);
+  assert.equal(store.getConversation(conversation.id).contextCompaction, undefined);
+});
+
+test('分支只保留覆盖消息都还在的压缩摘要', () => {
+  const conversation = store.createConversation('压缩摘要分支');
+  store.appendMessage(conversation.id, { role: 'user', id: 'm-compact-1', text: '第一轮' });
+  store.appendMessage(conversation.id, { role: 'agent', id: 'm-compact-2', text: '第一轮结果' });
+  store.appendMessage(conversation.id, { role: 'user', id: 'm-compact-3', text: '第二轮' });
+  store.setContextCompaction(conversation.id, {
+    summary: '前两轮摘要',
+    throughMessageId: 'm-compact-2',
+    coveredMessageIds: ['m-compact-1', 'm-compact-2'],
+  });
+
+  const kept = store.branchConversation(conversation.id, 'm-compact-3');
+  assert.equal(kept.contextCompaction.summary, '前两轮摘要');
+
+  const dropped = store.branchConversation(conversation.id, 'm-compact-1');
+  assert.equal(dropped.contextCompaction, undefined);
+});
+
 test('会话别名写入会话和索引，空值可清除', () => {
   const conversation = store.createConversation('自动生成标题');
 

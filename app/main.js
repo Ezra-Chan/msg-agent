@@ -163,6 +163,12 @@ const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue
 const store = require('../lib/store');
 const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));
 const { buildConversationContext } = require('../lib/conversation-context');
+const {
+  buildCompactionPrompt,
+  estimateCompactedTokens,
+  normalizeCompactionSummary,
+  selectCompactionSource,
+} = require('../lib/context-compaction');
 const { TASK_TYPE, resolveFollowUpTaskType, isProjectTurnWrite } = require('../lib/task-types');
 const {
   normalizeQuestions,
@@ -741,7 +747,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
       model: entryConversation.model || null,
       effort: normalizeReasoningEffort(engine, entryConversation.effort),
       globalAssistant: true,
-      conversationContext: buildConversationContext(entryConversation.messages),
+      conversationContext: buildConversationContext(entryConversation.messages, { compaction: entryConversation.contextCompaction }),
       timeoutMs: GLOBAL_ROUTE_TIMEOUT_MS,
       signal: extraOpts.signal,
     });
@@ -1070,7 +1076,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
         model: entryConversation.model || null,
         effort: normalizeReasoningEffort(engine, entryConversation.effort),
         globalAssistant: true,
-        conversationContext: buildConversationContext(entryConversation.messages),
+        conversationContext: buildConversationContext(entryConversation.messages, { compaction: entryConversation.contextCompaction }),
       });
     }
   } catch (_) {}
@@ -1478,7 +1484,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   const currentRequestMessageId = userMsg ? userMsg.id : extraOpts.requestMessageId || null;
   const taskContext = buildTaskAnchor(currentTask, { compact: true, excludeMessageId: currentRequestMessageId });
   const fullTaskContext = buildTaskAnchor(currentTask, { compact: false, excludeMessageId: currentRequestMessageId });
-  const recentConversation = buildConversationContext(previousMessages);
+  const recentConversation = buildConversationContext(previousMessages, { compaction: conv.contextCompaction });
   const recoveryContext = [fullTaskContext, recentConversation ? `【关键对话记录】\n${recentConversation}` : '']
     .filter(Boolean)
     .join('\n\n');
@@ -2715,13 +2721,90 @@ ipcMain.handle('conv:markDone', (e, id, done) => {
   const ok = store.setManualDone(id, done !== false);
   return { ok };
 });
+// DSH 底层会话不续接，没有可交给引擎的 `/compact`；改为把较早对话压成应用层摘要，
+// 后续 prompt 用「摘要 + 未覆盖的新消息」。它只影响下一轮重建的 prompt，不处理单轮溢出。
+const compactingConversations = new Set();
+async function compactDeepSeekConversation({ id, conv, cwd, model }) {
+  if (compactingConversations.has(id)) {
+    return { ok: false, error: '该会话正在压缩，请稍后再试' };
+  }
+  compactingConversations.add(id);
+  const current = store.getConversation(id) || conv;
+  const before = current.contextTokens || 0;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 180000);
+  timer.unref?.();
+  try {
+    const source = selectCompactionSource(current.messages, {
+      coveredMessageIds: current.contextCompaction && current.contextCompaction.coveredMessageIds,
+      throughMessageId: current.contextCompaction && current.contextCompaction.throughMessageId,
+    });
+    if (!source) {
+      return {
+        ok: true,
+        mode: 'summary',
+        note: '没有新的历史消息需要压缩',
+        before,
+        contextTokens: before,
+        contextWindow: current.contextWindow || 128000,
+      };
+    }
+    // 摘要只需要读对话正文：固定只读、不带写入/执行权限，避免模型跑在项目里误改文件。
+    const res = await callEngine(ENGINE.DEEPSEEK, buildCompactionPrompt({
+      previousSummary: current.contextCompaction && current.contextCompaction.summary,
+      transcript: source.transcript,
+    }), {
+      cwd,
+      model: model || null,
+      permissionMode: PERMISSION_MODE.READ_ONLY,
+      disableTools: true,
+      signal: controller.signal,
+      timeoutMs: 180000,
+    });
+    const summary = normalizeCompactionSummary(res.result);
+    if (!summary) throw new Error('DSH 未返回有效的压缩摘要，请重试');
+    store.setContextCompaction(id, {
+      summary,
+      throughMessageId: source.throughMessageId,
+      coveredMessageIds: source.coveredMessageIds,
+      createdAt: Date.now(),
+      before,
+    });
+    const compacted = store.getConversation(id);
+    const compactedContext = buildConversationContext(compacted.messages, {
+      compaction: compacted.contextCompaction,
+    });
+    // 不再发探针请求：DSH 没有压缩后的 contextPressure 投影，按最终注入的上下文长度估一个展示值。
+    const estimated = estimateCompactedTokens(compactedContext);
+    const tokens = before > 0 ? Math.min(estimated, before) : estimated;
+    const win = current.contextWindow || 128000;
+    store.setContextUsage(id, tokens, win);
+    const fresh = store.getConversation(id);
+    return {
+      ok: true,
+      mode: 'summary',
+      note: `已压缩 ${source.count} 条历史消息，将在下一轮任务生效`,
+      before,
+      contextTokens: fresh ? (fresh.contextTokens || 0) : 0,
+      contextWindow: fresh ? (fresh.contextWindow || win) : win,
+    };
+  } catch (err) {
+    if (controller.signal.aborted) throw new Error('压缩超时，请重试');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    compactingConversations.delete(id);
+  }
+}
+
 // 压缩上下文：对该会话的 subAgent/元会话 session 跑 `/compact`，压缩后回填新的上下文用量。
 // id 传当前底部展示所针对的会话(元会话自身 / 子节点自身 / 或父节点下的项目子节点)。
 ipcMain.handle('conv:compact', async (e, id) => {
   const conv = store.getConversation(id);
   if (!conv) return { ok: false, error: '会话不存在' };
   // 找可压缩的 session：selfDev 用条目自身；普通条目用最近路由项目的 session
-  let sess = null, session = null, cwd = conv.workdir || CODE_ROOT, sessEngine = 'claude';
+  const resolvedWorkdir = resolveConvWorkdir(id);
+  let sess = null, session = null, cwd = resolvedWorkdir.cwd || CODE_ROOT, sessEngine = 'claude';
   if (conv.selfDev && conv.sessionId) {
     sess = conv.sessionId; sessEngine = conv.sessionEngine || 'claude';
     session = {
@@ -2749,12 +2832,38 @@ ipcMain.handle('conv:compact', async (e, id) => {
       }
     }
   }
-  if (!sess) return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
-  requireEngineAvailable(sessEngine);
   const selectedEngine = conv.engine || loadConfig().defaultEngine || 'claude';
+  // 历史 session 是 DSH、或下一轮将用 DSH，都走产品记录摘要压缩（后者下一轮也会按产品记录重建）。
+  const compactWithSummary = sessEngine === ENGINE.DEEPSEEK
+    || String(selectedEngine).toLowerCase() === ENGINE.DEEPSEEK;
+  if (!sess) {
+    // DSH 压缩走产品记录摘要，不依赖底层 session；只要会话里有对话历史就能压。
+    if (!compactWithSummary || !Array.isArray(conv.messages) || !conv.messages.length) {
+      return { ok: false, error: '该会话还没有可压缩的历史(尚未执行过任务)' };
+    }
+    sessEngine = ENGINE.DEEPSEEK;
+  }
+  requireEngineAvailable(sessEngine);
+  if (compactWithSummary && sessEngine !== ENGINE.DEEPSEEK) requireEngineAvailable(ENGINE.DEEPSEEK);
   const compactPermissionMode = conv.selfDev || conv.globalEntry
     ? PERMISSION_MODE.FULL_ACCESS
     : normalizePermissionMode(conv.permissionMode, LEGACY_PERMISSION_MODE);
+  // DSH 没有可续接的引擎会话，不能按其他引擎那样做兼容校验，改走产品记录摘要压缩。
+  if (compactWithSummary) {
+    try {
+      // 摘要没有目标项目时在临时目录跑，避免回退到 msg-agent 仓库；有项目时用目标项目目录。
+      const hasProjectDir = resolvedWorkdir.projectId && resolvedWorkdir.projectId !== '__general__';
+      const summaryCwd = conv.selfDev || hasProjectDir ? cwd : app.getPath('temp');
+      return await compactDeepSeekConversation({
+        id,
+        conv,
+        cwd: summaryCwd,
+        model: conv.model || null,
+      });
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  }
   const compactCompatibility = {
     engine: selectedEngine,
     sandbox: isCodexProtocolEngine(selectedEngine) ? codexPermissionOptions(compactPermissionMode).sandbox : null,
@@ -2970,7 +3079,7 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
       model: conv.model || null,
     };
     const resumeReviewSession = canResumeSession(previousSession, reviewCompatibility);
-    const recentConversation = buildConversationContext(messages.slice(0, messageIndex + 1));
+    const recentConversation = buildConversationContext(messages.slice(0, messageIndex + 1), { compaction: conv.contextCompaction });
     const taskContext = [
       buildTaskAnchor(conv.activeTask, { compact: false }),
       recentConversation ? `【关键对话记录】\n${recentConversation}` : '',

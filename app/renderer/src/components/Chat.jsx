@@ -665,7 +665,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         const result = await window.agent.compactConversation(currentConvId);
         if (!result?.ok) throw new Error(result?.error || '压缩失败');
         await recordSlashCommand(SLASH_COMMAND.COMPACT, '已压缩当前会话上下文');
-        message.success('上下文压缩完成');
+        message.success(result.mode === 'summary' && result.note
+          ? `上下文压缩完成：${result.note}`
+          : '上下文压缩完成');
       } catch (error) {
         message.error(`压缩失败：${error.message}`);
       } finally {
