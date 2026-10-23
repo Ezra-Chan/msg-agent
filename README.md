@@ -64,6 +64,7 @@ node watch.js --execute --concurrent 3 # 最多并行 3 个任务
 ### 电脑操作（Computer Use）
 
 - 设置 → 通用 → 电脑操作默认关闭；开启后需在系统设置中授予辅助功能与屏幕录制权限。
+- 在输入框用 `/computer <任务>` 可直接发起桌面操作任务；未开启时会先确认开启。
 - 支持 `list_apps`、`get_app_state`、`click`、`drag`、`type_text`、`press_key`、`scroll`、`set_value`、`perform_secondary_action`、`screenshot`。
 - 操作前先读取 Accessibility 树，优先按元素 `ref` 执行 `set_value` / `AXPress` 等后台动作；坐标点击只作为兜底。
 - 每个应用首次操作会弹窗确认，可选择“仅本次”或“始终允许”；始终允许列表可在设置中移除。

@@ -1503,6 +1503,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       taskContext,
       forceConversationContext: false,
       allowMerge,
+      forceComputerUse: extraOpts.computerUse === true,
       ...(allowMerge && !isSelfDev ? { permissionMode } : {}),
       ...(isSelfDev ? {
         directDispatch,
@@ -2152,14 +2153,15 @@ ipcMain.handle('computerUse:openPermissions', async (event, kind) => {
   return { ok: true };
 });
 ipcMain.handle('msg:send', (e, payload) => {
-  // 兼容旧签名(纯字符串)与新签名({message, convId, attachments, orchestrate})
+  // 兼容旧签名(纯字符串)与新签名({message, convId, attachments, orchestrate, computerUse})
   if (typeof payload === 'string') return handleMessage(payload, 'chat');
-  const { message, convId, attachments, orchestrate, editorContext, replyContext, pendingQueueId } = payload || {};
+  const { message, convId, attachments, orchestrate, editorContext, replyContext, pendingQueueId, computerUse } = payload || {};
   return handleMessage(message, 'chat', convId || null, attachments || [], null, {
     orchestrate: !!orchestrate,
     editorContext,
     replyContext,
     pendingQueueId: pendingQueueId || null,
+    computerUse: computerUse === true,
   });
 });
 ipcMain.handle('msg:abortGlobalRouting', (e, pendingQueueId) => {

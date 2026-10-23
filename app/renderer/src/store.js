@@ -392,7 +392,7 @@ export const useStore = create((set, get) => ({
       pendingByConv: { ...st.pendingByConv, [convId]: item.id },
     }));
     if (!window.agent) return;
-    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext, replyContext: item.replyContext || null, pendingQueueId: item.id })
+    window.agent.sendMessage({ message: item.message, convId, attachments: (item.attachments || []).map((a) => a.path), orchestrate: !!item.orchestrate, editorContext: item.editorContext, replyContext: item.replyContext || null, pendingQueueId: item.id, computerUse: item.computerUse === true })
       .then(async (result) => {
         if (result?.ok === false) throw new Error(result.error || '消息发送失败');
         useStore.getState().acknowledgePending(convId, item.id);
@@ -415,10 +415,12 @@ export const useStore = create((set, get) => ({
       });
   },
   // 运行中支持补充当前目标、加入当前批次；显式排队则等待当前任务结束后执行。
-  submitMessage: async (convId, message, attachments, orchestrate, replyContext = null, deliveryMode = DELIVERY_MODE.QUEUE, editorContext = window.__msgAgentEditorContexts?.[convId] || null) => {
+  submitMessage: async (convId, message, attachments, orchestrate, replyContext = null, deliveryMode = DELIVERY_MODE.QUEUE, editorContext = window.__msgAgentEditorContexts?.[convId] || null, options = {}) => {
     const state = useStore.getState();
+    const computerUse = options.computerUse === true;
+    const requestedMode = computerUse ? DELIVERY_MODE.QUEUE : deliveryMode;
     const taskId = state.runningByConv[convId];
-    const requestedDeliveryMode = deliveryMode === 'steer' ? DELIVERY_MODE.SUPPLEMENT : deliveryMode;
+    const requestedDeliveryMode = requestedMode === 'steer' ? DELIVERY_MODE.SUPPLEMENT : requestedMode;
     const normalizedDeliveryMode = deliveryModeForTaskStage(requestedDeliveryMode, state.taskStageById[taskId]);
     if (isImmediateDeliveryMode(normalizedDeliveryMode) && taskId && !orchestrate && !replyContext && window.agent && window.agent.steerMessage) {
       useStore.getState().enqueue(convId, {
@@ -428,6 +430,7 @@ export const useStore = create((set, get) => ({
         deliveryMode: normalizedDeliveryMode,
         sending: false,
         editorContext,
+        computerUse,
       });
       useStore.getState().pumpSteer(convId);
       return;
@@ -438,6 +441,7 @@ export const useStore = create((set, get) => ({
       orchestrate: !!orchestrate,
       replyContext,
       editorContext,
+      computerUse,
     });
     useStore.getState().pump(convId);
   },

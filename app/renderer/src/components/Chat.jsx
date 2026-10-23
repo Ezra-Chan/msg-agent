@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Select, Segmented } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined, DesktopOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import GlobalAssistantMessage from './GlobalAssistantMessage.jsx';
@@ -45,9 +45,12 @@ const PERMISSION_OPTIONS = [
   { value: 'bypassPermissions', label: '完全访问', menuLabel: '完全访问（高风险）', icon: SafetyCertificateOutlined },
 ];
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|svg|ico)$/i;
+// 电脑操作依赖 macOS 辅助功能/屏幕录制与原生 helper，其他平台不展示该斜杠命令。
+const IS_MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || '');
 const SLASH_COMMAND_ICONS = Object.freeze({
   [SLASH_COMMAND.GOAL]: AimOutlined,
   [SLASH_COMMAND.PLAN]: ApartmentOutlined,
+  [SLASH_COMMAND.COMPUTER]: DesktopOutlined,
   [SLASH_COMMAND.REVIEW]: SearchOutlined,
   [SLASH_COMMAND.COMPACT]: CompressOutlined,
 });
@@ -433,10 +436,12 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     : (currentConvId ? (conv?.permissionMode || 'acceptEdits') : (pendingPermissionMode || cfg?.defaultPermissionMode || 'acceptEdits'));
   const currentPermission = PERMISSION_OPTIONS.find((option) => option.value === currentPermissionMode)
     || PERMISSION_OPTIONS[1];
-  const slashCommands = useMemo(() => matchingSlashCommands(inputValue).map((command) => ({
-    ...command,
-    icon: SLASH_COMMAND_ICONS[command.id],
-  })), [inputValue]);
+  const slashCommands = useMemo(() => matchingSlashCommands(inputValue)
+    .filter((command) => command.id !== SLASH_COMMAND.COMPUTER || IS_MAC)
+    .map((command) => ({
+      ...command,
+      icon: SLASH_COMMAND_ICONS[command.id],
+    })), [inputValue]);
   const visibleSlashCommands = dismissedSlashValue === inputValue ? [] : slashCommands;
 
   useEffect(() => {
@@ -566,12 +571,51 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
 
   async function executeSlashCommand(parsed) {
     const { command, argument } = parsed;
-    if (!currentConvId) {
+    if (!currentConvId && command.id !== SLASH_COMMAND.COMPUTER) {
       message.warning('请先创建或打开一个会话');
       return;
     }
-    if (running && command.id !== SLASH_COMMAND.GOAL) {
+    if (running && command.id !== SLASH_COMMAND.GOAL && command.id !== SLASH_COMMAND.COMPUTER) {
       message.warning('任务运行中暂不能执行该命令');
+      return;
+    }
+
+    if (command.id === SLASH_COMMAND.COMPUTER) {
+      if (!argument) {
+        setInputValue('/computer ');
+        message.info(cfg?.computerUse?.enabled
+          ? '请在 /computer 后输入要操作的桌面任务'
+          : '电脑操作未开启；输入任务后会先确认开启');
+        return;
+      }
+      if (!currentConvId && !selectedProjectId) {
+        message.warning('请先选择项目，再发起新任务');
+        return;
+      }
+      if (cfg?.computerUse?.enabled !== true) {
+        const confirmed = await new Promise((resolve) => {
+          modal.confirm({
+            title: '开启电脑操作并执行？',
+            content: '电脑操作是全局能力：Agent 只能操作你授权过的应用，首次操作会弹窗确认；终端、系统设置、密码管理和 msg-agent 自身始终禁止。开启后还需在系统设置中授予辅助功能与屏幕录制权限。',
+            okText: '开启并执行',
+            cancelText: '取消',
+            onOk: () => resolve(true),
+            onCancel: () => resolve(false),
+          });
+        });
+        if (!confirmed) return;
+        try {
+          const nextCfg = await window.agent.setConfig({
+            computerUse: { ...(cfg?.computerUse || {}), enabled: true },
+          });
+          if (nextCfg) useStore.getState().setCfg(nextCfg);
+        } catch (error) {
+          message.error(`开启电脑操作失败：${error.message}`);
+          return;
+        }
+        message.success('已开启电脑操作');
+      }
+      await doSend(DELIVERY_MODE.QUEUE, { message: argument, skipSlash: true, computerUse: true });
       return;
     }
 
@@ -634,12 +678,12 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
 
   async function doSend(deliveryMode = running
     ? deliveryModeForTaskStage(DELIVERY_MODE.BATCH, currentTaskStage)
-    : DELIVERY_MODE.QUEUE) {
-    const msg = inputValue.trim();
+    : DELIVERY_MODE.QUEUE, options = {}) {
+    const msg = String(options.message ?? inputValue).trim();
     if (!msg && !pendingAttachments.length) return;
     composerHistoryIndexRef.current = -1;
     composerHistoryDraftRef.current = '';
-    const slashCommand = pendingAttachments.length ? null : parseSlashCommand(msg);
+    const slashCommand = (pendingAttachments.length || options.skipSlash) ? null : parseSlashCommand(msg);
     if (slashCommand) {
       setInputValue('');
       await executeSlashCommand(slashCommand);
@@ -668,8 +712,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     const atts = pendingAttachments.slice();
     setPendingAttachments(currentConvId, []);
     // 排队串行:入队并触发泵。运行中会自动排在后面,不再是"停止"。
-    const effectiveOrchestrate = deliveryMode === DELIVERY_MODE.QUEUE ? orchestrate : false;
-    useStore.getState().submitMessage(cid, msg, atts, effectiveOrchestrate, null, deliveryMode, editorContext);
+    const effectiveOrchestrate = !options.computerUse && deliveryMode === DELIVERY_MODE.QUEUE ? orchestrate : false;
+    useStore.getState().submitMessage(cid, msg, atts, effectiveOrchestrate, null, deliveryMode, editorContext, { computerUse: options.computerUse === true });
     setPendingEditorContext(currentConvId, null);
   }
 

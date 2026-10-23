@@ -155,5 +155,5 @@ test('聊天输入框展示恢复选区，发送时携带快照并在入队后�
   const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
   assert.match(chat, /editorContext = pendingEditorContext \|\| liveEditorContext/);
   assert.match(chat, /onCancel=\{\(\) => dequeue\(currentConvId, item\.id\)\}/);
-  assert.match(chat, /submitMessage\(cid, msg, atts, effectiveOrchestrate, null, deliveryMode, editorContext\);\s*setPendingEditorContext\(currentConvId, null\)/);
+  assert.match(chat, /submitMessage\(cid, msg, atts, effectiveOrchestrate, null, deliveryMode, editorContext(?:, \{[^}]*\})?\);\s*setPendingEditorContext\(currentConvId, null\)/);
 });
