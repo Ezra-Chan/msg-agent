@@ -62,3 +62,16 @@ test('未选中浏览器页签有短分隔线，选中和悬停页签不显示�
   assert.match(workspaceCss, /\.workspace-tab-list > \.workspace-tab\.selected \{ border-radius: 12px; \}/);
   assert.match(styles, /\.browser-tab\.is-active \{[^}]*border-radius: 12px 12px 0 0;/);
 });
+
+test('页签整块区域都能点击切换，关闭按钮不会误触发切换', () => {
+  const tabs = fs.readFileSync('app/renderer/src/components/WorkspaceTabs.jsx', 'utf8');
+  const standalone = fs.readFileSync('app/renderer/src/components/BrowserWorkspace.jsx', 'utf8');
+
+  // 整块页签容器承接点击，文字之外的上下留白也能切换
+  assert.match(tabs, /draggable\s*onClick=\{\(\) => onWebTab\(tab\.id\)\}/);
+  assert.doesNotMatch(tabs, /title=\{tab\.url \|\| tab\.title\} onClick=/);
+  assert.match(tabs, /workspace-tab-close"[\s\S]*?event\.stopPropagation\(\)[\s\S]*?onCloseTab\(tab\.id\)/);
+  // 独立浏览器窗口的页签保持整块可点
+  assert.match(standalone, /className=\{`browser-tab[^`]*`\}[\s\S]*?onClick=\{\(\) => invoke\('selectTab', tab\.id\)\}/);
+  assert.match(standalone, /browser-tab-close" onClick=\{\(event\) => \{ event\.stopPropagation\(\); invoke\('closeTab', tab\.id\); \}\}/);
+});

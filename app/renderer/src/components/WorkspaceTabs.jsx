@@ -153,20 +153,21 @@ export default function WorkspaceTabs({
             ref={(node) => { if (node) tabNodesRef.current.set(tab.id, node); else tabNodesRef.current.delete(tab.id); }}
             className={`workspace-tab ${tab.incognito ? 'private' : ''} ${workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id ? 'selected' : ''} ${draggingTabId === tab.id ? 'is-dragging' : ''}`}
             draggable
+            onClick={() => onWebTab(tab.id)}
             onDragStart={(event) => startTabDrag(event, tab.id)}
             onDragOver={(event) => previewTab(event, tab.id)}
             onDrop={(event) => dropTab(event, tab.id)}
             onDragEnd={(event) => finishTabDrag(event, tab.id)}
             onContextMenu={(event) => showTabMenu(event, tab.id)}
           >
-            <button type="button" role="tab" aria-selected={workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id} title={tab.url || tab.title} onClick={() => onWebTab(tab.id)}>
+            <button type="button" role="tab" aria-selected={workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id} title={tab.url || tab.title}>
               <span className="workspace-tab-icon">
                 {tab.incognito ? <LockOutlined /> : <GlobalOutlined />}
                 {tab.faviconUrl && <img key={tab.faviconUrl} src={tab.faviconUrl} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
               </span>
               <span className="workspace-tab-title">{tab.loading && !tab.title ? '加载中…' : (tab.title || (tab.incognito ? '无痕页签' : '新标签页'))}</span>
             </button>
-            {!tab.pinned && <button type="button" className="workspace-tab-close" aria-label={`关闭 ${tab.title || '标签页'}`} onClick={() => onCloseTab(tab.id)}><CloseOutlined /></button>}
+            {!tab.pinned && <button type="button" className="workspace-tab-close" aria-label={`关闭 ${tab.title || '标签页'}`} onClick={(event) => { event.stopPropagation(); onCloseTab(tab.id); }}><CloseOutlined /></button>}
             {tab.pinned && <span className="workspace-tab-pin"><PushpinFilled /></span>}
           </div>
         ))}
