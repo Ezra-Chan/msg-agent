@@ -637,7 +637,7 @@ async function dispatchUpdatedBoardTask(entryConversation, source, update, attac
 
 async function dispatchFromGlobal(entryConversation, message, source, decision, attachmentPaths, execOverride, extraOpts, options = {}) {
   const cfg = loadConfig();
-  const conversation = createConversationForGlobalTask(
+  const conversation = options.conversation || createConversationForGlobalTask(
     store,
     entryConversation,
     message,
@@ -652,7 +652,7 @@ async function dispatchFromGlobal(entryConversation, message, source, decision, 
   );
   const executionMessage = options.executionMessage || buildGlobalDispatchExecutionMessage(message, entryConversation);
   const projectName = decision.project?.name || decision.project?.label || decision.projectId;
-  const dispatchRecord = appendGlobalExchange(entryConversation, options.globalUserMessage || message, source, `已分发到 ${projectName}，将在独立项目会话中执行。`, ASSISTANT_KIND.DISPATCH, {
+  const dispatchRecord = appendGlobalExchange(entryConversation, options.globalUserMessage || message, source, options.replyText || `已分发到 ${projectName}，将在独立项目会话中执行。`, ASSISTANT_KIND.DISPATCH, {
     conversationId: conversation.id,
     projectId: decision.projectId,
     projectName,
@@ -704,9 +704,41 @@ async function dispatchFromGlobal(entryConversation, message, source, decision, 
   });
   if (options.background) {
     execution.catch((error) => console.warn(`[global-assistant] 委派执行失败：${error.message}`));
-    return { status: 'dispatched', conversationId: conversation.id, globalConversationId: entryConversation.id, projectId: decision.projectId, title: conversation.title };
+    return {
+      status: 'dispatched', conversationId: conversation.id, globalConversationId: entryConversation.id,
+      projectId: decision.projectId, title: conversation.title,
+      ...(options.dispatchMeta?.continued ? { continued: true } : {}),
+    };
   }
   return execution;
+}
+
+function listDispatchedConversations() {
+  const entry = getGlobalConversation();
+  const summaries = new Map(store.listConversations().map((item) => [item.id, item]));
+  const latest = new Map();
+  for (const record of entry.messages || []) {
+    if (record.assistantKind !== ASSISTANT_KIND.DISPATCH) continue;
+    const conversationId = record.assistantData?.conversationId;
+    if (!conversationId) continue;
+    const at = String(record.assistantData?.updatedAt || record.assistantData?.dispatchedAt || '');
+    const previous = latest.get(conversationId);
+    if (!previous || at >= previous.at) latest.set(conversationId, { record, at });
+  }
+  return [...latest.entries()].map(([conversationId, { record }]) => {
+    const summary = summaries.get(conversationId);
+    if (!summary || summary.globalEntry) return null;
+    return {
+      conversationId,
+      title: summary.title,
+      projectId: record.assistantData?.projectId || summary.lastProject || null,
+      projectName: record.assistantData?.projectName || null,
+      status: summary.lastStatus || record.assistantData?.status || null,
+      running: [...running.values()].some((control) => control.convId === conversationId),
+      updatedAt: summary.updatedAt || null,
+      resultSummary: record.assistantData?.resultSummary || null,
+    };
+  }).filter(Boolean).sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0)).slice(0, 20);
 }
 
 function withConversationGlobalAssistant(conversation, signal, run) {
@@ -714,6 +746,7 @@ function withConversationGlobalAssistant(conversation, signal, run) {
     getConversation: () => store.getConversation(conversation.id),
     loadProjects: () => require('../lib/router').loadProjects(),
     signal,
+    listConversations: listDispatchedConversations,
     dispatch: (sourceConversation, project, request) => {
       const entry = getGlobalConversation();
       const dispatchId = JSON.stringify([sourceConversation.id, request.requestId]);
@@ -730,6 +763,32 @@ function withConversationGlobalAssistant(conversation, signal, run) {
         buildPinnedProjectDispatch(project, request.message, TASK_TYPE.CODE), [], null, {}, {
           background: true, sourceConversation, executionMessage,
           dispatchMeta: { dispatchId, requestHash, sourceConversationId: sourceConversation.id },
+        });
+    },
+    continueConversation: (sourceConversation, request) => {
+      const entry = getGlobalConversation();
+      const dispatchId = JSON.stringify([sourceConversation.id, request.requestId]);
+      const requestHash = createHash('sha256').update(JSON.stringify({ action: 'continue', ...request })).digest('hex');
+      const previous = [...(sourceConversation.messages || []), ...(entry.messages || [])].find((item) => item.assistantKind === ASSISTANT_KIND.DISPATCH
+        && item.assistantData?.dispatchId === dispatchId);
+      if (previous) {
+        if (previous.assistantData.requestHash !== requestHash) throw new Error('requestId 已用于其他委派');
+        if (!store.getConversation(previous.assistantData.conversationId)) throw new Error('原委派会话已删除，请使用新的 requestId');
+        return { ...previous.assistantData, globalConversationId: entry.id };
+      }
+      const target = store.getConversation(request.conversationId);
+      if (!target || target.globalEntry) throw new Error('目标会话不存在，请先调用 list_conversations');
+      if (target.originConversationId !== entry.id) throw new Error('只能继续由全局助理派发的项目会话');
+      if ([...running.values()].some((control) => control.convId === target.id)) throw new Error('目标会话正在执行，请等当前任务结束后再继续');
+      const project = require('../lib/router').loadProjects()
+        .find((item) => item.id === target.initialProjectId && !item.selfDev);
+      if (!project) throw new Error('原会话所属项目不存在，请重新创建任务');
+      const executionMessage = `${request.message}\n\n【跨项目委派上下文】\n来源会话：${sourceConversation.title}（${sourceConversation.id}）\n${request.context}`;
+      return dispatchFromGlobal(entry, request.message, 'chat',
+        buildPinnedProjectDispatch(project, request.message, TASK_TYPE.CODE), [], null, {}, {
+          background: true, sourceConversation, conversation: target, executionMessage,
+          replyText: `已在「${target.title}」会话中继续执行。`,
+          dispatchMeta: { dispatchId, requestHash, sourceConversationId: sourceConversation.id, continued: true },
         });
     },
   }, run);
@@ -1500,6 +1559,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     }
     r = await withConversationGlobalAssistant(conv, ac.signal, (mcpServers) => processMessage(executionMessage, {
       mcpServers,
+      dispatchedConversations: listDispatchedConversations(),
       execute,
       allowWrite,
       source,

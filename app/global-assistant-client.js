@@ -41,7 +41,7 @@ async function main() {
   const connection = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (tool) {
     let text = input;
-    if (!text && tool === GLOBAL_ASSISTANT_TOOL.CREATE_CONVERSATION) {
+    if (!text && [GLOBAL_ASSISTANT_TOOL.CREATE_CONVERSATION, GLOBAL_ASSISTANT_TOOL.CONTINUE_CONVERSATION].includes(tool)) {
       text = '';
       for await (const chunk of process.stdin) text += chunk;
     }

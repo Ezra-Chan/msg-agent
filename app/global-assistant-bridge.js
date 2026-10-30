@@ -12,7 +12,7 @@ function canUseGlobalAssistant(conversation) {
     || normalizePermissionMode(conversation.permissionMode) === PERMISSION_MODE.FULL_ACCESS);
 }
 
-function createGlobalAssistantService({ getConversation, loadProjects, dispatch, signal }) {
+function createGlobalAssistantService({ getConversation, loadProjects, listConversations, dispatch, continueConversation, signal }) {
   const requests = new Map();
   return {
     async invokeAgent(method, args) {
@@ -26,18 +26,31 @@ function createGlobalAssistantService({ getConversation, loadProjects, dispatch,
           description: project.description || '', path: project.path,
         })),
       };
-      if (method !== GLOBAL_ASSISTANT_TOOL.CREATE_CONVERSATION) throw new Error('未知全局助理工具');
+      if (method === GLOBAL_ASSISTANT_TOOL.LIST_CONVERSATIONS) {
+        if (typeof listConversations !== 'function') throw new Error('当前入口不支持查询已派发会话');
+        return { conversations: listConversations() };
+      }
+      const creating = method === GLOBAL_ASSISTANT_TOOL.CREATE_CONVERSATION;
+      const continuing = method === GLOBAL_ASSISTANT_TOOL.CONTINUE_CONVERSATION;
+      if (!creating && !continuing) throw new Error('未知全局助理工具');
       const input = args?.[0];
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('参数必须为对象');
-      for (const key of ['projectId', 'message', 'requestId']) {
+      for (const key of creating ? ['projectId', 'message', 'requestId'] : ['conversationId', 'message', 'requestId']) {
         if (typeof input[key] !== 'string' || !input[key].trim()) throw new Error(`缺少 ${key}`);
       }
       if (input.context != null && typeof input.context !== 'string') throw new Error('context 必须为文本');
       if (input.message.length > 30000 || (input.context || '').length > 30000 || input.requestId.length > 128) throw new Error('委派参数过长');
-      const project = projects.find((item) => item.id === input.projectId.trim());
-      if (!project) throw new Error('目标项目不存在，请先调用 list_projects');
-      const request = { projectId: project.id, message: input.message.trim(), context: (input.context || '').trim(), requestId: input.requestId.trim() };
-      const fingerprint = JSON.stringify(request);
+      let project = null;
+      let request;
+      if (creating) {
+        project = projects.find((item) => item.id === input.projectId.trim());
+        if (!project) throw new Error('目标项目不存在，请先调用 list_projects');
+        request = { projectId: project.id, message: input.message.trim(), context: (input.context || '').trim(), requestId: input.requestId.trim() };
+      } else {
+        if (typeof continueConversation !== 'function') throw new Error('当前入口不支持继续原会话');
+        request = { conversationId: input.conversationId.trim(), message: input.message.trim(), context: (input.context || '').trim(), requestId: input.requestId.trim() };
+      }
+      const fingerprint = JSON.stringify({ method, request });
       const previous = requests.get(request.requestId);
       if (previous) {
         if (previous.fingerprint !== fingerprint) throw new Error('requestId 已用于其他委派，请勿复用');
@@ -45,7 +58,7 @@ function createGlobalAssistantService({ getConversation, loadProjects, dispatch,
       }
       const result = Promise.resolve().then(() => {
         if (signal?.aborted || !canUseGlobalAssistant(getConversation())) throw new Error('来源会话授权已失效');
-        return dispatch(conversation, project, request);
+        return creating ? dispatch(conversation, project, request) : continueConversation(conversation, request);
       });
       requests.set(request.requestId, { fingerprint, result });
       try { return await result; }
