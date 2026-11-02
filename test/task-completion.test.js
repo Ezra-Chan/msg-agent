@@ -62,6 +62,17 @@ test('中间跑过只读命令、但仍只输出准备说明时同样续跑', as
   assert.match(result.output, /已将改动提交并推送/);
 });
 
+test('中途进度播报（"继续追踪…"）会触发续跑，而不是当成完成', async (t) => {
+  const { prompts, result, stages } = await runJoycodeReply(t, [
+    '我先读取项目规则，再检索三个接口的定义与调用位置。\n\n目前只命中一个接口常量，继续追踪 service 引用和页面调用链，并检查接口名是否通过配置拼接。',
+    '三个接口里只有 gxt_qlf_cps_analyse 在用，其余两个无定义也无引用。',
+  ]);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /继续完成原任务/);
+  assert.match(result.output, /只有 gxt_qlf_cps_analyse 在用/);
+  assert.equal(stages.some(({ data }) => /自动继续执行/.test(data.label || data.text || '')), true);
+});
+
 test('识别只描述下一步、尚未开始执行的回复', () => {
   assert.equal(looksLikeActionPreamble('我先核对分支与工作区，并结合截图定位“自动停掉”的触发链路。'), true);
   assert.equal(looksLikeActionPreamble('我会先检查相关代码，再定位异常结束的原因。'), true);
@@ -85,6 +96,20 @@ test('准备说明后已有问答结论时不自动续跑', () => {
 test('多句纯准备说明仍可识别，但不能忽略后续回答', () => {
   assert.equal(looksLikeActionPreamble('我先查看依赖。接下来我会检查锁文件。'), true);
   assert.equal(looksLikeActionPreamble('我先查看依赖。接下来我会检查锁文件。React 是 17.0.2。'), false);
+});
+
+test('中途进度播报也识别为未完成', () => {
+  assert.equal(looksLikeActionPreamble('目前只命中一个接口常量，继续追踪 service 引用和页面调用链，并检查接口名是否通过配置拼接。'), true);
+  assert.equal(looksLikeActionPreamble('我先读取项目规则，再检索三个接口的定义与调用位置。\n\n目前只命中一个接口常量，继续追踪 service 引用和页面调用链。'), true);
+  assert.equal(looksLikeActionPreamble('已确认三个接口都在用，接下来我会核对调用页面。'), true);
+  assert.equal(looksLikeActionPreamble('Only one constant matched; continuing to trace the service references and page calls.'), true);
+});
+
+test('明确的完成信号、收尾建议不会被中途播报规则误伤', () => {
+  assert.equal(looksLikeActionPreamble('已完成修复，接下来我会继续追踪调用链。'), false);
+  assert.equal(looksLikeActionPreamble('如需继续排查，请提供日志。'), false);
+  assert.equal(looksLikeActionPreamble('问题已解决，无需再检查。'), false);
+  assert.equal(looksLikeActionPreamble('目前项目使用 React 17.0.2。'), false);
 });
 
 test('完成结果和待确认回复不会被误判为准备说明', () => {
