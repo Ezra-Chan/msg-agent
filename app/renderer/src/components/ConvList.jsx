@@ -350,7 +350,8 @@ export default function ConvList() {
           if (result && result.ok) await copyToClipboard(result.cmd, '已复制续接命令，终端粘贴即可继续对话');
           else message.warning((result && result.error) || '无法生成续接命令');
         } else if (key === 'batch') {
-          setSelectedIds(new Set());
+          // 从某个会话右键进入批量管理时，默认勾选该会话（执行中的会话不可选）
+          setSelectedIds(runningByConv[conversation.id] ? new Set() : new Set([conversation.id]));
           setBatchMode(true);
         } else if (key === 'del') {
           modal.confirm({
