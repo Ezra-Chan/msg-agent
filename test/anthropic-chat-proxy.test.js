@@ -40,6 +40,46 @@ test('Anthropic Messages 与 Chat Completions 双向转换工具调用', () => {
   assert.equal(anthropic.tools[0].name, 'read_file');
 });
 
+test('tool_result 消息里的文本块排在 tool 消息之后', () => {
+  const calls = ['Bash:24', 'Read:25', 'Read:26', 'Read:27', 'Read:28', 'Read:29', 'Bash:30'];
+  const chat = anthropicToChat({
+    model: 'chat-model',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'go' }] },
+      {
+        role: 'assistant',
+        content: [
+          ...calls.map((id, index) => ({
+            type: 'tool_use',
+            id,
+            name: index === 0 || index === calls.length - 1 ? 'Bash' : 'Read',
+            input: {},
+          })),
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          ...calls.map((id) => ({ type: 'tool_result', tool_use_id: id, content: `result ${id}` })),
+          { type: 'text', text: 'Tool loaded.' },
+          { type: 'text', text: 'Tool loaded.' },
+        ],
+      },
+    ],
+  });
+
+  const roles = chat.messages.map((message) => message.role);
+  assert.deepEqual(roles, ['user', 'assistant', ...calls.map(() => 'tool'), 'user']);
+
+  // assistant(tool_calls) 后必须紧跟全部 tool 消息，不能插入 user 文本
+  const assistantIndex = roles.indexOf('assistant');
+  assert.deepEqual(
+    chat.messages.slice(assistantIndex + 1, assistantIndex + 1 + calls.length).map((message) => message.tool_call_id),
+    calls,
+  );
+  assert.equal(chat.messages.at(-1).content, 'Tool loaded.\nTool loaded.');
+});
+
 test('Claude 可通过代理使用 OpenAI Chat 流式模型', async () => {
   let forwardedBody;
   const upstream = http.createServer(async (request, response) => {
