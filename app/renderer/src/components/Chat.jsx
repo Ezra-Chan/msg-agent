@@ -308,12 +308,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       .catch(() => setProjects([]));
   }, [currentConvId, projectsRevision]);
 
-  useEffect(() => {
-    if (currentConvId) {
-      setSelectedProjectId(undefined);
-      setSelectedWorkspace(WORKSPACE_MODE.AUTO);
-    }
-  }, [currentConvId]);
+  // 新任务里选的项目/工作区属于「新任务草稿」：切到别的会话再切回来要保留，
+  // 只在真正发出消息、建出新会话后复位（见 doSend）。
 
   const liveIds = Object.keys(liveProgress).filter((tid) => liveProgress[tid].convId === currentConvId);
   const liveMsgIds = new Set(liveIds.map((tid) => liveProgress[tid].msgId));
@@ -744,6 +740,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     if (!cid) {
       const c = await window.agent.createConversation(selectedProjectId, selectedWorkspace, currentPermissionMode);
       cid = c.id;
+      // 项目/工作区只是新任务草稿，已用于建会话后复位，下次新任务重新选择。
+      setSelectedProjectId(undefined);
+      setSelectedWorkspace(WORKSPACE_MODE.AUTO);
       // 应用空会话期间暂存的引擎/模型/推理强度(必须在 openConv 前写盘，openConv 读回的 conv 才带上；
       // 且 openConv 会清 pending)。undefined=未暂存则不动，沿用全局默认。
       if (pendingEngine !== undefined) await window.agent.setConvEngine(cid, pendingEngine || null);
