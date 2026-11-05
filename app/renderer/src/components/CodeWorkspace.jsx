@@ -5,11 +5,14 @@ import {
   CheckOutlined,
   CodeOutlined,
   CloseOutlined,
+  CopyOutlined,
+  DeleteOutlined,
   DiffOutlined,
   DownOutlined,
   EditOutlined,
   EyeOutlined,
   FileOutlined,
+  FolderOpenOutlined,
   FolderOutlined,
   HistoryOutlined,
   MinusOutlined,
@@ -66,6 +69,17 @@ const FILE_SEARCH_VIEW = Object.freeze({
   TREE: 'tree',
 });
 const CHANGE_VIEW_STORAGE_KEY = 'codeChangesView';
+
+const ENTRY_ACTION = Object.freeze({
+  ADD_TO_CONVERSATION: 'add-to-conversation',
+  COPY_RELATIVE_PATH: 'copy-relative-path',
+  COPY_ABSOLUTE_PATH: 'copy-absolute-path',
+  REVEAL: 'reveal',
+  RENAME: 'rename',
+  DELETE: 'delete',
+});
+
+const REVEAL_LABEL = window.agent?.platform === 'darwin' ? '在 Finder 中打开' : '在文件管理器中打开';
 
 function formatCommitTime(value) {
   const timestamp = new Date(value).getTime();
@@ -497,6 +511,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const [searchQuery, setSearchQuery] = useState('');
   const [matchIndex, setMatchIndex] = useState(0);
   const [editorSelection, setEditorSelection] = useState(null);
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renameBusy, setRenameBusy] = useState(false);
 
   const dirty = diffFile ? diffContent !== diffSavedContent : selectedFileKind !== 'image' && !!selectedFile && content !== savedContent;
   const isMarkdown = /\.mdx?$/i.test(selectedFile);
@@ -1184,6 +1201,130 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     onClick: () => addFileToConversation(filePath),
   });
 
+  const isSameOrInside = (value, prefix) => !!value && (value === prefix || value.startsWith(`${prefix}/`));
+
+  const absolutePathOf = (relativePath) => {
+    const cwd = String(workspace?.cwd || '').replace(/[\\/]+$/, '');
+    return cwd ? `${cwd}/${relativePath}` : relativePath;
+  };
+
+  const copyEntryPath = async (relativePath, absolute) => {
+    const text = absolute ? absolutePathOf(relativePath) : relativePath;
+    const result = await window.agent.copyText(text);
+    if (result?.ok === false) {
+      message.error(result.error || '复制失败');
+      return;
+    }
+    message.success(absolute ? `已复制绝对路径：${text}` : `已复制相对路径：${text}`);
+  };
+
+  const clearEditorAfterDelete = () => {
+    setSelectedFile('');
+    setContent('');
+    setSavedContent('');
+    setSelectedFileKind('text');
+    setSelectedFileSize(0);
+    setImageDataUrl('');
+    setSearchOpen(false);
+    setSearchQuery('');
+    undoStackRef.current = [];
+    lastEditAtRef.current = 0;
+    setUndoDepth(0);
+  };
+
+  // 重命名会让已打开标签和对比页的路径失效，按前缀一起改名，保持当前编辑内容不丢。
+  const moveOpenPaths = (from, to) => {
+    const nextPath = (value) => isSameOrInside(value, from) ? `${to}${value.slice(from.length)}` : value;
+    setOpenFiles((files) => files.map(nextPath));
+    setSelectedFile((value) => nextPath(value));
+    setDiffFile((value) => nextPath(value));
+  };
+
+  const dropOpenPaths = (target) => {
+    setOpenFiles((files) => files.filter((value) => !isSameOrInside(value, target)));
+    if (isSameOrInside(selectedFile, target)) clearEditorAfterDelete();
+    if (isSameOrInside(diffFile, target)) {
+      setDiffFile('');
+      setDiffContent('');
+      setDiffSavedContent('');
+      setDiffOriginal('');
+    }
+  };
+
+  const openRenameModal = (node) => {
+    setRenameTarget(node);
+    setRenameValue(node.name);
+  };
+
+  const submitRename = async () => {
+    if (!renameTarget || renameBusy) return;
+    const name = renameValue.trim();
+    if (!name) {
+      message.warning('名称不能为空');
+      return;
+    }
+    if (name === renameTarget.name) {
+      setRenameTarget(null);
+      return;
+    }
+    setRenameBusy(true);
+    const result = await window.agent.workspaceRenameEntry(convId, renameTarget.key, name);
+    setRenameBusy(false);
+    if (!result?.ok) {
+      message.error(result?.error || '重命名失败');
+      return;
+    }
+    moveOpenPaths(renameTarget.key, result.path);
+    setRenameTarget(null);
+    message.success(`已重命名为 ${result.name}`);
+    await loadRoot();
+  };
+
+  const requestDeleteEntry = async (node) => {
+    if (isSameOrInside(diffFile || selectedFile, node.key) && !(await confirmDiscard())) return;
+    modal.confirm({
+      title: node.isLeaf ? '删除文件' : '删除文件夹',
+      content: `“${node.key}”将被移到废纸篓。`,
+      okText: '移到废纸篓',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: async () => {
+        const result = await window.agent.workspaceDeleteEntry(convId, node.key);
+        if (!result?.ok) {
+          message.error(result?.error || '删除失败');
+          return;
+        }
+        dropOpenPaths(node.key);
+        message.success('已移到废纸篓');
+        await loadRoot();
+      },
+    });
+  };
+
+  const entryMenu = (node) => {
+    const items = [
+      ...(node.isLeaf ? [{ key: ENTRY_ACTION.ADD_TO_CONVERSATION, icon: <PaperClipOutlined />, label: '添加到当前会话' }, { type: 'divider' }] : []),
+      { key: ENTRY_ACTION.COPY_RELATIVE_PATH, icon: <CopyOutlined />, label: '拷贝相对路径' },
+      { key: ENTRY_ACTION.COPY_ABSOLUTE_PATH, icon: <CopyOutlined />, label: '拷贝绝对路径' },
+      { key: ENTRY_ACTION.REVEAL, icon: <FolderOpenOutlined />, label: REVEAL_LABEL },
+      { type: 'divider' },
+      { key: ENTRY_ACTION.RENAME, icon: <EditOutlined />, label: '重命名' },
+      { key: ENTRY_ACTION.DELETE, icon: <DeleteOutlined />, label: '删除', danger: true },
+    ];
+    const onMenuClick = async ({ key, domEvent }) => {
+      domEvent?.stopPropagation?.();
+      if (key === ENTRY_ACTION.ADD_TO_CONVERSATION) addFileToConversation(node.key);
+      else if (key === ENTRY_ACTION.COPY_RELATIVE_PATH) await copyEntryPath(node.key, false);
+      else if (key === ENTRY_ACTION.COPY_ABSOLUTE_PATH) await copyEntryPath(node.key, true);
+      else if (key === ENTRY_ACTION.REVEAL) {
+        const result = await window.agent.workspaceRevealEntry(convId, node.key);
+        if (!result?.ok) message.error(result?.error || '无法在文件管理器中打开');
+      } else if (key === ENTRY_ACTION.RENAME) openRenameModal(node);
+      else if (key === ENTRY_ACTION.DELETE) await requestDeleteEntry(node);
+    };
+    return { items, onClick: onMenuClick };
+  };
+
   const changeFileMenu = (file) => ({
     items: [{
       key: file.path,
@@ -1194,9 +1335,11 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     onClick: () => openFile(file.path),
   });
 
-  const renderFileTitle = (node) => node.isLeaf
-    ? <Dropdown menu={fileMenu(node.key)} trigger={['contextMenu']}>{node.title}</Dropdown>
-    : node.title;
+  const renderFileTitle = (node) => (
+    <Dropdown menu={entryMenu(node)} trigger={['contextMenu']}>
+      {node.title}
+    </Dropdown>
+  );
 
   const visibleTreeData = treeData;
   const visibleExpandedKeys = expandedKeys;
@@ -1648,6 +1791,26 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             )}
           </Spin>
         </div>
+      </Modal>
+      <Modal
+        title={renameTarget?.isLeaf ? '重命名文件' : '重命名文件夹'}
+        open={!!renameTarget}
+        okText="重命名"
+        cancelText="取消"
+        width={420}
+        confirmLoading={renameBusy}
+        destroyOnHidden
+        onOk={submitRename}
+        onCancel={() => setRenameTarget(null)}
+      >
+        <div className="code-search-hint">{renameTarget?.key}</div>
+        <Input
+          autoFocus
+          value={renameValue}
+          placeholder="输入新的名称"
+          onChange={(event) => setRenameValue(event.target.value)}
+          onPressEnter={submitRename}
+        />
       </Modal>
     </div>
   );

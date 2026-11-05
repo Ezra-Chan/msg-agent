@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
-const { isFileOpenable, listDirectory, searchFiles, searchText, readFile, writeFile } = require('../lib/workspace-files');
+const { entryTarget, isFileOpenable, listDirectory, renameEntry, searchFiles, searchText, readFile, writeFile } = require('../lib/workspace-files');
 
 function createWorkspace() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-workspace-'));
@@ -111,4 +111,48 @@ test('识别内置编辑器可打开的文件', (t) => {
   assert.equal(isFileOpenable(root, 'README.md'), true);
   assert.equal(isFileOpenable(root, 'binary.dat'), false);
   assert.equal(isFileOpenable(root, 'missing.txt'), false);
+});
+
+test('重命名文件与文件夹并返回新的相对路径', (t) => {
+  const root = createWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const file = renameEntry(root, 'README.md', 'README.zh.md');
+  assert.equal(file.ok, true);
+  assert.equal(file.path, 'README.zh.md');
+
+  const directory = renameEntry(root, 'src', 'source');
+  assert.equal(directory.ok, true);
+  assert.equal(directory.path, 'source');
+  assert.equal(directory.isDirectory, true);
+  assert.equal(fs.existsSync(path.join(root, 'source', 'index.js')), true);
+});
+
+test('重命名拒绝空名称、路径分隔符、已存在名称和根目录', (t) => {
+  const root = createWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  assert.equal(renameEntry(root, 'README.md', '  ').ok, false);
+  assert.equal(renameEntry(root, 'README.md', '../escape.md').ok, false);
+  assert.equal(renameEntry(root, 'README.md', 'a/b.md').ok, false);
+  assert.equal(renameEntry(root, 'README.md', 'src').ok, false);
+  assert.equal(renameEntry(root, '', 'renamed').ok, false);
+  assert.equal(fs.existsSync(path.join(root, 'README.md')), true);
+});
+
+test('解析条目的绝对路径并标记目录与根目录', (t) => {
+  const root = createWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const file = entryTarget(root, 'src/index.js');
+  assert.equal(file.ok, true);
+  assert.equal(file.relativePath, 'src/index.js');
+  assert.equal(file.absolutePath, fs.realpathSync(path.join(root, 'src/index.js')));
+  assert.equal(file.isDirectory, false);
+  assert.equal(file.isRoot, false);
+
+  const directory = entryTarget(root, 'src');
+  assert.equal(directory.isDirectory, true);
+  assert.equal(entryTarget(root, '').isRoot, true);
+  assert.equal(entryTarget(root, '../outside.txt').ok, false);
 });

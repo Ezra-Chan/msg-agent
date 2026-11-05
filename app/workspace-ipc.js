@@ -321,6 +321,37 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
     const { cwd } = resolveConvWorkdir(id);
     return workspaceFiles.writeFile(cwd, relativePath, content);
   });
+  ipcMain.handle('workspace:revealEntry', async (event, id, relativePath) => {
+    try {
+      const { cwd } = resolveConvWorkdir(id);
+      const target = workspaceFiles.entryTarget(cwd, relativePath);
+      if (!target.ok) return target;
+      if (target.isDirectory) {
+        const failed = await shell.openPath(target.absolutePath);
+        return failed ? { ok: false, error: failed } : { ok: true };
+      }
+      shell.showItemInFolder(target.absolutePath);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message || '无法在文件管理器中打开' };
+    }
+  });
+  ipcMain.handle('workspace:renameEntry', (event, id, relativePath, nextName) => {
+    const { cwd } = resolveConvWorkdir(id);
+    return workspaceFiles.renameEntry(cwd, relativePath, nextName);
+  });
+  ipcMain.handle('workspace:deleteEntry', async (event, id, relativePath) => {
+    try {
+      const { cwd } = resolveConvWorkdir(id);
+      const target = workspaceFiles.entryTarget(cwd, relativePath);
+      if (!target.ok) return target;
+      if (target.isRoot) return { ok: false, error: '不能删除工作区根目录' };
+      await shell.trashItem(target.absolutePath);
+      return { ok: true, path: target.relativePath };
+    } catch (error) {
+      return { ok: false, error: error.message || '删除失败' };
+    }
+  });
   ipcMain.handle('workspace:openers', () => workspaceOpeners());
   ipcMain.handle('workspace:open', (event, id, openerId = 'vscode') => openWorkspace(id, openerId));
   ipcMain.handle('workspace:projectOpen', (event, projectId, workspaceMode, openerId = 'vscode') => openProjectWorkspace(projectId, workspaceMode, openerId));
