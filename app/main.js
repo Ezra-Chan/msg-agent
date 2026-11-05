@@ -155,7 +155,7 @@ const {
   loginJoyCodeGateway,
   mergeJoyCodeGatewayCatalog,
 } = require('../lib/joycode-gateway-config');
-const { extractLogin, readJoyCodeState } = require('../lib/joycode-gateway');
+const { extractLogin, readJoyCodeState, JOYCODE_AUTH_ERROR } = require('../lib/joycode-gateway');
 const joycodeTerminal = require('../scripts/joycode-gateway-term');
 const { JOYCODE_TERMINAL_ACTION } = require('../lib/joycode-terminal-constants');
 const { dataPath, ensureDir } = require('../lib/paths');
@@ -2118,6 +2118,18 @@ ipcMain.handle('joycodeGateway:login', async () => {
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error.message };
+  }
+});
+ipcMain.handle('joycodeGateway:loginStatus', async () => {
+  try {
+    extractLogin(readJoyCodeState({ force: true }));
+    return { ok: true, loggedIn: true };
+  } catch (error) {
+    // 登录态缺失、auth.json 不完整或读取失败都按「未登录」处理，让初始化继续打开登录页。
+    if (error?.code === JOYCODE_AUTH_ERROR.CODE || error?.statusCode === 401 || error?.statusCode === 503) {
+      return { ok: true, loggedIn: false };
+    }
+    return { ok: false, loggedIn: false, error: error.message };
   }
 });
 ipcMain.handle('joycodeGateway:terminalStatus', async () => {

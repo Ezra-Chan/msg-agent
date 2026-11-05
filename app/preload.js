@@ -140,6 +140,7 @@ contextBridge.exposeInMainWorld('agent', {
   syncJoycodeModels: () => ipcRenderer.invoke('joycode:syncModels'),
   syncJoycodeGatewayModels: () => ipcRenderer.invoke('joycodeGateway:syncModels'),
   loginJoycodeGateway: () => ipcRenderer.invoke('joycodeGateway:login'),
+  joycodeLoginStatus: () => ipcRenderer.invoke('joycodeGateway:loginStatus'),
   joycodeTerminalActions: JOYCODE_TERMINAL_ACTION,
   joycodeTerminalStatus: () => ipcRenderer.invoke('joycodeGateway:terminalStatus'),
   joycodeTerminalAction: (action) => ipcRenderer.invoke('joycodeGateway:terminalAction', action),

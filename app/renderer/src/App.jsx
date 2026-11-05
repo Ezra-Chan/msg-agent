@@ -16,6 +16,7 @@ import Chat from './components/Chat.jsx';
 import CodeWorkspace from './components/CodeWorkspace.jsx';
 import BrowserWorkspace from './components/BrowserWorkspace.jsx';
 import Settings from './components/Settings.jsx';
+import FirstRunSetup from './components/FirstRunSetup.jsx';
 import WorkspaceTabs from './components/WorkspaceTabs.jsx';
 import TaskBoard from './components/TaskBoard.jsx';
 import BrowserLibrary from './components/BrowserLibrary.jsx';
@@ -483,6 +484,7 @@ export default function App() {
       <AntApp>
         <RuntimeStatusInitializer />
         <UpdateNotice />
+        <FirstRunSetup user={user} />
         <style>{`
           @keyframes msgPulse{0%,100%{opacity:1}50%{opacity:.3}}
           .conv-row-running::before{content:'';position:absolute;left:-1px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,var(--ant-color-primary),color-mix(in srgb,var(--ant-color-primary) 58%,white));box-shadow:0 0 10px color-mix(in srgb,var(--ant-color-primary) 36%,transparent);opacity:.82;pointer-events:none;animation:msgPulse 1.8s ease-in-out infinite}

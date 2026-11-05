@@ -46,6 +46,7 @@ node watch.js --execute --concurrent 3 # 最多并行 3 个任务
 命令行之外，还打包了一个 macOS 桌面应用（对话界面 + 实时进度 + 会话树 + 开关配置）。
 
 **日常使用**：双击 `/Applications/msg-agent.app`（或启动台搜 msg-agent）。
+- 首次登录后自动完成初始化：同步京东模型授权、安装 JoyCode CLI、打开 JoyCode 登录页，登录后自动同步网关模型；失败可在「设置 → 通用 → 账号」重新运行。
 - 聊天框发消息 → 实时看路由/准备/执行各阶段 → 在会话中查看执行结果和本地截图
 - 右上角 ⚙️ 设置：默认引擎/模型、模型供应商（Base URL、协议、加密 API Key）、并发数、inbox 监听、桌面通知
 - Codex 可直连 Responses Provider；仅支持 Chat Completions 的服务会自动经过应用内临时兼容代理。Claude 可直连 Anthropic Messages 兼容服务。

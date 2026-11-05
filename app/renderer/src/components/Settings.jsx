@@ -1302,12 +1302,28 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
             </Flex>
             {authState.userInfo?.department ? <Text type="secondary">{authState.userInfo.department}</Text> : null}
             <Text type="secondary" style={{ fontSize: 12 }}>用于获取京东用户信息和访问需要产品登录态的内部服务；内置浏览器登录态独立管理。</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>首次登录后会自动同步模型授权、安装 JoyCode CLI，并在 JoyCode 登录后同步网关模型。</Text>
           </Flex>
           {authState.loggedIn ? (
             <Button danger loading={authBusy} onClick={logoutJdAccount}>退出登录</Button>
           ) : (
             <Button type="primary" loading={authBusy} onClick={loginJdAccount}>登录</Button>
           )}
+        </Flex>
+        <Flex align="center" gap={8} style={{ marginTop: 10 }} wrap>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {cfg.firstRunSetup?.completedAt
+              ? `首次初始化完成：${new Date(cfg.firstRunSetup.completedAt).toLocaleString('zh-CN')}`
+              : '首次初始化尚未完成'}
+          </Text>
+          <Button
+            size="small"
+            type="link"
+            disabled={!authState.loggedIn || authBusy}
+            onClick={() => window.dispatchEvent(new CustomEvent('msg-agent:first-run-setup:restart'))}
+          >
+            重新运行初始化
+          </Button>
         </Flex>
       </Section>
 

@@ -64,6 +64,10 @@ const DEFAULTS = {
     available: false,
     modelCount: 0,
   },
+  firstRunSetup: {         // 首次登录后的自动初始化：模型同步、JoyCode CLI、登录与网关同步
+    version: 1,
+    completedAt: 0,
+  },
   headroom: DEFAULT_HEADROOM_CONFIG,
   defaultPermissionMode: DEFAULT_PERMISSION_MODE,
   quickMessages: ['继续'], // 输入框上方的快捷发送内容
@@ -111,6 +115,7 @@ function loadConfig() {
     }
     cfg.jdGateway = { ...DEFAULTS.jdGateway, ...(cfg.jdGateway || {}) };
     cfg.joycodeGateway = { ...DEFAULTS.joycodeGateway, ...(cfg.joycodeGateway || {}) };
+    cfg.firstRunSetup = { ...DEFAULTS.firstRunSetup, ...(cfg.firstRunSetup || {}) };
     Object.assign(cfg, normalizeModelConfiguration(cfg));
     cfg.defaultEffort = normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort);
     cfg.headroom = normalizeHeadroomConfig(cfg.headroom);
@@ -135,6 +140,7 @@ function saveConfig(cfg) {
     ...modelConfig,
     defaultEffort: normalizeReasoningEffort(modelConfig.defaultEngine, cfg && cfg.defaultEffort),
     jdGateway: { ...DEFAULTS.jdGateway, ...modelConfig.jdGateway },
+    firstRunSetup: { ...DEFAULTS.firstRunSetup, ...(cfg && cfg.firstRunSetup || {}) },
     headroom: normalizeHeadroomConfig(cfg && cfg.headroom),
     joyAnywhere: normalizeJoyAnywhereConfig(cfg && cfg.joyAnywhere),
     computerUse: normalizeComputerUseConfig(cfg && cfg.computerUse),

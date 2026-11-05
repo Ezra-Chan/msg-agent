@@ -47,6 +47,13 @@ test('JoyAnywhere 配置默认关闭并限制轮询参数', () => {
   assert.equal(loadConfig().joyAnywhere.reportProgress, true);
 });
 
+test('首次使用初始化状态默认未完成并持久化', () => {
+  assert.equal(DEFAULTS.firstRunSetup.completedAt, 0);
+  const config = saveConfig({ firstRunSetup: { version: 1, completedAt: 1234567890 } });
+  assert.equal(config.firstRunSetup.completedAt, 1234567890);
+  assert.equal(loadConfig().firstRunSetup.completedAt, 1234567890);
+});
+
 test('旧版新任务默认快捷键迁移为 Control+N', () => {
   fs.writeFileSync(CONFIG_PATH, JSON.stringify({
     shortcuts: {
