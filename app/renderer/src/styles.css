@@ -254,6 +254,67 @@ textarea {
   font-size: 13px;
 }
 
+.global-assistant-message__elapsed {
+  margin-left: auto;
+  color: var(--ant-color-text-quaternary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.global-assistant-message__thinking {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px dashed var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary);
+}
+
+.global-assistant-message__thinking-head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.global-assistant-message__thinking-body {
+  max-height: 168px;
+  margin-top: 6px;
+  overflow: auto;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.global-assistant-message__steps {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.global-assistant-message__steps li {
+  overflow: hidden;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.global-assistant-message__steps li::before {
+  content: '· ';
+  color: var(--ant-color-text-quaternary);
+}
+
+.global-assistant-message__steps .global-assistant-message__step--think {
+  color: var(--ant-color-text-secondary);
+}
+
 .global-assistant-message__retry {
   display: flex;
   gap: 8px;

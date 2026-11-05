@@ -1652,7 +1652,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       if (stage === 'dispatching' && detail && detail.workdir && detail.projectId && !isSelfDev) {
         try { store.setProjectWorkdir(convId, detail.projectId, detail.workdir); } catch (e) {}
       }
-      // warn/usage/text 是瞬时或已单独持久化，不进 stages；todos 需要落库供任务完成后继续展示
+      // warn/usage/text/thinking 是瞬时或已单独持久化，不进 stages；todos 需要落库供任务完成后继续展示
+      // thinking 只在执行期间实时展示，避免大段 reasoning 撑大会话文件。
       if (stage === 'session' && detail && detail.sessionId) {
         try {
         if (isSelfDev) {
@@ -1682,7 +1683,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
           }
         } catch (e) {}
       }
-      if (stage !== 'warn' && stage !== 'usage' && stage !== 'text' && stage !== 'session'
+      if (stage !== 'warn' && stage !== 'usage' && stage !== 'text' && stage !== 'thinking' && stage !== 'session'
         && !(stage === 'activity' && detail && detail.transient)) {
         store.appendStage(convId, agentMsg.id, stage, detail);
       }

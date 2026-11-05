@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { App, Button, Tag } from 'antd';
 import { AppstoreOutlined, ArrowRightOutlined, CheckOutlined, ClockCircleOutlined, CloseCircleOutlined, LoadingOutlined, RobotOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
@@ -24,6 +24,19 @@ const STATUS_LABEL = Object.freeze({
   dispatch_error: '失败',
   aborted: '已停止',
 });
+
+// 计时放在独立组件里，避免每秒重渲染整条消息(含 markdown 正文)。
+function Elapsed({ startedAt }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!startedAt) return undefined;
+    const tick = () => setSeconds(Math.max(0, Math.round((Date.now() - startedAt) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [startedAt]);
+  return seconds >= 3 ? <span className="global-assistant-message__elapsed">已等待 {seconds}s</span> : null;
+}
 
 export default function GlobalAssistantMessage({ msg, live, taskId }) {
   const { message } = App.useApp();
@@ -57,6 +70,19 @@ export default function GlobalAssistantMessage({ msg, live, taskId }) {
     (current, { stage, detail }) => (stage === 'warn' ? (detail?.clear ? null : detail?.text || current) : current),
     null,
   ), [live?.events]);
+  // 模型思考过程：引擎在每一步返回 reasoning，主进程以 thinking 事件实时下发(不落库)。
+  // 只保留最新一步，历史步骤用下面的动作列表体现，避免整条消息被大段思考撑爆。
+  const thinking = useMemo(() => {
+    const items = (live?.events || []).filter(({ stage, detail }) => stage === 'thinking' && detail?.text);
+    return items.length ? String(items[items.length - 1].detail.text).trim() : '';
+  }, [live?.events]);
+  const recentSteps = useMemo(() => (live?.events || [])
+    .filter(({ stage }) => stage === 'activity')
+    .map(({ detail }) => detail)
+    .filter((detail) => detail && detail.label)
+    // 有完整思考时不重复展示「思考：…」摘要行；没有完整内容(如引擎只给静态标签)时保留。
+    .filter((detail) => !(thinking && detail.kind === 'think'))
+    .slice(-5), [live?.events, thinking]);
 
   const confirmDispatch = async () => {
     const pending = data.pendingDispatch;
@@ -120,10 +146,28 @@ export default function GlobalAssistantMessage({ msg, live, taskId }) {
         </div>
       ) : null}
       {body ? <div className="md-body global-assistant-message__body" onClick={handleBodyClick} dangerouslySetInnerHTML={{ __html: body }} /> : null}
-      {processing && !body ? (
-        <div className="global-assistant-message__processing">
-          <LoadingOutlined spin />
-          <span>{kind === 'board_query' ? '正在查询任务看板…' : '正在处理你的请求…'}</span>
+      {processing && (!body || thinking || recentSteps.length) ? (
+        <div className="global-assistant-message__progress">
+          {!body ? (
+            <div className="global-assistant-message__processing">
+              <LoadingOutlined spin />
+              <span>{thinking ? '正在思考…' : (kind === 'board_query' ? '正在查询任务看板…' : '正在处理你的请求…')}</span>
+              {live?.startedAt ? <Elapsed startedAt={live.startedAt} /> : null}
+            </div>
+          ) : null}
+          {thinking ? (
+            <div className="global-assistant-message__thinking">
+              <div className="global-assistant-message__thinking-head"><LoadingOutlined spin /> 思考过程</div>
+              <div className="global-assistant-message__thinking-body">{thinking}</div>
+            </div>
+          ) : null}
+          {recentSteps.length ? (
+            <ul className="global-assistant-message__steps">
+              {recentSteps.map((step, index) => (
+                <li key={`${step.label}-${index}`} className={`global-assistant-message__step--${step.kind || 'tool'}`}>{step.label}</li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       ) : null}
       {screenshots.length ? <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>

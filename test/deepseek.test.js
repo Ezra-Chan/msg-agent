@@ -18,7 +18,7 @@ test('DeepSeek 是可归一化的第三引擎', () => {
   assert.equal(normalizeEngine('DeepSeek'), 'deepseek');
 });
 
-test('DeepSeek assistant 消息转换为统一事件', () => {
+test('DeepSeek assistant 消息转换为统一事件，并保留思考过程', () => {
   const event = deepseekToClaudeEvent({
     type: 'notification',
     method: 'session.event',
@@ -28,7 +28,7 @@ test('DeepSeek assistant 消息转换为统一事件', () => {
         seq: 7,
         type: 'assistant/message',
         data: {
-          message: { id: 'message-1', content: [{ type: 'text', text: '完成' }, { type: 'reasoning', text: 'hidden' }] },
+          message: { id: 'message-1', content: [{ type: 'reasoning', text: '先确认配置' }, { type: 'text', text: '完成' }] },
           usage: { inputTokens: 12, outputTokens: 3, cacheReadTokens: 2 },
         },
       },
@@ -36,13 +36,33 @@ test('DeepSeek assistant 消息转换为统一事件', () => {
   }, 'session-1');
 
   assert.equal(event.type, 'assistant');
-  assert.deepEqual(event.message.content, [{ type: 'text', text: '完成' }]);
+  assert.deepEqual(event.message.content, [
+    { type: 'thinking', thinking: '先确认配置' },
+    { type: 'text', text: '完成' },
+  ]);
   assert.deepEqual(event.message.usage, {
     input_tokens: 12,
     output_tokens: 3,
     cache_creation_input_tokens: 0,
     cache_read_input_tokens: 2,
   });
+});
+
+test('DeepSeek 只有思考没有正文时也要产出事件', () => {
+  const event = deepseekToClaudeEvent({
+    type: 'notification',
+    method: 'session.event',
+    params: {
+      sessionId: 'session-1',
+      event: {
+        seq: 8,
+        type: 'assistant/message',
+        data: { message: { id: 'message-2', content: [{ type: 'reasoning', text: '先读文件' }] } },
+      },
+    },
+  }, 'session-1');
+
+  assert.deepEqual(event.message.content, [{ type: 'thinking', thinking: '先读文件' }]);
 });
 
 test('DeepSeek 工具调用转换为统一 tool_use', () => {
