@@ -828,6 +828,16 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
       ASSISTANT_KIND.REPLY, null, { status: timedOut ? 'dispatch_error' : 'aborted', pendingQueueId: extraOpts.pendingQueueId });
   }
   const action = globalDecision.action;
+  // 全局决策原本不留痕，出现“非项目任务被判成项目任务”时无法复盘，这里记一条。
+  audit('global_routed', {
+    source,
+    message,
+    action,
+    projectId: globalDecision.projectId || null,
+    taskType: globalDecision.taskType || null,
+    isWrite: globalDecision.isWrite === true,
+    reason: globalDecision.reason || null,
+  });
   const isBoardUpdateAction = action === GLOBAL_ACTION.BOARD_UPDATE
     || action === GLOBAL_ACTION.BOARD_UPDATE_AND_DISPATCH;
 
@@ -1172,7 +1182,7 @@ async function handleGlobalMessage(message, source, entryConversation, attachmen
       },
     }, { status: 'needs_input', remoteDeliveryId: extraOpts.remoteDeliveryId });
   }
-  return appendGlobalExchange(entryConversation, message, source, '这项工作需要进入具体项目执行，但我还不能确定目标项目。请补充项目名称或所属系统。', ASSISTANT_KIND.PROJECT_CONFIRM, {
+  return appendGlobalExchange(entryConversation, message, source, '这个任务要进入具体项目执行，但我还不能确定是哪个项目。可以告诉我项目名称；如果它其实不用进入项目（比如排查本机设置、查看本地文件），直接点「不进入项目，直接处理」。', ASSISTANT_KIND.PROJECT_CONFIRM, {
     needsProject: true,
     pendingDispatch: { message: dispatchMessage, projectId: null, taskType: decision?.taskType || 'code', isWrite: decision?.isWrite !== false },
   }, { status: 'needs_input', remoteDeliveryId: extraOpts.remoteDeliveryId });
@@ -1571,7 +1581,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       forceConversationContext: false,
       allowMerge,
       forceComputerUse: extraOpts.computerUse === true,
-      ...(allowMerge && !isSelfDev ? { permissionMode } : {}),
+      // 全局助理会话固定完全访问(与 UI 一致)：通用会话要排查本机系统、执行命令，工作区写入权限不够。
+      ...((allowMerge || conv.globalEntry) && !isSelfDev ? { permissionMode } : {}),
       ...(isSelfDev ? {
         directDispatch,
         permissionMode: PERMISSION_MODE.FULL_ACCESS,
@@ -2248,6 +2259,30 @@ ipcMain.handle('global:confirmDispatch', async (e, payload) => {
   const { originConversationId, message, projectId, taskType, isWrite, dispatchMeta, confirmationMessageId } = payload || {};
   const entryConversation = store.getConversation(originConversationId);
   if (!entryConversation?.globalEntry) throw new Error('全局助理会话不存在');
+  // projectId 为空 = 用户选择“不进入项目，直接处理”：在全局助理自己的会话里用通用工作区执行。
+  if (!projectId) {
+    if (!String(message || '').trim()) throw new Error('缺少要处理的内容');
+    const messages = entryConversation.messages || [];
+    const cardIndex = messages.findIndex((item) => item.id === confirmationMessageId);
+    const requestMessage = (cardIndex >= 0 ? messages.slice(0, cardIndex) : messages)
+      .slice().reverse()
+      .find((item) => item.role === 'user' && item.text === message) || null;
+    if (confirmationMessageId) {
+      store.updateMessage(originConversationId, confirmationMessageId, {
+        status: 'executed',
+        assistantData: { resolved: true, general: true },
+      });
+    }
+    return handleMessage(message, 'chat', originConversationId, [], null, {
+      fromGlobalEntry: true,
+      skipUserMessage: true,
+      requestMessageId: requestMessage?.id || null,
+      existingAttachments: Array.isArray(requestMessage?.attachments) ? requestMessage.attachments : [],
+      globalAssistantKind: ASSISTANT_KIND.REPLY,
+      // 用户已明确“不进入项目”，直接走通用工作区，不再路由一次去猜项目。
+      globalRouteDecision: { intent: 'task', projectId: null, project: null, taskType: 'query', isWrite: false },
+    });
+  }
   const { loadProjects } = require('../lib/router');
   const project = loadProjects().find((item) => item.id === projectId && !item.selfDev);
   if (!project) throw new Error(`项目不存在：${projectId}`);

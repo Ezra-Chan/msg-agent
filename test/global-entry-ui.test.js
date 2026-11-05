@@ -84,6 +84,18 @@ test('全局助理的待拍板问题渲染为可交互选项卡片', () => {
   assert.doesNotMatch(taskCard, /function NeedsInput/);
 });
 
+test('全局助理无法确定项目时可直接在通用会话处理', () => {
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  const card = fs.readFileSync('app/renderer/src/components/GlobalAssistantMessage.jsx', 'utf8');
+
+  // 决策没找到项目时，不再只留一句“请补充项目名称”，要给出通用会话出口。
+  assert.match(main, /if \(!projectId\) \{[\s\S]*?globalRouteDecision: \{ intent: 'task', projectId: null/);
+  assert.match(main, /skipUserMessage: true[\s\S]*?existingAttachments/);
+  assert.match(card, /!data\.pendingDispatch\?\.projectId[\s\S]*?不进入项目，直接处理/);
+  // 全局助理会话固定完全访问，通用会话才能排查本机系统。
+  assert.match(main, /\(allowMerge \|\| conv\.globalEntry\) && !isSelfDev \? \{ permissionMode \}/);
+});
+
 test('全局助理不打开内置编辑器或终端', () => {
   const app = fs.readFileSync('app/renderer/src/App.jsx', 'utf8');
 

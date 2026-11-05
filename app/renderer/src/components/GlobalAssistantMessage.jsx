@@ -150,6 +150,9 @@ export default function GlobalAssistantMessage({ msg, live, taskId }) {
         {kind === 'project_confirm' && data.pendingDispatch?.projectId && !data.resolved ? (
           <Button type="primary" size="small" loading={confirming} onClick={confirmDispatch}>确认并分发</Button>
         ) : null}
+        {kind === 'project_confirm' && !data.pendingDispatch?.projectId && !data.resolved ? (
+          <Button type="primary" size="small" icon={<RobotOutlined />} loading={confirming} onClick={confirmDispatch}>不进入项目，直接处理</Button>
+        ) : null}
         {childId ? <Button size="small" icon={<ArrowRightOutlined />} onClick={() => openConv(childId)}>查看项目会话</Button> : null}
         {['board_query', 'board_update'].includes(kind) ? (
           <Button size="small" icon={<AppstoreOutlined />} onClick={() => window.dispatchEvent(new CustomEvent('workspace:open-task-board'))}>打开任务看板</Button>

@@ -136,8 +136,10 @@ test('全局助理提示词让 AI 统一选择回答、内置能力、项目分�
 
   assert.match(prompt, /先理解用户此刻真正想要什么，再选择唯一 action/);
   assert.match(prompt, /直接调用产品内置能力/);
-  assert.match(prompt, /需要完整分析、解释、讨论或普通回答/);
-  assert.match(prompt, /不要因为消息里出现“修改”“处理”“完成”等词就机械要求确认项目/);
+  assert.match(prompt, /不需要进入任何已登记项目、由你直接处理的请求/);
+  assert.match(prompt, /查看下桌面壁纸为什么换不了/);
+  assert.match(prompt, /即使需要执行命令或操作系统，也绝不能选 project_dispatch/);
+  assert.match(prompt, /等词就机械要求确认项目/);
   assert.match(prompt, /用户之前只是在讨论方案/);
   assert.deepEqual(Object.values(GLOBAL_ACTION), [
     'reply',
