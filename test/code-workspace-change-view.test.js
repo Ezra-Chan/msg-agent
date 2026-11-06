@@ -79,7 +79,8 @@ test('更改文件树复用文件树的层级布局，文件名不换行并省�
   assert.match(styles, /\.code-file-tree \.ant-tree-node-content-wrapper \{[^}]*?flex: 1;[^}]*?overflow: hidden;/);
   assert.match(styles, /\.code-file-tree \.ant-tree-title \{[^}]*?overflow: hidden;[^}]*?white-space: nowrap;/);
   assert.match(styles, /\.code-change-directory \{[^}]*?text-overflow: ellipsis;[^}]*?white-space: nowrap;/);
-  assert.match(styles, /\.code-change-path \{[^}]*?text-overflow: ellipsis;[^}]*?white-space: nowrap;/);
+  assert.match(styles, /\.code-change-name \{[^}]*?text-overflow: ellipsis;[^}]*?white-space: nowrap;/);
+  assert.match(styles, /\.code-change-dir \{[^}]*?text-overflow: ellipsis;[^}]*?white-space: nowrap;/);
 });
 
 test('重新展示内置编辑器时自动恢复当前会话已有终端', () => {
@@ -88,4 +89,39 @@ test('重新展示内置编辑器时自动恢复当前会话已有终端', () =>
   assert.match(workspace, /if \(!active \|\| !convId\) return undefined;/);
   assert.match(workspace, /workspaceTerminalList\(\)[\s\S]*?sessions\.some\(\(session\) => session\.id === convId\)[\s\S]*?setTerminalOpenConvId\(convId\)/);
   assert.match(workspace, /<TerminalPanel[\s\S]*?convId=\{convId\}[\s\S]*?open=\{terminalOpen\}/);
+});
+test('更改面板按 VS Code 风格重做：轻量按钮、文本域提交框、状态右对齐', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const changeList = fs.readFileSync('app/renderer/src/components/ChangeFileList.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  // 平铺/树形切换不再使用大色块 primary，改为轻量图标 + 选中底色
+  assert.doesNotMatch(workspace, /changeView === FILE_SEARCH_VIEW\.(FLAT|TREE) \? 'primary' : 'text'/);
+  assert.match(workspace, /className=\{`code-change-view-button/);
+  assert.match(styles, /\.code-change-view-button\.ant-btn\.is-active \{[^}]*?background: color-mix/);
+
+  // 资源管理器顶部按钮同样改为轻量选中态，避免出现突兀的实心方块
+  assert.doesNotMatch(workspace, /terminalOpen \? 'primary' : 'text'/);
+  assert.match(workspace, /className=\{`code-explorer-action\$\{terminalOpen \? ' is-active' : ''\}`\}/);
+
+  // 提交区改为 VS Code 风格：两行文本域 + 整行提交按钮，快捷键随平台变化
+  assert.match(workspace, /<textarea[\s\S]*?className="code-commit-input"/);
+  assert.match(workspace, /placeholder=\{commitPlaceholder\}/);
+  assert.match(workspace, /className="code-commit-button"[\s\S]*?>提交<\/Button>/);
+  assert.match(workspace, /const COMMIT_SHORTCUT = window\.agent\?\.platform === 'darwin' \? '⌘Enter' : 'Ctrl\+Enter'/);
+
+  // 面板内按钮尺寸统一，不再混用 23/24/32px
+  assert.match(styles, /\.code-change-view-button\.ant-btn \{[^}]*?width: 22px;[^}]*?height: 22px;/);
+  assert.match(styles, /\.code-change-stage-all\.ant-btn \{[^}]*?width: 20px;[^}]*?height: 20px;/);
+  assert.match(styles, /\.code-commit-button\.ant-btn \{[^}]*?height: 26px;/);
+
+  // 文件名 + 弱化目录 + 右侧状态字母
+  assert.match(changeList, /<span className="code-change-name">\{name\}<\/span>/);
+  assert.match(changeList, /<span className="code-change-dir">\{dir\}<\/span>/);
+  assert.match(changeList, /<span className=\{`code-change-status \$\{status\.className\}`\}[^>]*>\{file\.status\}<\/span>/);
+
+  // git 状态色跟随明暗主题，不再硬编码高饱和色值
+  assert.match(styles, /--code-change-added: light-dark\(/);
+  assert.match(styles, /--code-change-modified: light-dark\(/);
+  assert.match(styles, /--code-change-deleted: light-dark\(/);
 });

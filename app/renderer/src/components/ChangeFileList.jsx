@@ -1,18 +1,30 @@
 import React, { useMemo } from 'react';
 import { Button, Dropdown, Tree, Tooltip } from 'antd';
-import { FolderOutlined } from '@ant-design/icons';
+import { FileOutlined, FolderOutlined } from '@ant-design/icons';
 import { buildChangeFileTree } from '../utils/changeFileTree.mjs';
+
+function splitPath(path) {
+  const index = path.lastIndexOf('/');
+  if (index < 0) return { name: path, dir: '' };
+  return { name: path.slice(index + 1), dir: path.slice(0, index) };
+}
 
 function ChangeFileRow({ file, label, tree = false, activePath, action, actionTitle, actionIcon, stageBusy, getStatus, getFileMenu, onOpen, onStage }) {
   const status = getStatus(file);
   const busyKey = `${action}:${file.path}`;
+  const { name, dir } = splitPath(label);
   return <Dropdown menu={getFileMenu(file)} trigger={['contextMenu']}>
     <div className={`code-change-file ${status.className}${activePath === file.path ? ' is-active' : ''}`}>
       <button type="button" className="code-change-file-main" title={`${status.label}：${file.path}`} onClick={() => onOpen(file)}>
-        {!tree && <span className="code-change-status">{file.status}</span>}
-        <span className="code-change-path">{label}</span>
-        {file.added > 0 && <span className="code-change-added">+{file.added}</span>}
-        {file.deleted > 0 && <span className="code-change-deleted">-{file.deleted}</span>}
+        <span className="code-change-path">
+          <span className="code-change-name">{name}</span>
+          {!tree && dir ? <span className="code-change-dir">{dir}</span> : null}
+        </span>
+        <span className="code-change-stats">
+          {file.added > 0 && <span className="code-change-added">+{file.added}</span>}
+          {file.deleted > 0 && <span className="code-change-deleted">-{file.deleted}</span>}
+        </span>
+        <span className={`code-change-status ${status.className}`} title={status.label}>{file.status}</span>
       </button>
       <Tooltip title={`${actionTitle}此文件`}>
         <Button
@@ -55,7 +67,7 @@ export default function ChangeFileList({ files, tree, activePath, action, action
     selectable={false}
     showIcon
     icon={(node) => node.isLeaf
-      ? <span className={`code-change-status ${getStatus(node.file).className}`}>{node.file.status}</span>
+      ? <span className="code-change-file-icon"><FileOutlined /></span>
       : <FolderOutlined />}
     treeData={treeData}
     titleRender={(node) => node.isLeaf

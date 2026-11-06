@@ -15,6 +15,7 @@ import {
   FolderOpenOutlined,
   FolderOutlined,
   HistoryOutlined,
+  LoadingOutlined,
   MinusOutlined,
   PaperClipOutlined,
   PlusOutlined,
@@ -80,6 +81,7 @@ const ENTRY_ACTION = Object.freeze({
 });
 
 const REVEAL_LABEL = window.agent?.platform === 'darwin' ? '在 Finder 中打开' : '在文件管理器中打开';
+const COMMIT_SHORTCUT = window.agent?.platform === 'darwin' ? '⌘Enter' : 'Ctrl+Enter';
 
 function formatCommitTime(value) {
   const timestamp = new Date(value).getTime();
@@ -1370,6 +1372,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setChangeView(view);
     localStorage.setItem(CHANGE_VIEW_STORAGE_KEY, view);
   };
+  const commitPlaceholder = workspace?.branch
+    ? `消息（按 ${COMMIT_SHORTCUT} 在 "${workspace.branch}" 上提交）`
+    : `消息（按 ${COMMIT_SHORTCUT} 提交）`;
 
   useEffect(() => {
     setCommitMessage('');
@@ -1389,21 +1394,22 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             {workspace?.cwd?.split('/').pop() || '资源管理器'}
           </div>
           <Tooltip title={`将会话区切换到${conversationSide === 'left' ? '右侧' : '左侧'}`}>
-            <Button type="text" size="small" icon={<SwapOutlined />} onClick={onToggleConversationSide} />
+            <Button className="code-explorer-action" type="text" size="small" icon={<SwapOutlined />} onClick={onToggleConversationSide} />
           </Tooltip>
           <Tooltip title="刷新目录">
-            <Button type="text" size="small" icon={<ReloadOutlined />} loading={loadingTree} onClick={loadRoot} />
+            <Button className="code-explorer-action" type="text" size="small" icon={<ReloadOutlined />} loading={loadingTree} onClick={loadRoot} />
           </Tooltip>
           <Tooltip title={terminalOpen ? '隐藏终端' : '打开终端'}>
             <Button
-              type={terminalOpen ? 'primary' : 'text'}
+              className={`code-explorer-action${terminalOpen ? ' is-active' : ''}`}
+              type="text"
               size="small"
               icon={<CodeOutlined />}
               onClick={() => setTerminalOpenConvId((value) => value === convId ? '' : convId)}
             />
           </Tooltip>
           <Tooltip title="关闭内置编辑器">
-            <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
+            <Button className="code-explorer-action" type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
           </Tooltip>
         </div>
       {workspace?.isRepo && changeCount > 0 ? (
@@ -1412,59 +1418,81 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             ref={changesPanel.panelRef}
           style={changesOpen ? { height: changesPanel.height, flex: `0 0 ${changesPanel.height}px` } : undefined}
           >
-          <div className="code-explorer-section-title">
+          <div className="code-explorer-section-title code-changes-header">
             <button type="button" className="code-explorer-section-toggle" onClick={() => setChangesOpen((value) => !value)}>
-              <span><DownOutlined /><DiffOutlined /> 更改</span>
+              <span>
+                <DownOutlined />
+                <span>更改</span>
+                <span className="code-change-count">{changeCount}</span>
+              </span>
             </button>
             <span className="code-change-header-tools">
-              <span>{changeCount}</span>
               <Tooltip title="平铺展示">
-                <Button aria-label="更改列表平铺展示" type={changeView === FILE_SEARCH_VIEW.FLAT ? 'primary' : 'text'} size="small" icon={<UnorderedListOutlined />} onClick={() => selectChangeView(FILE_SEARCH_VIEW.FLAT)} />
+                <Button aria-label="更改列表平铺展示" className={`code-change-view-button${changeView === FILE_SEARCH_VIEW.FLAT ? ' is-active' : ''}`} type="text" size="small" icon={<UnorderedListOutlined />} onClick={() => selectChangeView(FILE_SEARCH_VIEW.FLAT)} />
               </Tooltip>
               <Tooltip title="树形展示">
-                <Button aria-label="更改列表树形展示" type={changeView === FILE_SEARCH_VIEW.TREE ? 'primary' : 'text'} size="small" icon={<ApartmentOutlined />} onClick={() => selectChangeView(FILE_SEARCH_VIEW.TREE)} />
-              </Tooltip>
-              <Tooltip title="根据当前改动生成提交信息">
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<RobotOutlined />}
-                    loading={generatingCommitMessage}
-                  onClick={(event) => { event.stopPropagation(); handleGenerateCommitMessage(); }}
-                />
+                <Button aria-label="更改列表树形展示" className={`code-change-view-button${changeView === FILE_SEARCH_VIEW.TREE ? ' is-active' : ''}`} type="text" size="small" icon={<ApartmentOutlined />} onClick={() => selectChangeView(FILE_SEARCH_VIEW.TREE)} />
               </Tooltip>
             </span>
           </div>
-          {changesOpen ? <><Input.Search
-            allowClear
-            className="code-commit-message"
-            placeholder="点击右上角生成提交信息"
-            enterButton={<CheckOutlined />}
-            value={commitMessage}
-            loading={committing}
-            onChange={(event) => setCommitMessage(event.target.value)}
-            onSearch={handleCommit}
-          />
+          {changesOpen ? <>
+            <div className="code-commit-box">
+              <textarea
+                aria-label="提交信息"
+                className="code-commit-input"
+                value={commitMessage}
+                rows={2}
+                placeholder={commitPlaceholder}
+                spellCheck={false}
+                disabled={committing}
+                onChange={(event) => setCommitMessage(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+                  event.preventDefault();
+                  handleCommit();
+                }}
+              />
+              <Tooltip title="根据当前改动生成提交信息">
+                <button
+                  type="button"
+                  className="code-commit-generate"
+                  aria-label="根据当前改动生成提交信息"
+                  disabled={generatingCommitMessage}
+                  onClick={handleGenerateCommitMessage}
+                >
+                  {generatingCommitMessage ? <LoadingOutlined spin /> : <RobotOutlined />}
+                </button>
+              </Tooltip>
+            </div>
+            <Button
+              className="code-commit-button"
+              type="primary"
+              icon={<CheckOutlined />}
+              disabled={!commitMessage.trim()}
+              loading={committing}
+              onClick={handleCommit}
+            >提交</Button>
             {[
               { key: 'staged', title: '暂存的更改', files: stagedFiles, action: GIT_STAGE_ACTION.UNSTAGE_FILE, allAction: GIT_STAGE_ACTION.UNSTAGE_ALL, actionTitle: '取消暂存', icon: <MinusOutlined /> },
               { key: 'unstaged', title: '更改', files: unstagedFiles, action: GIT_STAGE_ACTION.STAGE_FILE, allAction: GIT_STAGE_ACTION.STAGE_ALL, actionTitle: '暂存', icon: <PlusOutlined /> },
             ].map((group) => (
               <div className="code-change-group" key={group.key}>
                 <div className="code-change-group-title">
-                  <span>{group.title}</span>
-                  <span className="code-change-group-tools">
-                    <span>{group.files.length}</span>
-                    <Tooltip title={`${group.actionTitle}全部更改`}>
-                      <Button
-                        type="text"
-                        size="small"
-                        icon={group.icon}
-                        disabled={!group.files.length || !!stageBusy}
-                        loading={stageBusy === group.allAction}
-                        onClick={() => changeStage(group.allAction)}
-                      />
-                    </Tooltip>
+                  <span className="code-change-group-name">
+                    {group.title}
+                    <span className="code-change-group-count">{group.files.length}</span>
                   </span>
+                  <Tooltip title={`${group.actionTitle}全部更改`}>
+                    <Button
+                      className="code-change-stage-all"
+                      type="text"
+                      size="small"
+                      icon={group.icon}
+                      disabled={!group.files.length || !!stageBusy}
+                      loading={stageBusy === group.allAction}
+                      onClick={() => changeStage(group.allAction)}
+                    />
+                  </Tooltip>
                 </div>
                 <ChangeFileList
                   files={group.files}

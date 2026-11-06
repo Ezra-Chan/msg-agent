@@ -3388,6 +3388,25 @@ textarea {
   padding: 8px;
 }
 
+.code-explorer-header .ant-btn.code-explorer-action {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--ant-color-text-tertiary);
+  border-radius: 4px;
+}
+
+.code-explorer-header .ant-btn.code-explorer-action:hover {
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-secondary);
+}
+
+.code-explorer-header .ant-btn.code-explorer-action.is-active {
+  color: var(--ant-color-primary);
+  background: color-mix(in srgb, var(--ant-color-primary) 12%, transparent);
+}
+
 .code-explorer-title {
   display: flex;
   flex: 1;
@@ -3471,17 +3490,6 @@ textarea {
   transform: rotate(0);
 }
 
-.code-change-header-tools .ant-btn {
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
-}
-
-.code-commit-message {
-  width: calc(100% - 16px);
-  margin: 0 8px 6px;
-}
-
 .code-history-title.code-files-title {
   border-top: 1px solid var(--ant-color-border-secondary);
 }
@@ -3493,6 +3501,10 @@ textarea {
   min-height: 52px;
   overflow: auto;
   border-top: 1px solid var(--ant-color-border-secondary);
+  --code-change-added: light-dark(#1a7f37, #81b88b);
+  --code-change-modified: light-dark(#9a6700, #e2c08d);
+  --code-change-deleted: light-dark(#cf222e, #f14c4c);
+  --code-change-renamed: light-dark(#0969da, #73c991);
 }
 
 .code-changes:not(.is-open) {
@@ -3505,33 +3517,193 @@ textarea {
   min-height: 27px;
 }
 
+.code-change-header-tools {
+  gap: 1px;
+}
+
+.code-change-header-tools .ant-btn,
+.code-change-view-button.ant-btn {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--ant-color-text-tertiary);
+  border-radius: 4px;
+}
+
+.code-change-header-tools .ant-btn:hover,
+.code-change-view-button.ant-btn:hover {
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-secondary);
+}
+
+.code-change-view-button.ant-btn.is-active {
+  color: var(--ant-color-primary);
+  background: color-mix(in srgb, var(--ant-color-primary) 12%, transparent);
+}
+
+.code-change-view-button.ant-btn.is-active:hover {
+  background: color-mix(in srgb, var(--ant-color-primary) 18%, transparent);
+}
+
+.code-changes-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: 0 0 26px;
+  padding-inline: 8px 6px;
+  background: color-mix(in srgb, var(--ant-color-bg-container) 94%, var(--ant-color-fill-secondary));
+}
+
+.code-change-count {
+  display: inline-flex;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  align-items: center;
+  justify-content: center;
+  color: var(--ant-color-text-tertiary);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+  background: var(--ant-color-fill-tertiary);
+  border-radius: 8px;
+}
+
+.code-commit-box {
+  position: relative;
+  margin: 0 8px 6px;
+}
+
+.code-commit-input {
+  display: block;
+  width: 100%;
+  min-height: 54px;
+  max-height: 124px;
+  padding: 6px 28px 6px 8px;
+  color: var(--ant-color-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border);
+  border-radius: 5px;
+  outline: none;
+  resize: vertical;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.code-commit-input::placeholder {
+  color: var(--ant-color-text-quaternary);
+}
+
+.code-commit-input:hover {
+  border-color: color-mix(in srgb, var(--ant-color-primary) 45%, var(--ant-color-border));
+}
+
+.code-commit-input:focus {
+  border-color: var(--ant-color-primary);
+  box-shadow: 0 0 0 2px var(--ant-color-primary-bg);
+}
+
+.code-commit-input:disabled {
+  color: var(--ant-color-text-secondary);
+  background: var(--ant-color-fill-quaternary);
+}
+
+.code-commit-generate {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color .15s, background .15s;
+}
+
+.code-commit-generate:hover:not(:disabled) {
+  color: var(--ant-color-primary);
+  background: var(--ant-color-fill-secondary);
+}
+
+.code-commit-generate:disabled {
+  cursor: default;
+  opacity: .5;
+}
+
+.code-commit-button.ant-btn {
+  width: calc(100% - 16px);
+  height: 26px;
+  margin: 0 8px 8px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 5px;
+  box-shadow: none;
+}
+
+.code-commit-button.ant-btn:disabled {
+  color: var(--ant-color-text-disabled);
+  background: var(--ant-color-fill-tertiary);
+  border-color: transparent;
+}
+
 .code-change-group {
-  padding: 0 5px 4px;
+  padding: 0 6px 3px;
 }
 
 .code-change-group-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 25px;
-  padding-left: 5px;
+  min-height: 24px;
+  padding: 0 2px 0 5px;
   color: var(--ant-color-text-secondary);
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: .02em;
 }
 
-.code-change-group-tools {
+.code-change-group-name {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
+  min-width: 0;
 }
 
-.code-change-group-tools .ant-btn,
-.code-change-stage-button {
-  width: 23px;
-  min-width: 23px;
-  height: 23px;
+.code-change-group-count {
+  color: var(--ant-color-text-quaternary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.code-change-stage-all.ant-btn {
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
   padding: 0;
+  color: var(--ant-color-text-tertiary);
+  border-radius: 4px;
+  opacity: .5;
+}
+
+.code-change-group:hover .code-change-stage-all.ant-btn,
+.code-change-stage-all.ant-btn:focus-visible,
+.code-change-stage-all.ant-btn.ant-btn-loading {
+  opacity: 1;
+}
+
+.code-change-stage-all.ant-btn:hover {
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-secondary);
 }
 
 .code-change-file {
@@ -3544,69 +3716,117 @@ textarea {
 
 .code-change-file-main {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto 14px;
   flex: 1;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
-  min-height: 27px;
-  padding: 3px 5px;
-  color: var(--ant-color-text-secondary);
+  min-height: 22px;
+  padding: 2px 4px;
+  color: var(--ant-color-text);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   text-align: left;
   background: transparent;
   border: 0;
+  border-radius: 4px;
   cursor: pointer;
 }
 
 .code-change-file:hover,
 .code-change-file.is-active {
-  color: var(--ant-color-text);
   background: var(--ant-color-fill-secondary);
 }
 
-.code-change-stage-button {
+.code-change-file-main:focus-visible {
+  outline: 1px solid var(--ant-color-primary-border);
+  outline-offset: -1px;
+}
+
+.code-change-stage-button.ant-btn {
   flex: 0 0 auto;
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--ant-color-text-tertiary);
+  border-radius: 4px;
   opacity: 0;
 }
 
 .code-change-file:hover .code-change-stage-button,
-.code-change-stage-button.ant-btn-loading {
+.code-change-file.is-active .code-change-stage-button,
+.code-change-stage-button.ant-btn-loading,
+.code-change-stage-button:focus-visible {
   opacity: 1;
 }
 
+.code-change-stage-button.ant-btn:hover {
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-tertiary);
+}
+
+.code-change-path {
+  display: flex;
+  gap: 5px;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.code-change-name {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-change-dir {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--ant-color-text-quaternary);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-change-stats {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
 .code-change-status {
+  color: var(--ant-color-text-tertiary);
+  font-size: 10px;
   font-weight: 700;
+  line-height: 1;
   text-align: center;
 }
 
 .code-change-file.is-added .code-change-status,
 .code-change-status.is-added,
 .code-change-added {
-  color: #10b981;
+  color: var(--code-change-added);
 }
 
 .code-change-file.is-modified .code-change-status,
 .code-change-status.is-modified {
-  color: #f59e0b;
+  color: var(--code-change-modified);
 }
 
 .code-change-file.is-deleted .code-change-status,
 .code-change-status.is-deleted,
 .code-change-deleted {
-  color: #ef4444;
+  color: var(--code-change-deleted);
 }
 
 .code-change-file.is-renamed .code-change-status,
 .code-change-status.is-renamed {
-  color: #3b82f6;
-}
-
-.code-change-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--code-change-renamed);
 }
 
 .code-change-tree {
@@ -3618,16 +3838,21 @@ textarea {
 }
 
 .code-change-tree .code-change-file-main {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  padding-inline-start: 0;
+  padding-inline: 2px 4px;
+}
+
+.code-change-file-icon {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
 }
 
 .code-change-directory {
   display: block;
   overflow: hidden;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--ant-color-text-secondary);
 }
 
 .code-change-added,
@@ -3641,12 +3866,6 @@ textarea {
   font-size: 11px;
 }
 
-.code-history {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  border-top: 1px solid var(--ant-color-border-secondary);
-}
 
 .code-history-title {
   display: flex;

@@ -79,7 +79,7 @@ test('文件改动、文件树和提交记录支持拖拽调整高度', () => {
   assert.match(workspace, /const \[filesOpen, setFilesOpen\] = useState\(true\)/);
   assert.match(workspace, /setChangesOpen\(\(value\) => !value\)/);
   assert.match(workspace, /setFilesOpen\(\(value\) => !value\)/);
-  assert.match(workspace, /<div className="code-explorer-section-title">[\s\S]*?<button type="button" className="code-explorer-section-toggle"/);
+  assert.match(workspace, /<div className="code-explorer-section-title[^"]*">[\s\S]*?<button type="button" className="code-explorer-section-toggle"/);
   assert.match(workspace, /<button type="button" className="code-history-title code-files-title"[\s\S]*?>[\s\S]*?<span><DownOutlined \/>文件<\/span>/);
   assert.doesNotMatch(workspace, /className="code-explorer-section-title code-explorer-section-toggle code-files-title"/);
 });
@@ -110,9 +110,11 @@ test('改动区提供 AI 提交信息生成入口', () => {
   assert.match(workspace, /workspaceGenerateCommitMessage\(convId\)/);
   assert.match(workspace, /workspace\?\.stagedFiles\?\.length[\s\S]*?请先暂存需要提交的改动/);
   assert.match(workspace, /根据当前改动生成提交信息/);
-  assert.match(workspace, /placeholder="点击右上角生成提交信息"/);
+  assert.match(workspace, /<textarea[\s\S]*?className="code-commit-input"/);
+  assert.match(workspace, /placeholder=\{commitPlaceholder\}/);
+  assert.match(workspace, /消息（按 \$\{COMMIT_SHORTCUT\}/);
   assert.match(workspace, /workspaceGitAction\(convId, GIT_ACTION\.COMMIT, \{ message: value \}\)/);
-  assert.match(workspace, /enterButton=\{<CheckOutlined \/>\}/);
+  assert.match(workspace, /className="code-commit-button"[\s\S]*?icon=\{<CheckOutlined \/>\}/);
 });
 
 test('全局文件搜索默认平铺并在关闭时清空查询', () => {
