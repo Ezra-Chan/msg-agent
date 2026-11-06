@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createPipDownloadTracker, downloadPercent } = require('../lib/download-progress');
+const { contentLengthFromHeaders, createPipDownloadTracker, downloadPercent } = require('../lib/download-progress');
 
 test('pip raw 输出按实际下载字节计算百分比', () => {
   const events = [];
@@ -31,4 +31,15 @@ test('下载百分比限制在有效范围内', () => {
   assert.equal(downloadPercent(5, 10), 50);
   assert.equal(downloadPercent(12, 10), 100);
   assert.equal(downloadPercent(1, 0), null);
+});
+
+test('从重定向响应头读取最终下载总字节数', () => {
+  assert.equal(contentLengthFromHeaders([
+    'HTTP/1.1 302 Found',
+    'content-length: 123',
+    '',
+    'HTTP/1.1 200 OK',
+    'Content-Length: 536870912',
+    '',
+  ].join('\r\n')), 536870912);
 });
