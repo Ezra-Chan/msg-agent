@@ -66,7 +66,7 @@ test('更改和暂存的更改支持平铺与树形展示', async () => {
   assert.equal(tree[1].path, 'README.md');
 });
 
-test('更改文件树复用文件树的层级布局，文件名不换行并省略溢出', () => {
+test('更改文件树复用文件树的层级布局，树形视图文件名不换行并省略溢出', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   const changeList = fs.readFileSync('app/renderer/src/components/ChangeFileList.jsx', 'utf8');
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
@@ -117,11 +117,47 @@ test('更改面板按 VS Code 风格重做：轻量按钮、文本域提交框�
 
   // 文件名 + 弱化目录 + 右侧状态字母
   assert.match(changeList, /<span className="code-change-name">\{name\}<\/span>/);
-  assert.match(changeList, /<span className="code-change-dir">\{dir\}<\/span>/);
+  assert.match(changeList, /<span className="code-change-dir" title=\{dir\}>\{dir\}<\/span>/);
   assert.match(changeList, /<span className=\{`code-change-status \$\{status\.className\}`\}[^>]*>\{file\.status\}<\/span>/);
 
   // git 状态色跟随明暗主题，不再硬编码高饱和色值
   assert.match(styles, /--code-change-added: light-dark\(/);
   assert.match(styles, /--code-change-modified: light-dark\(/);
   assert.match(styles, /--code-change-deleted: light-dark\(/);
+});
+
+test('暂存的更改与更改分组可折叠，折叠后隐藏文件列表', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.match(workspace, /const \[collapsedChangeGroups, setCollapsedChangeGroups\] = useState\(\{\}\)/);
+  assert.match(workspace, /const toggleChangeGroup = \(key\) => \{\s*setCollapsedChangeGroups\(\(value\) => \(\{ \.\.\.value, \[key\]: !value\[key\] \}\)\);\s*\};/);
+  assert.match(workspace, /const collapsed = !!collapsedChangeGroups\[group\.key\];/);
+  assert.match(workspace, /className=\{`code-change-group\$\{collapsed \? ' is-collapsed' : ''\}`\}/);
+  assert.match(workspace, /className="code-change-group-toggle"[\s\S]*?aria-expanded=\{!collapsed\}[\s\S]*?onClick=\{\(\) => toggleChangeGroup\(group\.key\)\}/);
+  assert.match(workspace, /\{collapsed \? null : <ChangeFileList/);
+
+  // 「暂存全部」按钮在标题右侧，独立于折叠按钮，折叠时仍可点击
+  assert.match(workspace, /code-change-group-toggle[\s\S]*?<\/button>\s*<Tooltip title=\{`\$\{group\.actionTitle\}全部更改`\}>/);
+
+  assert.match(styles, /\.code-change-group\.is-collapsed \.code-change-group-toggle \.anticon-down \{[^}]*?rotate\(-90deg\)/);
+  assert.match(styles, /\.code-change-group-toggle \{[^}]*?cursor: pointer;/);
+});
+
+test('平铺列表文件名独占一行，目录换行弱化展示，不再挤压文件名', () => {
+  const changeList = fs.readFileSync('app/renderer/src/components/ChangeFileList.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.match(changeList, /className=\{`code-change-file-main\$\{tree \? ' is-tree' : ''\}`\}/);
+  assert.match(changeList, /<span className="code-change-path">\s*<span className="code-change-name">\{name\}<\/span>\s*\{!tree && dir \? <span className="code-change-dir" title=\{dir\}>\{dir\}<\/span> : null\}/);
+
+  // 平铺：两行网格（文件名一行、目录一行），树形：单行三列
+  assert.match(styles, /\.code-change-file-main \{[^}]*?grid-template-columns: minmax\(0, 1fr\) auto;[^}]*?grid-template-rows: auto auto;/);
+  assert.match(styles, /\.code-change-file-main\.is-tree \{[^}]*?grid-template-columns: minmax\(0, 1fr\) auto 14px;[^}]*?grid-template-rows: auto;/);
+  assert.match(styles, /\.code-change-path \{[^}]*?flex-direction: column;[^}]*?grid-row: 1 \/ span 2;/);
+  assert.match(styles, /\.code-change-file-main\.is-tree \.code-change-path \{[^}]*?grid-row: 1;/);
+  assert.match(styles, /\.code-change-dir \{[^}]*?font-size: 10px;/);
+
+  // 空间仍不够时换行显示全名，而不是省略
+  assert.match(styles, /\.code-change-file-main:not\(\.is-tree\) \.code-change-name \{[^}]*?overflow-wrap: anywhere;[^}]*?white-space: normal;/);
 });

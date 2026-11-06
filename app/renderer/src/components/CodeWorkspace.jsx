@@ -467,6 +467,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const [history, setHistory] = useState([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [changesOpen, setChangesOpen] = useState(true);
+  const [collapsedChangeGroups, setCollapsedChangeGroups] = useState({});
   const [changeView, setChangeView] = useState(() => localStorage.getItem(CHANGE_VIEW_STORAGE_KEY) === FILE_SEARCH_VIEW.TREE ? FILE_SEARCH_VIEW.TREE : FILE_SEARCH_VIEW.FLAT);
   const [filesOpen, setFilesOpen] = useState(true);
   const [stageBusy, setStageBusy] = useState('');
@@ -1372,6 +1373,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setChangeView(view);
     localStorage.setItem(CHANGE_VIEW_STORAGE_KEY, view);
   };
+  const toggleChangeGroup = (key) => {
+    setCollapsedChangeGroups((value) => ({ ...value, [key]: !value[key] }));
+  };
   const commitPlaceholder = workspace?.branch
     ? `消息（按 ${COMMIT_SHORTCUT} 在 "${workspace.branch}" 上提交）`
     : `消息（按 ${COMMIT_SHORTCUT} 提交）`;
@@ -1475,40 +1479,51 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             {[
               { key: 'staged', title: '暂存的更改', files: stagedFiles, action: GIT_STAGE_ACTION.UNSTAGE_FILE, allAction: GIT_STAGE_ACTION.UNSTAGE_ALL, actionTitle: '取消暂存', icon: <MinusOutlined /> },
               { key: 'unstaged', title: '更改', files: unstagedFiles, action: GIT_STAGE_ACTION.STAGE_FILE, allAction: GIT_STAGE_ACTION.STAGE_ALL, actionTitle: '暂存', icon: <PlusOutlined /> },
-            ].map((group) => (
-              <div className="code-change-group" key={group.key}>
-                <div className="code-change-group-title">
-                  <span className="code-change-group-name">
-                    {group.title}
-                    <span className="code-change-group-count">{group.files.length}</span>
-                  </span>
-                  <Tooltip title={`${group.actionTitle}全部更改`}>
-                    <Button
-                      className="code-change-stage-all"
-                      type="text"
-                      size="small"
-                      icon={group.icon}
-                      disabled={!group.files.length || !!stageBusy}
-                      loading={stageBusy === group.allAction}
-                      onClick={() => changeStage(group.allAction)}
-                    />
-                  </Tooltip>
+            ].map((group) => {
+              const collapsed = !!collapsedChangeGroups[group.key];
+              return (
+                <div className={`code-change-group${collapsed ? ' is-collapsed' : ''}`} key={group.key}>
+                  <div className="code-change-group-title">
+                    <button
+                      type="button"
+                      className="code-change-group-toggle"
+                      aria-expanded={!collapsed}
+                      onClick={() => toggleChangeGroup(group.key)}
+                    >
+                      <DownOutlined />
+                      <span className="code-change-group-name">
+                        {group.title}
+                        <span className="code-change-group-count">{group.files.length}</span>
+                      </span>
+                    </button>
+                    <Tooltip title={`${group.actionTitle}全部更改`}>
+                      <Button
+                        className="code-change-stage-all"
+                        type="text"
+                        size="small"
+                        icon={group.icon}
+                        disabled={!group.files.length || !!stageBusy}
+                        loading={stageBusy === group.allAction}
+                        onClick={() => changeStage(group.allAction)}
+                      />
+                    </Tooltip>
+                  </div>
+                  {collapsed ? null : <ChangeFileList
+                    files={group.files}
+                    tree={changeView === FILE_SEARCH_VIEW.TREE}
+                    activePath={diffFile || selectedFile}
+                    action={group.action}
+                    actionTitle={group.actionTitle}
+                    actionIcon={group.icon}
+                    stageBusy={stageBusy}
+                    getStatus={(file) => FILE_STATUS_META[file.status] || FILE_STATUS_META[FILE_STATUS.MODIFIED]}
+                    getFileMenu={changeFileMenu}
+                    onOpen={openDiff}
+                    onStage={changeStage}
+                  />}
                 </div>
-                <ChangeFileList
-                  files={group.files}
-                  tree={changeView === FILE_SEARCH_VIEW.TREE}
-                  activePath={diffFile || selectedFile}
-                  action={group.action}
-                  actionTitle={group.actionTitle}
-                  actionIcon={group.icon}
-                  stageBusy={stageBusy}
-                  getStatus={(file) => FILE_STATUS_META[file.status] || FILE_STATUS_META[FILE_STATUS.MODIFIED]}
-                  getFileMenu={changeFileMenu}
-                  onOpen={openDiff}
-                  onStage={changeStage}
-                />
-              </div>
-          ))}</> : null}
+              );
+            })}</> : null}
           </section>
         ) : null}
       {workspace?.isRepo && changeCount > 0 && changesOpen ? (

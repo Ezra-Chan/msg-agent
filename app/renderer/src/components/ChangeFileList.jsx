@@ -15,10 +15,10 @@ function ChangeFileRow({ file, label, tree = false, activePath, action, actionTi
   const { name, dir } = splitPath(label);
   return <Dropdown menu={getFileMenu(file)} trigger={['contextMenu']}>
     <div className={`code-change-file ${status.className}${activePath === file.path ? ' is-active' : ''}`}>
-      <button type="button" className="code-change-file-main" title={`${status.label}：${file.path}`} onClick={() => onOpen(file)}>
+      <button type="button" className={`code-change-file-main${tree ? ' is-tree' : ''}`} title={`${status.label}：${file.path}`} onClick={() => onOpen(file)}>
         <span className="code-change-path">
           <span className="code-change-name">{name}</span>
-          {!tree && dir ? <span className="code-change-dir">{dir}</span> : null}
+          {!tree && dir ? <span className="code-change-dir" title={dir}>{dir}</span> : null}
         </span>
         <span className="code-change-stats">
           {file.added > 0 && <span className="code-change-added">+{file.added}</span>}
