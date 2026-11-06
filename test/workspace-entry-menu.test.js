@@ -41,6 +41,19 @@ test('右键菜单在 Finder 中打开、重命名和删除走工作区 IPC', ()
   assert.match(ipc, /ipcMain\.handle\('workspace:revealEntry'[\s\S]*?shell\.showItemInFolder\(target\.absolutePath\)/);
 });
 
+test('已打开文件的标签右键菜单也支持拷贝路径和在 Finder 中打开', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const fileMenu = workspace.match(/const fileMenu = \(filePath\) => \(\{[\s\S]*?\n  \}\);/)?.[0] || '';
+
+  assert.match(fileMenu, /ENTRY_ACTION\.ADD_TO_CONVERSATION/);
+  assert.match(fileMenu, /ENTRY_ACTION\.COPY_RELATIVE_PATH/);
+  assert.match(fileMenu, /ENTRY_ACTION\.COPY_ABSOLUTE_PATH/);
+  assert.match(fileMenu, /ENTRY_ACTION\.REVEAL/);
+  assert.match(fileMenu, /copyEntryPath\(filePath, false\)/);
+  assert.match(fileMenu, /copyEntryPath\(filePath, true\)/);
+  assert.match(fileMenu, /window\.agent\.workspaceRevealEntry\(convId, filePath\)/);
+});
+
 test('重命名或删除后同步已打开标签并刷新文件树', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
 

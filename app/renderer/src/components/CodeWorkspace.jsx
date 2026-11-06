@@ -1197,8 +1197,23 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   };
 
   const fileMenu = (filePath) => ({
-    items: [{ key: filePath, icon: <PaperClipOutlined />, label: '添加到当前会话' }],
-    onClick: () => addFileToConversation(filePath),
+    items: [
+      { key: ENTRY_ACTION.ADD_TO_CONVERSATION, icon: <PaperClipOutlined />, label: '添加到当前会话' },
+      { type: 'divider' },
+      { key: ENTRY_ACTION.COPY_RELATIVE_PATH, icon: <CopyOutlined />, label: '拷贝相对路径' },
+      { key: ENTRY_ACTION.COPY_ABSOLUTE_PATH, icon: <CopyOutlined />, label: '拷贝绝对路径' },
+      { key: ENTRY_ACTION.REVEAL, icon: <FolderOpenOutlined />, label: REVEAL_LABEL },
+    ],
+    onClick: async ({ key, domEvent }) => {
+      domEvent?.stopPropagation?.();
+      if (key === ENTRY_ACTION.ADD_TO_CONVERSATION) addFileToConversation(filePath);
+      else if (key === ENTRY_ACTION.COPY_RELATIVE_PATH) await copyEntryPath(filePath, false);
+      else if (key === ENTRY_ACTION.COPY_ABSOLUTE_PATH) await copyEntryPath(filePath, true);
+      else if (key === ENTRY_ACTION.REVEAL) {
+        const result = await window.agent.workspaceRevealEntry(convId, filePath);
+        if (!result?.ok) message.error(result?.error || '无法在文件管理器中打开');
+      }
+    },
   });
 
   const isSameOrInside = (value, prefix) => !!value && (value === prefix || value.startsWith(`${prefix}/`));
