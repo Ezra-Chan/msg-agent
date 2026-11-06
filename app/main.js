@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, Notification, ipcMain, shell, dialog, powerMonitor, powerSaveBlocker, clipboard, nativeImage, safeStorage, globalShortcut, protocol, session } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ipcMain, shell, dialog, clipboard, nativeImage, safeStorage, globalShortcut, protocol, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createHash } = require('crypto');
@@ -138,7 +138,7 @@ const {
   todayStartTasks,
 } = require('../lib/global-assistant');
 const { createScheduler } = require('../lib/scheduler');
-const { loadConfig, saveConfig, DEFAULTS } = require('./config');
+const { loadConfig, saveConfig, DEFAULTS, CONFIG_PATH } = require('./config');
 const { electronAccelerator, isModifierShortcut } = require('../lib/modifier-shortcuts');
 const { createModifierShortcutMonitor } = require('./modifier-shortcut-monitor');
 const { resolveConfiguredModel, resolveModelRuntime } = require('../lib/model-config');
@@ -184,10 +184,7 @@ const projectsStore = require('../lib/projects-store');
 const { discardClipboardTemp, registerFileIpc } = require('./file-ipc');
 const { recordRouteCorrection, registerProjectIpc } = require('./project-ipc');
 const { registerWorkspaceIpc } = require('./workspace-ipc');
-const jdmail = require('../lib/adapters/jdmail');
 const updater = require('../lib/updater');
-const voice = require('../lib/voice');
-const whisper = require('../lib/whisper');
 const runtimeSetup = require('../lib/runtime-setup');
 const headroom = require('../lib/headroom');
 const { ensureGlobalGitIgnore } = require('../lib/git-global-ignore');
@@ -241,62 +238,7 @@ const computerUseService = new ComputerUseService({
 const computerUseBridge = createBrowserBridgeServer(computerUseService);
 let scheduler = null;         // 全局唯一调度器（聊天与 inbox 共用，统一并发）
 let inboxWatcher = null;      // fs.watch 句柄
-let mailBridge = null;        // 邮件桥接控制器 { start, stop, isRunning }
 let joyAnywhereBridge = null;
-let screenLocked = false;     // 屏幕是否锁定(powerMonitor 维护),auto 模式据此启停桥接
-let psbId = null;             // powerSaveBlocker id,桥接活跃期间阻止系统睡眠(锁屏但不睡,轮询才活)
-
-// 按 mailBridge.mode(off/on/auto)+ 锁屏态,决定桥接启停 + 防睡眠。手动 on/off 不看锁屏(满足"手动不受规则限制")。
-function applyMailState() {
-  if (!mailBridge) return;
-  const cfg = loadConfig();
-  const mode = (cfg.mailBridge && cfg.mailBridge.mode) || 'off';
-  const shouldRun = mode === 'on' || (mode === 'auto' && screenLocked);
-  try {
-    if (shouldRun && !mailBridge.isRunning()) {
-      mailBridge.start();
-      if (psbId == null) { try { psbId = powerSaveBlocker.start('prevent-app-suspension'); } catch (e) {} }
-    } else if (!shouldRun && mailBridge.isRunning()) {
-      mailBridge.stop();
-      if (psbId != null) { try { powerSaveBlocker.stop(psbId); } catch (e) {} psbId = null; }
-    }
-  } catch (e) { console.log('[mail-bridge] applyMailState 出错:', e.message); }
-}
-// 掉线后自动重登:打开网页(脚本登录)后,轮询跑 jdmail login 提取新 cookie。5s 一次,最多 2 分钟。
-let reloginTimer = null;
-// 掉线后:轮询用 doctor 检查登录态(只读、不开网页),等浏览器脚本登录完 jdmail 自动拿到 cookie。
-// 关键:不反复调 jdmail login(它会开/激活浏览器 → 几十个标签页失控)。login 只在打开网页时调一次(见 onOffline)。
-function startReloginRetry() {
-  if (reloginTimer) return;   // 已在重试,不重复启动
-  let tries = 0;
-  const MAX = 24;   // 24 × 5s = 2 分钟
-  const tick = () => {
-    tries++;
-    // 只 doctor 检查(不开网页)。jdmail 会随浏览器登录态自动更新 cookie,doctor ready 即恢复。
-    jdmail.doctor(20000).then((doctorResult) => {
-      const ok = !!(doctorResult && doctorResult.ready);
-      if (ok) {
-        clearInterval(reloginTimer); reloginTimer = null;
-        clearOfflineFlag();   // 清持久掉线标记,下次掉线可再开网页
-        console.log(`📧 重登成功(第${tries}次 doctor 通过),邮件恢复`);
-        send('mail:offline', {});
-        try { require('../lib/notify').notify({ title: '邮件已恢复', body: 'jdmail 登录已恢复,邮件收发继续。' }); } catch (e) {}
-      } else if (tries >= MAX) {
-        clearInterval(reloginTimer); reloginTimer = null;
-        clearOfflineFlag();   // 放弃时清标记:否则标记永久残留,下次掉线 onOffline 里 !offlineOpened() 恒 false → 再也不开网页自动登录
-        console.log('📧 重登重试 2 分钟仍失败,放弃(可到设置手动重登)');
-        try { require('../lib/notify').notify({ title: '邮件桥接仍未恢复', body: 'jdmail 自动重登 2 分钟仍失败,请到设置→邮件桥接手动点「重新登录」。' }); } catch (e) {}
-      }
-    });
-  };
-  tick();
-  reloginTimer = setInterval(tick, 5000);
-}
-// 持久化"本次掉线已开过网页"标记,重启不重置,避免每次重启掉线都开一个页
-const OFFLINE_FLAG = () => dataPath('.mail-offline-opened');
-function offlineOpened() { try { return fs.existsSync(OFFLINE_FLAG()); } catch (e) { return false; } }
-function markOfflineOpened() { try { fs.writeFileSync(OFFLINE_FLAG(), String(Date.now())); } catch (e) {} }
-function clearOfflineFlag() { try { fs.unlinkSync(OFFLINE_FLAG()); } catch (e) {} }
 const INBOX = dataPath('inbox');
 const PROCESSED = path.join(INBOX, 'processed');
 const VALID_EXT = new Set(['.txt', '.md', '.message']);
@@ -368,10 +310,6 @@ function createWindow() {
   });
   browserController.setMainWindow(mainWindow);
   if (process.platform === 'win32') mainWindow.setMenu(null);
-  // 麦克风权限：语音输入需要 getUserMedia。放行 media 请求(macOS 首次仍会弹系统 TCC 授权框)
-  mainWindow.webContents.session.setPermissionRequestHandler((wc, permission, cb) => {
-    cb(permission === 'media' || permission === 'audioCapture' ? true : false);
-  });
 
   mainWindow.webContents.on('did-fail-load', (event, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || mainWindow.__showingRecovery) return;
@@ -1216,10 +1154,10 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   // 编排模式：仅聊天渠道 + 非 selfDev 生效。关键词兜底也算触发。
   const orchestrate = !!(extraOpts && extraOpts.orchestrate) || /(^|\s)(编排|拆分执行|分步执行)(\s|$)/.test(message || '');
 
-  // 条目：没传 convId(如 inbox/mail)则新建
+  // 条目：没传 convId(如 inbox)则新建
   let conv = convId ? store.getConversation(convId) : null;
   if (!conv) {
-    const prefix = source === 'inbox' ? '📥 ' : source === 'mail' ? '📧 ' : '';
+    const prefix = source === 'inbox' ? '📥 ' : '';
     conv = store.createConversation(prefix ? prefix + store.autoTitle(message) : null, {
       engine: cfg.defaultEngine,
       model: cfg.defaultModel,
@@ -1795,27 +1733,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   });
 
   notifyTaskResult(r, message, cfg);
-  // 锁屏期间(人不在)非邮件渠道的任务完成 → 主动发邮件告知结果(邮件渠道自己会回信,不重复)
-  try { maybeMailNotify(r, source, message); } catch (e) {}
   return { ...r, convId };
-}
-
-// 锁屏时把任务结果用 jdmail 主动发到白名单邮箱。仅在:锁屏 + jdmail 就绪 + 非 mail 渠道 + 有实质结果。
-async function maybeMailNotify(r, source, message) {
-  if (source === 'mail') return;
-  if (!screenLocked) return;
-  if (!r || !['executed', 'needs_input', 'dispatch_error'].includes(r.status)) return;
-  const cfg = loadConfig();
-  const to = ((cfg.mailBridge && cfg.mailBridge.whitelist) || [])[0];
-  if (!to) return;
-  try {
-    const { buildReply } = require('../lib/mail-bridge');
-    const ST = { executed: '已完成', needs_input: '需你拍板', dispatch_error: '执行失败' };
-    const body = buildReply(r, ST);
-    const subject = `【msg-agent】任务完成通知：${String(message).replace(/\s+/g, ' ').slice(0, 20)}`;
-    const result = await jdmail.send({ to, subject, body });
-    if (result && result.ok !== false) console.log(`📧 锁屏中,已推邮件通知结果到 ${to}`);
-  } catch (e) { console.log('[mail-notify] 推送失败:', e.message); }
 }
 
 // 条目最近一轮路由到的项目(粘性续接用)
@@ -2212,8 +2130,6 @@ ipcMain.handle('config:set', async (e, patch) => {
   if (patch.concurrent) scheduler = createScheduler({ maxConcurrent: cfg.concurrent });
   if (Object.prototype.hasOwnProperty.call(patch, 'showNotch') && notchController) notchController.setEnabled(cfg.showNotch !== false);
   syncInboxWatch();
-  // 邮件桥接配置变更(手动切 mode)→ 立即按新状态启停(手动优先,覆盖自动)
-  if (patch.mailBridge) applyMailState();
  if (patch.headroom) {
   try { await headroom.configure(cfg.headroom); } catch (error) { console.warn(`[headroom] 配置应用失败：${error.message}`); }
  }
@@ -2659,18 +2575,6 @@ ipcMain.handle('conv:setTags', (e, id, tagIds) => {
 });
 ipcMain.handle('conv:clear', (e, id) => store.clearConversation(id));
 ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
-// 邮件(jdmail)登录态查询 + 一键重新登录(jdmail 的 OWA cookie 约一天过期)
-ipcMain.handle('mail:status', async () => {
-  try {
-    const result = await jdmail.doctor(30000);
-    return { ready: !!(result && result.ready), error: result && result.error };
-  } catch (e) { return { ready: false, error: e.message }; }
-});
-ipcMain.handle('mail:relogin', async () => {
-  try {
-    return await jdmail.login(120000);
-  } catch (e) { return { ok: false, error: e.message }; }
-});
 ipcMain.handle('conv:setModel', (e, id, model) => {
   const conv = store.getConversation(id);
   if (!conv) return null;
@@ -2730,47 +2634,6 @@ ipcMain.handle('conv:appendSlashCommand', (e, id, payload) => {
   return { ok: true, message };
 });
 
-// 语音播报(TTS)：渲染进程在 agent 出结果时调 voice:speak 念出来；开麦/新播报前调 voice:stop 打断。
-ipcMain.handle('voice:speak', async (e, payload) => {
-  const { text, rate, voiceName } = payload || {};
-  const ok = await voice.speak(text, { rate: rate || 200, voice: voiceName || null });
-  return { ok };
-});
-ipcMain.handle('voice:stop', () => { voice.stop(); return { ok: true }; });
-// whisper 安装状态查询
-ipcMain.handle('whisper:status', (e, model) => whisper.checkReady(model || (loadConfig().voice && loadConfig().voice.model) || 'small'));
-// 一键安装 whisper(brew + 下模型),进度经 whisper:progress 推给渲染进程
-ipcMain.handle('whisper:install', async (e, model) => {
-  const m = model || (loadConfig().voice && loadConfig().voice.model) || 'small';
-  return withCacheOperation(() => whisper.install(m, (progress) => e.sender.send('whisper:progress', progress)));
-});
-// 语音转文字:渲染进程录音(16kHz WAV)→ base64 传来 → 写临时文件 → whisper 转 → 术语纠正 → 返文字。
-ipcMain.handle('audio:transcribe', async (e, payload) => {
-  const os = require('os');
-  const { data, model } = payload || {};
-  if (!data) return { ok: false, error: '无音频数据' };
-  const cfg = loadConfig();
-  const useModel = model || (cfg.voice && cfg.voice.model) || 'small';
-  const ready = whisper.checkReady(useModel);
-  if (!ready.ready) return { ok: false, error: `whisper 模型未就绪(${ready.modelPath})`, needSetup: true };
-
-  const tmpWav = path.join(os.tmpdir(), `msgagent-rec-${Date.now()}.wav`);
-  cacheOperations += 1;
-  try {
-    fs.writeFileSync(tmpWav, Buffer.from(data, 'base64'));
-    const r = await whisper.transcribe(tmpWav, { model: useModel });
-    let text = (r && r.ok) ? (r.text || '') : '';
-    // 术语纠正(阶段4):把项目中文名等纠回来(如 游客→有客)
-    if (text) { try { text = require('../lib/term-correct').correct(text, cfg.voice && cfg.voice.corrections); } catch (_) {} }
-    if (!r || !r.ok) return { ok: false, error: (r && r.error) || '转写失败' };
-    return { ok: true, text };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  } finally {
-    try { fs.unlinkSync(tmpWav); } catch (_) {}
-    cacheOperations -= 1;
-  }
-});
 // 生成"在终端里继续这个会话"的完整命令：claude --resume 是目录绑定的，必须先 cd 到对应工作目录。
 // 取 session 规则同 compact：selfDev 用条目自身 session；普通条目用最近路由项目的 session。
 ipcMain.handle('conv:resumeCmd', (e, id) => {
@@ -3486,6 +3349,19 @@ app.whenReady().then(async () => {
     app.on('activate', showMainWindow);
     return;
   }
+  // 升级后首次启动：清掉已删除的邮件/语音插件留下的配置键与数据文件（只跑一次，靠标记文件去重）
+  try {
+    const { runRemovedPluginCleanup } = require('../lib/legacy-cleanup');
+    const { DATA_DIR } = require('../lib/paths');
+    const result = runRemovedPluginCleanup({
+      dataDirs: [...new Set([DATA_DIR, CODE_ROOT])],
+      configFile: CONFIG_PATH,
+      markerFile: path.join(DATA_DIR, '.removed-plugins-cleanup'),
+    });
+    if (result.removed.length) console.log(`[legacy-cleanup] 已清理邮件/语音插件残留 ${result.removed.length} 项`);
+  } catch (error) {
+    console.warn(`[legacy-cleanup] 清理邮件/语音插件残留失败：${error.message}`);
+  }
   ensureGlobalGitIgnore().catch((error) => console.warn(`[git-ignore] 初始化失败：${error.message}`));
   try {
     syncCodexAppProviderConfig();
@@ -3524,48 +3400,6 @@ app.whenReady().then(async () => {
   syncInboxWatch();
   scheduleMemoryBranchCleanup();
   app.on('activate', showMainWindow);
-  // 邮件桥接：按 mode(off/on/auto)+ 锁屏态自动启停。auto=锁屏(离开)开、解锁(回来)关。
-  try {
-    const { startMailBridge } = require('../lib/mail-bridge');
-    mailBridge = startMailBridge({
-      processMessage,
-      handleMessage,
-      STATUS_TEXT: { executed: '已完成', needs_input: '需你拍板', memory_saved: '已记忆', chat: '闲聊', no_match: '未匹配项目', low_confidence: '置信度低', skipped_write: '写操作已跳过', dispatch_error: '执行失败', route_error: '路由失败', aborted: '已打断' },
-      audit: (ev, d) => { try { require('../lib/logger').audit(ev, d); } catch (e) {} },
-      getConfig: loadConfig,
-      log: (...a) => console.log(...a),
-      onOffline: () => {
-        send('mail:offline', {});   // 通知前端更新登录状态
-        const c = loadConfig();
-        const autoReopen = !c.mailBridge || c.mailBridge.autoReopen !== false;
-        if (autoReopen) {
-          // 通知 + doctor 轮询每次掉线都做,不受持久标记门控——避免标记残留后彻底静默(不通知不重登)。
-          // 持久标记只门控「开网页 login」这一个副作用:重启后仍是同一次未恢复的掉线就不再开,避免几十个标签页失控。
-          if (!offlineOpened()) {
-            markOfflineOpened();
-            try { require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,正在打开 mail.jd.com 自动重登…' }); } catch (e) {}
-            // 只调一次 jdmail login(它会打开/激活浏览器,脚本自动登录);之后靠 doctor 轮询等恢复,绝不反复 login。
-            try {
-              jdmail.login();
-              console.log('📧 掉线,已触发 jdmail login(打开网页等待自动登录)');
-            } catch (e) {}
-          } else {
-            // 标记残留(重启后同一次掉线,或上次重试已放弃):不再开网页,仅提醒并靠 doctor 轮询等恢复。
-            try { require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,正在后台重试登录…久未恢复可到设置→邮件桥接手动重新登录。' }); } catch (e) {}
-          }
-          startReloginRetry();   // doctor 轮询(不开网页),等登录恢复,5s×24=最多2分钟;自身防重复启动
-        } else {
-          try { require('../lib/notify').notify({ title: '邮件桥接掉线', body: 'jdmail 登录已过期,到设置→邮件桥接点「重新登录」恢复。' }); } catch (e) {}
-        }
-      },
-    });
-    // 锁屏/解锁事件驱动(仅 auto 模式响应)
-    try {
-      powerMonitor.on('lock-screen', () => { screenLocked = true; applyMailState(); });
-      powerMonitor.on('unlock-screen', () => { screenLocked = false; applyMailState(); });
-    } catch (e) { console.log('[mail-bridge] powerMonitor 不可用:', e.message); }
-    applyMailState();   // 启动时按当前配置决定是否开
-  } catch (e) { console.log('[mail-bridge] 启动失败:', e.message); }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => {

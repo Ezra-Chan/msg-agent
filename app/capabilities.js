@@ -31,10 +31,6 @@ function createCapabilities({
     engines: Object.freeze({
       joycode: isEngineAvailable(base, 'joycode'),
     }),
-    plugins: Object.freeze({
-      mailBridge: true,
-      voice: platform === 'darwin',
-    }),
   });
 }
 

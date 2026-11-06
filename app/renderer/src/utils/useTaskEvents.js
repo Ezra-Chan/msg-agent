@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { useStore } from '../store.js';
-import { speakTask } from './voice.js';
 import { advanceTaskStage, TASK_STAGE } from '../constants/taskStages.js';
 
 // preload 用 ipcRenderer.on 订阅且未暴露解绑，重复调用会叠加监听。
@@ -42,9 +41,6 @@ export function useTaskEvents() {
       s().refreshConvs();
       if (d.convId === s().currentConvId) s().reloadCurrent();
       window.dispatchEvent(new CustomEvent('metrics:updated'));
-      // 语音播报：按配置念结果/需拍板(失败静默，不阻断)
-      const cfg = s().cfg;
-      if (cfg && cfg.voice) speakTask(d, cfg.voice);
     });
 
   window.agent.onConversationUpdated?.((d) => {

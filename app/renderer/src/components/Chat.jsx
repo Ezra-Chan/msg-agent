@@ -5,7 +5,6 @@ import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import GlobalAssistantMessage from './GlobalAssistantMessage.jsx';
 import ContextRing from './ContextRing.jsx';
-import MicButton from './MicButton.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
 import ExternalSessionImportModal from './ExternalSessionImportModal.jsx';
@@ -1274,7 +1273,6 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               <Tooltip title="添加附件：支持图片、文档及其他任意格式文件">
                 <Button icon={<PaperClipOutlined />} onClick={pickFiles} aria-label="添加附件" />
               </Tooltip>
-              <MicButton />
               <Tooltip title={fixedFullAccess ? `${conv?.selfDev ? 'selfDev' : '全局助理'}会话固定为完全访问` : (running ? '任务运行中不可切换权限' : `${currentConvId ? '当前会话' : '新会话'}权限：${currentPermission.label}`)}>
                   <span className="composer-action-tooltip-anchor">
                     <Dropdown

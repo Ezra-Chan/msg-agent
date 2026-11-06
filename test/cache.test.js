@@ -150,12 +150,10 @@ test('所有分类清理只清除本产品识别的临时文件，不删除第�
     write(path.join(temp, 'msg-agent-clipboard', 'clipboard.png')),
     write(path.join(temp, 'msg-doc-upload', 'doc.md')),
     write(path.join(temp, 'msg-agent-update-test', 'package.zip')),
-    write(path.join(temp, 'msgagent-rec-123.wav')),
-    write(path.join(temp, 'msgagent-rec-123.out.json')),
     write(path.join(dataDir, 'logs', 'run.log')),
     write(path.join(dataDir, 'outputs', 'old.html')),
   ];
-  const model = write(path.join(home, '.cache', 'whisper', 'ggml-small.bin'));
+  const model = write(path.join(home, '.cache', 'third-party-tool', 'model.bin'));
   const foreign = write(path.join(temp, 'other-product', 'file.md'));
   const cache = manager();
   assert.equal((await cache.clear(Object.values(CACHE_CATEGORY))).ok, true);

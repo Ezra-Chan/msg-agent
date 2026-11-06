@@ -336,7 +336,7 @@ deliverRemoteMessage({
 4. 判断该会话是否有运行中任务。
 5. 选择 steering 或新一轮 `handleMessage`。
 
-Bridge 不解析消息里的项目名，也不允许移动端请求覆盖绑定。项目锁校验必须放在主进程公共入口中，使桌面 IPC、JoyAnywhere、邮件和崩溃恢复共用同一规则，不能只在移动端适配层判断。
+Bridge 不解析消息里的项目名，也不允许移动端请求覆盖绑定。项目锁校验必须放在主进程公共入口中，使桌面 IPC、JoyAnywhere 和崩溃恢复共用同一规则，不能只在移动端适配层判断。
 
 ### 8.2 任务运行中
 
@@ -641,9 +641,7 @@ Token 不写入 `msg-agent` 的 `config.json`。继续由 `~/.joyanywhere/config
 │  ├─ 执行
 │  ├─ 权限
 │  ├─ 通知与监听
-│  ├─ JoyAnywhere   ← 新增
-│  ├─ 邮件插件
-│  └─ 语音插件
+│  └─ JoyAnywhere   ← 新增
 ├─ 项目
 ├─ 记忆
 └─ 数据
@@ -733,18 +731,7 @@ Token 不写入 `msg-agent` 的 `config.json`。继续由 `~/.joyanywhere/config
 
 ## 14. 与现有功能的关系
 
-### 14.1 与邮件桥接
-
-可以复用邮件桥接的生命周期思路：
-
-- 主进程持有控制器；
-- `start` / `stop` / `isRunning`；
-- 外部消息最终进入 `handleMessage`；
-- 配置变更立即启停。
-
-但不能直接复制邮件桥接的同步轮询处理方式。邮件一次只处理一封，而 JoyAnywhere 需要实时 steering、ACK、去重和每会话串行队列。
-
-### 14.2 与运行中补充消息
+### 14.1 与运行中补充消息
 
 桌面 UI 与移动端必须共用同一个 steering 辅助函数。建议把 `ipcMain.handle('msg:steer')` 中的核心逻辑抽成主进程内部函数：
 
@@ -760,7 +747,7 @@ steerConversation({
 
 IPC 和 JoyAnywhere Bridge 都调用它，避免两份入库与 activeTask 更新逻辑。
 
-### 14.3 与 Codex、DSH
+### 14.2 与 Codex、DSH
 
 Bridge 面向产品消息管线，不面向 Claude Hook，因此：
 

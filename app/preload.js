@@ -279,22 +279,6 @@ contextBridge.exposeInMainWorld('agent', {
     ipcRenderer.on('workspace:terminal:exit', listener);
     return () => ipcRenderer.removeListener('workspace:terminal:exit', listener);
   },
-  // 语音播报(TTS)
-  speak: (payload) => ipcRenderer.invoke('voice:speak', payload),
-  stopSpeak: () => ipcRenderer.invoke('voice:stop'),
-  // 语音转文字(whisper)
-  transcribeAudio: (payload) => ipcRenderer.invoke('audio:transcribe', payload),
-  whisperStatus: (model) => ipcRenderer.invoke('whisper:status', model),
-  whisperInstall: (model) => ipcRenderer.invoke('whisper:install', model),
-  // 邮件登录态(jdmail)
-  mailStatus: () => ipcRenderer.invoke('mail:status'),
-  mailRelogin: () => ipcRenderer.invoke('mail:relogin'),
-  onMailOffline: (cb) => ipcRenderer.on('mail:offline', (e, d) => cb(d)),
-  onWhisperProgress: (callback) => {
-    const listener = (event, progress) => callback(progress);
-    ipcRenderer.on('whisper:progress', listener);
-    return () => ipcRenderer.removeListener('whisper:progress', listener);
-  },
   // 事件订阅
   onTaskStart: (cb) => ipcRenderer.on('task:start', (e, d) => cb(d)),
   onTaskStage: (cb) => ipcRenderer.on('task:stage', (e, d) => cb(d)),

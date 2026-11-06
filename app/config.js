@@ -14,6 +14,7 @@ const { DEFAULT_JOYANYWHERE_CONFIG } = require('../lib/joyanywhere/constants');
 const { normalizeConfig: normalizeJoyAnywhereConfig } = require('../lib/joyanywhere/bridge');
 const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 const { DEFAULT_SCREENSHOT_MAX_MB, normalizeComputerUseConfig } = require('../lib/computer-use-service');
+const { stripRemovedConfigKeys } = require('../lib/legacy-cleanup');
 
 const CONFIG_PATH = dataPath('config.json');
 const LEGACY_NEW_CONVERSATION_SHORTCUT = 'CommandOrControl+N';
@@ -72,26 +73,6 @@ const DEFAULTS = {
   defaultPermissionMode: DEFAULT_PERMISSION_MODE,
   quickMessages: ['继续'], // 输入框上方的快捷发送内容
   sourceDir: '',           // 源码目录(git 仓库)，空=默认 ~/msg-agent；用于自检更新
-  mailBridge: {            // 邮件桥接：手机发邮件→电脑处理→回信。用 jdmail(需先登录)
-    mode: 'off',           // 开关模式：off(关) | on(常开) | auto(跟随锁屏:锁屏=离开=开,解锁=回来=关)
-    whitelist: [],         // 发件人白名单(只处理这些邮箱发来的)
-    secret: '#agent',      // 正文口令(含它才处理)
-    intervalSec: 60,       // 轮询间隔秒
-    allowWrite: false,     // 邮件渠道是否允许写操作(默认只读，更安全)
-  },
-  voice: {                 // 语音交互：agent 出结果时念出来(TTS)。阶段2+加语音输入
-    enabled: false,        // 总开关
-    scope: 'result',       // 播报范围：needs(仅需拍板) | result(结果+需拍板) | all(含闲聊全念)
-    rate: 200,             // say 语速(每分钟词数，越大越快)
-    voiceName: '',         // 嗓音名(空=系统默认；如 Tingting/Meijia)
-    maxChars: 180,         // 单次播报最多念多少字(结果太长只念开头摘要)
-    loop: false,           // 全自动闭环：念完自动开麦→连续听写→说"发送"立即发(阶段3)
-    sendWord: '发送',      // 闭环触发词:说出即立即发送
-    pauseSec: 3,           // 分段停顿:停多久把刚说的转成文字放入输入框(并继续听)
-    idleSec: 5,            // 闲置退出:填入后多久没再出声就停止监听、关麦
-    model: 'small',        // whisper 模型档(阶段2用)：base|small|medium
-    corrections: [],       // 术语纠正自定义词(阶段4用)：[{ from, to }]
-  },
 };
 
 function loadConfig() {
@@ -108,11 +89,6 @@ function loadConfig() {
       cfg.customModels = undefined;
       cfg.engineModelConfig = undefined;
     }
-    // 迁移:旧版 mailBridge 用 enabled 布尔,新版用 mode(off/on/auto)。补 mode + 合并默认字段。
-    cfg.mailBridge = { ...DEFAULTS.mailBridge, ...(cfg.mailBridge || {}) };
-    if (cfg.mailBridge.mode === undefined) {
-      cfg.mailBridge.mode = cfg.mailBridge.enabled ? 'on' : 'off';
-    }
     cfg.jdGateway = { ...DEFAULTS.jdGateway, ...(cfg.jdGateway || {}) };
     cfg.joycodeGateway = { ...DEFAULTS.joycodeGateway, ...(cfg.joycodeGateway || {}) };
     cfg.firstRunSetup = { ...DEFAULTS.firstRunSetup, ...(cfg.firstRunSetup || {}) };
@@ -121,6 +97,8 @@ function loadConfig() {
     cfg.headroom = normalizeHeadroomConfig(cfg.headroom);
     cfg.joyAnywhere = normalizeJoyAnywhereConfig(cfg.joyAnywhere);
     cfg.computerUse = normalizeComputerUseConfig(cfg.computerUse);
+    // 已删除的邮件/语音插件：旧配置里的键不再返回给调用方
+    stripRemovedConfigKeys(cfg);
     return cfg;
   } catch (e) {
     return { ...DEFAULTS, headroom: { ...DEFAULT_HEADROOM_CONFIG } };
@@ -145,6 +123,7 @@ function saveConfig(cfg) {
     joyAnywhere: normalizeJoyAnywhereConfig(cfg && cfg.joyAnywhere),
     computerUse: normalizeComputerUseConfig(cfg && cfg.computerUse),
   };
+  stripRemovedConfigKeys(merged);
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 2) + '\n');
   return merged;
 }

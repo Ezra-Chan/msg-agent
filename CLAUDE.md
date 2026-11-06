@@ -43,7 +43,7 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
   - src/components/ProjectSettings.jsx：项目管理 + 新建项目(目录选择器+自动 id)
   - src/components/MemorySettings.jsx：记忆管理(按项目/全局分组，可删)
   - src/components/WorkspacePanel.jsx：会话顶部固定工作区栏(当前分支/改动文件/点文件看 diff/支持选择外部应用打开)
-  - src/components/{Header,Sidebar,TaskCard,ContextRing,MicButton}.jsx
+  - src/components/{Header,Sidebar,TaskCard,ContextRing}.jsx
 - lib/computer-use-service.js：电脑操作服务（应用白名单、授权弹窗、原生 helper 调用、截图缓存 LRU）；MCP 入口 app/computer/computer-use-mcp-server.js，设置 UI 为 ComputerUseSettings.jsx
 - lib/git-info.js：只读 git 查询(gitInfo 分支+改动文件+增删行；gitFileDiff 单文件 patch；isClean 工作区是否干净，供调度器选目录用)。execFile 数组传参防注入、超时(8~10s)、失败返回空
 

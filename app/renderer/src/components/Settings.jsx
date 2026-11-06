@@ -1066,8 +1066,6 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const [updating, setUpdating] = useState('');
   const [updateProgress, setUpdateProgress] = useState(0);
   const [capabilities, setCapabilities] = useState(ENGINE_CAPABILITIES_PENDING);
-  const [whisper, setWhisper] = useState(null);      // whisper 安装状态
-  const [whisperProgress, setWhisperProgress] = useState(null);
   const [headroomStatus, setHeadroomStatus] = useState(null);
   const [headroomBusy, setHeadroomBusy] = useState(false);
   const [authState, setAuthState] = useState({ loading: true, loggedIn: false, userInfo: null });
@@ -1086,16 +1084,9 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       setUpdating(step || '');
       if (Number.isFinite(percent)) setUpdateProgress(Math.max(0, Math.min(100, percent)));
     });
-    const removeWhisperProgress = window.agent.onWhisperProgress((progress) => setWhisperProgress({
-      ...progress,
-      step: progress?.step || '正在安装语音模型…',
-      percent: Number.isFinite(progress?.percent) ? Math.max(0, Math.min(100, progress.percent)) : 0,
-    }));
-    (async () => { if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); })();
     // 每次打开设置读盘：拉取 ~/.codex/config.toml 的 model 当前值，供 codex 引擎展示
     return () => {
       removeUpdateProgress?.();
-      removeWhisperProgress?.();
     };
   }, []);
 
@@ -1123,14 +1114,6 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
     const timer = setInterval(refreshHeadroomStatus, HEADROOM_STATUS_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [headroomStatus?.starting]);
-
-  async function installWhisper() {
-    setWhisperProgress({ step: '准备中…', percent: 0 });
-    const r = await window.agent.whisperInstall();
-    setWhisperProgress(null);
-    if (r && r.ok) { if (window.agent.whisperStatus) setWhisper(await window.agent.whisperStatus()); }
-    else { message.error('安装失败：' + ((r && r.error) || '未知')); }
-  }
 
   async function patchCfg(patch) {
     const next = await window.agent.setConfig(patch);
@@ -1181,22 +1164,6 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       setHeadroomBusy(false);
     }
   }
-  // 邮件桥接是嵌套对象，合并后整体写回
-  const mail = cfg.mailBridge || {};
-  async function patchMail(patch) { await patchCfg({ mailBridge: { ...mail, ...patch } }); }
-  // 邮件登录态(jdmail 约一天过期)
-  const [mailReady, setMailReady] = useState(null);   // null=未查, true/false
-  const [relogining, setRelogining] = useState(false);
-  async function refreshMailStatus() { if (window.agent && window.agent.mailStatus) { const s = await window.agent.mailStatus(); setMailReady(!!(s && s.ready)); } }
-  useEffect(() => { refreshMailStatus(); if (window.agent && window.agent.onMailOffline) window.agent.onMailOffline(() => setMailReady(false)); }, []);
-  async function reloginMail() {
-    setRelogining(true);
-    const r = await window.agent.mailRelogin();
-    setRelogining(false);
-    if (r && r.ok) { setMailReady(true); message.success('邮箱已重新登录'); }
-    else { message.error('登录失败：' + ((r && r.error) || '请确认已在 Chrome 登录 mail.jd.com')); }
-  }
-
   async function loginJdAccount() {
     setAuthBusy(true);
     try {
@@ -1246,10 +1213,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       setAuthBusy(false);
     }
   }
-  // 语音交互(嵌套对象)
-  const voice = cfg.voice || {};
   const shortcuts = { ...DEFAULT_SHORTCUTS, ...(cfg.shortcuts || {}) };
-  async function patchVoice(patch) { await patchCfg({ voice: { ...voice, ...patch } }); }
   async function patchShortcut(key, shortcut) {
     const duplicated = shortcut && Object.entries(shortcuts).some(([name, value]) => name !== key && shortcutsConflict(value, shortcut));
     if (duplicated) {
@@ -1257,9 +1221,6 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       return;
     }
     await patchCfg({ shortcuts: { ...shortcuts, [key]: shortcut } });
-  }
-  async function tryVoice() {
-    if (window.agent) await window.agent.speak({ text: '你好，我是 msg-agent，这是语音播报试听。', rate: voice.rate || 200, voiceName: voice.voiceName || '' });
   }
 
   async function checkUpdate() {
@@ -1579,90 +1540,6 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         <JoyAnywhereSettings config={cfg.joyAnywhere} onChange={patchCfg} />
       </Section>
 
-      <Section title="邮件桥接插件" hidden={activeSection !== 'mail'}>
-        <Field label="手机发邮件→电脑处理→回信" info="需先装 jdmail 并登录。安全：仅白名单发件人+含口令的邮件才处理，默认只读。自动模式=锁屏(离开)开、解锁(回来)关,并自动防睡眠保证轮询不断。">
-          <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>开关模式</Text>
-          <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
-            value={mail.mode || 'off'} onChange={(v) => patchMail({ mode: v })}
-            options={[{ label: '关', value: 'off' }, { label: '常开', value: 'on' }, { label: '自动(锁屏时)', value: 'auto' }]} />
-          {(mail.mode || 'off') !== 'off' ? <>
-            <Flex align="center" gap={8} style={{ marginBottom: 8 }}>
-              <span style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>邮箱登录</span>
-              {mailReady == null ? <Tag>检测中…</Tag> : mailReady ? <Tag color="green">✓ 已登录</Tag> : <Tag color="red">已掉线</Tag>}
-              <Button size="small" loading={relogining} onClick={reloginMail}>重新登录</Button>
-              <InfoTip text="jdmail 登录态约一天过期。掉线时会桌面通知,点「重新登录」从 Chrome 提取登录态(需先在 Chrome 登录 mail.jd.com)。" />
-            </Flex>
-            <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>发件人白名单(逗号分隔，只处理这些邮箱)</Text>
-            <Input size="small" placeholder="you@jd.com" style={{ marginTop: 4, marginBottom: 8 }}
-              defaultValue={(mail.whitelist || []).join(', ')}
-              onBlur={(e) => patchMail({ whitelist: e.target.value.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean) })} />
-            <Flex align="center" gap={8}>
-              <span style={{ fontSize: 13, flexShrink: 0 }}>口令</span>
-              <Input size="small" style={{ width: 120 }} defaultValue={mail.secret || '#agent'} onBlur={(e) => patchMail({ secret: e.target.value.trim() || '#agent' })} />
-              <span style={{ fontSize: 13, flexShrink: 0 }}>允许写</span>
-              <Switch size="small" checked={!!mail.allowWrite} onChange={(v) => patchMail({ allowWrite: v })} />
-            </Flex>
-          </> : null}
-        </Field>
-      </Section>
-
-        <Section title="语音交互插件" hidden={activeSection !== 'voice'}>
-        <Field label="语音播报 + 语音输入" info="播报用 macOS say(零依赖);语音输入(说话→文字)需 whisper 模型。全自动对话:念完自动开麦连续听,停顿转文字,说'发送'立即发,闲置停止。">
-          <Flex justify="space-between" align="center" style={{ marginBottom: 8 }}>
-            <span style={{ fontSize: 13 }}>开启语音播报</span>
-            <Switch checked={!!voice.enabled} onChange={(v) => patchVoice({ enabled: v })} />
-          </Flex>
-          {voice.enabled ? <>
-            <Text style={{ fontSize: 12, color: 'var(--ant-color-text-secondary)' }}>播报范围</Text>
-            <Segmented block size="small" style={{ marginTop: 4, marginBottom: 8 }}
-              value={voice.scope || 'result'} onChange={(v) => patchVoice({ scope: v })}
-              options={[{ label: '仅需拍板', value: 'needs' }, { label: '结果也念', value: 'result' }, { label: '全部', value: 'all' }]} />
-            <Flex align="center" gap={8} wrap style={{ marginBottom: 8 }}>
-              <span style={{ fontSize: 13, flexShrink: 0 }}>语速</span>
-              <InputNumber size="small" min={100} max={400} step={20} value={voice.rate ?? 200} onChange={(v) => v && patchVoice({ rate: v })} style={{ width: 76 }} />
-              <span style={{ fontSize: 13, flexShrink: 0 }}>嗓音</span>
-              <Input size="small" style={{ width: 110 }} placeholder="系统默认" defaultValue={voice.voiceName || ''} onBlur={(e) => patchVoice({ voiceName: e.target.value.trim() })} />
-              <Button size="small" onClick={tryVoice}>🔊 试听</Button>
-            </Flex>
-            <Flex justify="space-between" align="center" style={{ marginBottom: voice.loop ? 6 : 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center' }}>
-                <span style={{ fontSize: 13 }}>全自动对话</span>
-                <InfoTip text="念完自动开麦连续听:停顿(如3秒)把刚说的转文字填入并继续听;说'发送'立即发出;闲置(如5秒)没声音则停止。需 whisper 模型。" />
-              </div>
-              <Switch checked={!!voice.loop} onChange={(v) => patchVoice({ loop: v })} />
-            </Flex>
-            {voice.loop ? <Flex align="center" gap={8} wrap>
-              <span style={{ fontSize: 13, flexShrink: 0 }}>发送词</span>
-              <Input size="small" style={{ width: 70 }} defaultValue={voice.sendWord || '发送'} onBlur={(e) => patchVoice({ sendWord: e.target.value.trim() || '发送' })} />
-              <span style={{ fontSize: 13, flexShrink: 0 }}>停顿</span>
-              <InputNumber size="small" min={1} max={10} value={voice.pauseSec ?? 3} onChange={(v) => v && patchVoice({ pauseSec: v })} style={{ width: 52 }} />
-              <span style={{ fontSize: 13, flexShrink: 0 }}>秒</span>
-              <span style={{ fontSize: 13, flexShrink: 0 }}>闲置</span>
-              <InputNumber size="small" min={2} max={30} value={voice.idleSec ?? 5} onChange={(v) => v && patchVoice({ idleSec: v })} style={{ width: 52 }} />
-              <span style={{ fontSize: 13, flexShrink: 0 }}>秒</span>
-            </Flex> : null}
-          </> : null}
-          <Flex align="center" gap={8} wrap style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--ant-color-border)' }}>
-            <span style={{ fontSize: 13 }}>语音模型</span>
-            {whisper == null ? <Tag>检测中…</Tag>
-              : whisper.ready ? <Tag color="green">✓ 已就绪</Tag>
-              : <Tag color="orange">未安装</Tag>}
-            {whisper && !whisper.ready ? (
-              <Button size="small" type="primary" loading={!!whisperProgress} onClick={installWhisper}
-                disabled={!whisper.hasBrew && !whisper.binInstalled}>⬇️ 一键安装</Button>
-            ) : null}
-            <InfoTip text={whisper && whisper.binInstalled ? '需下载中文模型(约 500MB)' : (whisper && whisper.hasBrew ? '将用 brew 装 whisper-cpp + 下模型(约 500MB)' : '语音输入需 whisper;播报不依赖它')} />
-          </Flex>
-          {whisperProgress ? (
-            <Flex vertical gap={4} style={{ marginTop: 6 }}>
-              <Progress percent={installPercent(whisperProgress)} size="small" status="active" />
-              <Text type="secondary" style={{ fontSize: 12 }}>{whisperProgress.step}</Text>
-              {downloadDetail(whisperProgress) ? <Text type="secondary" style={{ fontSize: 12 }}>{downloadDetail(whisperProgress)}</Text> : null}
-            </Flex>
-          ) : null}
-        </Field>
-      </Section>
-
       {activeSection === 'cache' ? <CacheSettings /> : null}
       <Section title="版本与更新" hidden={activeSection !== 'updates'}>
         <Field label="版本与更新" info="检查并安装 msg-agent 的最新正式版本">
@@ -1710,8 +1587,6 @@ const Settings = React.forwardRef(function Settings({ initialSection = 'general'
     { key: 'permissions', label: '权限' },
     { key: 'notifications', label: '通知与监听' },
     { key: 'joyanywhere', label: 'JoyAnywhere' },
-    { key: 'mail', label: '邮件插件' },
-    ...(isMac ? [{ key: 'voice', label: '语音插件' }] : []),
     { key: 'cache', label: '缓存管理' },
     { key: 'updates', label: '版本与更新' },
   ];

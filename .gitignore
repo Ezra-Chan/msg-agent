@@ -2,7 +2,7 @@
 logs/
 outputs/
 .watch.lock
-.mail-offline-opened
+.removed-plugins-cleanup
 config.json
 projects.json
 dist-app/
@@ -12,7 +12,6 @@ app/renderer/dist/
 memory/
 conversations/
 attachments/
-mail-threads.json
 app/build-info.json
 app/native/bin/
 runtimes/
