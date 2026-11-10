@@ -120,7 +120,9 @@ export const useStore = create((set, get) => ({
   openConv: async (id) => {
     if (!window.agent) return;
     const conv = await window.agent.getConversation(id);
-    if (conv) set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    if (!conv) return;
+    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    get().requestFocus('composer');
   },
 
   // 回到收件箱(不选中任何条目)。清空引擎/模型/推理强度暂存，下一个新会话从全局默认起。
