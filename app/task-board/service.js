@@ -165,13 +165,19 @@ function scheduleKey(schedule) {
   return `${system}|${version}`;
 }
 
+function roleList(value) {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== 'object') return [];
+  return Object.values(value).filter((role) => role && typeof role === 'object' && !Array.isArray(role));
+}
+
 function ownsRole(role, erp) {
-  return role.ownerAccount === erp || role.owners?.some((owner) => owner.account === erp);
+  return role.ownerAccount === erp || roleList(role.owners).some((owner) => owner.account === erp);
 }
 
 function userRoles(schedule, erp) {
   const seen = new Set();
-  return (schedule.roleItems || []).filter((role) => ownsRole(role, erp)).map((role) => ({
+  return roleList(schedule.roleItems).filter((role) => ownsRole(role, erp)).map((role) => ({
     key: role.roleKey || '',
     name: role.roleName || '',
     start: dateText(role.startDate),
@@ -202,13 +208,13 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
   const groups = new Map();
   const tasks = [];
   for (const schedule of schedules) {
-    const roles = schedule.roleItems || [];
-    if (schedule.systemFrontendAccount !== erp && !roles.some((role) => role.ownerAccount === erp || role.owners?.some((owner) => owner.account === erp))) continue;
+    const roles = roleList(schedule.roleItems);
+    if (schedule.systemFrontendAccount !== erp && !roles.some((role) => ownsRole(role, erp))) continue;
     const requirementId = String(schedule.requirementId);
     if (!groups.has(requirementId)) groups.set(requirementId, []);
     const group = groups.get(requirementId);
     const existing = group.find((item) => scheduleKey(item) === scheduleKey(schedule));
-    if (existing) existing.roleItems = [...(existing.roleItems || []), ...(schedule.roleItems || [])];
+    if (existing) existing.roleItems = [...existing.roleItems, ...roles];
     else group.push({ ...schedule, roleItems: [...roles] });
   }
   for (const [requirementId, group] of groups) {
