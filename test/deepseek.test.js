@@ -136,8 +136,24 @@ test('DeepSeek 下载阶段不再使用模拟百分比', () => {
   assert.equal(pipProgress('Successfully installed', 85), 95);
 });
 
-test('DeepSeek 拒绝直接复用持久化会话 ID，避免跨进程日志冲突', () => {
-  assert.throws(() => callDeepSeek('继续', { resumeSessionId: 'old-session' }), /旧会话无法恢复/);
+test('DeepSeek 续接把原会话 ID 传给 SDK 恢复接口', async (t) => {
+  const sessionRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-dsh-resume-'));
+  t.after(() => fs.rmSync(sessionRoot, { recursive: true, force: true }));
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  const pending = callDeepSeek('继续', {
+    cwd: sessionRoot, sessionRoot, resumeSessionId: 'old-session',
+    spawn: (python, args, options) => {
+      const config = JSON.parse(options.env.MSG_AGENT_DEEPSEEK_CONFIG);
+      assert.equal(config.sessionId, 'old-session');
+      assert.equal(config.resumeSessionId, 'old-session');
+      return child;
+    },
+  });
+  child.stdout.write('{"type":"result","sessionId":"old-session","result":"完成","finishReason":"completed"}\n');
+  child.emit('close', 0);
+  assert.equal((await pending).sessionId, 'old-session');
 });
 
 for (const partialText of ['', '已经完成第一步']) {
@@ -280,7 +296,7 @@ class DeepSeekHarness:
             "apiKeyEnv": "DEEPSEEK_API_KEY",
             "models": [{"id": self.config.model}],
             "compat": {"supportsStore": False, "supportsDeveloperRole": False, "maxTokensField": "max_tokens"},
-            "retryPolicy": {"mode": "normal", "maxRetries": 0},
+            "retryPolicy": {"mode": "normal", "maxRetries": 3},
         }}}}
         assert self.config.api_key not in json.dumps(rows)
         assert len(rows) == 2` : `assert self.config.provider == "deepseek-official"

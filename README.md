@@ -161,10 +161,11 @@ JoySpace 阅读导出统一保存到应用数据目录的 `cache/joyspace/`，�
 
 - **默认 dry-run**：不加 `--execute` 只路由不执行
 - **权限跟随会话档位**：只读 / 工作区写入 / 完全访问会映射到各引擎：Claude=`plan`/`acceptEdits`/`bypassPermissions`，Codex=`read-only`/`workspace-write`/`danger-full-access`，DSH=`DSH_PERMISSION_MODE=read-only/workspace-write/danger-full-access`；历史低权限 Codex 线程不续接
-- **DSH 上下文恢复**：应用内后续消息用任务记录和对话上下文新建底层会话，避免旧会话 ID 与持久化日志冲突；暂不支持终端续接，请在应用内继续任务。运行失败保留模型服务的实际错误详情。
+- **DSH 上下文恢复**：同模型、同权限的后续消息通过 SDK 原生 `resume_session` 恢复持久化历史；运行时缺少该接口或历史不可用时，退回任务记录和对话上下文重建，不绕过会话占用锁。暂不支持终端续接，请在应用内继续任务。应用层摘要压缩后使旧 DSH 会话失效，下一轮按摘要重建。
 - **DSH 上下文压缩（应用层摘要）**：DSH 没有可交给引擎的 `/compact`，`/compact` 会把较早对话压成应用层摘要保存到会话，后续 prompt 只带摘要和未被摘要覆盖的新消息；它只影响下一轮重建的 prompt，不处理单轮执行中的上下文溢出（单轮压力由 DSH 原生 compaction 负责）。摘要按字符预算保留最近历史、只推进到完整纳入的消息，并用只读权限、禁用工具插件在目标项目目录执行；压缩后不再发探针，占用值按最终上下文长度估算。环形上下文占用按最后一次模型请求计算，不再把整轮多次请求累加。
 - **DSH 运行时版本**：新装默认安装 `deepseek-harness-sdk 0.2.1rc2`（含原生 compaction 与 `dsh_home` patch 能力）。这个默认值取应用验证过的版本，不等同于本机实际运行时；已有 0.1.x 环境可在设置里更新运行时。
-- **DSH 网关兼容**：`0.1.x` 保留原生 Chat Completions 请求，包括已支持 `dsh_home` 的 `0.1.2/0.1.5`；`0.2.x` 起自定义网关通过原生 pi-ai 适配器明确使用 Chat Completions，避免官方 Provider 改用 Messages 后协议错配。SDK 配置格式与请求协议分别判断，无需降级 SDK；超时、限流重试继续使用应用现有提示。
+- **DSH 网关兼容**：`0.1.x` 保留原生 Chat Completions 请求，包括已支持 `dsh_home` 的 `0.1.2/0.1.5`；`0.2.x` 起自定义网关通过原生 pi-ai 适配器明确使用 Chat Completions，避免官方 Provider 改用 Messages 后协议错配。模型请求发生超时、限流或临时服务错误时，先在当前工具步骤内最多重试 3 次；仍失败时应用续接原生会话，不从头重复执行工具。
+- **DeepSeek 思考与网关重试**：Codex 的 Responses ↔ Chat 桥接保留 `reasoning_content` 和并行工具调用的归属；缺失思考内容的旧会话在应用内续接失败时自动重建上下文。HTTP 408 和网关 `400/code=4014` 原样重试请求，最多额外 2 次，不重放工具；其他非法请求直接报错。
 - **写操作确认**：CLI 交互确认；watch 无人值守默认跳过写操作交人工(除非 `--allow-write`)
 - **切分支护栏**：仅 front-utils 这类分支即插件的库才切；有未提交改动就中止，绝不硬切/stash
 - **总超时兜底**：dispatch 硬超时(只读任务 12 分钟 / 写任务 21 分钟)，防任何一步 hang 卡死工作区锁；内部 subAgent 超时只读 10 分 / 写 18 分，超时前 1 分钟推临近预警，超时/中断时在错误里附带"最后进行的操作"便于回溯卡点

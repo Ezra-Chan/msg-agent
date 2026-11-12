@@ -32,6 +32,7 @@ for (const engine of Object.values(ENGINE)) {
   for (const [kindLabel, failure] of [
     ['429 限流', () => Object.assign(new Error('API Error: 429 too many requests'), { retryAfterMs: 1 })],
     ['请求超时', () => Object.assign(new Error('request failed: ETIMEDOUT'), { retryAfterMs: 1 })],
+    ['SDK TIMEOUT', () => Object.assign(new Error('DeepSeek Harness 执行失败：{"message":"Request timed out.","code":"TIMEOUT"}'), { retryAfterMs: 1 })],
     ['流式连接提前关闭', () => Object.assign(new Error('stream closed before response.completed'), { retryAfterMs: 1 })],
   ]) {
     test(`${ENGINE_LABELS[engine]} 遇到${kindLabel}会自动重试，并在会话界面给出重试提示`, async () => {
@@ -70,8 +71,8 @@ for (const engine of Object.values(ENGINE)) {
   });
 }
 
-for (const engine of [ENGINE.CODEX, ENGINE.JOYCODE]) {
-  for (const steerable of [false, true]) {
+for (const engine of [ENGINE.CODEX, ENGINE.JOYCODE, ENGINE.DEEPSEEK]) {
+  for (const steerable of engine === ENGINE.DEEPSEEK ? [false] : [false, true]) {
     test(`${ENGINE_LABELS[engine]} ${steerable ? 'App Server' : 'exec'} 断流后续接原会话`, async () => {
       const calls = [];
       const events = [];

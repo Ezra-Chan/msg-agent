@@ -344,6 +344,21 @@ test('上下文压缩摘要随会话持久化，清空会话时移除', () => {
   assert.equal(store.getConversation(conversation.id).contextCompaction, undefined);
 });
 
+test('DSH 摘要压缩使原生会话失效，下一轮按摘要重建且不影响其他引擎', () => {
+  const conversation = store.createConversation('DSH 压缩');
+  conversation.sessionEngine = 'deepseek';
+  conversation.sessionId = 'root-session';
+  store.saveConversation(conversation);
+  store.updateProjectSession(conversation.id, 'dsh-project', 'dsh-session', '/tmp/dsh', 'deepseek');
+  store.updateProjectSession(conversation.id, 'codex-project', 'codex-session', '/tmp/codex', 'codex');
+  store.setContextCompaction(conversation.id, { summary: '完成第一步' });
+  const saved = store.getConversation(conversation.id);
+  assert.equal(saved.sessionId, null);
+  assert.equal(saved.projectSessions['dsh-project'].sessionId, null);
+  assert.equal(saved.projectSessions['dsh-project'].workdir, '/tmp/dsh');
+  assert.equal(saved.projectSessions['codex-project'].sessionId, 'codex-session');
+});
+
 test('分支只保留覆盖消息都还在的压缩摘要', () => {
   const conversation = store.createConversation('压缩摘要分支');
   store.appendMessage(conversation.id, { role: 'user', id: 'm-compact-1', text: '第一轮' });

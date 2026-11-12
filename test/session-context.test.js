@@ -49,13 +49,15 @@ test('JoyCode 续接校验模型、沙箱和 MCP 版本', () => {
   assert.equal(sessionResumeReason(session, { ...options, mcpBridgeVersion: 3 }), 'mcp_bridge_changed');
 });
 
-test('切换到 DSH 或再次使用 DSH 时从产品记录重建底层会话', () => {
+test('DSH 同模型同权限续接原生会话，切换引擎或模型时重建', () => {
   const options = { engine: 'deepseek', model: 'deepseek-test' };
   const session = { sessionId: 'old-session', engine: 'deepseek', model: 'deepseek-test' };
   assert.equal(sessionResumeReason({ ...session, engine: 'codex' }, options), 'engine_changed');
-  assert.equal(sessionResumeReason(session, options), 'resume_unsupported');
-  assert.equal(canResumeSession(session, options), false);
-  assert.equal(resolveContextMode({ previousSessionId: session.sessionId }), CONTEXT_MODE.REHYDRATE);
+  assert.equal(sessionResumeReason(session, options), null);
+  assert.equal(canResumeSession(session, options), true);
+  assert.equal(sessionResumeReason(session, { ...options, model: 'other' }), 'model_changed');
+  assert.equal(sessionResumeReason(session, { ...options, sandbox: 'read-only' }), 'sandbox_changed');
+  assert.equal(resolveContextMode({ resumeSessionId: session.sessionId }), CONTEXT_MODE.RESUME);
 });
 
 test('非 DSH 压缩和手动修复入口执行统一 Session 兼容校验', () => {
@@ -143,6 +145,10 @@ test('只把底层会话不可用错误识别为可重建错误', () => {
   assert.equal(isResumeUnavailableError(new Error('找不到可续接的会话(可能已过期，或该会话在别的目录建立)')), true);
   assert.equal(isResumeUnavailableError(new Error('thread expired')), true);
   assert.equal(isResumeUnavailableError(new Error('DeepSeek Harness 旧会话无法恢复，请根据对话记录重建上下文')), true);
+  assert.equal(isResumeUnavailableError(new Error('The `reasoning_content` in the thinking mode must be passed back to the API.')), true);
+  assert.equal(isResumeUnavailableError(new Error('Session is occupied by another process')), false);
+  assert.equal(isResumeUnavailableError(new Error('Failed to resume session: locked by another process')), false);
+  assert.equal(isResumeUnavailableError(new Error('400: {"code":4014,"message":"客户端请求反序列化失败"}')), false);
   assert.equal(isResumeUnavailableError(new Error('npm test failed')), false);
   assert.equal(isResumeUnavailableError(new Error('aborted')), false);
 });
