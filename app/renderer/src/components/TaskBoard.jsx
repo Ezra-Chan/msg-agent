@@ -491,7 +491,7 @@ export default function TaskBoard({ user, active }) {
           <Form.Item name="tester" label="测试"><Input disabled={platformDisabled} /></Form.Item>
           <Form.Item name="mainProduct" label="一号位（主研发）"><Input disabled={platformDisabled} /></Form.Item>
           {RANGE_FIELDS.map(({ name, label }) => <Form.Item className="task-form-wide" key={name} name={name} label={label}><RangePicker disabled={platformDisabled} style={{ width: '100%' }} /></Form.Item>)}
-          <Form.Item name="releaseDate" label="发布日期" extra={!editing?.isCustom ? '默认取 XQ 需求发布日期，修改仅保存在本地' : null}><DatePicker style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="releaseDate" label="发布日期" extra={!editing?.isCustom ? '以 XQ 需求发布日期为准，XQ 没有值时才展示这里填写的日期' : null}><DatePicker style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="workload" label="工作量（人天）"><InputNumber disabled={platformDisabled} min={0} step={0.5} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="xqStatus" label="XQ状态"><Input disabled /></Form.Item>
         </div>

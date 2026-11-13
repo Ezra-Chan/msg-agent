@@ -264,13 +264,19 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
   scheduleGroups.forEach((items, gid) => items.forEach((task, sysIdx) => {
     Object.assign(task, { gid, sysIdx, sysCount: items.length });
   }));
-  return tasks.map((task) => ({
-    ...task,
-    devStatus: statusFor(task.xqStatus, task.startDate),
-    progress: statusFor(task.xqStatus, task.startDate) === STATUS.ONLINE ? 100 : 0,
-    ...(task.isCustom ? (localData[task.id] || {}) : personalFieldsOf(localData[task.id])),
-    ...requirementFieldsOf(localData[requirementDataKey(task.platformId)]),
-  }));
+  return tasks.map((task) => {
+    const localFields = task.isCustom ? (localData[task.id] || {}) : personalFieldsOf(localData[task.id]);
+    const merged = {
+      ...task,
+      devStatus: statusFor(task.xqStatus, task.startDate),
+      progress: statusFor(task.xqStatus, task.startDate) === STATUS.ONLINE ? 100 : 0,
+      ...localFields,
+      ...requirementFieldsOf(localData[requirementDataKey(task.platformId)]),
+    };
+    // 发布日期以 XQ 平台为准，XQ 没有值时才展示本地填写
+    if (!task.isCustom) merged.releaseDate = dateText(task.releaseDate) || dateText(localFields.releaseDate);
+    return merged;
+  });
 }
 
 function normalizeRequirementCode(value) {

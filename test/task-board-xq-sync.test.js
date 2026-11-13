@@ -133,11 +133,29 @@ test('独立任务与系统排期并列展示，使用任务内容、任务时�
   assert.equal(backendSchedule.deadline, '2026-09-29');
   assert.equal(backendSchedule.workload, 3);
 
+  // 发布日期以 XQ 为准：本地填写不覆盖平台值，只保留在本地数据里
   await service.updateLocalFields({ erp, taskId: separateTask.id, platformId: '1103', fields: { releaseDate: '2026-10-12' } });
   const refreshed = await service.load({ force: true });
-  assert.equal(refreshed.tasks.find((task) => task.id === separateTask.id).releaseDate, '2026-10-12');
+  assert.equal(refreshed.tasks.find((task) => task.id === separateTask.id).releaseDate, '2026-10-08');
   assert.equal(refreshed.tasks.find((task) => task.id === backendSchedule.id).releaseDate, '2026-10-08');
   assert.equal(service.read(erp)[separateTask.id].releaseDate, '2026-10-12');
+});
+
+test('XQ 没有发布日期时展示本地填写的发布日期', async (context) => {
+  const { erp, service } = createService(context);
+  service.request = async (endpoint) => {
+    if (endpoint === 'value-dashboard-user-requirements') return [{ id: 2201 }];
+    if (endpoint === 'requirements') return [{ id: 2201, projectId: 9, requirementYear: 2026, sequenceNumber: 2001, name: '无平台发布日期需求', status: '开发中' }];
+    if (endpoint === 'requirement-tasks') return [];
+    if (endpoint === 'schedule-batch-query') return { schedules: [{ requirementId: 2201, systemId: 3, systemName: '系统A', systemFrontendAccount: erp }] };
+    throw new Error(`未知接口：${endpoint}`);
+  };
+
+  const task = (await service.load({ force: true })).tasks[0];
+  assert.equal(task.releaseDate, '');
+  await service.updateLocalFields({ erp, taskId: task.id, platformId: '2201', fields: { releaseDate: '2026-11-05' } });
+  const refreshed = await service.load({ force: true });
+  assert.equal(refreshed.tasks[0].releaseDate, '2026-11-05');
 });
 
 test('仅在个人任务中出现的后端需求也查询系统排期，缺失个人时间不借用前端排期', async (context) => {
