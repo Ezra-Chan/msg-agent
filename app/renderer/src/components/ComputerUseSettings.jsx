@@ -98,7 +98,7 @@ export default function ComputerUseSettings({ cfg, patchCfg }) {
       <Flex justify="space-between" align="center">
         <div>
           <Typography.Text style={{ fontSize: 13, fontWeight: 500 }}>启用电脑操作</Typography.Text>
-          <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>允许 Agent 读取应用界面，并在你确认的应用里点击、输入、滚动。默认关闭。</Typography.Text></div>
+          <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>允许 Agent 读取应用界面，并在你确认的应用里点击、输入、滚动。默认在后台执行，不切前台、不移动鼠标。默认关闭。</Typography.Text></div>
         </div>
         <Switch checked={config.enabled} loading={loading} onChange={toggleEnabled} />
       </Flex>
@@ -159,6 +159,9 @@ export default function ComputerUseSettings({ cfg, patchCfg }) {
 
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         截图会压缩为 JPEG（最大 1280 宽）并只保存在本机缓存：{screenshotCache ? `${fmtSize(screenshotCache.bytes)} / ${screenshotCache.maxMB} MB` : `上限 ${config.screenshotMaxMB} MB`}，不会写入会话文件。超出上限后自动清理最旧的截图。
+      </Typography.Text>
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        点击优先走无障碍动作，输入直接把键盘事件投递给目标应用，滚动也按进程投递，所以操作时你可以继续用鼠标做别的事。个别没有无障碍动作的控件需要模拟全局鼠标，此时 Agent 会明确要求前台模式，才会短暂把目标应用切到前台。
       </Typography.Text>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         终端、系统设置、密码管理和 msg-agent 自身禁止操作。登录、支付、删除数据等敏感动作需要你再次确认。

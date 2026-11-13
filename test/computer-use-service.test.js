@@ -23,7 +23,7 @@ const APPS = [
   { name: '系统设置', bundleId: 'com.apple.systempreferences', pid: 102, active: false },
 ];
 
-function createHarness({ computerUse = {}, decision = 'once', apps = APPS, appPermissions = null, helperStatus = null } = {}) {
+function createHarness({ computerUse = {}, decision = 'once', apps = APPS, appPermissions = null, helperStatus = null, actionResult = null } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-computer-use-'));
   const calls = [];
   let config = { computerUse: normalizeComputerUseConfig(computerUse) };
@@ -41,8 +41,10 @@ function createHarness({ computerUse = {}, decision = 'once', apps = APPS, appPe
       if (command === 'status') return helperStatus || { ok: true, accessibility: true, screenRecording: true, version: '1.0.0' };
       if (command === 'list-apps') return { ok: true, apps };
       if (command === 'get-app-state') return { ok: true, app: { bundleId: args.app }, elements: [{ ref: '0', role: 'AXWindow' }] };
+      if (command === 'find-elements') return { ok: true, app: { bundleId: args.app }, elements: [], matchCount: 0 };
+      if (command === 'wait') return { ok: true, matched: true, elapsedMs: 10, condition: args.condition };
       if (command === 'screenshot') return { ok: true, data: Buffer.from('jpeg').toString('base64'), bytes: 4, width: 10, height: 10, windowId: 7, mimeType: 'image/jpeg' };
-      if (command === 'action') return { ok: true, mode: 'ax', action: args.action };
+      if (command === 'action') return actionResult || { ok: true, mode: 'ax', action: args.action };
       throw new Error(`unexpected ${command}`);
     },
   });
@@ -135,6 +137,56 @@ test('次要动作把 AX 动作名传给原生 helper，不会被命令名覆盖
   }
 });
 
+test('前台模式由调用方显式开启，默认交给 helper 走后后台', async () => {
+  const harness = createHarness({ computerUse: { enabled: true, allowedApps: ['com.apple.Safari'] } });
+  try {
+    await harness.service.invokeAgent('click', [{ app: 'Safari', ref: '0.1' }]);
+    let call = harness.calls.find((item) => item.command === 'action');
+    assert.equal(call.args.foreground, undefined);
+    assert.equal(call.args.action, 'click');
+
+    await harness.service.invokeAgent('type_text', [{ app: 'Safari', ref: '0.1', text: 'hi', foreground: true }]);
+    call = harness.calls.filter((item) => item.command === 'action').at(-1);
+    assert.equal(call.args.foreground, true);
+    assert.equal(call.args.text, 'hi');
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('动作结果里的焦点变化写进审计，便于定位是谁抢了前台', async () => {
+  const harness = createHarness({
+    computerUse: { enabled: true, allowedApps: ['com.apple.Safari'] },
+    actionResult: {
+      ok: true,
+      mode: 'ax',
+      action: 'click',
+      focus: {
+        requested: false,
+        changed: true,
+        unexpected: true,
+        before: { name: '京ME', pid: 1 },
+        after: { name: 'Safari', pid: 100 },
+      },
+    },
+  });
+  try {
+    const result = await harness.service.invokeAgent('click', [{ app: 'Safari', ref: '0.1' }]);
+    assert.equal(result.focus.unexpected, true);
+
+    const file = path.join(dataDir, 'logs', `audit-${new Date().toISOString().slice(0, 10)}.jsonl`);
+    const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    const record = rows.filter((row) => row.action === 'click' && row.app === 'com.apple.Safari').at(-1);
+    assert.equal(record.focusRequested, false);
+    assert.equal(record.focusChanged, true);
+    assert.equal(record.focusUnexpected, true);
+    assert.equal(record.frontmostBefore, '京ME');
+    assert.equal(record.frontmostAfter, 'Safari');
+  } finally {
+    harness.cleanup();
+  }
+});
+
 test('截图落到独立缓存目录并返回可展示路径', async () => {
   const harness = createHarness({ computerUse: { enabled: true, allowedApps: ['com.apple.Safari'] } });
   try {
@@ -178,5 +230,98 @@ test('两项权限都没拿到时，状态给出未生效提示而不是静默�
     assert.match(status.guidance, /重启应用/);
   } finally {
     harness.cleanup();
+  }
+});
+
+test('快照读取把 skeleton / interactive / root 和快照目录传给 helper', async () => {
+  const harness = createHarness({ computerUse: { enabled: true, allowedApps: ['com.apple.Safari'] } });
+  try {
+    await harness.service.getAppState({ app: 'Safari', skeleton: true, interactive: true, root: 'sabc.0.1', maxDepth: 3 });
+    const call = harness.calls.find((item) => item.command === 'get-app-state');
+    assert.equal(call.args.skeleton, true);
+    assert.equal(call.args.interactive, true);
+    assert.equal(call.args.root, 'sabc.0.1');
+    assert.equal(call.args.maxDepth, 3);
+    assert.equal(call.args.stateDir, harness.service.snapshotDir);
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('语义查找只把过滤条件和快照目录传给 helper', async () => {
+  const harness = createHarness({ computerUse: { enabled: true, allowedApps: ['com.apple.Safari'] } });
+  try {
+    await harness.service.findElements({ app: 'Safari', role: 'button', name: '保存', maxResults: 5 });
+    const call = harness.calls.find((item) => item.command === 'find-elements');
+    assert.equal(call.args.role, 'button');
+    assert.equal(call.args.name, '保存');
+    assert.equal(call.args.maxResults, 5);
+    assert.equal(call.args.stateDir, harness.service.snapshotDir);
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('等待界面条件按动作封装执行，超时时间留出 helper 的余量', async () => {
+  const harness = createHarness({ computerUse: { enabled: true, allowedApps: ['com.apple.Safari'] } });
+  try {
+    const result = await harness.service.waitFor({ app: 'Safari', ref: 'sabc.0.1', condition: 'exists', timeoutMs: 1200 });
+    const call = harness.calls.find((item) => item.command === 'wait');
+    assert.equal(call.args.condition, 'exists');
+    assert.equal(call.args.ref, 'sabc.0.1');
+    assert.equal(call.args.timeoutMs, 1200);
+    assert.equal(call.args.stateDir, harness.service.snapshotDir);
+    assert.equal(result.matched, true);
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('helper 的 STALE_REF 错误保留错误码和重试语义', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-computer-use-error-'));
+  const helper = path.join(directory, 'fake-helper.sh');
+  fs.writeFileSync(helper, '#!/bin/sh\necho \'{"ok":false,"error":"元素 ref 已失效","code":"STALE_REF","retry":"safe"}\'\n', { mode: 0o755 });
+  const service = new ComputerUseService({
+    helperPath: helper,
+    screenshotDir: directory,
+    getConfig: () => ({ computerUse: normalizeComputerUseConfig({ enabled: true }) }),
+    readAppPermissions: () => ({ accessibility: true, screenRecording: true }),
+  });
+  try {
+    await assert.rejects(
+      () => service.runHelper('action', {}),
+      (error) => error.code === 'STALE_REF' && error.retry === 'safe' && /STALE_REF/.test(error.message),
+    );
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('截图缓存只统计图片，不把 snapshots 子目录算进配额', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-computer-use-cache-'));
+  const snapshot = path.join(directory, 'snapshots', 's1.json');
+  fs.mkdirSync(path.join(directory, 'snapshots'));
+  fs.writeFileSync(path.join(directory, 'a.jpg'), '12345');
+  fs.writeFileSync(snapshot, '1234567890');
+  const big = path.join(directory, 'big.jpg');
+  const fd = fs.openSync(big, 'w');
+  fs.ftruncateSync(fd, 51 * 1024 * 1024);
+  fs.closeSync(fd);
+  const service = new ComputerUseService({
+    helperPath: '/bin/echo',
+    screenshotDir: directory,
+    getConfig: () => ({ computerUse: normalizeComputerUseConfig({ enabled: true, screenshotMaxMB: 50 }) }),
+    readAppPermissions: () => ({ accessibility: true, screenRecording: true }),
+  });
+  try {
+    const cache = service.screenshotCache();
+    assert.equal(cache.count, 2);
+    assert.equal(cache.bytes, 5 + 51 * 1024 * 1024);
+    await service.pruneScreenshots();
+    assert.equal(fs.existsSync(big), false);
+    assert.equal(fs.existsSync(path.join(directory, 'a.jpg')), false);
+    assert.equal(fs.existsSync(snapshot), true);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 });

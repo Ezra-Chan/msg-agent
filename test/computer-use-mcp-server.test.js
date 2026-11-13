@@ -39,10 +39,23 @@ test('电脑操作 MCP 暴露完整可操作工具集', async () => {
     { jsonrpc: '2.0', id: 2, method: 'tools/list' },
   ]);
   assert.equal(initialize.result.serverInfo.name, 'msg-agent-computer');
+  const tools = new Map(list.result.tools.map((tool) => [tool.name, tool]));
+  const stateProps = Object.keys(tools.get('get_app_state').inputSchema.properties);
+  assert.ok(stateProps.includes('skeleton'));
+  assert.ok(stateProps.includes('interactive'));
+  assert.ok(stateProps.includes('root'));
+  for (const name of ['click', 'drag', 'type_text', 'press_key', 'scroll']) {
+    assert.ok(Object.keys(tools.get(name).inputSchema.properties).includes('foreground'), `${name} 应支持 foreground`);
+  }
+  assert.match(tools.get('click').description, /NEEDS_FOREGROUND/);
+  const waitProps = tools.get('wait_for').inputSchema.properties;
+  assert.deepEqual(waitProps.condition.enum, ['exists', 'gone', 'value', 'title', 'focused', 'enabled']);
   const names = list.result.tools.map((tool) => tool.name);
   assert.deepEqual(names, [
     'list_apps',
     'get_app_state',
+    'find_elements',
+    'wait_for',
     'click',
     'drag',
     'type_text',

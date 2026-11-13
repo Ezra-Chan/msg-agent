@@ -4,7 +4,8 @@ const BRIDGE_URL = process.env.MSG_AGENT_COMPUTER_BRIDGE_URL || '';
 const BRIDGE_TOKEN = process.env.MSG_AGENT_COMPUTER_BRIDGE_TOKEN || '';
 
 const APP_ARG = { type: 'string', description: '应用的 bundle id、名称或运行中的 pid；先用 list_apps 查看' };
-const REF_ARG = { type: 'string', description: 'get_app_state 返回的元素 ref；UI 变化后可能失效，需重新获取' };
+const REF_ARG = { type: 'string', description: 'get_app_state / find_elements 返回的 ref（带快照前缀）。界面变化后动作会返回 STALE_REF 或 AMBIGUOUS_TARGET，此时重新读取界面，不要猜坐标' };
+const FOREGROUND_ARG = { type: 'boolean', description: '默认 false（后台/headless）：不激活应用、不移动真实鼠标。只有元素没有 AX 动作、必须模拟全局鼠标时才传 true；传之前必须先征得用户同意，它会短暂把目标应用切到前台并移动真实指针' };
 
 const TOOLS = [
   {
@@ -14,21 +15,59 @@ const TOOLS = [
   },
   {
     name: 'get_app_state',
-    description: '读取应用的无障碍（Accessibility）树，返回窗口和可操作元素 ref、角色、标题、位置、可用动作。操作前先调用它，优先按 ref 操作。',
+    description: '读取应用的无障碍（Accessibility）树，返回窗口和元素 ref、角色、标题、位置、可用动作。ref 绑定本次快照；界面变化后动作会明确返回 STALE_REF。大界面先 skeleton:true 看结构，再 interactive:true 或 find_elements 定位，或用 root 钻取子树。',
     inputSchema: {
       type: 'object',
       properties: {
         app: APP_ARG,
         windowId: { type: 'number', description: '可选，只读取指定窗口' },
-        maxDepth: { type: 'number', description: '可选，遍历深度，默认 10' },
-        maxElements: { type: 'number', description: '可选，最多返回元素数，默认 800' },
+        maxDepth: { type: 'number', description: '可选，遍历深度，默认 10，最大 40（深层 Electron 应用可调高）' },
+        maxElements: { type: 'number', description: '可选，最多遍历元素数，默认 800' },
+        skeleton: { type: 'boolean', description: '可选，只返回浅层结构（深度 2），适合第一次了解界面' },
+        interactive: { type: 'boolean', description: '可选，只返回可操作/可聚焦元素，过滤静态文本，显著减少 token' },
+        root: { type: 'string', description: '可选，元素 ref；只读取这棵子树，用于从 skeleton 逐层钻取' },
+      },
+      required: ['app'],
+    },
+  },
+  {
+    name: 'find_elements',
+    description: '按 role / name / value 过滤无障碍树，只返回匹配元素。适合在大界面里快速定位按钮、输入框，比拉整棵树省 token。role、name、value 至少给一个；name 是包含匹配。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        app: APP_ARG,
+        role: { type: 'string', description: '角色，包含匹配，如 button、textfield、menuitem' },
+        name: { type: 'string', description: '名称/标题/描述/占位符，包含匹配' },
+        value: { type: 'string', description: '当前值，包含匹配' },
+        windowId: { type: 'number', description: '可选，只搜索指定窗口' },
+        root: { type: 'string', description: '可选，只搜索这个 ref 的子树' },
+        maxResults: { type: 'number', description: '可选，最多返回条数，默认 30' },
+      },
+      required: ['app'],
+    },
+  },
+  {
+    name: 'wait_for',
+    description: '等待界面达到预期条件，替代固定 sleep，用于确认动作结果。condition：exists（默认）/gone/value/title/focused/enabled。等待本身不发输入，超时会返回 WAIT_TIMEOUT 和最后状态。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        app: APP_ARG,
+        ref: REF_ARG,
+        role: { type: 'string', description: '未传 ref 时按角色查找' },
+        name: { type: 'string', description: '未传 ref 时按名称查找，包含匹配' },
+        condition: { type: 'string', enum: ['exists', 'gone', 'value', 'title', 'focused', 'enabled'], description: '默认 exists' },
+        value: { type: 'string', description: 'condition 为 value/title 时的目标值' },
+        timeoutMs: { type: 'number', description: '可选，默认 5000，最大 30000' },
+        intervalMs: { type: 'number', description: '可选，轮询间隔，默认 250' },
       },
       required: ['app'],
     },
   },
   {
     name: 'click',
-    description: '点击元素（优先）或屏幕坐标。传 ref 时优先使用 AXPress 后台动作；没有 AX 动作才回退到鼠标点击。',
+    description: '点击元素（优先）或屏幕坐标。传 ref 时走 AXPress，在后台完成，不抢焦点、不动鼠标；元素没有 AX 动作时返回 NEEDS_FOREGROUND，本次不会产生任何点击，不要自行改用 foreground:true，先征得用户同意。返回的 focus.requested/changed/unexpected 表示这一步有没有把前台应用换掉；disposition.verified 表示元素状态是否可观测到变化，需要确认结果时接着用 wait_for，不要重复点击。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -38,13 +77,14 @@ const TOOLS = [
         y: { type: 'number', description: '屏幕坐标 Y（仅 ref 不可用时）' },
         button: { type: 'string', enum: ['left', 'right', 'middle'] },
         clickCount: { type: 'number', description: '点击次数，默认 1' },
+        foreground: FOREGROUND_ARG,
       },
       required: ['app'],
     },
   },
   {
     name: 'drag',
-    description: '从一组屏幕坐标拖拽到另一组坐标；坐标使用全局屏幕点（points）。',
+    description: '从一组屏幕坐标拖拽到另一组坐标；坐标使用全局屏幕点（points）。拖拽必须模拟真实鼠标，默认后台模式会返回 NEEDS_FOREGROUND，确认可抢焦点后带 foreground:true 重试。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -53,38 +93,41 @@ const TOOLS = [
         fromY: { type: 'number' },
         toX: { type: 'number' },
         toY: { type: 'number' },
+        foreground: FOREGROUND_ARG,
       },
       required: ['app', 'fromX', 'fromY', 'toX', 'toY'],
     },
   },
   {
     name: 'type_text',
-    description: '输入文本。优先给 ref：可编辑元素直接写 AXValue；否则先聚焦元素并发送键盘事件。',
+    description: '输入文本。优先给 ref：可编辑元素直接写 AXValue；否则用 AX 把焦点放到元素上，再把键盘事件直接投递给目标进程，默认不激活应用。',
     inputSchema: {
       type: 'object',
       properties: {
         app: APP_ARG,
         ref: REF_ARG,
         text: { type: 'string' },
+        foreground: FOREGROUND_ARG,
       },
       required: ['app', 'text'],
     },
   },
   {
     name: 'press_key',
-    description: '发送按键，如 return、tab、escape、up、cmd+s、cmd+shift+p。',
+    description: '发送按键，如 return、tab、escape、up、cmd+s、cmd+shift+p。默认把按键直接投递给目标进程，不抢焦点；个别应用只接受全局按键时带 foreground:true。',
     inputSchema: {
       type: 'object',
       properties: {
         app: APP_ARG,
         key: { type: 'string' },
+        foreground: FOREGROUND_ARG,
       },
       required: ['app', 'key'],
     },
   },
   {
     name: 'scroll',
-    description: '在应用内滚动。可传 ref 指定元素位置，不传则在当前鼠标位置滚动。',
+    description: '在应用内滚动。可传 ref 指定元素位置，不传则在当前鼠标位置滚动。默认把滚轮事件直接投递给目标进程，不抢焦点。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -92,6 +135,7 @@ const TOOLS = [
         ref: REF_ARG,
         direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
         amount: { type: 'number', description: '像素，默认 480' },
+        foreground: FOREGROUND_ARG,
       },
       required: ['app', 'direction'],
     },
@@ -140,6 +184,8 @@ const TOOLS = [
 const TOOL_CALLS = {
   list_apps: () => ['list_apps', []],
   get_app_state: (args) => ['get_app_state', [args]],
+  find_elements: (args) => ['find_elements', [args]],
+  wait_for: (args) => ['wait_for', [args]],
   screenshot: (args) => ['screenshot', [args]],
   click: (args) => ['click', [args]],
   drag: (args) => ['drag', [args]],
@@ -167,8 +213,9 @@ function send(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
+// 工具结果直接给模型读，紧凑 JSON 比缩进格式省 10%~20% token。
 function toolContent(result) {
-  return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+  return { content: [{ type: 'text', text: JSON.stringify(result) }] };
 }
 
 async function handle(message) {
@@ -176,7 +223,7 @@ async function handle(message) {
     return {
       protocolVersion: message.params?.protocolVersion || '2025-03-26',
       capabilities: { tools: {} },
-      serverInfo: { name: 'msg-agent-computer', version: '1.0.0' },
+      serverInfo: { name: 'msg-agent-computer', version: '1.2.0' },
     };
   }
   if (message.method === 'tools/list') return { tools: TOOLS };
@@ -201,7 +248,7 @@ async function handle(message) {
           { type: 'image', data: result.data, mimeType: result.mimeType || 'image/jpeg' },
           {
             type: 'text',
-            text: `${JSON.stringify(metadata, null, 2)}\n截图已保存到 ${result.filePath}。请在最终回复中原样保留 [[SCREENSHOT:${result.filePath}]] 标记，以便查看本地截图；不会自动上传 JoySpace。`,
+            text: `${JSON.stringify(metadata)}\n截图已保存到 ${result.filePath}。请在最终回复中原样保留 [[SCREENSHOT:${result.filePath}]] 标记，以便查看本地截图；不会自动上传 JoySpace。`,
           },
         ],
       };
