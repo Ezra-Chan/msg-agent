@@ -124,7 +124,7 @@ export default function TaskBoard({ user, active }) {
   }, [active, loaded, loading, load]);
 
   const filtered = useMemo(() => data.tasks.filter((task) => (
-    (!search || `${task.requirementName} ${task.requirementCode} ${task.systemName || ''} ${task.remark || ''}`.toLowerCase().includes(search.toLowerCase()))
+    (!search || `${task.requirementName} ${task.requirementCode} ${task.systemName || ''} ${task.roleName || ''} ${task.remark || ''}`.toLowerCase().includes(search.toLowerCase()))
     && (!project || task.projectName === project)
     && (!version || task.versionName === version)
     && (!platformStatus || task.xqStatus === platformStatus)
@@ -315,7 +315,13 @@ export default function TaskBoard({ user, active }) {
         ? <Button type="link" size="small" onClick={() => openUrl(`http://xq.5.jd.com/requirements?code=${encodeURIComponent(task.requirementCode)}`)}>{task.requirementCode}</Button>
         : '个人任务',
     },
-    { key: 'requirementName', title: '需求名称', width: 280, render: (_, task) => <span className="task-name-link" title={task.requirementName}>{task.requirementName}</span> },
+    {
+      key: 'requirementName', title: '需求名称', width: 280,
+      render: (_, task) => <span className="task-name-link" title={`${task.requirementName}${task.roleName ? ` · ${task.roleName}` : ''}`}>
+        <span className="task-name-text">{task.requirementName}</span>
+        {task.roleName ? <Tag className="task-role-tag">{task.roleName}</Tag> : null}
+      </span>,
+    },
     ...[['docLink', '需求文档'], ['apiDocLink', '接口文档'], ['highFidelityLink', '设计稿']].map(([key, title]) => ({
       key,
       title,

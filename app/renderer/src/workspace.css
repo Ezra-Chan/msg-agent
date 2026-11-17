@@ -41,7 +41,9 @@
 @container (max-width: 72px) { .workspace-tab-title, .workspace-tab-close, .workspace-tab-pin { display: none; } }
 .native-workspace { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .task-board, .browser-library { max-width: 1800px; margin: auto; padding: 28px 32px; color: var(--ant-color-text); }
-.task-name-link { max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; display: block; }
+.task-name-link { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 0; overflow: hidden; text-align: left; }
+.task-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-role-tag { flex: none; }
 .task-column-options { display: grid; grid-template-columns: repeat(3, 110px); gap: 12px; }
 .task-form-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
 .task-edit-form .ant-form-item { margin-bottom: 8px; }

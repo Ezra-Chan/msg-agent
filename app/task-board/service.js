@@ -8,6 +8,7 @@ const STATUSES = require('./statuses.json');
 const TASK_BOARD_FIELDS = require('./fields.json');
 const STATUS = Object.freeze(Object.fromEntries(STATUSES.map((item) => [item.value.toUpperCase(), item.value])));
 const PLATFORM_STATUS = Object.freeze({ ONLINE: '已上线', DONE: '已完成', TESTING: '测试中', TEST_DONE: '测试完成', HOLD: '挂起', CANCELED: '已取消', DEVELOPING: '开发中' });
+const DEVELOPMENT_ROLE_LABELS = Object.freeze({ frontend: '前端', backend: '后端' });
 const API_BASE = 'http://xq.5.jd.com/api/xqmgmt/';
 const AUTH_FAILURE = new Set([401, 403]);
 const SUCCESS_CODES = new Set([0, 200, '0', '200']);
@@ -203,6 +204,38 @@ function scheduleStartDate(schedule, roles) {
   return roles.length ? roles.find((role) => role.start)?.start || '' : dateText(schedule.frontendDevStartDate);
 }
 
+function roleGroupsOf(roles) {
+  const groups = new Map();
+  roles.forEach((role, index) => {
+    const key = String(role.key || role.name || `role${index}`).trim();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(role);
+  });
+  return [...groups].map(([key, items]) => {
+    const starts = items.map((role) => role.start).filter(Boolean).sort();
+    const ends = items.map((role) => role.end).filter(Boolean).sort();
+    return {
+      key,
+      name: items.find((role) => role.name)?.name || key,
+      roles: items,
+      start: starts[0] || '',
+      end: ends.at(-1) || '',
+      workload: items.reduce((total, role) => total + Number(role.wl || 0), 0),
+    };
+  });
+}
+
+// 前后端是两个独立任务，排期要各算各的；联调、测试等阶段角色仍随主任务展示。
+function isDevelopmentRole(group) {
+  const key = String(group.key || '').trim().toLowerCase();
+  if (key) return key.includes('frontend') || key.includes('backend');
+  return /前端|后端/.test(group.name || '');
+}
+
+function roleSlug(group, index) {
+  return String(group.key || '').toLowerCase().replace(/[^a-z0-9]+/g, '') || `role${index + 1}`;
+}
+
 function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }) {
   const requirementsById = new Map(requirements.map((item) => [String(item.id), item]));
   const groups = new Map();
@@ -231,9 +264,58 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
       const byStart = String(metadata.get(left).sortStartDate || '9999').localeCompare(String(metadata.get(right).sortStartDate || '9999'));
       return byStart || legacyIndexes.get(left) - legacyIndexes.get(right);
     });
-    group.forEach((schedule) => {
+    group.forEach((schedule, productIndex) => {
       const { myRoles, sortStartDate } = metadata.get(schedule);
-      tasks.push({ id: ids.get(schedule), platformId: requirementId, requirementCode: requirement.sequenceNumber ? `${requirement.requirementYear || new Date().getFullYear()}-${requirement.sequenceNumber}` : '', requirementName: requirement.name || schedule.requirementName || '', projectName: requirement.projectName || '', versionName: schedule.versionName || '', systemName: schedule.systemName || '', mainFunction: schedule.mainFunction || '', frontendDev: schedule.systemFrontendDev || '', backendDev: schedule.systemDevLeader || '', tester: schedule.systemTestLeader || '', mainProduct: requirement.mainDev || '', workload: myRoles.length ? myRoles.reduce((total, role) => total + Number(role.wl || 0), 0) : schedule.frontendDevWorkload || 0, startDate: sortStartDate, deadline: myRoles.length ? myRoles.map((role) => role.end).filter(Boolean).sort().at(-1) || '' : dateText(schedule.frontendDevEndDate), debugStartDate: dateText(schedule.integrationStartDate), debugEndDate: dateText(schedule.integrationEndDate), testStartDate: dateText(schedule.testStartDate), testEndDate: dateText(schedule.testEndDate), releaseDate: dateText(releases[schedule.versionId] || schedule.plannedOnlineDate), sortStartDate, myRoles, xqStatus: requirement.status || '' });
+      const roleGroups = roleGroupsOf(myRoles);
+      const developmentRoles = roleGroups
+        .filter(isDevelopmentRole)
+        .sort((left, right) => String(left.start || '9999').localeCompare(String(right.start || '9999')));
+      const supportRoles = roleGroups.filter((role) => !isDevelopmentRole(role));
+      const split = developmentRoles.length > 1;
+      const rows = split ? developmentRoles : [{ key: '', name: '', roles: myRoles, start: '', end: '', workload: 0 }];
+      const baseId = ids.get(schedule);
+      const usedSlugs = new Set();
+      rows.forEach((roleGroup, roleIndex) => {
+        let id = baseId;
+        if (split) {
+          let slug = roleSlug(roleGroup, roleIndex);
+          if (usedSlugs.has(slug)) slug = `${slug}${roleIndex + 1}`;
+          usedSlugs.add(slug);
+          id = `${baseId}_${slug}`;
+        }
+        const taskRoles = split ? [...roleGroup.roles, ...supportRoles.flatMap((item) => item.roles)] : myRoles;
+        tasks.push({
+          id,
+          legacyId: split ? baseId : '',
+          legacyPrimary: split && roleIndex === 0,
+          roleName: split ? (DEVELOPMENT_ROLE_LABELS[String(roleGroup.key).toLowerCase()] || roleGroup.name) : '',
+          gid: requirementId,
+          sysIdx: productIndex,
+          sysCount: group.length,
+          platformId: requirementId,
+          requirementCode: requirement.sequenceNumber ? `${requirement.requirementYear || new Date().getFullYear()}-${requirement.sequenceNumber}` : '',
+          requirementName: requirement.name || schedule.requirementName || '',
+          projectName: requirement.projectName || '',
+          versionName: schedule.versionName || '',
+          systemName: schedule.systemName || '',
+          mainFunction: schedule.mainFunction || '',
+          frontendDev: schedule.systemFrontendDev || '',
+          backendDev: schedule.systemDevLeader || '',
+          tester: schedule.systemTestLeader || '',
+          mainProduct: requirement.mainDev || '',
+          workload: split ? roleGroup.workload : myRoles.length ? myRoles.reduce((total, role) => total + Number(role.wl || 0), 0) : schedule.frontendDevWorkload || 0,
+          startDate: split ? roleGroup.start : sortStartDate,
+          deadline: split ? roleGroup.end : myRoles.length ? myRoles.map((role) => role.end).filter(Boolean).sort().at(-1) || '' : dateText(schedule.frontendDevEndDate),
+          debugStartDate: dateText(schedule.integrationStartDate),
+          debugEndDate: dateText(schedule.integrationEndDate),
+          testStartDate: dateText(schedule.testStartDate),
+          testEndDate: dateText(schedule.testEndDate),
+          releaseDate: dateText(releases[schedule.versionId] || schedule.plannedOnlineDate),
+          sortStartDate: split ? roleGroup.start : sortStartDate,
+          myRoles: taskRoles,
+          xqStatus: requirement.status || '',
+        });
+      });
     });
   }
   for (const task of mineTasks) {
@@ -254,27 +336,23 @@ function buildTasks({ requirements, mineTasks, schedules, erp, name, localData }
     task.debugEndDate = integrationRange.end;
   }
 
-  const scheduleGroups = new Map();
-  tasks.forEach((task) => {
-    if (!String(task.id).startsWith('sched_')) return;
-    const gid = String(task.platformId);
-    if (!scheduleGroups.has(gid)) scheduleGroups.set(gid, []);
-    scheduleGroups.get(gid).push(task);
-  });
-  scheduleGroups.forEach((items, gid) => items.forEach((task, sysIdx) => {
-    Object.assign(task, { gid, sysIdx, sysCount: items.length });
-  }));
   return tasks.map((task) => {
     const localFields = task.isCustom ? (localData[task.id] || {}) : personalFieldsOf(localData[task.id]);
+    const legacyFields = !task.isCustom && task.legacyId && task.legacyId !== task.id ? personalFieldsOf(localData[task.legacyId]) : {};
+    // 旧整行状态日志只归第一行，避免拆分后年度统计把同一次流转算两次
+    const inheritedFields = task.legacyPrimary ? legacyFields : Object.fromEntries(Object.entries(legacyFields).filter(([field]) => field !== STATUS_HISTORY_FIELD));
     const merged = {
       ...task,
       devStatus: statusFor(task.xqStatus, task.startDate),
       progress: statusFor(task.xqStatus, task.startDate) === STATUS.ONLINE ? 100 : 0,
+      ...inheritedFields,
       ...localFields,
       ...requirementFieldsOf(localData[requirementDataKey(task.platformId)]),
     };
+    delete merged.legacyId;
+    delete merged.legacyPrimary;
     // 发布日期以 XQ 平台为准，XQ 没有值时才展示本地填写
-    if (!task.isCustom) merged.releaseDate = dateText(task.releaseDate) || dateText(localFields.releaseDate);
+    if (!task.isCustom) merged.releaseDate = dateText(task.releaseDate) || dateText(localFields.releaseDate) || dateText(legacyFields.releaseDate);
     return merged;
   });
 }

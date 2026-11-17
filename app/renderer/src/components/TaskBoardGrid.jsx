@@ -196,10 +196,11 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
       ? ganttOverflowDirection(rawStart, rawEnd, timelineViewport.left, timelineViewport.left + timelineViewport.width)
       : null;
     const status = statuses.find((item) => item.value === task.devStatus);
+    const taskLabel = `${task.requirementName}${task.roleName ? ` · ${task.roleName}` : ''}${task.systemName ? ` · ${task.systemName}` : ''}`;
     return <div className="aligned-gantt-cell" style={{ width: timelineWidth }} onMouseMove={hoverDay} onClick={() => onEdit(task)}>
       {calendarColumns}
       {todayOffset >= 0 && todayOffset < days && <div className="gantt-today-line" style={{ left: todayOffset * DAY_WIDTH + DAY_WIDTH / 2 }} />}
-      {overflowDirection ? <button className={`gantt-overflow-indicator is-${overflowDirection}`} style={{ left: overflowDirection === 'left' ? 4 : Math.max(4, timelineViewport.width - 30) }} title={`${task.requirementName}在当前可视区域${overflowDirection === 'left' ? '左侧' : '右侧'}`} aria-label={`${task.requirementName}在当前可视区域${overflowDirection === 'left' ? '左侧' : '右侧'}`}>{overflowDirection === 'left' ? '←' : '→'}</button> : visible ? <button className={`aligned-gantt-bar gantt-tone-${status?.color || 'default'}`} style={{ left: clippedStart * DAY_WIDTH + 3, width: Math.max(8, (clippedEnd - clippedStart) * DAY_WIDTH - 6) }} title={`${task.requirementName}\n${startDate.format('YYYY-MM-DD')} → ${endDate.format('YYYY-MM-DD')} · ${status?.label || ''}`}><span>{task.requirementName}{task.systemName ? ` · ${task.systemName}` : ''} [{task.workload || duration}天]</span></button> : <span className="gantt-no-date">未排期</span>}
+      {overflowDirection ? <button className={`gantt-overflow-indicator is-${overflowDirection}`} style={{ left: overflowDirection === 'left' ? 4 : Math.max(4, timelineViewport.width - 30) }} title={`${taskLabel}在当前可视区域${overflowDirection === 'left' ? '左侧' : '右侧'}`} aria-label={`${taskLabel}在当前可视区域${overflowDirection === 'left' ? '左侧' : '右侧'}`}>{overflowDirection === 'left' ? '←' : '→'}</button> : visible ? <button className={`aligned-gantt-bar gantt-tone-${status?.color || 'default'}`} style={{ left: clippedStart * DAY_WIDTH + 3, width: Math.max(8, (clippedEnd - clippedStart) * DAY_WIDTH - 6) }} title={`${taskLabel}\n${startDate.format('YYYY-MM-DD')} → ${endDate.format('YYYY-MM-DD')} · ${status?.label || ''}`}><span>{taskLabel} [{task.workload || duration}天]</span></button> : <span className="gantt-no-date">未排期</span>}
     </div>;
   };
 
@@ -220,11 +221,18 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
         if (task.group) return <div className="task-group-label"><span>{GROUP_LABEL[groupBy]}：{task.label}</span><Tag>{task.count}</Tag></div>;
         if (task.hierarchyChild && column.key === 'requirementCode') return null;
         if (task.hierarchyChild && column.key === 'requirementName') {
-          return <span className="task-name-link task-name-link--child" title={task.mainFunction || task.systemName}><span className="task-name-branch">└</span>{task.systemName || '—'}</span>;
+          return <span className="task-name-link task-name-link--child" title={`${task.mainFunction || task.systemName || ''}${task.roleName ? ` · ${task.roleName}` : ''}`}>
+            <span className="task-name-branch">└</span>
+            <span className="task-name-text">{task.systemName || '—'}</span>
+            {task.roleName ? <Tag className="task-role-tag">{task.roleName}</Tag> : null}
+          </span>;
         }
         if (task.hierarchyChild && column.key === 'projectName') return null;
         if (task.hierarchyOrphan && column.key === 'requirementName') {
-          return <span className="task-name-link" title={task.requirementName}>{task.requirementName}{task.systemName ? ` · ${task.systemName}` : ''}</span>;
+          return <span className="task-name-link" title={`${task.requirementName}${task.roleName ? ` · ${task.roleName}` : ''}`}>
+            <span className="task-name-text">{task.requirementName}{task.systemName ? ` · ${task.systemName}` : ''}</span>
+            {task.roleName ? <Tag className="task-role-tag">{task.roleName}</Tag> : null}
+          </span>;
         }
         return column.render ? column.render(value, task, rowIndex) : value || '—';
       },
