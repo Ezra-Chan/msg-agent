@@ -6,6 +6,8 @@ const { createHash } = require('crypto');
 const { createCapabilities, engineAvailabilityError, JOYCODE_INTEL_MAC_DISABLED_REASON } = require('./capabilities');
 const { attachSelectionCopyMenu } = require('./selection-copy-menu');
 const { registerAppPreviewScheme } = require('./browser/app-preview-protocol');
+const { registerMarkdownIpc } = require('./markdown-ipc');
+const { findMarkdownFilesInArgv, isMarkdownFile } = require('../lib/markdown-doc');
 
 const APP_OPEN_CONVERSATIONS_CHANNEL = 'app:open-conversations';
 
@@ -211,6 +213,33 @@ try {
 
 let mainWindow = null;
 let registeredShowAppShortcut = '';
+
+// ---- 用 msg-agent 打开 .md 文件（Finder「打开方式」/ 命令行）----
+// macOS 走 open-file 事件（启动中也会触发），因此监听必须尽早注册；
+// 文件先入队，等渲染进程挂载并完成 markdown:ready 握手后再推送，避免首屏还没挂载就丢事件。
+const pendingMarkdownFiles = [];
+let markdownRendererReady = false;
+
+function queueMarkdownFile(filePath) {
+  if (!isMarkdownFile(filePath)) return false;
+  const normalized = String(filePath || '');
+  if (!pendingMarkdownFiles.includes(normalized)) pendingMarkdownFiles.push(normalized);
+  return true;
+}
+
+function flushMarkdownFiles() {
+  if (!markdownRendererReady || !pendingMarkdownFiles.length) return;
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoadingMainFrame()) return;
+  const files = pendingMarkdownFiles.splice(0, pendingMarkdownFiles.length);
+  showMainWindow();
+  for (const filePath of files) mainWindow.webContents.send('markdown:open-file', filePath);
+}
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  if (queueMarkdownFile(filePath)) flushMarkdownFiles();
+});
+
 const modifierShortcutMonitor = createModifierShortcutMonitor({ app, onTrigger: toggleMainWindow });
 let notchController = null;
 const browserController = createBrowserController({ ipcMain });
@@ -310,6 +339,12 @@ function createWindow() {
   });
   browserController.setMainWindow(mainWindow);
   if (process.platform === 'win32') mainWindow.setMenu(null);
+
+  // 页面真正跳转（刷新/重新加载）后要重新等渲染进程握手；SPA 内部的 in-place 导航不算。
+  mainWindow.webContents.on('did-start-navigation', (event, url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace) markdownRendererReady = false;
+  });
+  mainWindow.webContents.on('did-finish-load', () => flushMarkdownFiles());
 
   mainWindow.webContents.on('did-fail-load', (event, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || mainWindow.__showingRecovery) return;
@@ -2379,6 +2414,15 @@ ipcMain.handle('joyanywhere:install', async (event) => {
 ipcMain.handle('env:info', () => ({ pathFixed: pathInfo.fixed, fallback: !!pathInfo.fallback, version: app.getVersion(), commit: (updater.readBuiltCommit() || '').slice(0, 7) }));
 registerFileIpc({ app, clipboard, dialog, getMainWindow: () => mainWindow, ipcMain, nativeImage, shell, store });
 
+// Markdown 文档读写 + 渲染进程就绪握手（就绪后再把启动时排队的 .md 推过去）
+registerMarkdownIpc({ ipcMain, dialog, getMainWindow: () => mainWindow });
+ipcMain.handle('markdown:ready', (event) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return { ok: false };
+  markdownRendererReady = true;
+  flushMarkdownFiles();
+  return { ok: true };
+});
+
 let cacheOperations = 0;
 const { createCacheManager } = require('../lib/cache');
 const { BROWSER_PARTITION, JD_AUTH_PARTITION } = require('./browser/jd-auth');
@@ -3391,6 +3435,8 @@ app.whenReady().then(async () => {
       setComputerUseMcpAuthorized(loadConfig().computerUse?.enabled === true);
     })
     .catch((error) => console.warn(`[computer-use] 桥接启动失败：${error.message}`));
+  // Windows/Linux 双击 .md 时文件路径在命令行参数里；macOS 由上面的 open-file 事件处理。
+  for (const filePath of findMarkdownFilesInArgv(process.argv)) queueMarkdownFile(filePath);
   createWindow();
   syncShowAppShortcut();
   notchController = createNotchController({

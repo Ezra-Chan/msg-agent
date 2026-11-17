@@ -74,6 +74,19 @@
       "lib/joycode-terminal-constants.js",
       "build-codegraph.sh"
     ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "md",
+          "markdown",
+          "mdx"
+        ],
+        "name": "Markdown 文档",
+        "description": "Markdown 文档",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ],
     "mac": {
       "target": "dir",
       "icon": "build/icon.icns",

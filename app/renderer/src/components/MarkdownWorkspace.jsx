@@ -1,0 +1,307 @@
+import React, { forwardRef, lazy, Suspense, useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { App, Button, Empty, Segmented, Spin, Tooltip } from 'antd';
+import {
+  CloseOutlined,
+  EditOutlined,
+  EyeOutlined,
+  FileTextOutlined,
+  FolderOpenOutlined,
+  FolderOutlined,
+  SaveOutlined,
+  SplitCellsOutlined,
+} from '@ant-design/icons';
+import MarkdownPreview from './MarkdownPreview.jsx';
+import { useResizable } from '../utils/useResizable.js';
+
+const WorkspaceEditor = lazy(() => import('./WorkspaceEditor.jsx').then((module) => ({ default: module.WorkspaceEditor })));
+
+export const MARKDOWN_VIEW_MODE = Object.freeze({ SPLIT: 'split', EDIT: 'edit', PREVIEW: 'preview' });
+const VIEW_MODE_STORAGE_KEY = 'markdownDocViewMode';
+
+function storedViewMode() {
+  const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+  return Object.values(MARKDOWN_VIEW_MODE).includes(saved) ? saved : MARKDOWN_VIEW_MODE.SPLIT;
+}
+
+function isDirty(doc) {
+  return !!doc && doc.content !== doc.savedContent;
+}
+
+// 实时预览：大文档每次按键都重排会卡，用 useDeferredValue 让编辑器优先响应输入。
+function LivePreview({ content, theme }) {
+  const deferredContent = useDeferredValue(content);
+  return <MarkdownPreview content={deferredContent} theme={theme} className="code-markdown-preview markdown-doc-preview" />;
+}
+
+const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, onActiveChange, onAllClosed }, ref) {
+  const { message, modal } = App.useApp();
+  const [docs, setDocs] = useState([]);
+  const [activePath, setActivePath] = useState('');
+  const [viewMode, setViewMode] = useState(storedViewMode);
+  const [loadingPath, setLoadingPath] = useState('');
+  const [savingPath, setSavingPath] = useState('');
+  const docsRef = useRef(docs);
+  docsRef.current = docs;
+  const activeDoc = useMemo(() => docs.find((doc) => doc.path === activePath) || null, [docs, activePath]);
+  const monacoTheme = document.documentElement.style.colorScheme === 'dark' ? 'vs-dark' : 'vs';
+  const preview = useResizable({
+    storageKey: 'markdownDocPreviewW',
+    defaultWidth: Math.max(320, Math.round(window.innerWidth * 0.34)),
+    min: 260,
+    maxRatio: 0.7,
+    lockWidth: false,
+    dir: -1,
+  });
+
+  useEffect(() => {
+    onDocsChange?.(docs.map((doc) => ({ path: doc.path, name: doc.name, dirty: isDirty(doc) })));
+  }, [docs, onDocsChange]);
+
+  useEffect(() => {
+    onActiveChange?.(activePath);
+  }, [activePath, onActiveChange]);
+
+  const patchDoc = useCallback((filePath, patch) => {
+    setDocs((current) => current.map((doc) => (doc.path === filePath ? { ...doc, ...patch } : doc)));
+  }, []);
+
+  const addDocument = useCallback((file) => {
+    setDocs((current) => (current.some((doc) => doc.path === file.path) ? current : [...current, {
+      path: file.path,
+      name: file.name,
+      content: file.content,
+      savedContent: file.content,
+      mtimeMs: file.mtimeMs,
+    }]));
+    setActivePath(file.path);
+  }, []);
+
+  const removeDocument = useCallback((filePath) => {
+    const next = docsRef.current.filter((doc) => doc.path !== filePath);
+    setDocs(next);
+    setActivePath((current) => (current === filePath ? (next[0]?.path || '') : current));
+    if (!next.length) onAllClosed?.();
+  }, [onAllClosed]);
+
+  const requestClose = useCallback((filePath) => {
+    const doc = docsRef.current.find((item) => item.path === filePath);
+    if (!doc) return;
+    if (!isDirty(doc)) {
+      removeDocument(filePath);
+      return;
+    }
+    modal.confirm({
+      title: '放弃未保存的修改？',
+      content: `「${doc.name}」还有未保存的修改，关闭后会丢失。`,
+      okText: '放弃修改',
+      okType: 'danger',
+      cancelText: '取消',
+      centered: true,
+      onOk: () => removeDocument(filePath),
+    });
+  }, [modal, removeDocument]);
+
+  const open = useCallback(async (filePath) => {
+    const existing = docsRef.current.find((doc) => doc.path === filePath);
+    if (existing) {
+      setActivePath(existing.path);
+      return { ok: true, file: existing };
+    }
+    setLoadingPath(filePath);
+    let result;
+    try {
+      result = await window.agent.markdown.read(filePath);
+    } catch (error) {
+      result = { ok: false, error: error.message };
+    } finally {
+      setLoadingPath('');
+    }
+    if (!result?.ok) {
+      message.error(result?.error || '无法打开该 Markdown 文件');
+      return result || { ok: false };
+    }
+    addDocument(result.file);
+    return { ok: true, file: result.file };
+  }, [addDocument, message]);
+
+  const openMany = useCallback(async (filePaths) => {
+    const list = Array.isArray(filePaths) ? filePaths : [filePaths];
+    let opened = 0;
+    let last = { ok: false, error: '没有可打开的文件' };
+    for (const filePath of list.filter(Boolean)) {
+      last = await open(filePath);
+      if (last?.ok) opened += 1;
+    }
+    return opened ? { ok: true, opened } : last;
+  }, [open]);
+
+  const save = useCallback(async (filePath, options = {}) => {
+    const doc = docsRef.current.find((item) => item.path === filePath);
+    if (!doc) return { ok: false, error: '文档已关闭' };
+    const snapshot = doc.content;
+    setSavingPath(filePath);
+    let result;
+    try {
+      result = await window.agent.markdown.write(doc.path, snapshot, {
+        expectedMtimeMs: doc.mtimeMs,
+        force: options.force === true,
+      });
+    } catch (error) {
+      result = { ok: false, error: error.message };
+    } finally {
+      setSavingPath('');
+    }
+    if (!result?.ok) {
+      if (result?.code === 'STALE') {
+        modal.confirm({
+          title: '文件已在外部修改',
+          content: `${result.error}。仍要用当前内容覆盖吗？`,
+          okText: '覆盖保存',
+          okType: 'danger',
+          cancelText: '取消',
+          centered: true,
+          onOk: () => save(filePath, { force: true }),
+        });
+      } else {
+        message.error(result?.error || '保存失败');
+      }
+      return result;
+    }
+    // 保存期间用户继续输入时保留 dirty 状态，只把保存时刻的快照记为已保存内容。
+    patchDoc(filePath, { savedContent: snapshot, mtimeMs: result.mtimeMs });
+    message.success(`「${doc.name}」已保存`);
+    return result;
+  }, [message, modal, patchDoc]);
+
+  const pick = useCallback(async () => {
+    let result;
+    try {
+      result = await window.agent.markdown.pick();
+    } catch (error) {
+      result = { ok: false, error: error.message };
+    }
+    if (result?.canceled) return result;
+    if (!result?.ok) {
+      message.error(result?.error || '打开文件失败');
+      return result;
+    }
+    addDocument(result.file);
+    return result;
+  }, [addDocument, message]);
+
+  useImperativeHandle(ref, () => ({
+    open,
+    openMany,
+    pick,
+    save,
+    select: setActivePath,
+    close: requestClose,
+    hasDocuments: () => docsRef.current.length > 0,
+  }), [open, openMany, pick, save, requestClose]);
+
+  const changeViewMode = useCallback((next) => {
+    setViewMode(next);
+    localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
+  }, []);
+
+  const viewOptions = [
+    { value: MARKDOWN_VIEW_MODE.SPLIT, icon: <SplitCellsOutlined />, label: '分栏' },
+    { value: MARKDOWN_VIEW_MODE.EDIT, icon: <EditOutlined />, label: '编辑' },
+    { value: MARKDOWN_VIEW_MODE.PREVIEW, icon: <EyeOutlined />, label: '预览' },
+  ];
+
+  const showEditor = viewMode !== MARKDOWN_VIEW_MODE.PREVIEW;
+  const showPreview = viewMode !== MARKDOWN_VIEW_MODE.EDIT;
+
+  return (
+    <div className="markdown-doc-workspace">
+      <header className="markdown-doc-toolbar">
+        <div className="markdown-doc-heading">
+          <span className="markdown-doc-icon"><FileTextOutlined /></span>
+          <strong className="markdown-doc-name" title={activeDoc?.path || ''}>{activeDoc?.name || 'Markdown 文档'}</strong>
+          {isDirty(activeDoc) && <span className="markdown-doc-dirty">未保存</span>}
+          {activeDoc?.path && <span className="markdown-doc-path" title={activeDoc.path}>{activeDoc.path}</span>}
+        </div>
+        <div className="markdown-doc-actions">
+          <Segmented
+            size="small"
+            value={viewMode}
+            options={viewOptions}
+            onChange={changeViewMode}
+            aria-label="Markdown 视图模式"
+          />
+          <Tooltip title="打开 Markdown 文件">
+            <Button type="text" icon={<FolderOpenOutlined />} aria-label="打开 Markdown 文件" onClick={pick} />
+          </Tooltip>
+          <Tooltip title="保存 · ⌘S">
+            <Button
+              type="text"
+              icon={<SaveOutlined />}
+              aria-label="保存 Markdown 文件"
+              disabled={!activeDoc || !isDirty(activeDoc)}
+              loading={savingPath === activeDoc?.path}
+              onClick={() => activeDoc && save(activeDoc.path)}
+            />
+          </Tooltip>
+          <Tooltip title="在 Finder 中显示">
+            <Button
+              type="text"
+              icon={<FolderOutlined />}
+              aria-label="在 Finder 中显示"
+              disabled={!activeDoc}
+              onClick={() => activeDoc && window.agent.showItemInFolder(activeDoc.path)}
+            />
+          </Tooltip>
+          <Tooltip title="关闭当前文档">
+            <Button type="text" icon={<CloseOutlined />} aria-label="关闭当前文档" disabled={!activeDoc} onClick={() => activeDoc && requestClose(activeDoc.path)} />
+          </Tooltip>
+        </div>
+      </header>
+      {!activeDoc ? (
+        <div className="markdown-doc-empty">
+          {loadingPath ? <Spin tip="正在读取 Markdown…" /> : (
+            <Empty description="把 .md 文件拖进新标签页，或从本地选择文件">
+              <Button type="primary" icon={<FolderOpenOutlined />} onClick={pick}>打开 Markdown 文件</Button>
+            </Empty>
+          )}
+        </div>
+      ) : (
+        <div className={`markdown-doc-body mode-${viewMode}`}>
+          {showEditor && (
+            <div className="markdown-doc-editor">
+              <Suspense fallback={<div className="markdown-doc-loading"><Spin /></div>}>
+                <WorkspaceEditor
+                  filePath={activeDoc.path}
+                  value={activeDoc.content}
+                  theme={monacoTheme}
+                  onChange={(value) => patchDoc(activeDoc.path, { content: value })}
+                  onSave={() => save(activeDoc.path)}
+                />
+              </Suspense>
+            </div>
+          )}
+          {showEditor && showPreview && (
+            <div
+              className={`markdown-doc-resize${preview.dragging ? ' is-dragging' : ''}`}
+              role="separator"
+              aria-label="调整预览宽度"
+              aria-orientation="vertical"
+              {...preview.handleProps}
+            />
+          )}
+          {showPreview && (
+            <div
+              ref={preview.panelRef}
+              className="markdown-doc-preview-pane"
+              style={showEditor ? { width: preview.width, flex: `0 0 ${preview.width}px` } : undefined}
+            >
+              <LivePreview content={activeDoc.content} theme={monacoTheme} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+
+export default MarkdownWorkspace;

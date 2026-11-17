@@ -123,12 +123,18 @@ export const WorkspaceEditor = forwardRef(function WorkspaceEditor({
     },
   }), []);
 
+  // 会话工作区传相对路径；用 msg-agent 打开的外部 .md 是绝对路径（含中文/空格），
+  // 直接拼 file:/// 会变成 file:////tmp/... 触发 Monaco 的 URI 解析异常，这里交给 Uri.file 编码。
+  const modelPath = String(filePath || '').startsWith('/')
+    ? monaco.Uri.file(String(filePath)).toString()
+    : `file:///${filePath}`;
+
   return (
     <MonacoEditor
       className="code-monaco-editor"
       height="100%"
       language={languageForPath(filePath)}
-      path={`file:///${filePath}`}
+      path={modelPath}
       theme={theme}
       value={value}
       options={EDITOR_OPTIONS}

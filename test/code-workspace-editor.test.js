@@ -6,18 +6,22 @@ const fs = require('fs');
 
 test('内置编辑器使用 Monaco 并支持 Markdown 预览', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const markdownPreview = fs.readFileSync('app/renderer/src/components/MarkdownPreview.jsx', 'utf8');
   const editor = fs.readFileSync('app/renderer/src/components/WorkspaceEditor.jsx', 'utf8');
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
 
   assert.match(workspace, /lazy\(\(\) => import\('\.\/WorkspaceEditor\.jsx'\)/);
-  assert.match(workspace, /function MarkdownPreview[\s\S]*?mdBlock\(content\)/);
-  assert.match(workspace, /className="markdown-body code-markdown-preview"[\s\S]*?tabIndex=\{0\}/);
-  assert.match(workspace, /event\.target\.closest\('a\.md-link'\)[\s\S]*?event\.preventDefault\(\)[\s\S]*?openLink\(href\)/);
-  assert.match(workspace, /import\('mermaid'\)/);
-  assert.match(workspace, /mermaid\.render\(/);
-  assert.match(workspace, /setRenderedHtml\(root\.innerHTML\)/);
-  assert.match(workspace, /scrollTopRef\.current/);
+  assert.match(workspace, /import MarkdownPreview from '\.\/MarkdownPreview\.jsx'/);
+  assert.match(markdownPreview, /mdBlock\(content\)/);
+  assert.match(markdownPreview, /markdown-body \$\{className\}/);
+  assert.match(markdownPreview, /tabIndex=\{0\}/);
+  assert.match(markdownPreview, /event\.target\.closest\('a\.md-link'\)[\s\S]*?event\.preventDefault\(\)[\s\S]*?openLink\(href\)/);
+  assert.match(markdownPreview, /import\('mermaid'\)/);
+  assert.match(markdownPreview, /mermaid\.render\(/);
+  assert.match(markdownPreview, /setRenderedHtml\(root\.innerHTML\)/);
+  assert.match(markdownPreview, /scrollTopRef\.current/);
   assert.match(editor, /getAction\('actions\.find'\)/);
+  assert.match(editor, /monaco\.Uri\.file\(String\(filePath\)\)\.toString\(\)/);
   assert.match(editor, /fixedOverflowWidgets: false/);
   assert.match(styles, /\.monaco-hover[\s\S]*?pointer-events: none/);
   assert.match(styles, /\.find-widget \.button[\s\S]*?display: inline-flex[\s\S]*?width: 20px[\s\S]*?height: 20px[\s\S]*?justify-content: center/);

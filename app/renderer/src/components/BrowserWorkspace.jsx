@@ -6,6 +6,7 @@ import {
   CloseOutlined,
   CodeOutlined,
   DeleteOutlined,
+  FileTextOutlined,
   LeftOutlined,
   MinusOutlined,
   PlusOutlined,
@@ -53,7 +54,7 @@ function formatBytes(bytes) {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-export default function BrowserWorkspace({ active, standalone = false, unified = false, onOpenLibrary }) {
+export default function BrowserWorkspace({ active, standalone = false, unified = false, onOpenLibrary, onOpenMarkdownFiles, onPickMarkdown }) {
   const { message } = App.useApp();
   const navigationTooltipPlacement = standalone ? 'right' : 'top';
   const viewportRef = useRef(null);
@@ -272,8 +273,49 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
       navigate(visibleSuggestions && selectedSuggestionIndex >= 0 ? suggestions[selectedSuggestionIndex].url : address);
     }
   };
+  const activeTab = browserState.tabs.find((tab) => tab.id === browserState.activeTabId);
+  // 新建页签在导航前 url 为空（adapter 把 about:blank 归一成 ''），不能只看 about:blank，
+  // 否则「新标签页」永不显示，拖入 .md 的投放区也就不存在。
   const activeBlank = !browserState.activeTabId
-    || browserState.tabs.find((tab) => tab.id === browserState.activeTabId)?.url === 'about:blank';
+    || activeTab?.url === 'about:blank'
+    || (!activeTab?.url && !activeTab?.loading);
+  const [markdownDropActive, setMarkdownDropActive] = useState(false);
+
+  const markdownFilesFromDrop = (event) => {
+    const files = Array.from(event.dataTransfer?.files || []);
+    const paths = [];
+    for (const file of files) {
+      if (!/\.(md|markdown|mdx)$/i.test(file.name || '')) continue;
+      const filePath = window.agent.getPathForFile?.(file) || file.path;
+      if (filePath) paths.push(filePath);
+    }
+    return { paths, total: files.length };
+  };
+
+  const handleMarkdownDragOver = (event) => {
+    if (!unified || !activeBlank) return;
+    if (!Array.from(event.dataTransfer?.types || []).includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setMarkdownDropActive(true);
+  };
+
+  const handleMarkdownDragLeave = (event) => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    setMarkdownDropActive(false);
+  };
+
+  const handleMarkdownDrop = async (event) => {
+    if (!unified || !activeBlank) return;
+    event.preventDefault();
+    setMarkdownDropActive(false);
+    const { paths, total } = markdownFilesFromDrop(event);
+    if (!paths.length) {
+      if (total > 0) message.warning('只支持拖入 Markdown 文件（.md / .markdown / .mdx）');
+      return;
+    }
+    await onOpenMarkdownFiles?.(paths);
+  };
   const bookmarkFolders = useMemo(() => [...new Set(bookmarks.map((bookmark) => bookmark.folder).filter(Boolean))], [bookmarks]);
   const currentBookmark = useMemo(() => bookmarks.find((bookmark) => bookmark.url === browserState.url), [bookmarks, browserState.url]);
 
@@ -505,8 +547,28 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
       )}
       {unified && <BookmarkBar bookmarks={bookmarks} onNavigate={(url) => invoke('navigate', url)} onEdit={openBookmarkEditor} onDelete={removeBookmark} />}
       {browserState.incognito && <div className="private-notice"><LockOutlined /> 无痕浏览 · 不保存访问历史，不同步产品登录态，不向 Agent 开放；下载和主动收藏仍会保留。</div>}
-      <div ref={viewportRef} className={`browser-viewport${deviceActive ? ' is-device-emulation' : ''}`}>
-        {unified && activeBlank && <div className="workspace-new-page"><div className="workspace-new-page-icon">{browserState.incognito ? <LockOutlined /> : <StarOutlined />}</div><h1>{browserState.incognito ? '开启一段私密浏览' : '你的下一个工作入口'}</h1><p>在顶部地址栏搜索或输入网址，也可以从常用书签开始。</p><div className="new-page-bookmarks">{bookmarks.slice(0, 8).map((item) => <Button key={item.id} size="large" onClick={() => invoke('navigate', item.url)}>{item.title}</Button>)}</div><Button type="link" onClick={onOpenLibrary}>导入 Chrome 书签 / 管理书签</Button></div>}
+      <div
+        ref={viewportRef}
+        className={`browser-viewport${deviceActive ? ' is-device-emulation' : ''}${markdownDropActive ? ' is-markdown-drop' : ''}`}
+        onDragOver={handleMarkdownDragOver}
+        onDragLeave={handleMarkdownDragLeave}
+        onDrop={handleMarkdownDrop}
+      >
+        {unified && activeBlank && (
+          <div className="workspace-new-page">
+            <div className="workspace-new-page-icon">{browserState.incognito ? <LockOutlined /> : <StarOutlined />}</div>
+            <h1>{browserState.incognito ? '开启一段私密浏览' : '你的下一个工作入口'}</h1>
+            <p>在顶部地址栏搜索或输入网址，也可以从常用书签开始。</p>
+            <div className="workspace-new-page-hint">
+              <FileTextOutlined />
+              <span>把 .md 文件拖到这里，即可编辑并实时预览</span>
+              <Button size="small" onClick={() => onPickMarkdown?.()}>打开 Markdown 文件</Button>
+            </div>
+            <div className="new-page-bookmarks">{bookmarks.slice(0, 8).map((item) => <Button key={item.id} size="large" onClick={() => invoke('navigate', item.url)}>{item.title}</Button>)}</div>
+            <Button type="link" onClick={onOpenLibrary}>导入 Chrome 书签 / 管理书签</Button>
+          </div>
+        )}
+        {markdownDropActive && <div className="workspace-drop-overlay">松开以编辑 Markdown，并实时预览</div>}
       </div>
       {debugOpen && (
         <div className="browser-debug-panel">

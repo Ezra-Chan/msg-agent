@@ -14,6 +14,7 @@ import Header from './components/Header.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Chat from './components/Chat.jsx';
 import CodeWorkspace from './components/CodeWorkspace.jsx';
+import MarkdownWorkspace from './components/MarkdownWorkspace.jsx';
 import BrowserWorkspace from './components/BrowserWorkspace.jsx';
 import Settings from './components/Settings.jsx';
 import FirstRunSetup from './components/FirstRunSetup.jsx';
@@ -127,6 +128,9 @@ export default function App() {
   const [libraryView, setLibraryView] = useState(LIBRARY_VIEW.HISTORY);
   const [conversationSide, setConversationSide] = useState(() => localStorage.getItem('codeConversationSide') === 'right' ? 'right' : 'left');
   const [projectsRevision, setProjectsRevision] = useState(0);
+  const markdownRef = useRef(null);
+  const [docTabs, setDocTabs] = useState([]);
+  const [activeDocPath, setActiveDocPath] = useState('');
 
   const handleProjectsChange = useCallback(() => {
     setProjectsRevision((revision) => revision + 1);
@@ -209,6 +213,50 @@ export default function App() {
     if (!result.ok) return result;
     return window.agent.browser.embed();
   }, []);
+
+  // ---- Markdown 文档工作区：新标签页拖入 .md / Finder「打开方式」都走这里 ----
+  const openMarkdownFiles = useCallback(async (filePaths) => {
+    const paths = (Array.isArray(filePaths) ? filePaths : [filePaths]).filter(Boolean);
+    if (!paths.length || !markdownRef.current) return null;
+    const result = await markdownRef.current.openMany(paths);
+    if (result?.ok) {
+      setWorkspace(WORKSPACE.DOC);
+      if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
+    }
+    return result;
+  }, [browserDisplayMode]);
+
+  const pickMarkdown = useCallback(async () => {
+    const result = await markdownRef.current?.pick();
+    if (result?.ok) {
+      setWorkspace(WORKSPACE.DOC);
+      if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
+    }
+    return result;
+  }, [browserDisplayMode]);
+
+  const selectDocTab = useCallback((filePath) => {
+    markdownRef.current?.select(filePath);
+    setWorkspace(WORKSPACE.DOC);
+    if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
+  }, [browserDisplayMode]);
+
+  const closeDocTab = useCallback((filePath) => {
+    markdownRef.current?.close(filePath);
+  }, []);
+
+  const closeDocWorkspace = useCallback(() => {
+    setWorkspace((current) => (current === WORKSPACE.DOC ? WORKSPACE.CHAT : current));
+  }, []);
+
+  const openMarkdownFilesRef = useRef(openMarkdownFiles);
+  openMarkdownFilesRef.current = openMarkdownFiles;
+  useEffect(() => {
+    const unsubscribe = window.agent?.markdown?.onOpenFile?.((filePath) => { openMarkdownFilesRef.current(filePath); });
+    window.agent?.markdown?.ready?.();
+    return () => unsubscribe?.();
+  }, []);
+
   useEffect(() => {
     const handle = (event) => {
       if (!browserEnabled || settingsOpen) return;
@@ -509,7 +557,11 @@ export default function App() {
                 user={user}
                 state={browserState}
                 enabled={browserEnabled}
+                docTabs={docTabs}
+                activeDocPath={activeDocPath}
                 onSelect={selectWorkspace}
+                onDocTab={selectDocTab}
+                onCloseDocTab={closeDocTab}
                 onWebTab={selectWebTab}
             onNewTab={newWebTab}
             onCloseTab={(tabId) => window.agent.browser.closeTab(tabId)}
@@ -554,6 +606,16 @@ export default function App() {
                   active={browserMode}
                   unified
                   onOpenLibrary={() => openLibrary()}
+                  onOpenMarkdownFiles={openMarkdownFiles}
+                  onPickMarkdown={pickMarkdown}
+                />
+              </section>
+              <section className="native-workspace markdown-doc-pane" style={{ display: workspace === WORKSPACE.DOC ? 'flex' : 'none' }}>
+                <MarkdownWorkspace
+                  ref={markdownRef}
+                  onDocsChange={setDocTabs}
+                  onActiveChange={setActiveDocPath}
+                  onAllClosed={closeDocWorkspace}
                 />
               </section>
               {user && <section className="native-workspace" style={{ display: workspace === WORKSPACE.BOARD ? 'block' : 'none' }}><TaskBoard key={user.erp || user.name} user={user} active={workspace === WORKSPACE.BOARD} /></section>}

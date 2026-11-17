@@ -167,6 +167,17 @@ contextBridge.exposeInMainWorld('agent', {
   openFile: (file) => ipcRenderer.invoke('open:file', file),
   showItemInFolder: (file) => ipcRenderer.invoke('show:itemInFolder', file),
   revealPath: (file, workdir) => ipcRenderer.invoke('reveal:path', file, workdir),
+  markdown: {
+    read: (file) => ipcRenderer.invoke('markdown:read', file),
+    write: (file, content, options) => ipcRenderer.invoke('markdown:write', file, content, options),
+    pick: () => ipcRenderer.invoke('markdown:pick'),
+    ready: () => ipcRenderer.invoke('markdown:ready'),
+    onOpenFile: (callback) => {
+      const listener = (event, filePath) => callback(filePath);
+      ipcRenderer.on('markdown:open-file', listener);
+      return () => ipcRenderer.removeListener('markdown:open-file', listener);
+    },
+  },
   pathExists: (file, workdir) => ipcRenderer.invoke('path:exists', file, workdir),
   readAttachmentImage: (file) => ipcRenderer.invoke('attachment:imageData', file),
   discardTemporaryAttachment: (file) => ipcRenderer.invoke('attachment:discardTemp', file),

@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, Tooltip } from 'antd';
 import {
   CloseOutlined,
+  FileTextOutlined,
   GlobalOutlined,
   HistoryOutlined,
   LockOutlined,
@@ -22,7 +23,11 @@ export default function WorkspaceTabs({
   user,
   state,
   enabled,
+  docTabs,
+  activeDocPath,
   onSelect,
+  onDocTab,
+  onCloseDocTab,
   onWebTab,
   onNewTab,
   onCloseTab,
@@ -147,6 +152,22 @@ export default function WorkspaceTabs({
         )}
       </div>
       <div className="workspace-tab-list" role="tablist" aria-label="网页页签">
+        {(docTabs || []).map((doc) => (
+          <div
+            key={`doc:${doc.path}`}
+            className={`workspace-tab doc${workspace === WORKSPACE.DOC && activeDocPath === doc.path ? ' selected' : ''}`}
+            title={doc.path}
+          >
+            <button type="button" role="tab" aria-selected={workspace === WORKSPACE.DOC && activeDocPath === doc.path} onClick={() => onDocTab(doc.path)}>
+              <span className="workspace-tab-icon">
+                <FileTextOutlined />
+                {doc.dirty && <span className="workspace-tab-dirty" aria-label="有未保存修改" />}
+              </span>
+              <span className="workspace-tab-title">{doc.name}</span>
+            </button>
+            <button type="button" className="workspace-tab-close" aria-label={`关闭 ${doc.name}`} onClick={(event) => { event.stopPropagation(); onCloseDocTab(doc.path); }}><CloseOutlined /></button>
+          </div>
+        ))}
         {enabled && renderedTabs.map((tab) => (
           <div
             key={tab.id}
