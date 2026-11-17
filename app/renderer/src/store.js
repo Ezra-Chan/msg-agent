@@ -14,6 +14,9 @@ import {
 // 各自 await getConversation 期间无顺序保证。用单调递增的序号，只让最后发起的那次生效，
 // 防止读到旧快照的慢请求覆盖刚切换的 engine/model(表现为"切了又跳回默认")。
 let reloadSeq = 0;
+// 搜索请求并发守卫：输入时会连续发 conv:list(带不同关键词)，返回顺序无保证。
+// 只让最后发起的那次写 convs，避免慢的旧查询把新关键词的结果覆盖回去。
+let convListSeq = 0;
 const STEER_SEND_DELAY_MS = 500;
 const steerTimers = new Map();
 
@@ -113,7 +116,9 @@ export const useStore = create((set, get) => ({
   refreshConvs: async (query) => {
     if (!window.agent) return;
     const effectiveQuery = query === undefined ? get().searchText : query;
+    const seq = ++convListSeq;
     const list = await window.agent.listConversations(effectiveQuery);
+    if (seq !== convListSeq) return;
     set({ convs: Array.isArray(list) ? list : [] });
   },
 

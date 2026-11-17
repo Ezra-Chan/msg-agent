@@ -2464,7 +2464,15 @@ const workspaceIpc = registerWorkspaceIpc({
 });
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
-ipcMain.handle('conv:list', (e, query) => store.listConversations(query));
+// 搜索除了项目 id 还要能按项目中文名命中，所以把 id→中文名映射一起传给 store。
+ipcMain.handle('conv:list', (e, query) => {
+  let projectNames = {};
+  try {
+    const { projects } = require('../lib/projects-store').listProjects();
+    projectNames = Object.fromEntries(projects.map((project) => [project.id, project.name]));
+  } catch (_) {}
+  return store.listConversations(query, { projectNames });
+});
 ipcMain.handle('app:capabilities', () => capabilities);
 ipcMain.handle('conv:get', (e, id) => store.getConversation(id));
 ipcMain.handle('externalSessions:list', () => {

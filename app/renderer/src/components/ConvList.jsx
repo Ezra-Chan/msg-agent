@@ -5,6 +5,7 @@ import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, isActiveState, StatusBadge } from '../utils/convStatus.jsx';
 import { isInboxConversation } from '../utils/conversationListState.mjs';
+import { splitByKeyword } from '../utils/searchSnippet.mjs';
 
 const INITIAL_VISIBLE = 5;
 const LOAD_MORE_STEP = 5;
@@ -89,14 +90,14 @@ export default function ConvList() {
   const usedTagIds = useMemo(() => new Set(items.flatMap((conversation) => conversation.tags || [])), [items]);
   const filterableTags = conversationTags.filter((tag) => usedTagIds.has(tag.id));
   const selectedTag = tagFilter ? tagById.get(tagFilter) : null;
+  // 关键词匹配已在主进程 store.listConversations 里做过(别名/标题/项目/消息全文)，
+  // 这里只做状态与标签过滤；再按标题过滤一次会把全文命中的会话全丢掉。
   const filtered = items.filter((conversation) => {
     if (statusFilter === 'active' && !isActiveState(conversation._state)) return false;
     if (statusFilter === 'needs' && conversation._state !== 'needs') return false;
     if (statusFilter === 'done' && conversation._state !== 'done') return false;
     if (selectedTag && !(conversation.tags || []).includes(selectedTag.id)) return false;
-    if (!keyword) return true;
-    const haystack = `${conversation.alias || ''} ${conversationTitle(conversation)} ${conversationProjects(conversation).join(' ')}`.toLowerCase();
-    return haystack.includes(keyword);
+    return true;
   });
   const deletableIds = filtered.filter((conversation) => !runningByConv[conversation.id]).map((conversation) => conversation.id);
   const selectedCount = deletableIds.filter((id) => selectedIds.has(id)).length;
@@ -430,6 +431,15 @@ export default function ConvList() {
               <span className="conversation-row__project-count" title={projects.map(projectName).join(' · ')}>+{projects.length - 1}</span>
             ) : null}
           </div>
+          {keyword && conversation.matchSnippet ? (
+            <div className="conversation-row__snippet" title={conversation.matchSnippet}>
+              {splitByKeyword(conversation.matchSnippet, keyword).map((part, index) => (
+                part.match
+                  ? <mark key={index}>{part.text}</mark>
+                  : <span key={index}>{part.text}</span>
+              ))}
+            </div>
+          ) : null}
           <div className="conversation-row__meta">
             <StatusBadge state={conversation._state} />
             <span className="conversation-row__tags">

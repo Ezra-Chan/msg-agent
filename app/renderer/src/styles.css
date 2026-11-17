@@ -663,6 +663,25 @@ textarea {
   white-space: nowrap;
 }
 
+.conversation-row__snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 4px;
+  color: var(--ant-color-text-secondary);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.conversation-row__snippet mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  color: inherit;
+  background: color-mix(in srgb, var(--ant-color-warning) 34%, transparent);
+}
+
 .conversation-tags-filter {
   display: flex;
   flex-wrap: wrap;
