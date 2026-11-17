@@ -65,6 +65,21 @@ test('拖入新标签页的 .md 打开为可编辑、可预览、实时预览的
   assert.match(app, /window\.agent\?\.markdown\?\.ready\?\.\(\)/);
 });
 
+test('Markdown 分栏可拖拽改变左右宽度并记住宽度', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/MarkdownWorkspace.jsx', 'utf8');
+  const css = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+  const hook = fs.readFileSync('app/renderer/src/utils/useResizable.js', 'utf8');
+
+  assert.match(workspace, /useResizable\(\{\s*storageKey: 'markdownDocPreviewW'/);
+  assert.match(workspace, /dir: -1/);
+  // 拖拽手柄必须是预览面板的子节点，预览面板是定位父级，手柄才能贴在两栏分界线上
+  assert.match(workspace, /className="markdown-doc-preview-pane"[\s\S]*?markdown-doc-resize[\s\S]*?\.\.\.preview\.handleProps/);
+  assert.match(workspace, /role="separator"/);
+  assert.match(css, /\.markdown-doc-resize \{[^}]*position: absolute/);
+  assert.match(css, /\.markdown-doc-body\.mode-split \.markdown-doc-preview-pane \{ max-width: 70%; \}/);
+  assert.match(hook, /localStorage\.setItem\(storageKey/);
+});
+
 test('Finder「打开方式」通过文件关联与 open-file 接入', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const association = (pkg.build.fileAssociations || []).find((item) => item.ext.includes('md'));

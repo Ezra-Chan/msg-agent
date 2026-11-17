@@ -30,7 +30,7 @@ export function useResizable({ storageKey, defaultWidth, min, max, maxRatio, loc
     const onMove = (ev) => {
       const { startX, startW: sw } = stateRef.current;
       let w = sw + (ev.clientX - startX) * dir;
-      w = Math.max(min, Math.min(resolvedMax ?? Number.POSITIVE_INFINITY, w));
+      w = Math.round(Math.max(min, Math.min(resolvedMax ?? Number.POSITIVE_INFINITY, w)));
       stateRef.current.lastW = w;
       // 直接改 DOM，跟手且零重渲染
       if (panelRef.current) {

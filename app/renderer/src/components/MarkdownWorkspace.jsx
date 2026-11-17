@@ -280,21 +280,21 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
               </Suspense>
             </div>
           )}
-          {showEditor && showPreview && (
-            <div
-              className={`markdown-doc-resize${preview.dragging ? ' is-dragging' : ''}`}
-              role="separator"
-              aria-label="调整预览宽度"
-              aria-orientation="vertical"
-              {...preview.handleProps}
-            />
-          )}
           {showPreview && (
             <div
               ref={preview.panelRef}
               className="markdown-doc-preview-pane"
               style={showEditor ? { width: preview.width, flex: `0 0 ${preview.width}px` } : undefined}
             >
+              {showEditor && (
+                <div
+                  className={`markdown-doc-resize${preview.dragging ? ' is-dragging' : ''}`}
+                  role="separator"
+                  aria-label="左右拖动调整编辑与预览宽度"
+                  aria-orientation="vertical"
+                  {...preview.handleProps}
+                />
+              )}
               <LivePreview content={activeDoc.content} theme={monacoTheme} />
             </div>
           )}
