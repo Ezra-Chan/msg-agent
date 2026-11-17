@@ -38,10 +38,12 @@ function createHarness({ computerUse = {}, decision = 'once', apps = APPS, appPe
     readAppPermissions: appPermissions ? () => appPermissions : undefined,
     runHelperProcess: async (helper, command, args) => {
       calls.push({ command, args });
+      // helper 收到的是 pid（精确定位到具体实例），回包里的 app 仍是真实 bundle。
+      const target = apps.find((item) => String(item.pid) === String(args.app) || item.bundleId === args.app);
       if (command === 'status') return helperStatus || { ok: true, accessibility: true, screenRecording: true, version: '1.0.0' };
       if (command === 'list-apps') return { ok: true, apps };
-      if (command === 'get-app-state') return { ok: true, app: { bundleId: args.app }, elements: [{ ref: '0', role: 'AXWindow' }] };
-      if (command === 'find-elements') return { ok: true, app: { bundleId: args.app }, elements: [], matchCount: 0 };
+      if (command === 'get-app-state') return { ok: true, app: { bundleId: target?.bundleId || args.app }, elements: [{ ref: '0', role: 'AXWindow' }] };
+      if (command === 'find-elements') return { ok: true, app: { bundleId: target?.bundleId || args.app }, elements: [], matchCount: 0 };
       if (command === 'wait') return { ok: true, matched: true, elapsedMs: 10, condition: args.condition };
       if (command === 'screenshot') return { ok: true, data: Buffer.from('jpeg').toString('base64'), bytes: 4, width: 10, height: 10, windowId: 7, mimeType: 'image/jpeg' };
       if (command === 'action') return actionResult || { ok: true, mode: 'ax', action: args.action };

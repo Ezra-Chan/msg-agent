@@ -44,7 +44,7 @@ msg-agent 是一个消息驱动的多项目调度器：用户发一句自然语�
   - src/components/MemorySettings.jsx：记忆管理(按项目/全局分组，可删)
   - src/components/WorkspacePanel.jsx：会话顶部固定工作区栏(当前分支/改动文件/点文件看 diff/支持选择外部应用打开)
   - src/components/{Header,Sidebar,TaskCard,ContextRing}.jsx
-- lib/computer-use-service.js：电脑操作服务（应用白名单、授权弹窗、原生 helper 调用、截图缓存 LRU、界面快照 ref 校验）；MCP 入口 app/computer/computer-use-mcp-server.js，设置 UI 为 ComputerUseSettings.jsx。工具支持 skeleton/interactive/root 裁剪、find_elements 定位、wait_for 等待；ref 带快照前缀，界面变化返回 STALE_REF/AMBIGUOUS_TARGET。默认后台（headless）执行：不激活应用、不移动鼠标，点击走 AXPress、键盘/滚轮按 pid 投递；必须模拟全局鼠标时由调用方传 foreground:true，否则返回 NEEDS_FOREGROUND。改 app/native/computer-use-helper.swift 后必须 npm run build:computer-use-helper
+- lib/computer-use-service.js：电脑操作服务（应用白名单、授权弹窗、原生 helper 调用、截图缓存 LRU、界面快照 ref 校验）；MCP 入口 app/computer/computer-use-mcp-server.js，设置 UI 为 ComputerUseSettings.jsx。工具支持 skeleton/interactive/root 裁剪、find_elements 定位、wait_for 等待；ref 带快照前缀，界面变化返回 STALE_REF/AMBIGUOUS_TARGET。默认后台（headless）执行：不激活应用、不移动鼠标，点击走 AXPress、键盘/滚轮按 pid 投递；必须模拟全局鼠标时由调用方传 foreground:true，否则返回 NEEDS_FOREGROUND。浏览器（Chrome/Safari/Edge 等）读取前会自动置 AXEnhancedUserInterface 并等网页树就绪，网页元素可直接用 ref 操作；快照有 64KB 返回预算（maxBytes 可调）、默认深度 20、interactive 只返回可操作元素，结果带 elapsedMs。改 app/native/computer-use-helper.swift 后必须 npm run build:computer-use-helper
 - lib/git-info.js：只读 git 查询(gitInfo 分支+改动文件+增删行；gitFileDiff 单文件 patch；isClean 工作区是否干净，供调度器选目录用)。execFile 数组传参防注入、超时(8~10s)、失败返回空
 
 ## 核心概念

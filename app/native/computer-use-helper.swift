@@ -7,11 +7,14 @@ import Foundation
 // 每次调用执行一个动作并输出一行 JSON，避免长期驻留进程持有过期的 AX 元素。
 // 截图只截取单个窗口并压成 JPEG，减少 Agent 与磁盘的负担。
 
-private let helperVersion = "1.2.1"
+private let helperVersion = "1.3.0"
 private let defaultMaxElements = 800
-private let defaultMaxDepth = 10
+private let defaultMaxDepth = 20
 private let maxTextLength = 10_000
-private let maxValuePreview = 800
+private let maxValuePreview = 300
+// 单次快照的返回预算。界面快照会整段进入模型上下文，几万 token 的快照会让每一步都变慢，
+// 所以按“序列化后的字节数”截断，而不是只按元素个数。
+private let defaultMaxResultBytes = 64_000
 private let snapshotVersion = 1
 private let maxSnapshotFiles = 40
 
@@ -313,6 +316,93 @@ private func appElement(for application: NSRunningApplication) -> AXUIElement {
     AXUIElementCreateApplication(application.processIdentifier)
 }
 
+// 浏览器默认只对“辅助技术”暴露网页内容。没有这个开关时，AX 树里只有窗口和工具栏，
+// 页面元素一个都看不到，模型只能截图 + 坐标点击，又慢又会抢焦点。
+private let webAccessibilityBundles: Set<String> = [
+    "com.google.chrome", "com.google.chrome.beta", "com.google.chrome.canary",
+    "org.chromium.chromium", "com.microsoft.edgemac", "com.brave.browser",
+    "company.thebrowser.browser", "com.vivaldi.vivaldi", "com.operasoftware.opera",
+    "com.apple.safari", "com.apple.safaritechnologypreview", "org.mozilla.firefox",
+]
+
+private func needsWebAccessibility(_ application: NSRunningApplication) -> Bool {
+    let bundle = (application.bundleIdentifier ?? "").lowercased()
+    if webAccessibilityBundles.contains(bundle) { return true }
+    return bundle.contains("chromium")
+}
+
+// 读取/操作界面统一走这里：先确保浏览器把网页内容暴露出来，再返回应用元素。
+private func preparedApp(for application: NSRunningApplication) -> AXUIElement {
+    let app = appElement(for: application)
+    guard needsWebAccessibility(application) else { return app }
+    guard !windowElements(app).isEmpty else { return app }
+    // Chromium / WebKit 收到开关后是异步建网页树的，实测约 2 秒；而且开关值停在 true 时
+    // 再设一次 true 不会触发重建，必须先置 false 再置 true 才能强制重建。
+    // 不重建就只能读到“只有工具栏”的精简树，模型会误以为页面上没有元素，退回截图找坐标。
+    if webAreaScore(app).count < 1 {
+        AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanFalse)
+        usleep(120_000)
+        AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        _ = waitForWebArea(app, timeoutMs: 4_000)
+    }
+    return app
+}
+
+// AXWebArea 在精简树里也有一个空壳（通常只挂滚动条），不能拿“节点存在”当就绪，
+// 要以 WebArea 子树里真的出现页面元素为准。
+private func firstWebArea(_ element: AXUIElement, depth: Int) -> AXUIElement? {
+    if role(element) == "AXWebArea" { return element }
+    guard depth < 8 else { return nil }
+    for child in childElements(element) {
+        if let found = firstWebArea(child, depth: depth + 1) { return found }
+    }
+    return nil
+}
+
+// 统计 WebArea 子树里的“页面元素”数量。空壳只有滚动条，滚动条不算数。
+private let structuralRoles: Set<String> = ["AXScrollBar", "AXScrollArea", "AXSplitter", "AXUnknown", "AXWindow"]
+
+private func webAreaChildrenCount(_ element: AXUIElement, depth: Int) -> Int {
+    guard depth < 8 else { return 0 }
+    var total = 0
+    for child in childElements(element) {
+        if !structuralRoles.contains(role(child)) { total += 1 }
+        total += webAreaChildrenCount(child, depth: depth + 1)
+        if total > 400 { return total }
+    }
+    return total
+}
+
+// 浏览器窗口里页面元素的规模。
+private func webAreaScore(_ app: AXUIElement) -> (found: Bool, count: Int) {
+    for window in windowElements(app) {
+        if let web = firstWebArea(window, depth: 0) {
+            return (true, webAreaChildrenCount(web, depth: 0))
+        }
+    }
+    return (false, 0)
+}
+
+// Chrome 是渐进式填充的：元素会一批批出现，所以要等到数量稳定下来，而不是一出现就开始读。
+private func waitForWebArea(_ app: AXUIElement, timeoutMs: Int) -> Bool {
+    let deadline = Date().addingTimeInterval(Double(timeoutMs) / 1000)
+    var last = -1
+    var stable = 0
+    while Date() < deadline {
+        usleep(200_000)
+        let score = webAreaScore(app)
+        guard score.found, score.count >= 1 else { last = -1; stable = 0; continue }
+        if score.count == last {
+            stable += 1
+            if stable >= 3 { return true }
+        } else {
+            last = score.count
+            stable = 0
+        }
+    }
+    return false
+}
+
 private func runningApplications() -> [NSRunningApplication] {
     NSWorkspace.shared.runningApplications.filter { application in
         application.activationPolicy == .regular
@@ -400,8 +490,30 @@ private func isSecureField(_ element: AXUIElement) -> Bool {
         || attributeBool(element, "AXProtectedContent") == true
 }
 
-private func elementDescription(_ element: AXUIElement, ref: String, depth: Int) -> [String: Any] {
-    var item: [String: Any] = ["ref": ref, "depth": depth]
+// AX 树里每个元素都会带 AXScrollToVisible 这类“滚动到可见”动作，纯文本节点还带 AXShowMenu。
+// 它们对“下一步做什么”没有价值，却是快照体积（和 token）的主要来源，统一压掉；
+// 真正的可点击动作（AXPress 等）保留。
+private let lowValueActions: Set<String> = ["AXScrollToVisible"]
+private let textishRoles: Set<String> = ["AXStaticText", "AXGroup", "AXImage", "AXUnknown"]
+
+private func describedActions(_ names: [String], role: String) -> [String] {
+    let hasPress = names.contains("AXPress") || names.contains("AXConfirm")
+    return names.filter { name in
+        // 有些应用（如 Safari）会把自定义菜单项塞进动作列表，只有 AX* 才是真正的无障碍动作。
+        guard name.hasPrefix("AX") else { return false }
+        if lowValueActions.contains(name) { return false }
+        if name == "AXShowMenu" && !hasPress && textishRoles.contains(role) { return false }
+        return true
+    }
+}
+
+private func elementDescription(
+    _ element: AXUIElement,
+    ref: String,
+    role elementRole: String,
+    actions: [String]
+) -> [String: Any] {
+    var item: [String: Any] = ["ref": ref]
     let secure = isSecureField(element)
     let names: [(String, String)] = [
         (kAXRoleAttribute as String, "role"),
@@ -422,7 +534,10 @@ private func elementDescription(_ element: AXUIElement, ref: String, depth: Int)
     } else if let value = attributeString(element, kAXValueAttribute as String), !value.isEmpty {
         item["value"] = String(value.prefix(maxValuePreview))
     }
-    if let enabled = attributeBool(element, kAXEnabledAttribute as String) { item["enabled"] = enabled }
+    // enabled=true 是绝大多数元素的默认状态，不写进结果可省掉每个元素约 20 字节。
+    if let enabled = attributeBool(element, kAXEnabledAttribute as String), enabled == false {
+        item["enabled"] = false
+    }
     if let focused = attributeBool(element, kAXFocusedAttribute as String), focused { item["focused"] = true }
     if let selected = attributeBool(element, kAXSelectedAttribute as String), selected { item["selected"] = true }
     if let point = attributePoint(element, kAXPositionAttribute as String) {
@@ -433,9 +548,23 @@ private func elementDescription(_ element: AXUIElement, ref: String, depth: Int)
         item["w"] = Int(size.width.rounded())
         item["h"] = Int(size.height.rounded())
     }
-    let actions = actionNames(element)
-    if !actions.isEmpty { item["actions"] = actions }
+    let meaningful = describedActions(actions, role: elementRole)
+    if !meaningful.isEmpty { item["actions"] = meaningful }
     return item
+}
+
+// 估算一条元素写进 JSON 后的字节数，用于控制单次快照的体积。
+private func estimatedJSONSize(_ item: [String: Any]) -> Int {
+    var size = 10
+    for (key, value) in item {
+        size += key.utf8.count + 4
+        switch value {
+        case let text as String: size += text.utf8.count + 2
+        case let list as [String]: size += list.reduce(2) { $0 + $1.utf8.count + 3 }
+        default: size += 10
+        }
+    }
+    return size
 }
 
 private let interactiveRoles: Set<String> = [
@@ -445,10 +574,22 @@ private let interactiveRoles: Set<String> = [
     "AXOutline", "AXRow", "AXCell", "AXColorWell", "AXSegmentedControl",
 ]
 
-private func isInteractiveElement(_ element: AXUIElement, item: [String: Any]) -> Bool {
-    if item["focused"] as? Bool == true || item["selected"] as? Bool == true { return true }
-    if let actions = item["actions"] as? [String], !actions.isEmpty { return true }
-    return interactiveRoles.contains(role(element))
+private let actionableActions: Set<String> = ["AXPress", "AXConfirm", "AXIncrement", "AXDecrement", "AXPick", "AXOpen"]
+
+private func actionIsMeaningful(_ names: [String]) -> Bool {
+    names.contains { actionableActions.contains($0) }
+}
+
+private func isInteractiveElement(
+    _ element: AXUIElement,
+    role elementRole: String,
+    actions: [String]
+) -> Bool {
+    if actionIsMeaningful(actions) { return true }
+    if interactiveRoles.contains(elementRole) { return true }
+    if attributeBool(element, kAXFocusedAttribute as String) == true { return true }
+    if attributeBool(element, kAXSelectedAttribute as String) == true { return true }
+    return false
 }
 
 private func buildTree(
@@ -459,9 +600,10 @@ private func buildTree(
     rootPath: String? = nil,
     stateDir: URL,
     interactiveOnly: Bool = false,
-    skeleton: Bool = false
+    skeleton: Bool = false,
+    maxResultBytes: Int = defaultMaxResultBytes
 ) throws -> [String: Any] {
-    let app = appElement(for: application)
+    let app = preparedApp(for: application)
     let allWindows = windowElements(app)
     var indexedWindows = allWindows.enumerated().filter { _, window in
         windowId <= 0 || attributeInt(window, "AXWindowNumber") == windowId
@@ -476,29 +618,47 @@ private func buildTree(
     var elements: [[String: Any]] = []
     var fingerprints: [String: SnapshotElement] = [:]
     var visited = 0
+    var resultBytes = 0
     var truncated = false
     let depthLimit = skeleton ? min(maxDepth, 2) : maxDepth
 
     func walk(_ element: AXUIElement, path: String, depth: Int) {
-        if visited >= maxElements {
+        if visited >= maxElements || resultBytes >= maxResultBytes {
             truncated = true
             return
         }
         visited += 1
-        let ref = prefix + path
-        fingerprints[path] = snapshotElement(element)
-        let item = elementDescription(element, ref: ref, depth: depth)
-        if !interactiveOnly || isInteractiveElement(element, item: item) {
-            elements.append(item)
+        let elementRole = role(element)
+        let rawActions = actionNames(element)
+        // 只保留模型真正会用到的元素：interactive 模式先做廉价的角色/动作判断，
+        // 不相关的元素连属性都不读，省掉大量 AX 跨进程调用。
+        if interactiveOnly && !isInteractiveElement(element, role: elementRole, actions: rawActions) {
+            if depth < depthLimit {
+                for (index, child) in childElements(element).enumerated() {
+                    walk(child, path: "\(path).\(index)", depth: depth + 1)
+                }
+            } else if !childElements(element).isEmpty {
+                truncated = true
+            }
+            return
         }
+        let ref = prefix + path
+        let item = elementDescription(element, ref: ref, role: elementRole, actions: rawActions)
+        let size = estimatedJSONSize(item)
+        if resultBytes + size > maxResultBytes {
+            truncated = true
+            return
+        }
+        resultBytes += size
+        fingerprints[path] = snapshotElement(element)
+        elements.append(item)
         if depth >= depthLimit {
-            let children = childElements(element)
-            if !children.isEmpty { truncated = true }
+            if !childElements(element).isEmpty { truncated = true }
             return
         }
         let children = childElements(element)
         for (index, child) in children.enumerated() {
-            if visited >= maxElements {
+            if visited >= maxElements || resultBytes >= maxResultBytes {
                 truncated = true
                 return
             }
@@ -568,6 +728,7 @@ private func buildTree(
         "elementCount": elements.count,
         "visitedCount": visited,
         "truncated": truncated,
+        "resultBytes": resultBytes,
         "interactiveOnly": interactiveOnly,
         "skeleton": skeleton,
     ]
@@ -1102,7 +1263,7 @@ private func runAction(_ args: [String: Any]) throws -> [String: Any] {
         throw HelperError(message: "缺少 action")
     }
     let application = try resolveApplication(stringArg(args, "app"))
-    let app = appElement(for: application)
+    let app = preparedApp(for: application)
     let stateDir = snapshotDirectory(args)
     let pid = Int(application.processIdentifier)
 
@@ -1344,7 +1505,9 @@ private func findElements(_ args: [String: Any]) throws -> [String: Any] {
         rootPath: rootPath,
         stateDir: stateDir,
         interactiveOnly: false,
-        skeleton: false
+        skeleton: false,
+        // 定位必须走完整棵树，不能被返回预算截断；结果最后只保留命中的前 N 条。
+        maxResultBytes: 8_000_000
     )
     let all = payload["elements"] as? [[String: Any]] ?? []
     let matches = all.filter { itemMatches($0, roleFilter: roleFilter, nameFilter: nameFilter, valueFilter: valueFilter) }
@@ -1384,7 +1547,7 @@ private func findFirstElement(
 
 private func waitFor(_ args: [String: Any]) throws -> [String: Any] {
     let application = try resolveApplication(stringArg(args, "app"))
-    let app = appElement(for: application)
+    let app = preparedApp(for: application)
     let stateDir = snapshotDirectory(args)
     let pid = Int(application.processIdentifier)
     let timeout = max(100, min(intArg(args, "timeoutMs", default: 5_000), 30_000))
@@ -1514,6 +1677,7 @@ do {
         let application = try resolveApplication(stringArg(args, "app"))
         let maxDepth = max(1, min(intArg(args, "maxDepth", default: defaultMaxDepth), 40))
         let maxElements = max(20, min(intArg(args, "maxElements", default: defaultMaxElements), 2000))
+        let maxResultBytes = max(8_000, min(intArg(args, "maxBytes", default: defaultMaxResultBytes), 512_000))
         let requestedWindow = intArg(args, "windowId", default: 0)
         let stateDir = snapshotDirectory(args)
         let rootPath = try stringArg(args, "root").map {
@@ -1527,10 +1691,11 @@ do {
             rootPath: rootPath,
             stateDir: stateDir,
             interactiveOnly: boolArg(args, "interactive"),
-            skeleton: boolArg(args, "skeleton")
+            skeleton: boolArg(args, "skeleton"),
+            maxResultBytes: maxResultBytes
         )
         if payload["truncated"] as? Bool == true || (payload["elementCount"] as? Int ?? 0) > 250 {
-            payload["hint"] = "结果较大或已截断：下次用 skeleton:true 看结构、interactive:true 过滤静态文本，或用 find_elements 按 role/name 定位"
+            payload["hint"] = "结果较大或已截断：下次用 skeleton:true 看结构、interactive:true 只看可操作元素，或用 find_elements 按 role/name 定位；也可以传 root 从某个 ref 往下钻"
         }
         payload["ok"] = true
         emit(payload)

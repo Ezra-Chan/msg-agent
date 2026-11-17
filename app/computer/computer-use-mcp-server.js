@@ -15,16 +15,17 @@ const TOOLS = [
   },
   {
     name: 'get_app_state',
-    description: '读取应用的无障碍（Accessibility）树，返回窗口和元素 ref、角色、标题、位置、可用动作。ref 绑定本次快照；界面变化后动作会明确返回 STALE_REF。大界面先 skeleton:true 看结构，再 interactive:true 或 find_elements 定位，或用 root 钻取子树。',
+    description: '读取应用的无障碍（Accessibility）树，返回窗口和元素 ref、角色、标题、位置、可用动作。浏览器（Chrome/Safari/Edge 等）的网页元素也能读到。ref 绑定本次快照；界面变化后动作会明确返回 STALE_REF。返回体积有上限，结果为压缩后的紧凑字段。大界面先 skeleton:true 看结构，再用 interactive:true（只看可操作元素，最省）或 find_elements 定位，或用 root 钻取子树。',
     inputSchema: {
       type: 'object',
       properties: {
         app: APP_ARG,
         windowId: { type: 'number', description: '可选，只读取指定窗口' },
-        maxDepth: { type: 'number', description: '可选，遍历深度，默认 10，最大 40（深层 Electron 应用可调高）' },
+        maxDepth: { type: 'number', description: '可选，遍历深度，默认 20，最大 40（浏览器网页元素通常在第 12~16 层，调太浅会看不到页面内容）' },
         maxElements: { type: 'number', description: '可选，最多遍历元素数，默认 800' },
+        maxBytes: { type: 'number', description: '可选，返回内容字节预算，默认 64000；超预算会截断并返回 hint。想一次看完整大页面时可调大，但会显著变慢' },
         skeleton: { type: 'boolean', description: '可选，只返回浅层结构（深度 2），适合第一次了解界面' },
-        interactive: { type: 'boolean', description: '可选，只返回可操作/可聚焦元素，过滤静态文本，显著减少 token' },
+        interactive: { type: 'boolean', description: '可选，只返回可操作/可聚焦元素，过滤静态文本，显著减少 token。浏览器页面建议先用它' },
         root: { type: 'string', description: '可选，元素 ref；只读取这棵子树，用于从 skeleton 逐层钻取' },
       },
       required: ['app'],
@@ -223,7 +224,7 @@ async function handle(message) {
     return {
       protocolVersion: message.params?.protocolVersion || '2025-03-26',
       capabilities: { tools: {} },
-      serverInfo: { name: 'msg-agent-computer', version: '1.2.0' },
+      serverInfo: { name: 'msg-agent-computer', version: '1.3.0' },
     };
   }
   if (message.method === 'tools/list') return { tools: TOOLS };
