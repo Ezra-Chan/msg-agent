@@ -1,0 +1,312 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const { execFileSync } = require('node:child_process');
+const { createRequirementStore, verifyWorkspace, TYPE, BRANCH_MODE } = require('../lib/requirement-workspaces');
+const { createScheduler } = require('../lib/scheduler');
+
+function git(cwd, ...args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
+}
+
+function setup(context) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-requirements-')));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const seed = path.join(root, 'seed');
+  const origin = path.join(root, 'origin.git');
+  const main = path.join(root, 'main');
+  fs.mkdirSync(seed);
+  git(seed, 'init', '--initial-branch=master');
+  git(seed, 'config', 'user.name', 'Workspace Test');
+  git(seed, 'config', 'user.email', 'workspace@example.com');
+  fs.writeFileSync(path.join(seed, 'sample.txt'), 'initial\n');
+  fs.writeFileSync(path.join(seed, '.gitignore'), '.env\n');
+  git(seed, 'add', '.');
+  git(seed, 'commit', '-m', 'initial');
+  git(root, 'clone', '--bare', seed, origin);
+  git(root, 'clone', origin, main);
+  git(main, 'config', 'branch.autoSetupMerge', 'always');
+  const storage = path.join(root, 'state');
+  const requirements = createRequirementStore(storage);
+  const project = { id: 'project-a', path: main };
+  const create = (name, type) => requirements.create(project.id, name, type);
+  const start = (record, branch = `${record.type}/${record.title}`, mode) => requirements.start(project, record.id, branch, mode);
+  return { root, seed, origin, main, storage, requirements, project, create, start };
+}
+
+function requirementHandlers(requirements, project, opened = []) {
+  const handlers = new Map();
+  const source = fs.readFileSync(path.join(__dirname, '../app/main.js'), 'utf8');
+  const start = source.indexOf('async function syncRequirementOverview(');
+  const end = source.indexOf('// ---- 会话 CRUD', start);
+  vm.runInNewContext(source.slice(start, end), {
+    ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+    requirements, verifyWorkspace,
+    requirementProject: (id) => { assert.equal(id, project.id); return project; },
+    requirementUsage: () => ({ inUse: false }),
+    workspaceIpc: { openVscode: (target) => { opened.push(target); return { ok: true }; } },
+  });
+  return handlers;
+}
+
+test('项目总览使用稳定路径和需求名，仅包含本项目有效的开发目录', async (context) => {
+  const { project, requirements, create, start, main } = setup(context);
+  assert.equal(requirements.overview(project.id), null);
+  const empty = requirements.overview(project.id, true);
+  assert.deepEqual(empty.folders, []);
+  const first = await start(create('退款导出'));
+  const second = await start(create('地址校验', TYPE.FIX));
+  create('讨论中');
+  const other = requirements.create('project-b', '其他项目');
+  await requirements.start({ ...project, id: other.projectId }, other.id, 'feature/other');
+  const overview = requirements.overview(project.id, true);
+  assert.equal(overview.path, empty.path);
+  assert.equal(overview.folders.length, 2);
+  assert.deepEqual(new Set(overview.folders.map((folder) => folder.path)), new Set([first.cwd, second.cwd]));
+  assert.ok(overview.folders.every((folder) => folder.path !== main && !folder.name.includes(first.id)));
+  assert.ok(overview.folders.some((folder) => folder.name === '退款导出 · feature/退款导出'));
+  assert.equal(path.relative(main, overview.path).startsWith('..'), true);
+  const document = JSON.parse(fs.readFileSync(overview.path, 'utf8'));
+  assert.deepEqual(document.folders, overview.folders);
+  assert.equal(createRequirementStore(path.dirname(path.dirname(overview.path))).overview(project.id).path, overview.path);
+});
+
+test('总览维护保留额外设置且内容不变时不重写，无效文件不会被覆盖', async (context) => {
+  const { project, requirements, create, start } = setup(context);
+  const first = await start(create('settings'));
+  const overview = requirements.overview(project.id, true);
+  const settings = { 'editor.fontSize': 16 };
+  const tasks = { version: '2.0.0', tasks: [] };
+  fs.writeFileSync(overview.path, JSON.stringify({ folders: overview.folders, settings, tasks }));
+  fs.utimesSync(overview.path, new Date(1000), new Date(1000));
+  requirements.overview(project.id);
+  assert.equal(fs.statSync(overview.path).mtimeMs, 1000);
+  requirements.archive(project.id, first.id, true);
+  requirements.overview(project.id);
+  assert.deepEqual(JSON.parse(fs.readFileSync(overview.path, 'utf8')), { folders: [], settings, tasks });
+  const invalid = '{"folders":[], "settings":';
+  fs.writeFileSync(overview.path, invalid);
+  assert.throws(() => requirements.overview(project.id), /已保留原文件/);
+  assert.equal(fs.readFileSync(overview.path, 'utf8'), invalid);
+});
+
+test('产品开工、归档、恢复、释放时自动同步总览，不启动外部编辑器', async (context) => {
+  const { project, requirements, create } = setup(context);
+  const opened = [];
+  const handlers = requirementHandlers(requirements, project, opened);
+  const record = create('lifecycle');
+  const overview = requirements.overview(project.id, true);
+  const folders = () => JSON.parse(fs.readFileSync(overview.path, 'utf8')).folders;
+  await handlers.get('requirements:start')(null, project.id, record.id, 'feature/lifecycle');
+  assert.equal(folders().length, 1);
+  await handlers.get('requirements:archive')(null, project.id, record.id, true);
+  assert.equal(folders().length, 0);
+  await handlers.get('requirements:archive')(null, project.id, record.id, false);
+  assert.equal(folders().length, 1);
+  await handlers.get('requirements:archive')(null, project.id, record.id, true);
+  await handlers.get('requirements:release')(null, project.id, record.id);
+  await handlers.get('requirements:archive')(null, project.id, record.id, false);
+  assert.equal(folders().length, 0);
+  await handlers.get('requirements:start')(null, project.id, record.id, 'feature/lifecycle');
+  assert.equal(folders().length, 1);
+  assert.equal(opened.length, 0);
+});
+
+test('无会话也可打开指定需求，总览排除异常目录且空总览不打开主目录', async (context) => {
+  const { project, requirements, create, start } = setup(context);
+  const opened = [];
+  const handlers = requirementHandlers(requirements, project, opened);
+  assert.equal((await handlers.get('requirements:openOverview')(null, project.id)).ok, false);
+  assert.equal(opened.length, 0);
+  const first = await start(create('open'));
+  const second = await start(create('invalid'));
+  await handlers.get('requirements:open')(null, project.id, first.id);
+  assert.equal(opened[0], first.cwd);
+  git(second.cwd, 'checkout', '--detach');
+  assert.throws(() => handlers.get('requirements:open')(null, project.id, second.id), /目录或分支已变化/);
+  const result = await handlers.get('requirements:openOverview')(null, project.id);
+  assert.equal(result.ok, true);
+  assert.equal(result.unavailable[0].id, second.id);
+  const document = JSON.parse(fs.readFileSync(opened[1], 'utf8'));
+  assert.deepEqual(document.folders.map((folder) => folder.path), [first.cwd]);
+  requirements.archive(project.id, first.id, true);
+  assert.throws(() => handlers.get('requirements:open')(null, project.id, first.id), /已归档/);
+  assert.equal((await handlers.get('requirements:openOverview')(null, project.id)).ok, false);
+  assert.equal(opened.length, 2);
+});
+
+test('总览写入异常不误报需求开工失败，保留文件并返回同步提示', async (context) => {
+  const { project, requirements, create } = setup(context);
+  const overview = requirements.overview(project.id, true);
+  fs.writeFileSync(overview.path, 'broken');
+  const handlers = requirementHandlers(requirements, project);
+  const record = create('warning');
+  const result = await handlers.get('requirements:start')(null, project.id, record.id, 'feature/warning');
+  assert.equal(result.ready, true);
+  assert.match(result.overviewWarning, /需求状态已保存.*项目总览未同步/);
+  assert.equal(requirements.get(project.id, record.id).ready, true);
+  assert.equal(fs.readFileSync(overview.path, 'utf8'), 'broken');
+});
+
+test('两个需求使用最新远端基线、独立分支和暂存区，主目录改动不受影响', async (context) => {
+  const { seed, origin, main, requirements, project, create, start } = setup(context);
+  fs.writeFileSync(path.join(seed, 'latest.txt'), 'remote update\n');
+  git(seed, 'add', '.');
+  git(seed, 'commit', '-m', 'latest');
+  git(seed, 'push', origin, 'master');
+  fs.writeFileSync(path.join(main, 'sample.txt'), 'main staged\n');
+  git(main, 'add', 'sample.txt');
+  fs.appendFileSync(path.join(main, 'sample.txt'), 'main unstaged\n');
+  const before = git(main, 'diff', 'HEAD');
+  const first = await start(create('export'));
+  const second = await start(create('validation', TYPE.FIX));
+  assert.notEqual(first.cwd, second.cwd);
+  assert.equal(first.baseCommit, git(seed, 'rev-parse', 'HEAD'));
+  assert.equal(git(first.cwd, 'for-each-ref', '--format=%(upstream)', `refs/heads/${first.branch}`), '');
+  assert.equal(git(second.cwd, 'for-each-ref', '--format=%(upstream)', `refs/heads/${second.branch}`), '');
+  fs.writeFileSync(path.join(first.cwd, 'sample.txt'), 'export\n');
+  git(first.cwd, 'add', 'sample.txt');
+  fs.writeFileSync(path.join(second.cwd, 'sample.txt'), 'validation\n');
+  assert.match(git(first.cwd, 'diff', '--cached'), /export/);
+  assert.equal(git(second.cwd, 'diff', '--cached'), '');
+  assert.match(git(second.cwd, 'diff'), /validation/);
+  assert.equal(git(main, 'diff', 'HEAD'), before);
+  assert.equal(git(main, 'branch', '--show-current'), 'master');
+  const restored = createRequirementStore(path.dirname(path.dirname(first.cwd)));
+  assert.equal(verifyWorkspace(restored.get(project.id, first.id), first.cwd).id, first.id);
+  assert.equal(requirements.list(project.id).length, 2);
+});
+
+test('重复开工幂等，同一仓库的需求不能重复占用分支', async (context) => {
+  const { create, start } = setup(context);
+  const record = create('idempotent');
+  const [first, repeated] = await Promise.all([start(record), start(record)]);
+  assert.equal(first.cwd, repeated.cwd);
+  assert.equal((await start(record)).cwd, first.cwd);
+  await assert.rejects(start(create('duplicate'), first.branch), /已绑定其他需求/);
+});
+
+test('讨论需求不创建分支，错误类型、分支名和缺失基线不会回退主目录', async (context) => {
+  const { main, origin, requirements, project, create, start } = setup(context);
+  const record = create('draft');
+  assert.equal(record.ready, false);
+  assert.equal(record.cwd, undefined);
+  assert.throws(() => requirements.create(project.id, ' ', TYPE.FEATURE), /有效/);
+  await assert.rejects(start(record, 'fix/wrong-type'), /feature\//);
+  await assert.rejects(start(record, '--bad'), /分支名无效/);
+  git(main, 'remote', 'set-url', 'origin', `${origin}-missing`);
+  await assert.rejects(start(record));
+  assert.equal(requirements.get(project.id, record.id).cwd, undefined);
+  assert.equal(git(main, 'branch', '--show-current'), 'master');
+});
+
+test('已有分支保留 upstream，检出中的分支不强制抢占', async (context) => {
+  const { main, create, start } = setup(context);
+  await assert.rejects(start(create('occupied'), 'master', BRANCH_MODE.EXISTING), /already.*(?:checked out|used by worktree)/);
+  git(main, 'fetch', 'origin');
+  git(main, 'checkout', '--no-track', '-b', 'feature/existing', 'origin/master');
+  git(main, 'branch', '--set-upstream-to=origin/master');
+  git(main, 'checkout', 'master');
+  const record = await start(create('existing'), 'feature/existing', BRANCH_MODE.EXISTING);
+  assert.equal(git(record.cwd, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/master');
+});
+
+test('目录异常或外部切换 HEAD 后校验拒绝继续，不占用主目录', async (context) => {
+  const { main, create, start } = setup(context);
+  const record = await start(create('verify'));
+  assert.throws(() => verifyWorkspace(record, main), /目录或分支已变化/);
+  git(record.cwd, 'checkout', '--detach');
+  assert.throws(() => verifyWorkspace(record, record.cwd), /目录或分支已变化/);
+  await assert.rejects(start(record), /目录或分支已变化/);
+  assert.equal(git(main, 'branch', '--show-current'), 'master');
+});
+
+test('归档保留代码，占用或忽略文件阻止释放，释放后可从原分支恢复', async (context) => {
+  const { project, requirements, create, start } = setup(context);
+  const record = await start(create('archive'));
+  assert.throws(() => requirements.archive(project.id, record.id, true, () => true), /正在使用/);
+  requirements.archive(project.id, record.id, true);
+  assert.equal(fs.existsSync(record.cwd), true);
+  assert.throws(() => verifyWorkspace(requirements.get(project.id, record.id), record.cwd), /已归档/);
+  await assert.rejects(requirements.release(project.id, record.id, () => true), /仍在使用/);
+  fs.writeFileSync(path.join(record.cwd, '.env'), 'local settings');
+  await assert.rejects(requirements.release(project.id, record.id), /被忽略/);
+  fs.unlinkSync(path.join(record.cwd, '.env'));
+  fs.writeFileSync(path.join(record.cwd, 'sample.txt'), 'dirty');
+  await assert.rejects(requirements.release(project.id, record.id), /未提交/);
+  fs.writeFileSync(path.join(record.cwd, 'sample.txt'), 'initial\n');
+  await requirements.release(project.id, record.id);
+  assert.equal(fs.existsSync(record.cwd), false);
+  assert.equal(requirements.get(project.id, record.id).ready, false);
+  requirements.archive(project.id, record.id, false);
+  const restored = await start(record);
+  assert.equal(restored.cwd, record.cwd);
+  assert.equal(restored.branch, record.branch);
+});
+
+test('中断的 detached 工作区只在干净且身份匹配时恢复', async (context) => {
+  const { storage, main, requirements, project, create, start } = setup(context);
+  const record = create('interrupted');
+  const cwd = path.join(storage, 'worktrees', record.id);
+  fs.mkdirSync(path.dirname(cwd), { recursive: true });
+  git(main, 'fetch', 'origin');
+  const baseCommit = git(main, 'rev-parse', 'origin/master');
+  git(main, 'worktree', 'add', '--detach', cwd, 'origin/master');
+  const pending = { ...record, cwd, branch: 'feature/interrupted', baseCommit, repository: fs.realpathSync(path.join(main, '.git')) };
+  fs.writeFileSync(path.join(storage, 'requirements.json'), JSON.stringify([pending]));
+  fs.writeFileSync(path.join(cwd, 'local.txt'), 'keep me');
+  await assert.rejects(start(record), /未能安全恢复/);
+  assert.equal(fs.readFileSync(path.join(cwd, 'local.txt'), 'utf8'), 'keep me');
+  fs.unlinkSync(path.join(cwd, 'local.txt'));
+  assert.equal((await start(record)).ready, true);
+  assert.equal(requirements.get(project.id, record.id).branch, pending.branch);
+});
+
+test('同需求串行、不同需求并行，符号链接不能绕过目录锁', { timeout: 10000 }, async (context) => {
+  const { root, requirements, project, create, start } = setup(context);
+  const first = await start(create('first'));
+  const second = await start(create('second'));
+  const scheduler = createScheduler({ maxConcurrent: 2, isReservedDir: requirements.reserves });
+  const firstProject = { ...project, path: first.cwd, requirement: first };
+  const lease = await scheduler.acquire(firstProject);
+  context.after(lease.release);
+  const alias = path.join(root, 'alias');
+  fs.symlinkSync(first.cwd, alias, 'dir');
+  const waiting = scheduler.acquire({ ...firstProject, path: alias });
+  const parallel = await scheduler.acquire({ ...project, path: second.cwd, requirement: second });
+  context.after(parallel.release);
+  assert.equal(scheduler.status().running, 2);
+  assert.equal(scheduler.status().waiting, 1);
+  lease.release();
+  const next = await waiting;
+  next.release();
+  parallel.release();
+  await assert.rejects(scheduler.acquire(project, { exactDir: first.cwd }), /已绑定需求/);
+  await assert.rejects(scheduler.acquire(firstProject, { exactDir: second.cwd }), /不能切换工作目录/);
+  const survivor = await scheduler.acquire(firstProject);
+  survivor.release();
+  assert.equal(scheduler.status().running, 0);
+  assert.equal(scheduler.status().waiting, 0);
+});
+
+test('排队期间目录消失会拒绝该任务，并继续调度其他目录', { timeout: 10000 }, async (context) => {
+  const { root, project } = setup(context);
+  const scheduler = createScheduler({ maxConcurrent: 1 });
+  const lease = await scheduler.acquire(project, { exactDir: project.path });
+  context.after(lease.release);
+  const missing = path.join(root, 'vanishing');
+  fs.mkdirSync(missing);
+  const waiting = scheduler.acquire(project, { exactDir: missing });
+  const rejected = assert.rejects(waiting, /工作目录不存在/);
+  const survivor = scheduler.acquire(project, { exactDir: project.path });
+  fs.rmdirSync(missing);
+  lease.release();
+  await rejected;
+  (await survivor).release();
+  assert.equal(scheduler.status().waiting, 0);
+});

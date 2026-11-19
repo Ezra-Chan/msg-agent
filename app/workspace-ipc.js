@@ -6,6 +6,7 @@ const path = require('path');
 const gitInfo = require('../lib/git-info');
 const workspaceFiles = require('../lib/workspace-files');
 const { createTerminalManager } = require('./terminal-manager');
+const VSCODE_OPENER_ID = 'vscode';
 
 function childDirectories(parent, matcher) {
   if (!parent) return [];
@@ -48,7 +49,7 @@ const WORKSPACE_OPENERS = Object.freeze([
     system: true,
   },
   {
-    id: 'vscode',
+    id: VSCODE_OPENER_ID,
     label: 'VSCode',
     appName: 'Visual Studio Code',
     command: 'code',
@@ -195,17 +196,57 @@ async function workspaceOpeners() {
   }));
 }
 
-function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProjectWorkdir, generateCommitMessage }) {
-  const terminalManager = createTerminalManager();
+function vscodeOpenCommand(resolved, target, platform = process.platform) {
+  if (platform === 'darwin' && resolved.appName) {
+    return { command: '/usr/bin/open', args: ['-n', '-a', resolved.appName, '--args', '--new-window', target] };
+  }
+  return { command: resolved.command, args: ['--new-window', target] };
+}
 
-  async function openWorkspaceAt(cwd, openerId) {
+function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProjectWorkdir, generateCommitMessage, getScheduler }) {
+  const terminalManager = createTerminalManager();
+  const mutations = new Set();
+  const editors = new Map();
+  ipcMain.on('workspace:editorOpen', ({ sender }, id, open) => {
+    if (!editors.has(sender)) {
+      editors.set(sender, new Set());
+      sender.once('destroyed', () => editors.delete(sender));
+    }
+    if (open) editors.get(sender).add(id);
+    else editors.get(sender).delete(id);
+  });
+
+  async function mutateWorkspace(id, action) {
+    const workspace = resolveConvWorkdir(id);
+    if (!workspace.requirementId) return action(workspace.cwd);
+    const operation = { id };
+    mutations.add(operation);
+    let lease;
+    try {
+      lease = await getScheduler().acquire({ path: workspace.cwd, requirement: { id: workspace.requirementId } }, { exactDir: workspace.cwd });
+      const current = resolveConvWorkdir(id);
+      if (current.cwd !== workspace.cwd || current.requirementId !== workspace.requirementId) throw new Error('需求工作目录已变化');
+      return await action(current.cwd);
+    } finally {
+      lease?.release();
+      mutations.delete(operation);
+    }
+  }
+
+  async function openWorkspaceAt(cwd, openerId, newWindow = false) {
     if (!cwd) return { ok: false, error: '无工作目录' };
     const opener = WORKSPACE_OPENERS.find((item) => item.id === openerId);
     if (!opener) return { ok: false, error: '不支持的打开方式' };
     const resolved = await resolveWorkspaceOpener(opener);
     if (!resolved) return { ok: false, error: `未检测到${opener.label}` };
     let ok;
-    if (opener.system) {
+    if (newWindow && openerId === VSCODE_OPENER_ID) {
+      const launch = vscodeOpenCommand(resolved, cwd);
+      const directory = fs.statSync(cwd).isDirectory() ? cwd : path.dirname(cwd);
+      ok = launch.command === '/usr/bin/open'
+        ? await execFileOk(launch.command, launch.args)
+        : await spawnDetached(launch.command, launch.args, directory);
+    } else if (opener.system) {
       ok = !(await shell.openPath(cwd));
     } else if (process.platform === 'darwin') {
       ok = await execFileOk('/usr/bin/open', ['-a', resolved.appName || opener.appName, cwd]);
@@ -217,8 +258,8 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
   }
 
   async function openWorkspace(id, openerId) {
-    const { cwd } = resolveConvWorkdir(id);
-    return openWorkspaceAt(cwd, openerId);
+    const { cwd, requirementId } = resolveConvWorkdir(id);
+    return openWorkspaceAt(cwd, openerId, !!requirementId);
   }
 
   async function openProjectWorkspace(projectId, workspaceMode, openerId) {
@@ -228,9 +269,9 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
 
   ipcMain.handle('workspace:info', async (event, id) => {
     try {
-      const { cwd, label, projectId } = resolveConvWorkdir(id);
+      const { cwd, label, projectId, requirementId } = resolveConvWorkdir(id);
       const info = await gitInfo.gitInfo(cwd);
-      return { cwd, label, projectId, ...info };
+      return { cwd, label, projectId, requirementId, ...info };
     } catch (error) {
       return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], stagedFiles: [], unstagedFiles: [], ahead: 0, behind: 0, error: error.message };
     }
@@ -245,7 +286,8 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
     }
   });
   ipcMain.handle('workspace:switchBranch', async (event, id, branch) => {
-    const { cwd } = resolveConvWorkdir(id);
+    const { cwd, requirementId } = resolveConvWorkdir(id);
+    if (requirementId) return { ok: false, error: '需求工作区不能切换分支' };
     return gitInfo.switchBranch(cwd, branch);
   });
   ipcMain.handle('workspace:projectSwitchBranch', async (event, projectId, workspaceMode, branch) => {
@@ -253,16 +295,14 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
     return gitInfo.switchBranch(cwd, branch);
   });
   ipcMain.handle('workspace:gitAction', async (event, id, action, options) => {
-    const { cwd } = resolveConvWorkdir(id);
-    return gitInfo.gitAction(cwd, action, options);
+    return mutateWorkspace(id, (cwd) => gitInfo.gitAction(cwd, action, options));
   });
   ipcMain.handle('workspace:projectGitAction', async (event, projectId, workspaceMode, action, options) => {
     const { cwd } = resolveProjectWorkdir(projectId, workspaceMode);
     return gitInfo.gitAction(cwd, action, options);
   });
   ipcMain.handle('workspace:gitStage', async (event, id, action, file, oldPath) => {
-    const { cwd } = resolveConvWorkdir(id);
-    return gitInfo.gitStage(cwd, action, file, oldPath);
+    return mutateWorkspace(id, (cwd) => gitInfo.gitStage(cwd, action, file, oldPath));
   });
   ipcMain.handle('workspace:gitHistory', async (event, id, limit) => {
     const { cwd } = resolveConvWorkdir(id);
@@ -318,8 +358,7 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
     return workspaceFiles.readFile(cwd, relativePath);
   });
   ipcMain.handle('workspace:writeFile', (event, id, relativePath, content) => {
-    const { cwd } = resolveConvWorkdir(id);
-    return workspaceFiles.writeFile(cwd, relativePath, content);
+    return mutateWorkspace(id, (cwd) => workspaceFiles.writeFile(cwd, relativePath, content));
   });
   ipcMain.handle('workspace:revealEntry', async (event, id, relativePath) => {
     try {
@@ -337,17 +376,17 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
     }
   });
   ipcMain.handle('workspace:renameEntry', (event, id, relativePath, nextName) => {
-    const { cwd } = resolveConvWorkdir(id);
-    return workspaceFiles.renameEntry(cwd, relativePath, nextName);
+    return mutateWorkspace(id, (cwd) => workspaceFiles.renameEntry(cwd, relativePath, nextName));
   });
   ipcMain.handle('workspace:deleteEntry', async (event, id, relativePath) => {
     try {
-      const { cwd } = resolveConvWorkdir(id);
-      const target = workspaceFiles.entryTarget(cwd, relativePath);
-      if (!target.ok) return target;
-      if (target.isRoot) return { ok: false, error: '不能删除工作区根目录' };
-      await shell.trashItem(target.absolutePath);
-      return { ok: true, path: target.relativePath };
+      return await mutateWorkspace(id, async (cwd) => {
+        const target = workspaceFiles.entryTarget(cwd, relativePath);
+        if (!target.ok) return target;
+        if (target.isRoot) return { ok: false, error: '不能删除工作区根目录' };
+        await shell.trashItem(target.absolutePath);
+        return { ok: true, path: target.relativePath };
+      });
     } catch (error) {
       return { ok: false, error: error.message || '删除失败' };
     }
@@ -372,9 +411,11 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
   ipcMain.handle('workspace:terminal:list', (event) => terminalManager.list(event.sender));
 
   return {
+    openVscode: (target) => openWorkspaceAt(target, VSCODE_OPENER_ID, true),
+    inUse: (ids) => [...mutations].some((operation) => ids.has(operation.id)) || terminalManager.inUse(ids) || [...editors.values()].some((open) => [...ids].some((id) => open.has(id))),
     stopTerminal: (sender, id) => terminalManager.stop(sender, id),
     destroy: () => terminalManager.destroy(),
   };
 }
 
-module.exports = { WORKSPACE_OPENERS, registerWorkspaceIpc };
+module.exports = { WORKSPACE_OPENERS, registerWorkspaceIpc, vscodeOpenCommand };

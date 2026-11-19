@@ -50,7 +50,7 @@ test('全局助理分发后停留在全局会话并使用轻量卡片', () => {
   assert.match(chat, /if \(globalEntry\) \{[\s\S]*?item\.sending[\s\S]*?已发送，正在处理/);
   assert.match(chat, /queueDeliveryLabel\(item, conv\?\.globalEntry\)/);
   assert.match(chat, /const isEmpty = !messages\.length && !queue\.length && !running && !conv\?\.selfDev && !liveIds\.length/);
-  assert.match(chat, /!conv\?\.globalEntry && \(!isEmpty[\s\S]*?<WorkspacePanel convId=\{currentConvId\}/);
+  assert.match(chat, /!conv\?\.globalEntry && !conv\?\.discussionOnly && \(conv\?\.requirementId \|\| !isEmpty[\s\S]*?<WorkspacePanel convId=\{currentConvId\}/);
   assert.match(chat, /selectedProjectId[\s\S]*?<WorkspacePanel projectId=\{selectedProjectId\}/);
   assert.match(chat, /const fixedFullAccess = conv\?\.selfDev \|\| conv\?\.globalEntry/);
   assert.match(chat, /全局助理'\}会话固定为完全访问/);
@@ -99,7 +99,7 @@ test('全局助理无法确定项目时可直接在通用会话处理', () => {
 test('全局助理不打开内置编辑器或终端', () => {
   const app = fs.readFileSync('app/renderer/src/App.jsx', 'utf8');
 
-  assert.match(app, /if \(!currentConvId \|\| globalEntry\) setCodeMode\(false\)/);
+  assert.match(app, /if \(!currentConvId \|\| globalEntry \|\| discussionOnly\) setCodeMode\(false\)/);
   assert.match(app, /const toggleBuiltInEditor = useCallback\(\(\) => \{\s*if \(useStore\.getState\(\)\.currentConv\?\.globalEntry\) return/);
   assert.equal((app.match(/if \(!convId \|\| currentConv\?\.globalEntry\) return/g) || []).length, 2);
   assert.match(app, /if \(!st\.currentConvId \|\| st\.currentConv\?\.globalEntry\) return/);

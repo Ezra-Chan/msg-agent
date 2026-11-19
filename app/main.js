@@ -163,6 +163,8 @@ const { JOYCODE_TERMINAL_ACTION } = require('../lib/joycode-terminal-constants')
 const { dataPath, ensureDir } = require('../lib/paths');
 const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue');
 const store = require('../lib/store');
+const { createRequirementStore, verifyWorkspace } = require('../lib/requirement-workspaces');
+const requirements = createRequirementStore(path.join(app.getPath('userData'), 'requirement-workspaces'));
 const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));
 const { buildConversationContext } = require('../lib/conversation-context');
 const {
@@ -279,7 +281,8 @@ const GLOBAL_ROUTE_TIMEOUT_REASON = 'global-route-timeout';
 
 function getScheduler() {
   const cfg = loadConfig();
-  if (!scheduler) scheduler = createScheduler({ maxConcurrent: cfg.concurrent });
+  if (!scheduler) scheduler = createScheduler({ maxConcurrent: cfg.concurrent, isReservedDir: requirements.reserves });
+  else scheduler.setConcurrency(cfg.concurrent);
   return scheduler;
 }
 
@@ -1251,10 +1254,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     directDispatch = { project, projectId: 'msg-agent', taskType: 'code', isWrite: isProjectTurnWrite(message), reviewOnChanges: true };
   } else if (pinnedProjectId) {
     const { loadProjects } = require('../lib/router');
-    const project = loadProjects().find((item) => item.id === pinnedProjectId && !item.selfDev);
+    const project = bindRequirement(conv, loadProjects().find((item) => item.id === pinnedProjectId && !item.selfDev));
     if (!project) throw new Error(`已选项目不存在：${pinnedProjectId}`);
     pinnedWorkdir = resolvePinnedWorkdir(conv, resolveProjectWorkdir);
     if (!pinnedWorkdir || !fs.existsSync(pinnedWorkdir)) throw new Error(`已选项目目录不存在：${pinnedWorkdir || pinnedProjectId}`);
+    if (!conv.requirementId) assertLegacyWorkdir(pinnedWorkdir);
     if (conv.initialWorkdir !== pinnedWorkdir) {
       conv.initialWorkdir = pinnedWorkdir;
       store.saveConversation(conv);
@@ -1313,7 +1317,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     const askedMerge = followUpAgent && followUpAgent.status === 'needs_input'
       && (followUpAgent.questions || []).some((q) => /合并|推送|预发|push|pre/i.test(typeof q === 'string' ? q : (q.text || '')));
     const confirmed = /^(是|好|好的|合|合并|确认|推|推送|可以|ok|yes|go)\b|合并|推送|确认/i.test(message.trim());
-    if (askedMerge && confirmed) allowMerge = true;
+    if (askedMerge && confirmed && !conv.requirementId) allowMerge = true;
   } catch (e) {}
 
   // 存用户消息(含附件副本)。低置信度确认沿用原消息，不重复插入。
@@ -1418,7 +1422,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   running.set(id, control);
 
   // === 编排模式：拆子任务 → 挂 plan → 等用户确认(不立即派工) ===
-  if (orchestrate && !isSelfDev) {
+  if (orchestrate && !isSelfDev && !conv.discussionOnly) {
     try {
       const { route, planSubtasks, loadProjects } = require('../lib/router');
       send('task:stage', { id, convId, msgId: agentMsg.id, stage: 'planning', detail: {} });
@@ -1436,7 +1440,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       }
       if (!project) throw new Error('未能确定目标项目，无法编排');
       let memory = '';
-      try { memory = await require('../lib/memory').readMemoryHybrid(projectId, message) || ''; } catch (e) {}
+      try { memory = await require('../lib/memory').readMemoryHybrid(conv.requirementId || projectId, message, conv.requirementId ? projectId : null) || ''; } catch (e) {}
       const plan = await planSubtasks(executionMessage, { projectId, projectLabel: project.description || projectId, memory }, {
         signal: ac.signal,
         engine: conv.engine || loadConfig().defaultEngine || 'claude',
@@ -1788,6 +1792,11 @@ function lastRoutedOf(conv) {
 // 没跑过任务则回退项目主目录 project.path;都没有则 CODE_ROOT。
 function resolveConvWorkdir(id) {
   const conv = store.getConversation(id);
+  if (conv?.requirementId) {
+    if (conv.discussionOnly) throw new Error('需求讨论会话没有开发工作区');
+    const record = verifyWorkspace(requirements.get(conv.initialProjectId, conv.requirementId), conv.initialWorkdir);
+    return { cwd: record.cwd, projectId: record.projectId, requirementId: record.id, label: `${projectLabel(record.projectId)} / ${record.title}`, sessionId: store.getProjectSession(id, record.projectId)?.sessionId || null };
+  }
   if (!conv) return { cwd: CODE_ROOT, projectId: null, label: '', sessionId: null };
   if (conv.selfDev) {
     return { cwd: conv.workdir || CODE_ROOT, projectId: null, label: 'msg-agent', sessionId: conv.sessionId || null };
@@ -1816,7 +1825,23 @@ function resolveConvWorkdir(id) {
     }
     if (ps && ps.sessionId) sessionId = ps.sessionId;
   }
+  assertLegacyWorkdir(cwd);
   return { cwd, projectId, label: projectId ? projectLabel(projectId) : '', sessionId };
+}
+
+function assertLegacyWorkdir(cwd) {
+  if (requirements.reserves(cwd)) throw new Error('该目录已绑定需求，请从项目需求入口打开');
+}
+
+function bindRequirement(conv, project) {
+  if (!conv.requirementId || !project) return project;
+  const record = requirements.get(project.id, conv.requirementId);
+  if (record.archived) throw new Error('该需求已归档，请先恢复再继续');
+  if (conv.discussionOnly) {
+    if (conv.initialWorkdir !== project.path) throw new Error('项目目录已更换，请新建讨论会话');
+    assertLegacyWorkdir(project.path);
+  } else verifyWorkspace(record, conv.initialWorkdir);
+  return { ...project, path: conv.initialWorkdir, requirement: record, discussionOnly: conv.discussionOnly };
 }
 
 function resolveProjectWorkdir(projectId, workspaceMode = WORKSPACE_MODE.AUTO) {
@@ -1826,8 +1851,10 @@ function resolveProjectWorkdir(projectId, workspaceMode = WORKSPACE_MODE.AUTO) {
   const registry = loadRegistry();
   const backupPath = registry.backupWorkspaces && registry.backupWorkspaces[project.id];
   const useBackup = workspaceMode === WORKSPACE_MODE.BACKUP && backupPath;
+  const cwd = useBackup ? backupPath : project.path;
+  assertLegacyWorkdir(cwd);
   return {
-    cwd: useBackup ? backupPath : project.path,
+    cwd,
     projectId: project.id,
     label: projectLabel(project.id),
   };
@@ -2162,7 +2189,7 @@ ipcMain.handle('config:set', async (e, patch) => {
   const cfg = saveConfig({ ...loadConfig(), ...patch });
   if (patch.shortcuts) syncShowAppShortcut(cfg);
   // 并发数变了要重建调度器（仅在空闲时安全，这里简单重建）
-  if (patch.concurrent) scheduler = createScheduler({ maxConcurrent: cfg.concurrent });
+  if (patch.concurrent) getScheduler().setConcurrency(cfg.concurrent);
   if (Object.prototype.hasOwnProperty.call(patch, 'showNotch') && notchController) notchController.setEnabled(cfg.showNotch !== false);
   syncInboxWatch();
  if (patch.headroom) {
@@ -2451,6 +2478,7 @@ const workspaceIpc = registerWorkspaceIpc({
   shell,
   resolveConvWorkdir,
   resolveProjectWorkdir,
+  getScheduler,
   generateCommitMessage: async (id, cwd) => {
     const conversation = store.getConversation(id) || {};
     const config = loadConfig();
@@ -2461,6 +2489,69 @@ const workspaceIpc = registerWorkspaceIpc({
       effort: normalizeReasoningEffort(conversation.engine || config.defaultEngine, conversation.effort),
     });
   },
+});
+
+function requirementUsage(record) {
+  const conversations = store.listConversations().filter((item) => item.requirementId === record.id);
+  const ids = new Set(conversations.map((item) => item.id));
+  const tasks = [...running.values()].filter((task) => ids.has(task.convId));
+  const queue = pendingMessageQueue.load();
+  const waiting = conversations.some((item) => queue[item.id]?.length);
+  const executing = tasks.some((task) => task.activeWorkdir) || !!scheduler?.status().busyDirs.includes(record.cwd);
+  return { conversations, executing, waiting: waiting || tasks.length > 0 && !executing,
+    inUse: executing || tasks.length > 0 || waiting || [...compactingConversations].some((id) => ids.has(id)) || workspaceIpc.inUse(ids) };
+}
+
+function requirementProject(id) {
+  const project = require('../lib/router').loadProjects().find((item) => item.id === id && !item.selfDev);
+  if (!project) throw new Error('项目不存在');
+  return project;
+}
+
+function assertRequirementConversationIdle(id) {
+  const conv = store.getConversation(id);
+  if (!conv?.requirementId) return;
+  const record = requirements.get(conv.initialProjectId, conv.requirementId);
+  if (requirementUsage(record).inUse) throw new Error('需求仍在使用，请先结束任务并关闭终端和编辑器');
+}
+
+ipcMain.handle('requirements:list', async (_, projectId) => {
+  const records = requirements.list(requirementProject(projectId).id);
+  return Promise.all(records.map(async (record) => {
+    const { conversations, executing, waiting } = requirementUsage(record);
+    let clean = null;
+    let error = '';
+    if (record.ready && !record.archived) {
+      try {
+        verifyWorkspace(record, record.cwd);
+        clean = await require('../lib/git-info').isClean(record.cwd);
+      } catch (failure) { error = failure.message; }
+    }
+    return { ...record, conversations, executing, waiting, clean, error };
+  }));
+});
+ipcMain.handle('requirements:create', (_, projectId, title, type) => requirements.create(requirementProject(projectId).id, title, type));
+async function syncRequirementOverview(operation) {
+  const record = await operation;
+  try {
+    requirements.overview(record.projectId);
+    return record;
+  } catch (error) {
+    return { ...record, overviewWarning: `需求状态已保存，但项目总览未同步：${error.message}` };
+  }
+}
+ipcMain.handle('requirements:start', (_, projectId, id, branch, mode) => syncRequirementOverview(requirements.start(requirementProject(projectId), id, branch, mode)));
+ipcMain.handle('requirements:archive', (_, projectId, id, archived) => syncRequirementOverview(requirements.archive(projectId, id, archived, (record) => requirementUsage(record).inUse)));
+ipcMain.handle('requirements:release', (_, projectId, id) => syncRequirementOverview(requirements.release(projectId, id, (record) => requirementUsage(record).inUse)));
+ipcMain.handle('requirements:open', (_, projectId, id) => {
+  const record = requirements.get(requirementProject(projectId).id, id);
+  verifyWorkspace(record, record.cwd);
+  return workspaceIpc.openVscode(record.cwd);
+});
+ipcMain.handle('requirements:openOverview', async (_, projectId) => {
+  const overview = requirements.overview(requirementProject(projectId).id, true);
+  if (!overview.folders.length) return { ok: false, error: '当前没有可打开的开发工作区，请先开始开发或修复异常目录' };
+  return { ...await workspaceIpc.openVscode(overview.path), unavailable: overview.unavailable };
 });
 
 // ---- 会话 CRUD / 打断 / 选文件 ----
@@ -2552,7 +2643,7 @@ ipcMain.handle('externalSessions:import', (e, payload) => {
   );
   return { ok: true, conversation: store.getConversation(conversation.id), reused: false };
 });
-ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode) => {
+ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode, requirementId) => {
   const cfg = loadConfig();
   const defaults = {
     engine: cfg.defaultEngine,
@@ -2564,6 +2655,13 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode) => {
   const { loadProjects, loadRegistry } = require('../lib/router');
   const project = loadProjects().find((item) => item.id === projectId && !item.selfDev);
   if (!project) throw new Error(`项目不存在：${projectId}`);
+  if (requirementId) {
+    const record = requirements.get(projectId, requirementId);
+    if (record.archived) throw new Error('请先恢复该需求');
+    const discussionOnly = !record.ready;
+    const initialWorkdir = discussionOnly ? project.path : verifyWorkspace(record, record.cwd).cwd;
+    return store.createConversation(null, { ...defaults, permissionMode: discussionOnly ? PERMISSION_MODE.READ_ONLY : defaults.permissionMode, requirementId, discussionOnly, initialProjectId: projectId, initialWorkdir });
+  }
   const initialWorkspace = normalizeWorkspaceMode(workspaceMode);
   const registry = loadRegistry();
   const backupPath = registry.backupWorkspaces && registry.backupWorkspaces[project.id];
@@ -2590,6 +2688,7 @@ ipcMain.handle('conv:selfdev', () => {
   return c;
 });
 ipcMain.handle('conv:delete', async (e, id) => {
+  assertRequirementConversationIdle(id);
   workspaceIpc.stopTerminal(e.sender, id);
   await getJoyAnywhereBridge().endConversation(id);
   store.deleteConversation(id);
@@ -2600,6 +2699,7 @@ ipcMain.handle('conv:deleteMany', async (e, ids) => {
   const activeConversationIds = new Set([...running.values()].map((control) => control.convId));
   const blocked = targets.filter((id) => activeConversationIds.has(id));
   if (blocked.length) throw new Error('运行中的会话不能删除，请等待任务结束后重试');
+  for (const id of targets) assertRequirementConversationIdle(id);
   for (const id of targets) {
     workspaceIpc.stopTerminal(e.sender, id);
     await getJoyAnywhereBridge().endConversation(id);
@@ -2625,7 +2725,10 @@ ipcMain.handle('conv:setTags', (e, id, tagIds) => {
   const tags = store.saveConversationTags(id, tagIds);
   return tags === null ? { ok: false, error: '会话不存在' } : { ok: true, tags };
 });
-ipcMain.handle('conv:clear', (e, id) => store.clearConversation(id));
+ipcMain.handle('conv:clear', (e, id) => {
+  assertRequirementConversationIdle(id);
+  return store.clearConversation(id);
+});
 ipcMain.handle('conv:size', (e, id) => store.conversationSize(id));
 ipcMain.handle('conv:setModel', (e, id, model) => {
   const conv = store.getConversation(id);
@@ -2663,6 +2766,7 @@ ipcMain.handle('conv:setPermission', (e, id, permissionMode) => {
   if (!conv) return { ok: false, error: '会话不存在' };
   if (conv.selfDev || conv.globalEntry) return { ok: false, error: `${conv.selfDev ? 'selfDev' : '全局助理'}会话固定为完全访问` };
   if (!Object.values(PERMISSION_MODE).includes(permissionMode)) return { ok: false, error: '无效的权限模式' };
+  if (conv.discussionOnly) return { ok: false, error: '讨论会话仅支持只读；请从需求列表开始开发' };
   conv.permissionMode = permissionMode;
   store.saveConversation(conv);
   return { ok: true, permissionMode };
@@ -2690,6 +2794,7 @@ ipcMain.handle('conv:appendSlashCommand', (e, id, payload) => {
 // 取 session 规则同 compact：selfDev 用条目自身 session；普通条目用最近路由项目的 session。
 ipcMain.handle('conv:resumeCmd', (e, id) => {
   const conv = store.getConversation(id);
+  if (conv?.requirementId) return { ok: false, error: '请在应用内继续需求会话，以免绕过工作区占用检查' };
   if (!conv) return { ok: false, error: '会话不存在' };
   let sess = null, cwd = conv.workdir || CODE_ROOT, model = conv.model || null, sessEngine = 'claude';
   if (conv.selfDev && conv.sessionId) {
@@ -3048,7 +3153,8 @@ ipcMain.handle('task:runReview', async (e, convId, msgId) => {
   if (!target || target.status !== 'executed') return { ok: false, error: '仅支持验收已完成任务' };
   const projectId = target.decision?.projectId || target.projectId;
   const { loadProjects } = require('../lib/router');
-  const project = loadProjects().find((item) => item.id === projectId);
+  if (conv.discussionOnly) return { ok: false, error: '讨论会话不执行代码验收' };
+  const project = bindRequirement(conv, loadProjects().find((item) => item.id === projectId));
   if (!project) return { ok: false, error: '未找到任务所属项目' };
 
   const taskId = `review-${msgId}`;
@@ -3255,6 +3361,7 @@ ipcMain.handle('task:listRunning', () => Array.from(running, ([id, control]) => 
 ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resumeFrom, replyContext) => {
   const conv = store.getConversation(convId);
   if (!conv) return { ok: false, error: '会话不存在' };
+  if (conv.discussionOnly) return { ok: false, error: '讨论会话不执行开发任务' };
   const m = (conv.messages || []).find((x) => x.id === msgId);
   if (!m || !m.orchestration) return { ok: false, error: '找不到编排计划' };
   const orch = m.orchestration;
@@ -3302,7 +3409,7 @@ ipcMain.handle('orchestration:start', async (e, convId, msgId, editedPlan, resum
     });
     store.setActiveTask(convId, taskState);
   }
-  const project = require('../lib/router').loadProjects().find((p) => p.id === orch.projectId) || null;
+  const project = bindRequirement(conv, require('../lib/router').loadProjects().find((p) => p.id === orch.projectId)) || null;
   if (!project) return { ok: false, error: `项目 ${orch.projectId} 未找到` };
 
   const ac = new AbortController();

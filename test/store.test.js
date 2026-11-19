@@ -21,6 +21,17 @@ test.after(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
+test('需求绑定在会话落盘、列表、分叉和清空后保持不变', () => {
+  const extra = { initialProjectId: 'project-a', initialWorkdir: '/worktrees/requirement-a', requirementId: 'requirement-a', discussionOnly: true };
+  const conversation = store.createConversation('需求讨论', extra);
+  store.appendMessage(conversation.id, { role: 'user', text: '讨论方案' });
+  const branch = store.branchConversation(conversation.id);
+  for (const current of [store.getConversation(conversation.id), branch, store.clearConversation(conversation.id)]) {
+    for (const [key, value] of Object.entries(extra)) assert.equal(current[key], value);
+  }
+  assert.equal(store.listConversations().find((item) => item.id === conversation.id).requirementId, extra.requirementId);
+});
+
 test('会话和索引以完整 JSON 落盘', () => {
   const conversation = store.createConversation('原子写测试');
   store.appendMessage(conversation.id, { role: 'user', text: 'hello' });

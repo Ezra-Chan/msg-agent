@@ -76,6 +76,83 @@ test.afterEach(() => {
   while (temporaryDirectories.length) fs.rmSync(temporaryDirectories.pop(), { recursive: true, force: true });
 });
 
+test('需求任务从实现到自动验收持有同一目录锁，排队任务不能插入', { timeout: 5000 }, async () => {
+  const directory = temporaryDirectory();
+  const project = { id: 'project-a', path: directory, requirement: { id: 'requirement-a' } };
+  const scheduler = createScheduler({ maxConcurrent: 2 });
+  const calls = [];
+  let queued;
+  let queuedGranted = false;
+  const { processMessage } = loadPipeline(async (decision, options) => {
+    calls.push(decision.taskType);
+    assert.equal(options.workdir, directory);
+    assert.equal(scheduler.status().running, 1);
+    if (calls.length === 1) {
+      queued = scheduler.acquire(project).then((lease) => { queuedGranted = true; return lease; });
+    }
+    assert.equal(queuedGranted, false);
+    return successfulDispatch(directory, { output: decision.taskType === 'review' ? 'VERDICT: PASS' : '功能已完成' });
+  });
+  const result = await processMessage('完成需求', {
+    execute: true, autoReview: true, scheduler,
+    directDispatch: { project, projectId: project.id, taskType: 'code', isWrite: true },
+  });
+  assert.equal(result.review?.status, 'passed');
+  assert.deepEqual(calls, ['code', 'review']);
+  (await queued).release();
+  assert.equal(scheduler.status().running, 0);
+});
+
+test('需求编排及其验收复用外层锁，不会再次排队导致死锁', { timeout: 5000 }, async () => {
+  const directory = temporaryDirectory();
+  const scheduler = createScheduler({ maxConcurrent: 1 });
+  const calls = [];
+  const { runOrchestration } = loadPipeline(async (decision, options) => {
+    assert.equal(scheduler.status().running, 1);
+    assert.equal(scheduler.status().waiting, 0);
+    assert.equal(options.workdir, directory);
+    calls.push(decision.taskType);
+    return successfulDispatch(directory, { output: decision.taskType === 'review' ? 'VERDICT: PASS' : '功能已完成' });
+  });
+  const result = await runOrchestration({
+    projectId: 'project-a', project: { id: 'project-a', path: directory, requirement: { id: 'requirement-a' } },
+    background: '实现需求', review: true, workers: [],
+    subtasks: [{ id: 'worker-a', title: '实现', goal: '完成功能', isWrite: true, requirements: [], acceptance: ['功能正常'] }],
+  }, { scheduler, allowWrite: true });
+  assert.equal(result.status, 'done');
+  assert.equal(calls.length, 2);
+  assert.equal(scheduler.status().running, 0);
+});
+
+test('需求续接拒绝其他目录的旧 session，旧入口也不能续接已绑定的目录', async () => {
+  const directory = temporaryDirectory();
+  const otherDirectory = temporaryDirectory();
+  const scheduler = createScheduler({ isReservedDir: (cwd) => cwd === directory });
+  const calls = [];
+  const { processMessage } = loadPipeline(async (decision, options) => {
+    calls.push(options);
+    return successfulDispatch(directory);
+  });
+  mock.method(require('../lib/memory'), 'appendMemory', () => {});
+  const project = { id: 'project-a', path: directory, requirement: { id: 'requirement-a' } };
+  const result = await processMessage('继续', {
+    execute: true, scheduler,
+    directDispatch: { project, projectId: project.id, taskType: 'query', isWrite: false },
+    resumeSessionId: 'session-other', lockedWorkdir: otherDirectory,
+  });
+  assert.equal(result.status, 'executed');
+  assert.equal(calls[0].resumeSessionId, null);
+  assert.equal(calls[0].workdir, directory);
+  const legacy = await processMessage('继续旧会话', {
+    execute: true, scheduler,
+    directDispatch: { project: { id: project.id, path: otherDirectory }, projectId: project.id, taskType: 'query', isWrite: false },
+    resumeSessionId: 'session-legacy', lockedWorkdir: directory,
+  });
+  assert.equal(legacy.status, 'dispatch_error');
+  assert.match(legacy.reason, /已绑定需求/);
+  assert.equal(calls.length, 1);
+});
+
 test('任务保留本地截图标记，不再生成 HTML 归档或效果文档链接', async () => {
   const directory = temporaryDirectory();
   const screenshot = path.join(directory, 'result.png');

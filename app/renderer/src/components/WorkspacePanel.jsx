@@ -247,7 +247,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
             <BranchesOutlined style={{ color: 'var(--ant-color-primary)' }} />
             <Dropdown
               trigger={['click']}
-              disabled={!!running || loading || switchingBranch || !branches.length}
+              disabled={!!info.requirementId || !!running || loading || switchingBranch || !branches.length}
               onOpenChange={(open) => {
                 if (!open) setBranchSearch('');
               }}
@@ -301,6 +301,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
         )}
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           {info && info.label ? <Tag style={{ marginInlineEnd: 0 }}>{info.label}</Tag> : null}
+          {info?.error && <span style={{ color: 'var(--ant-color-error)' }}>{info.error}</span>}
           <Tooltip title={info && info.cwd ? info.cwd : ''}>
             <span onClick={(event) => event.stopPropagation()}>
               <Space.Compact className="workspace-opener-compact" size="small">

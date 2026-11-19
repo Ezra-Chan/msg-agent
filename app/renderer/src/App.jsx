@@ -111,6 +111,8 @@ export default function App() {
   const setCfg = useStore((s) => s.setCfg);
   const browserEnabled = useStore((s) => s.cfg?.builtInBrowserEnabled !== false);
   const currentConvId = useStore((s) => s.currentConvId);
+  const requirementId = useStore((s) => s.currentConv?.requirementId);
+  const discussionOnly = useStore((s) => s.currentConv?.discussionOnly);
   const globalEntry = useStore((s) => !!s.currentConv?.globalEntry);
   const [themeMode, setThemeMode] = useState(DEFAULT_THEME_MODE);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -121,6 +123,10 @@ export default function App() {
   const conversationInteractionRef = useRef(false);
   const previousBrowserDisplayModeRef = useRef(BROWSER_DISPLAY_MODE.HIDDEN);
   const [codeMode, setCodeMode] = useState(false);
+  const [dirtyRequirementEditors, setDirtyRequirementEditors] = useState([]);
+  const trackRequirementEditor = useCallback((id, dirty) => {
+    setDirtyRequirementEditors((ids) => dirty === ids.includes(id) ? ids : dirty ? [...ids, id] : ids.filter((item) => item !== id));
+  }, []);
   const [browserDisplayMode, setBrowserDisplayMode] = useState(BROWSER_DISPLAY_MODE.HIDDEN);
   const [workspace, setWorkspace] = useState(WORKSPACE.CHAT);
   const [browserState, setBrowserState] = useState({ tabs: [] });
@@ -140,8 +146,8 @@ export default function App() {
   useScrollbarAutoHide();
 
   useEffect(() => {
-    if (!currentConvId || globalEntry) setCodeMode(false);
-  }, [currentConvId, globalEntry]);
+    if (!currentConvId || globalEntry || discussionOnly) setCodeMode(false);
+  }, [currentConvId, globalEntry, discussionOnly]);
 
   useEffect(() => {
     if (!browserEnabled) {
@@ -293,7 +299,7 @@ export default function App() {
   const toggleBuiltInEditor = useCallback(() => {
     if (useStore.getState().currentConv?.globalEntry) return;
     setWorkspace(WORKSPACE.CHAT);
-    if (!useStore.getState().currentConvId) return;
+    if (!useStore.getState().currentConvId || useStore.getState().currentConv?.discussionOnly) return;
     if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
     if (codeMode) {
       closeBuiltInEditor();
@@ -539,7 +545,9 @@ export default function App() {
   const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, maxRatio: 0.9, lockWidth: false, dir: conversationSide === 'left' ? 1 : -1 });
   const browserMode = workspace === WORKSPACE.BROWSER && browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED;
   const browserOpen = browserDisplayMode !== BROWSER_DISPLAY_MODE.HIDDEN;
-  const splitMode = codeMode && !globalEntry;
+  const splitMode = codeMode && !globalEntry && !discussionOnly;
+  const requirementEditorIds = new Set(dirtyRequirementEditors);
+  if (requirementId && !discussionOnly && splitMode) requirementEditorIds.add(currentConvId);
 
   return (
     <ConfigProvider locale={zhCN} theme={{ ...resolveTheme(isDarkTheme ? THEME_MODE.DARK : THEME_MODE.LIGHT), cssVar: true, hashed: false }}>
@@ -607,13 +615,24 @@ export default function App() {
                 {splitMode && <ResizeHandle side={conversationSide === 'left' ? 'right' : 'left'} dragging={codeConversation.dragging} {...codeConversation.handleProps} />}
               </section>
               <section className="code-editor-pane" style={splitMode && workspace === WORKSPACE.CHAT ? { order: 1 } : { display: 'none' }}>
-                <CodeWorkspace
+                {!requirementId && <CodeWorkspace
                   active={splitMode && workspace === WORKSPACE.CHAT}
                   convId={currentConvId}
                   conversationSide={conversationSide}
                   onToggleConversationSide={toggleConversationSide}
                   onClose={closeBuiltInEditor}
-                />
+                />}
+                {[...requirementEditorIds].map((id) => (
+                  <CodeWorkspace
+                    key={id}
+                    active={splitMode && workspace === WORKSPACE.CHAT && id === currentConvId}
+                    convId={id}
+                    onDirtyChange={trackRequirementEditor}
+                    conversationSide={conversationSide}
+                    onToggleConversationSide={toggleConversationSide}
+                    onClose={closeBuiltInEditor}
+                  />
+                ))}
               </section>
               <section className={`browser-pane${browserMode ? ' is-active' : ''}`} style={browserMode ? { order: 1, flex: 1, minWidth: 0 } : { display: 'none' }}>
                 <BrowserWorkspace

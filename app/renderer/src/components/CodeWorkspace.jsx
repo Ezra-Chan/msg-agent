@@ -386,7 +386,7 @@ function ExplorerSectionResizeHandle({ dragging, label, ...props }) {
   );
 }
 
-export default function CodeWorkspace({ active, convId, conversationSide, onToggleConversationSide, onClose }) {
+export default function CodeWorkspace({ active, convId, conversationSide, onToggleConversationSide, onClose, onDirtyChange }) {
   const { message, modal } = App.useApp();
   const explorer = useResizable({ storageKey: 'codeExplorerW', defaultWidth: 250, min: 180, max: 520, dir: 1 });
   const terminal = useResizableHeight({ storageKey: 'codeTerminalH', defaultHeight: 260, min: 160, maxRatio: 0.75 });
@@ -460,6 +460,12 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const [renameBusy, setRenameBusy] = useState(false);
 
   const dirty = diffFile ? diffContent !== diffSavedContent : selectedFileKind !== 'image' && !!selectedFile && content !== savedContent;
+  useEffect(() => { onDirtyChange?.(convId, dirty); }, [onDirtyChange, convId, dirty]);
+  useEffect(() => {
+    if (!onDirtyChange || (!active && !dirty)) return undefined;
+    window.agent.setWorkspaceEditorOpen(convId, true);
+    return () => window.agent.setWorkspaceEditorOpen(convId, false);
+  }, [onDirtyChange, active || dirty, convId]);
   const isMarkdown = /\.mdx?$/i.test(selectedFile);
   const isRasterImage = selectedFileKind === 'image';
   const isSvg = selectedFileKind === 'svg';
@@ -540,6 +546,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   }, [active, convId]);
 
   useEffect(() => {
+    if (!active) return undefined;
     const focusTextSearch = () => textSearchRef.current?.focus();
     const openFileSearch = () => setFileSearchOpen(true);
     const openTerminal = () => setTerminalOpenConvId(convId);
@@ -551,7 +558,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       window.removeEventListener('code-workspace:open-file-search', openFileSearch);
       window.removeEventListener('code-workspace:open-terminal', openTerminal);
     };
-  }, [convId]);
+  }, [active, convId]);
 
   useEffect(() => {
     if (!active || !convId || !textQuery.trim()) {
@@ -822,6 +829,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   }, [openFile]);
 
   useEffect(() => {
+    if (!active && onDirtyChange) return undefined;
     const handleOpenFile = (event) => {
       if (event.detail?.convId && event.detail.convId !== convId) return;
       if (!event.detail?.filePath) return;
@@ -829,7 +837,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     };
     window.addEventListener('code-workspace:open-file', handleOpenFile);
     return () => window.removeEventListener('code-workspace:open-file', handleOpenFile);
-  }, [convId, openFile]);
+  }, [active, convId, onDirtyChange, openFile]);
 
   const closeFile = useCallback(async (filePath = selectedFile, event) => {
     event?.stopPropagation?.();
@@ -983,13 +991,15 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   useEffect(() => {
     const handleWorkspaceChange = (event) => {
       if (event.detail?.convId !== convId) return;
+      if (!active && onDirtyChange) return;
       loadRoot();
+      if (onDirtyChange && dirty) return;
       syncSelectedFile({ force: true });
       if (diffFile) openDiff(diffFile);
     };
     window.addEventListener('workspace-files-changed', handleWorkspaceChange);
     return () => window.removeEventListener('workspace-files-changed', handleWorkspaceChange);
-  }, [convId, diffFile, loadRoot, openDiff, syncSelectedFile]);
+  }, [active, convId, diffFile, dirty, loadRoot, onDirtyChange, openDiff, syncSelectedFile]);
 
   useEffect(() => {
     const activeFile = diffFile || selectedFile;
@@ -1325,6 +1335,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setCommitMessage('');
   }, [changeFingerprint]);
 
+  if (!active && onDirtyChange) return null;
   if (!convId) return <div className="code-workspace-empty"><Empty description="请先打开一个会话" /></div>;
 
   return (
@@ -1336,7 +1347,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       >
         <div className="code-explorer-header">
           <div className="code-explorer-title" title={workspace?.cwd || ''}>
-            {workspace?.cwd?.split('/').pop() || '资源管理器'}
+            {workspace?.label || workspace?.cwd?.split('/').pop() || '资源管理器'}
           </div>
           <Tooltip title={`将会话区切换到${conversationSide === 'left' ? '右侧' : '左侧'}`}>
             <Button className="code-explorer-action" type="text" size="small" icon={<SwapOutlined />} onClick={onToggleConversationSide} />

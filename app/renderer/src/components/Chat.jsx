@@ -7,6 +7,7 @@ import GlobalAssistantMessage from './GlobalAssistantMessage.jsx';
 import ConversationSearch from './ConversationSearch.jsx';
 import ContextRing from './ContextRing.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
+import RequirementManager from './RequirementManager.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
 import ExternalSessionImportModal from './ExternalSessionImportModal.jsx';
 import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelChoicesForEngine, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
@@ -278,6 +279,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState();
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
+  const [requirementsProjectId, setRequirementsProjectId] = useState(null);
   const selectableProjects = projects.filter((project) => !project.selfDev);
 
   async function selectProjectFolder() {
@@ -1016,11 +1018,17 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           松开鼠标添加文件
         </div>
       ) : null}
-      {!conv?.globalEntry && (!isEmpty
+      {!conv?.globalEntry && !conv?.discussionOnly && (conv?.requirementId || !isEmpty
         ? <WorkspacePanel convId={currentConvId} />
         : selectedProjectId
           ? <WorkspacePanel projectId={selectedProjectId} workspaceMode={selectedWorkspace} />
           : null)}
+      {conv?.initialProjectId && !conv.selfDev && !conv.globalEntry && (
+        <Flex align="center" gap={8} style={{ padding: '4px 16px' }}>
+          {conv.discussionOnly && <Tag>需求讨论 · 只读</Tag>}
+          <Button size="small" type="text" icon={<BranchesOutlined />} onClick={() => setRequirementsProjectId(conv.initialProjectId)}>项目需求</Button>
+        </Flex>
+      )}
       {conversationSearchOpen ? (
         <ConversationSearch
           key={currentConvId || 'empty'}
@@ -1196,7 +1204,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               )}
               style={{ flex: 1, minWidth: 160 }}
             />
-              {selectedProjectId && projects.find((project) => project.id === selectedProjectId)?.backupPath ? (
+            {selectedProjectId && <Button size="small" icon={<BranchesOutlined />} onClick={() => setRequirementsProjectId(selectedProjectId)}>项目需求</Button>}
+            {selectedProjectId && projects.find((project) => project.id === selectedProjectId)?.backupPath ? (
               <Segmented
                 size="small"
                 value={selectedWorkspace}
@@ -1299,7 +1308,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                     <Dropdown
                       trigger={['click']}
                       placement="topLeft"
-                      disabled={fixedFullAccess || running}
+                      disabled={fixedFullAccess || conv?.discussionOnly || running}
                       menu={{
                         items: PERMISSION_OPTIONS.map((option) => ({
                           key: option.value,
@@ -1312,13 +1321,13 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                     >
                       <Button
                         icon={React.createElement(currentPermission.icon)}
-                        disabled={fixedFullAccess || running}
+                        disabled={fixedFullAccess || conv?.discussionOnly || running}
                         aria-label={`切换${currentConvId ? '当前会话' : '新会话'}权限，当前为${currentPermission.label}`}
                       />
                     </Dropdown>
                   </span>
             </Tooltip>
-              {!conv?.selfDev ? (
+              {!conv?.selfDev && !conv?.discussionOnly ? (
                 <Tooltip title={orchestrate ? '拆分执行已开启：点击关闭；发送时会先拆成子任务，再逐个用全新会话执行' : '拆分执行已关闭：点击开启；适合需要拆成多个子任务的大任务'}>
                   <Button
                     className={`composer-state-button composer-orchestrate-button ${orchestrate ? 'is-active' : 'is-available'}`}
@@ -1440,6 +1449,23 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           onProjectsChange?.();
         }}
       />
+      {requirementsProjectId && <RequirementManager
+        key={requirementsProjectId}
+        projectId={requirementsProjectId}
+        onClose={() => setRequirementsProjectId(null)}
+        onOpen={async (id) => {
+          await useStore.getState().openConv(id);
+          setRequirementsProjectId(null);
+        }}
+        onSelect={async (record) => {
+          const conversation = await window.agent.createConversation(record.projectId, undefined, record.ready && conv?.discussionOnly ? undefined : currentPermissionMode, record.id);
+          await useStore.getState().openConv(conversation.id);
+          await useStore.getState().refreshConvs();
+          setSelectedProjectId(undefined);
+          setSelectedWorkspace(WORKSPACE_MODE.AUTO);
+          setRequirementsProjectId(null);
+        }}
+      />}
       <ExternalSessionImportModal
         open={externalSessionOpen}
         onCancel={closeExternalSessionImport}

@@ -236,7 +236,8 @@ function createTerminalManager(options = {}) {
     for (const sender of senderDestroyedHandlers.keys()) untrackSender(sender);
   }
 
-  return { start, write, resize, interrupt, stop, detach, list, destroy };
+  return { start, write, resize, interrupt, stop, detach, list, destroy,
+    inUse: (ids) => [...sessions.values()].some((session) => !session.exited && ids.has(session.id)) };
 }
 
 module.exports = { createTerminalManager };

@@ -335,6 +335,7 @@ test('手动验收自动修复挂载会话桥接，保留分发卡并在退出�
           },
           running, AbortController, PERMISSION_MODE, normalizePermissionMode, LEGACY_PERMISSION_MODE,
           PROJECT_BINDING_MODE, projectBindingMode: () => null,
+          bindRequirement: (conversation, target) => target,
           require: () => ({ loadProjects: () => [project] }),
           send() {}, canResumeSession: () => false, isCodexProtocolEngine: () => false,
           normalizeReasoningEffort: () => null, normalizeMultiAgentMode: () => null,
