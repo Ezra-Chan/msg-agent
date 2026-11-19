@@ -1310,7 +1310,7 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
           </Flex>
         </Field>
         <Text type="secondary" style={{ fontSize: 12 }}>
-          启用后，Agent 在内置浏览器打开期间可直接读取和操作当前标签页；关闭浏览器后停止访问。除非明确指定 Chrome，否则网页验证优先使用内置浏览器。
+          启用后，Agent 在内置浏览器打开期间可直接读取和操作当前标签页；关闭浏览器后停止访问。本地页面验证优先使用内置浏览器；需要登录态的真实网页在开启电脑操作后优先走电脑操作，复用你已有的浏览器登录态。
         </Text>
       </Section>
 
