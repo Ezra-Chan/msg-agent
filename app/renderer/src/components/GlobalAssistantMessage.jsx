@@ -121,7 +121,7 @@ export default function GlobalAssistantMessage({ msg, live, taskId }) {
   };
 
   return (
-    <section className={`global-assistant-message global-assistant-message--${kind}`}>
+    <section className={`global-assistant-message global-assistant-message--${kind}`} data-conversation-message>
       <header className="global-assistant-message__header">
         <span className="global-assistant-message__identity"><RobotOutlined /> 全局助理</span>
         <Tag bordered={false} icon={processing ? <LoadingOutlined spin /> : null}>

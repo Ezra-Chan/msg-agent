@@ -759,6 +759,63 @@ textarea {
   scrollbar-gutter: stable;
 }
 
+/* 会话内搜索条：固定在消息区上方，只扫当前会话正文 */
+.conversation-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 6px 16px 0;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--ant-color-border);
+  border-radius: 10px;
+  background: var(--ant-color-bg-container);
+  box-shadow: 0 6px 18px rgb(15 23 42 / 8%);
+}
+
+.conversation-search-bar__icon {
+  color: var(--ant-color-text-tertiary);
+  font-size: 13px;
+}
+
+.conversation-search-bar__input {
+  flex: 1;
+  min-width: 120px;
+}
+
+.conversation-search-bar__count {
+  min-width: 52px;
+  padding-inline-end: 2px;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.conversation-search-bar__count.is-empty {
+  color: var(--ant-color-warning);
+}
+
+::highlight(msg-agent-conversation-search) {
+  background-color: #ffe58f;
+  color: #1f1f1f;
+}
+
+::highlight(msg-agent-conversation-search-active) {
+  background-color: #ffa940;
+  color: #1f1f1f;
+}
+
+[data-theme='dark'] ::highlight(msg-agent-conversation-search) {
+  background-color: #7a5b00;
+  color: #fff;
+}
+
+[data-theme='dark'] ::highlight(msg-agent-conversation-search-active) {
+  background-color: #b35400;
+  color: #fff;
+}
+
 .empty-workspace {
   width: min(780px, 92%);
   margin: clamp(34px, 9vh, 100px) auto 0;

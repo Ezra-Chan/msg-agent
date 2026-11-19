@@ -1325,6 +1325,9 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         <Field label="搜索会话全文、项目">
           <ShortcutInput value={shortcuts.search} onChange={(value) => patchShortcut('search', value)} />
         </Field>
+        <Field label="搜索当前会话内容（区别于全局搜索）">
+          <ShortcutInput value={shortcuts.searchConversation} onChange={(value) => patchShortcut('searchConversation', value)} />
+        </Field>
         <Field label="用内置编辑器打开">
           <ShortcutInput value={shortcuts.openBuiltInEditor} onChange={(value) => patchShortcut('openBuiltInEditor', value)} />
         </Field>

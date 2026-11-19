@@ -927,7 +927,7 @@ function TaskCard({ live, msg, taskId }) {
   };
 
   return (
-    <section className={`task-cockpit task-cockpit--${statusMeta.tone}`}>
+    <section className={`task-cockpit task-cockpit--${statusMeta.tone}`} data-conversation-message>
       <header className="task-cockpit__header">
         <div className="task-cockpit__heading">
           <span className={`task-cockpit__status task-cockpit__status--${statusMeta.tone}`}>

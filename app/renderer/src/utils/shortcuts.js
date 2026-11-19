@@ -1,6 +1,7 @@
 export const DEFAULT_SHORTCUTS = Object.freeze({
   showApp: 'CommandOrControl+1',
   search: 'CommandOrControl+F',
+  searchConversation: 'CommandOrControl+Alt+F',
   openBuiltInEditor: 'CommandOrControl+D',
   openTerminal: 'CommandOrControl+T',
   searchWorkspaceText: 'CommandOrControl+Shift+F',

@@ -4,6 +4,7 @@ import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, Fol
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import GlobalAssistantMessage from './GlobalAssistantMessage.jsx';
+import ConversationSearch from './ConversationSearch.jsx';
 import ContextRing from './ContextRing.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
@@ -106,7 +107,7 @@ function UserMsg({ text, slashCommand, commandOnly, attachments, editorContext, 
     <div className={queued ? undefined : 'message-context-menu'} onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))} style={{ position: 'relative', background: queued ? 'var(--ant-color-fill-secondary)' : 'var(--ant-color-primary)', color: queued ? 'var(--ant-color-text)' : '#fff', padding: '8px 12px', borderRadius: 12, borderTopRightRadius: 4, maxWidth: 640, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: queued ? '1px dashed var(--ant-color-border)' : 'none' }}><SlashCommandTag id={slashCommand} queued={queued} />{text}</div>
   );
   return (
-    <Flex vertical align="flex-end" style={{ marginBottom: 12 }}>
+    <Flex vertical align="flex-end" data-conversation-message style={{ marginBottom: 12 }}>
       {source === 'joyanywhere' ? <Tag color="blue" style={{ marginBottom: 4, marginInlineEnd: 0 }}>JoyAnywhere 移动端</Tag> : null}
       {queued ? bubble : (
         <Dropdown
@@ -181,7 +182,7 @@ function BranchableTaskCard({ msg, onBranch, onCopy }) {
         },
       }}
     >
-      <div className="branchable-task-card" onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))}><StableTaskCard msg={msg} /></div>
+      <div className="branchable-task-card" data-conversation-message onContextMenu={(event) => setSelectedText(selectedPageText(event.currentTarget))}><StableTaskCard msg={msg} /></div>
     </Dropdown>
   );
 }
@@ -232,6 +233,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const composerHistoryDraftRef = useRef('');
   const slashMenuRef = useRef(null);
   const [fileDragging, setFileDragging] = useState(false);
+  const [conversationSearchOpen, setConversationSearchOpen] = useState(false);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [engineModelOpen, setEngineModelOpen] = useState(false);
   const [slashCommandIndex, setSlashCommandIndex] = useState(0);
@@ -254,6 +256,18 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     if (focusRequest.target !== 'composer') return;
     requestAnimationFrame(() => composerRef.current?.focus());
   }, [focusRequest]);
+  // 会话内搜索：全局 Cmd+F 仍然搜收件箱，这里只搜当前会话正文。
+  useEffect(() => {
+    const openConversationSearch = () => {
+      if (!useStore.getState().currentConvId) return;
+      setConversationSearchOpen(true);
+    };
+    window.addEventListener('conversation:search', openConversationSearch);
+    return () => window.removeEventListener('conversation:search', openConversationSearch);
+  }, []);
+  useEffect(() => {
+    setConversationSearchOpen(false);
+  }, [currentConvId]);
   useEffect(() => {
     composerHistoryIndexRef.current = -1;
     composerHistoryDraftRef.current = '';
@@ -1007,6 +1021,13 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         : selectedProjectId
           ? <WorkspacePanel projectId={selectedProjectId} workspaceMode={selectedWorkspace} />
           : null)}
+      {conversationSearchOpen ? (
+        <ConversationSearch
+          key={currentConvId || 'empty'}
+          containerRef={scrollRef}
+          onClose={() => setConversationSearchOpen(false)}
+        />
+      ) : null}
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 16px' }}>
         {conv?.selfDev ? (
           <Banner

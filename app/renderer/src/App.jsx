@@ -438,7 +438,19 @@ export default function App() {
       }
       if (matchesShortcut(e, shortcuts.search, trackedShortcut)) {
         e.preventDefault();
+        // 会话内搜索条打开时，Cmd+F 保持在本会话的搜索框里，不跳到收件箱搜索。
+        if (document.activeElement?.closest?.('.conversation-search-bar')) return;
         st.requestFocus('search');
+        return;
+      }
+      if (matchesShortcut(e, shortcuts.searchConversation, trackedShortcut)) {
+        e.preventDefault();
+        if (settingsOpen) return;
+        if (workspace === WORKSPACE.CHAT && st.currentConvId) {
+          window.dispatchEvent(new CustomEvent('conversation:search'));
+        } else {
+          st.requestFocus('search');
+        }
         return;
       }
       if (matchesShortcut(e, shortcuts.focusComposer, trackedShortcut)) {
@@ -475,6 +487,8 @@ export default function App() {
         return;
       }
       if (e.key === 'Escape' && workspace === WORKSPACE.CHAT && conversationInteractionRef.current) {
+        // 会话内搜索条自己的 Esc 用于关闭搜索，不能顺手把正在跑的任务停掉。
+        if (document.activeElement?.closest?.('.conversation-search-bar')) return;
         const tid = st.currentConvId && st.runningByConv[st.currentConvId];
         if (tid && window.agent) window.agent.abort(tid);
       }
