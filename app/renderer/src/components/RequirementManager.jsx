@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, App, Button, Empty, Flex, Input, Modal, Popconfirm, Radio, Select, Spin, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Empty, Flex, Input, Modal, Popconfirm, Radio, Select, Spin, Tag, Typography } from 'antd';
 import { boardRequirementOptions } from '../../../../lib/task-board-requirement.mjs';
+import { useStore } from '../store.js';
 
 const TYPE = { FEATURE: 'feature', FIX: 'fix' };
 const BRANCH = { NEW: 'new', EXISTING: 'existing' };
@@ -9,6 +10,7 @@ const entriesOf = (item) => item?.workspaces?.length ? item.workspaces : item?.c
 
 export default function RequirementManager({ projectId, projects = [], onClose, onSelect, onOpen, onDelete, inline = false }) {
   const { message } = App.useApp();
+  const currentConv = useStore((state) => state.currentConv);
   const [records, setRecords] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [creating, setCreating] = useState(false);
@@ -26,6 +28,7 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
   const [repositoryPaths, setRepositoryPaths] = useState([]);
   const [repositorySettings, setRepositorySettings] = useState({});
   const [adding, setAdding] = useState(false);
+  const [linkCurrent, setLinkCurrent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const record = records.find((item) => item.id === selectedId);
@@ -114,13 +117,14 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
   const configs = repositoryPaths.map((repoPath) => ({ repoPath, branch, mode, ...repositorySettings[repoPath] }));
   const configValid = configs.length > 0 && configs.every((item) => item.branch?.trim());
   const availableToAdd = repositories.filter((item) => !recordEntries.some((entry) => entry.repoPath === item.path));
+  const canLinkCurrent = !!currentConv && !currentConv.requirementId && !currentConv.selfDev && !currentConv.globalEntry;
   const content = <Spin spinning={busy}>
       <Flex vertical gap={12}>
         <Flex justify="space-between" gap={8} wrap>
           <Radio.Group value={archived} onChange={({ target }) => { setArchived(target.value); setCreating(false); setSelectedId(null); setAdding(false); setError(''); }} options={[{ label: '进行中', value: false }, { label: '已归档', value: true }]} />
           <Flex gap={8}>
             {projectId && <Button title="在 VS Code 多目录窗口中查看所有进行中的开发工作区" disabled={busy || !records.some((item) => item.ready && !item.archived)} onClick={() => run(() => openWorkspace())}>打开项目总览</Button>}
-            <Button onClick={() => { setCreating(true); setSelectedId(null); setArchived(false); setError(''); }}>新建需求</Button>
+            <Button onClick={() => { setCreating(true); setSelectedId(null); setArchived(false); setLinkCurrent(canLinkCurrent); setError(''); }}>新建需求</Button>
           </Flex>
         </Flex>
         {creating ? <Flex vertical gap={8}>
@@ -152,12 +156,18 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
             <Input placeholder="需求名称" maxLength={120} value={title} onChange={({ target }) => setTitle(target.value)} />
             <Button type="primary" disabled={!title.trim() || !creationProjectId} onClick={() => run(async () => {
               const boardTask = boardTasks.find((item) => item.key === boardTaskKey);
+              const conversationId = linkCurrent && canLinkCurrent ? currentConv.id : undefined;
               const item = boardTask
-                ? await window.agent.createRequirementFromTask(creationProjectId, boardTask, title)
-                : await window.agent.createRequirement(creationProjectId, title, type);
-              await refresh(); setTitle(''); setBoardTaskKey(''); select(item);
+                ? await window.agent.createRequirementFromTask(creationProjectId, boardTask, title, conversationId)
+                : await window.agent.createRequirement(creationProjectId, title, type, conversationId);
+              if (conversationId) await useStore.getState().reloadCurrent();
+              await useStore.getState().refreshConvs();
+              await refresh(); setTitle(''); setBoardTaskKey(''); setLinkCurrent(false); select(item);
             })}>创建</Button>
           </Flex>
+          {canLinkCurrent && <Checkbox checked={linkCurrent} onChange={({ target }) => setLinkCurrent(target.checked)}>
+            关联当前会话「{currentConv.alias || currentConv.title}」，保留聊天记录并将后续执行切换到该需求
+          </Checkbox>}
         </Flex> : null}
         {!visible.length && !creating && <Empty description="暂无需求" />}
         <Flex vertical gap={4} style={{ maxHeight: 230, overflowY: 'auto' }}>

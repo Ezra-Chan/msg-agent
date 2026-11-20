@@ -29,7 +29,7 @@ test('新建需求可从看板选择并默认填入需求名称', () => {
   const controller = fs.readFileSync('app/browser/browser-controller.js', 'utf8');
   assert.match(manager, /aria-label="从个人任务看板选择需求"/);
   assert.match(manager, /if \(task\) setTitle\(task\.requirementName\)/);
-  assert.match(manager, /window\.agent\.createRequirementFromTask\(creationProjectId, boardTask, title\)/);
+  assert.match(manager, /window\.agent\.createRequirementFromTask\(creationProjectId, boardTask, title, conversationId\)/);
   assert.match(preload, /list: \(\) => ipcRenderer\.invoke\('taskBoard:list'\)/);
   assert.match(preload, /createRequirementFromTask: \(\.\.\.args\) => ipcRenderer\.invoke\('requirements:createFromTask', \.\.\.args\)/);
   assert.match(controller, /'taskBoard:list': \(\) => taskBoard\.load\(\)/);
@@ -52,6 +52,65 @@ test('看板需求右键创建会话可修改名称并确认关联项目', () =>
   assert.match(chat, /aria-label="需求会话权限"/);
   assert.match(chat, /title: task\.requirementName/);
   assert.doesNotMatch(chat, /await createBoardConversation\(task, matches\[0\]\.id\)/);
+});
+
+test('看板创建会话可直接讨论或配置多仓库分支后一次进入开发', () => {
+  const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+  assert.match(chat, /aria-label="需求会话方式"/);
+  assert.match(chat, /讨论需求（不创建分支）/);
+  assert.match(chat, /开始开发（配置仓库和分支）/);
+  assert.match(chat, /aria-label="目标仓库"/);
+  assert.match(chat, /mode="multiple"/);
+  assert.match(chat, /REQUIREMENT_BRANCH_MODE\.NEW, label: '新分支（基于 origin\/master）'/);
+  assert.match(chat, /REQUIREMENT_BRANCH_MODE\.EXISTING, label: '已有本地分支'/);
+  const flow = chat.match(/async function createBoardConversation[\s\S]*?\n  \}/)[0];
+  assert.match(flow, /if \(mode === BOARD_CONVERSATION_MODE\.DEVELOPMENT\)[\s\S]*?startRequirement\(projectId, record\.id, undefined, undefined, configs\)/);
+  assert.equal((flow.match(/createConversation\(/g) || []).length, 1);
+  assert.ok(flow.indexOf('startRequirement') < flow.indexOf('createConversation'));
+});
+
+test('新建需求可关联当前会话并保留聊天上下文', () => {
+  const manager = fs.readFileSync('app/renderer/src/components/RequirementManager.jsx', 'utf8');
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  assert.match(manager, /关联当前会话/);
+  assert.match(manager, /保留聊天记录并将后续执行切换到该需求/);
+  assert.match(manager, /createRequirement\(creationProjectId, title, type, conversationId\)/);
+  assert.match(manager, /reloadCurrent\(\)/);
+  assert.match(main, /function bindConversationToRequirement[\s\S]*?conv\.requirementId = record\.id/);
+  assert.match(main, /function bindConversationToRequirement[\s\S]*?conv\.initialWorkdir = discussionOnly \? project\.path : verifyWorkspace/);
+  assert.match(main, /会话正在执行或等待执行，请结束后再关联需求/);
+  const conversation = {
+    id: 'conversation-a',
+    title: '原会话',
+    messages: [{ role: 'user', text: '保留这段讨论' }],
+    projectSessions: { 'project-a': { sessionId: 'old-project-session', workdir: '/old-workdir' } },
+  };
+  const running = new Map();
+  const context = {
+    store: { getConversation: () => conversation, saveConversation: () => {} },
+    running,
+    pendingMessageQueue: { load: () => ({}) },
+    compactingConversations: new Set(),
+    requirementProject: () => ({ id: 'project-a', path: '/projects/project-a' }),
+    WORKSPACE_MODE: { AUTO: 'auto' },
+    verifyWorkspace: () => ({ cwd: '/worktrees/requirement-a' }),
+  };
+  vm.runInNewContext(`${main.match(/function assertRequirementLinkableConversation[\s\S]*?\n\}/)[0]}\n${main.match(/function bindConversationToRequirement[\s\S]*?\n\}/)[0]}`, context);
+  running.set('task-a', { convId: conversation.id });
+  assert.throws(() => context.bindConversationToRequirement(conversation.id, { id: 'requirement-a', projectId: 'project-a' }), /正在执行或等待执行/);
+  running.clear();
+  context.bindConversationToRequirement(conversation.id, {
+    id: 'requirement-a', projectId: 'project-a', title: '新需求', ready: true,
+    boardTask: { context: '需求资料' },
+  });
+  assert.equal(conversation.requirementId, 'requirement-a');
+  assert.equal(conversation.initialProjectId, 'project-a');
+  assert.equal(conversation.initialWorkdir, '/worktrees/requirement-a');
+  assert.equal(conversation.discussionOnly, false);
+  assert.equal(conversation.alias, '新需求');
+  assert.equal(conversation.requirementContext, '需求资料');
+  assert.equal(conversation.messages[0].text, '保留这段讨论');
+  assert.equal(conversation.projectSessions['project-a'], undefined);
 });
 
 test('需求讨论会话使用所选权限且允许后续切换', () => {

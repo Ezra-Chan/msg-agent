@@ -247,7 +247,7 @@ test('需求列表支持跨项目统一查询，同时保留按关联项目查�
   assert.deepEqual(requirements.list(project.id).map((item) => item.id), [first.id]);
 });
 
-test('设置提供与项目平级的需求管理入口，删除后同步当前会话和会话列表', () => {
+test('需求仅在独立入口管理，会话内不重复展示项目需求', () => {
   const settings = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/Settings.jsx'), 'utf8');
   const projects = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/ProjectSettings.jsx'), 'utf8');
   const manager = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementManager.jsx'), 'utf8');
@@ -268,7 +268,7 @@ test('设置提供与项目平级的需求管理入口，删除后同步当前�
   assert.match(manager, /关联会话将一并删除；干净的工作目录会释放，本地分支和提交保留/);
   assert.match(manager, /await onDelete\?\.\(result\)/);
   assert.match(settings, /result\.deletedConversationIds\?\.includes[\s\S]*?backToInbox\(\)[\s\S]*?refreshConvs\(\)/);
-  assert.match(chat, /result\.deletedConversationIds\?\.includes[\s\S]*?backToInbox\(\)[\s\S]*?refreshConvs\(\)/);
+  assert.doesNotMatch(chat, /RequirementManager|requirementsProjectId|>项目需求</);
   assert.match(preload, /deleteRequirement: \(\.\.\.args\) => ipcRenderer\.invoke\('requirements:delete', \.\.\.args\)/);
 });
 

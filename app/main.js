@@ -2512,6 +2512,36 @@ function requirementProject(id) {
   return project;
 }
 
+function assertRequirementLinkableConversation(id) {
+  if (!id) return null;
+  const conv = store.getConversation(id);
+  if (!conv) throw new Error('要关联的会话不存在');
+  if (conv.requirementId) throw new Error('该会话已关联需求');
+  if (conv.selfDev || conv.globalEntry) throw new Error('该会话不能关联需求');
+  const runningTask = [...running.values()].some((task) => task.convId === id);
+  if (runningTask || pendingMessageQueue.load()[id]?.length || compactingConversations.has(id)) {
+    throw new Error('会话正在执行或等待执行，请结束后再关联需求');
+  }
+  return conv;
+}
+
+function bindConversationToRequirement(id, record) {
+  const conv = assertRequirementLinkableConversation(id);
+  if (!conv) return null;
+  const project = requirementProject(record.projectId);
+  const discussionOnly = !record.ready;
+  conv.initialProjectId = record.projectId;
+  conv.initialWorkspace = WORKSPACE_MODE.AUTO;
+  conv.initialWorkdir = discussionOnly ? project.path : verifyWorkspace(record, record.cwd).cwd;
+  conv.requirementId = record.id;
+  conv.requirementContext = record.boardTask?.context || null;
+  conv.discussionOnly = discussionOnly;
+  conv.alias = record.title;
+  if (conv.projectSessions) delete conv.projectSessions[record.projectId];
+  store.saveConversation(conv);
+  return conv;
+}
+
 function assertRequirementConversationIdle(id, allowOpenWorkspace = false) {
   const conv = store.getConversation(id);
   if (!conv?.requirementId) return;
@@ -2536,10 +2566,18 @@ ipcMain.handle('requirements:list', async (_, projectId) => {
     return { ...record, conversations, executing, waiting, clean, error };
   }));
 });
-ipcMain.handle('requirements:create', (_, projectId, title, type) => requirements.create(requirementProject(projectId).id, title, type));
-ipcMain.handle('requirements:createFromTask', async (_, projectId, task, title) => {
+ipcMain.handle('requirements:create', (_, projectId, title, type, conversationId) => {
+  assertRequirementLinkableConversation(conversationId);
+  const record = requirements.create(requirementProject(projectId).id, title, type);
+  bindConversationToRequirement(conversationId, record);
+  return record;
+});
+ipcMain.handle('requirements:createFromTask', async (_, projectId, task, title, conversationId) => {
+  assertRequirementLinkableConversation(conversationId);
   const { normalizeBoardRequirement } = await import('../lib/task-board-requirement.mjs');
-  return requirements.upsertFromBoard(requirementProject(projectId).id, normalizeBoardRequirement(task), title);
+  const record = requirements.upsertFromBoard(requirementProject(projectId).id, normalizeBoardRequirement(task), title);
+  bindConversationToRequirement(conversationId, record);
+  return record;
 });
 ipcMain.handle('requirements:repositories', (_, projectId) => requirements.repositories(requirementProject(projectId)));
 async function syncRequirementOverview(operation) {

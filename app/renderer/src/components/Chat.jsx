@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Select, Segmented, Modal } from 'antd';
+import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Select, Segmented, Modal, Alert } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined, DesktopOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
@@ -7,7 +7,6 @@ import GlobalAssistantMessage from './GlobalAssistantMessage.jsx';
 import ConversationSearch from './ConversationSearch.jsx';
 import ContextRing from './ContextRing.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
-import RequirementManager from './RequirementManager.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
 import ExternalSessionImportModal from './ExternalSessionImportModal.jsx';
 import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelChoicesForEngine, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
@@ -40,6 +39,10 @@ function queueDeliveryLabel(item, globalEntry = false) {
 }
 
 const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'backup' });
+const BOARD_CONVERSATION_MODE = Object.freeze({ DISCUSSION: 'discussion', DEVELOPMENT: 'development' });
+const REQUIREMENT_BRANCH_MODE = Object.freeze({ NEW: 'new', EXISTING: 'existing' });
+const boardRequirementBranch = (title) => `feature/${String(title || '').trim().replace(/[\s~^:?*[\\/]+/g, '-')}`;
+const boardRepositoryLabel = (item) => item.relativePath === '.' ? item.name : item.relativePath;
 const PERMISSION_OPTIONS = [
   { value: 'plan', label: '只读', menuLabel: '只读（仅分析）', icon: EyeOutlined },
   { value: 'acceptEdits', label: '工作区写入', menuLabel: '工作区写入', icon: EditOutlined },
@@ -279,23 +282,34 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState();
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
-  const [requirementsProjectId, setRequirementsProjectId] = useState(null);
   const [boardConversation, setBoardConversation] = useState(null);
   const [boardConversationBusy, setBoardConversationBusy] = useState(false);
   const selectableProjects = projects.filter((project) => !project.selfDev);
+  const boardRepositoryConfigs = (boardConversation?.repositoryPaths || []).map((repoPath) => ({
+    repoPath,
+    branch: boardConversation.branch,
+    mode: boardConversation.branchMode,
+    ...boardConversation.repositorySettings[repoPath],
+  }));
+  const boardDevelopmentValid = boardRepositoryConfigs.length > 0 && boardRepositoryConfigs.every((item) => item.branch?.trim());
 
-  async function createBoardConversation(task, projectId, title, permissionMode) {
+  async function createBoardConversation(task, projectId, title, permissionMode, mode, configs) {
     if (!projectId || !String(title || '').trim() || boardConversationBusy) return;
+    if (mode === BOARD_CONVERSATION_MODE.DEVELOPMENT && (!configs.length || configs.some((item) => !item.branch?.trim()))) return;
     setBoardConversationBusy(true);
     try {
-      const record = await window.agent.createRequirementFromTask(projectId, task, title);
+      let record = await window.agent.createRequirementFromTask(projectId, task, title);
+      if (mode === BOARD_CONVERSATION_MODE.DEVELOPMENT) {
+        record = await window.agent.startRequirement(projectId, record.id, undefined, undefined, configs);
+        if (record.overviewWarning) message.warning(record.overviewWarning);
+      }
       const conversation = await window.agent.createConversation(projectId, undefined, permissionMode, record.id);
       await useStore.getState().openConv(conversation.id);
       await useStore.getState().refreshConvs();
       setBoardConversation(null);
       setSelectedProjectId(undefined);
       setSelectedWorkspace(WORKSPACE_MODE.AUTO);
-      message.success(record.ready ? '已创建需求会话并带入看板资料' : '已创建需求讨论会话并带入看板资料，可在需求管理中开始开发');
+      message.success(record.ready ? '已创建开发会话并带入看板资料' : '已创建需求讨论会话并带入看板资料，可在需求管理中开始开发');
     } catch (failure) {
       message.error(failure.message || '创建需求会话失败');
     } finally {
@@ -365,6 +379,14 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           task,
           title: task.requirementName,
           permissionMode: currentPermissionMode,
+          mode: BOARD_CONVERSATION_MODE.DEVELOPMENT,
+          branchMode: REQUIREMENT_BRANCH_MODE.NEW,
+          branch: boardRequirementBranch(task.requirementName),
+          repositories: [],
+          repositoryPaths: [],
+          repositorySettings: {},
+          repositoryLoading: true,
+          repositoryError: '',
           projectId: matches[0]?.id || (list.some((project) => project.id === currentProjectId) ? currentProjectId : list[0]?.id),
           projects: list,
         });
@@ -375,6 +397,58 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     window.addEventListener('task-board:create-conversation', handleBoardConversation);
     return () => window.removeEventListener('task-board:create-conversation', handleBoardConversation);
   }, [message, selectedProjectId, boardConversationBusy]);
+
+  useEffect(() => {
+    const projectId = boardConversation?.projectId;
+    if (!projectId) return undefined;
+    let cancelled = false;
+    setBoardConversation((current) => current?.projectId === projectId ? {
+      ...current, repositories: [], repositoryPaths: [], repositorySettings: {}, repositoryLoading: true, repositoryError: '',
+    } : current);
+    window.agent.listRequirementRepositories(projectId).then((items) => {
+      if (cancelled) return;
+      setBoardConversation((current) => current?.projectId === projectId ? {
+        ...current, repositories: items, repositoryPaths: items.length === 1 ? [items[0].path] : [], repositoryLoading: false,
+      } : current);
+    }).catch((failure) => {
+      if (cancelled) return;
+      setBoardConversation((current) => current?.projectId === projectId ? { ...current, repositoryLoading: false, repositoryError: failure.message } : current);
+    });
+    return () => { cancelled = true; };
+  }, [boardConversation?.projectId]);
+
+  function changeBoardTitle(title) {
+    setBoardConversation((current) => {
+      const previousDefault = boardRequirementBranch(current.title);
+      const branch = boardRequirementBranch(title);
+      return {
+        ...current,
+        title,
+        branch: current.branch === previousDefault ? branch : current.branch,
+        repositorySettings: Object.fromEntries(Object.entries(current.repositorySettings).map(([repoPath, setting]) => [repoPath, {
+          ...setting, branch: setting.branch === previousDefault ? branch : setting.branch,
+        }])),
+      };
+    });
+  }
+
+  function changeBoardRepositories(repositoryPaths) {
+    setBoardConversation((current) => ({
+      ...current,
+      repositoryPaths,
+      repositorySettings: Object.fromEntries(repositoryPaths.map((repoPath) => [repoPath, current.repositorySettings[repoPath] || { branch: current.branch, mode: current.branchMode }])),
+    }));
+  }
+
+  function updateBoardRepository(repoPath, patch) {
+    setBoardConversation((current) => ({
+      ...current,
+      repositorySettings: {
+        ...current.repositorySettings,
+        [repoPath]: { branch: current.branch, mode: current.branchMode, ...current.repositorySettings[repoPath], ...patch },
+      },
+    }));
+  }
 
   // 新任务里选的项目/工作区属于「新任务草稿」：切到别的会话再切回来要保留，
   // 只在真正发出消息、建出新会话后复位（见 doSend）。
@@ -1076,10 +1150,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         : selectedProjectId
           ? <WorkspacePanel projectId={selectedProjectId} workspaceMode={selectedWorkspace} />
           : null)}
-      {conv?.initialProjectId && !conv.selfDev && !conv.globalEntry && (
+      {conv?.discussionOnly && !conv.selfDev && !conv.globalEntry && (
         <Flex align="center" gap={8} style={{ padding: '4px 16px' }}>
-          {conv.discussionOnly && <Tag>需求讨论 · {currentPermission.label}</Tag>}
-          <Button size="small" type="text" icon={<BranchesOutlined />} onClick={() => setRequirementsProjectId(conv.initialProjectId)}>项目需求</Button>
+          <Tag>需求讨论 · {currentPermission.label}</Tag>
         </Flex>
       )}
       {conversationSearchOpen ? (
@@ -1257,7 +1330,6 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               )}
               style={{ flex: 1, minWidth: 160 }}
             />
-            {selectedProjectId && <Button size="small" icon={<BranchesOutlined />} onClick={() => setRequirementsProjectId(selectedProjectId)}>项目需求</Button>}
             {selectedProjectId && projects.find((project) => project.id === selectedProjectId)?.backupPath ? (
               <Segmented
                 size="small"
@@ -1502,43 +1574,23 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           onProjectsChange?.();
         }}
       />
-      {requirementsProjectId && <RequirementManager
-        key={requirementsProjectId}
-        projectId={requirementsProjectId}
-        onClose={() => setRequirementsProjectId(null)}
-        onOpen={async (id) => {
-          await useStore.getState().openConv(id);
-          setRequirementsProjectId(null);
-        }}
-        onDelete={async (result) => {
-          if (result.deletedConversationIds?.includes(useStore.getState().currentConvId)) useStore.getState().backToInbox();
-          await useStore.getState().refreshConvs();
-        }}
-        onSelect={async (record) => {
-          const conversation = await window.agent.createConversation(record.projectId, undefined, record.ready && conv?.discussionOnly ? undefined : currentPermissionMode, record.id);
-          await useStore.getState().openConv(conversation.id);
-          await useStore.getState().refreshConvs();
-          setSelectedProjectId(undefined);
-          setSelectedWorkspace(WORKSPACE_MODE.AUTO);
-          setRequirementsProjectId(null);
-        }}
-      />}
       {boardConversation && <Modal
         open
         title="创建需求会话"
-        okText="创建会话"
+        okText={boardConversation.mode === BOARD_CONVERSATION_MODE.DEVELOPMENT ? '开始开发' : '创建讨论会话'}
         cancelText="取消"
         confirmLoading={boardConversationBusy}
-        okButtonProps={{ disabled: !boardConversation.projectId || !boardConversation.title.trim() }}
+        okButtonProps={{ disabled: !boardConversation.projectId || !boardConversation.title.trim() || (boardConversation.mode === BOARD_CONVERSATION_MODE.DEVELOPMENT && (!boardDevelopmentValid || boardConversation.repositoryLoading)) }}
         onCancel={() => { if (!boardConversationBusy) setBoardConversation(null); }}
-        onOk={() => createBoardConversation(boardConversation.task, boardConversation.projectId, boardConversation.title, boardConversation.permissionMode)}
+        onOk={() => createBoardConversation(boardConversation.task, boardConversation.projectId, boardConversation.title, boardConversation.permissionMode, boardConversation.mode, boardRepositoryConfigs)}
+        width={640}
       >
         <Flex vertical gap={12}>
           <Input
             aria-label="需求会话名称"
             maxLength={120}
             value={boardConversation.title}
-            onChange={(event) => setBoardConversation((current) => ({ ...current, title: event.target.value }))}
+            onChange={(event) => changeBoardTitle(event.target.value)}
             placeholder="需求名称"
           />
           <Select
@@ -1554,6 +1606,44 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             onChange={(permissionMode) => setBoardConversation((current) => ({ ...current, permissionMode }))}
             options={PERMISSION_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
           />
+          <Segmented
+            aria-label="需求会话方式"
+            block
+            value={boardConversation.mode}
+            onChange={(mode) => setBoardConversation((current) => ({ ...current, mode }))}
+            options={[
+              { value: BOARD_CONVERSATION_MODE.DISCUSSION, label: '讨论需求（不创建分支）' },
+              { value: BOARD_CONVERSATION_MODE.DEVELOPMENT, label: '开始开发（配置仓库和分支）' },
+            ]}
+          />
+          {boardConversation.mode === BOARD_CONVERSATION_MODE.DEVELOPMENT && <>
+            {boardConversation.repositoryError && <Alert type="error" title={boardConversation.repositoryError} />}
+            {!boardConversation.repositoryLoading && !boardConversation.repositoryError && boardConversation.repositories.length === 0
+              ? <Alert type="warning" title="关联项目没有可用的 Git 仓库，无法开始开发" />
+              : <Select
+                aria-label="目标仓库"
+                mode="multiple"
+                loading={boardConversation.repositoryLoading}
+                value={boardConversation.repositoryPaths}
+                onChange={changeBoardRepositories}
+                placeholder="选择一个或多个涉及仓库"
+                options={boardConversation.repositories.map((item) => ({ value: item.path, label: boardRepositoryLabel(item) }))}
+              />}
+            {boardRepositoryConfigs.map((item) => {
+              const repository = boardConversation.repositories.find((repo) => repo.path === item.repoPath);
+              const label = repository ? boardRepositoryLabel(repository) : item.repoPath;
+              return <Flex key={item.repoPath} vertical gap={6} style={{ border: '1px solid rgba(128,128,128,.25)', borderRadius: 6, padding: 10 }}>
+                <div>{label}</div>
+                <Segmented
+                  size="small"
+                  value={item.mode}
+                  onChange={(mode) => updateBoardRepository(item.repoPath, { mode })}
+                  options={[{ value: REQUIREMENT_BRANCH_MODE.NEW, label: '新分支（基于 origin/master）' }, { value: REQUIREMENT_BRANCH_MODE.EXISTING, label: '已有本地分支' }]}
+                />
+                <Input aria-label={`${label}分支名称`} value={item.branch} onChange={(event) => updateBoardRepository(item.repoPath, { branch: event.target.value })} placeholder="输入该仓库的分支名称" />
+              </Flex>;
+            })}
+          </>}
           <div style={{ color: 'var(--ant-color-text-secondary)' }}>创建后会自动带入看板中的需求文档、接口文档、高保真链接和备注等资料。</div>
         </Flex>
       </Modal>}
