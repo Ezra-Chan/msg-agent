@@ -246,7 +246,9 @@ test('设置提供与项目平级的需求管理入口，删除后同步当前�
   const requirementSettings = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementSettings.jsx'), 'utf8');
   const chat = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/Chat.jsx'), 'utf8');
   const preload = fs.readFileSync(path.join(__dirname, '../app/preload.js'), 'utf8');
+  const styles = fs.readFileSync(path.join(__dirname, '../app/renderer/src/styles.css'), 'utf8');
   assert.match(settings, /\{ key: 'requirements', label: '需求'[\s\S]*?content: <RequirementSettings/);
+  assert.match(styles, /\.settings-primary-nav \{[\s\S]*?grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/);
   assert.doesNotMatch(projects, /onManageRequirements/);
   assert.match(requirementSettings, /window\.agent\.listProjects\(\)/);
   assert.match(requirementSettings, /aria-label="需求所属项目"/);
