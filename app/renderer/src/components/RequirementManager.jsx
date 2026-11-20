@@ -14,7 +14,7 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
   const [records, setRecords] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [creating, setCreating] = useState(false);
-  const [createProjectId, setCreateProjectId] = useState(projectId || null);
+  const [createProjectIds, setCreateProjectIds] = useState(projectId ? [projectId] : []);
   const [boardTasks, setBoardTasks] = useState([]);
   const [boardTaskKey, setBoardTaskKey] = useState('');
   const [boardLoading, setBoardLoading] = useState(false);
@@ -35,26 +35,29 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
   const record = records.find((item) => item.id === selectedId);
   const recordEntries = entriesOf(record);
   const visible = records.filter((item) => item.archived === archived);
-  const creationProjectId = projectId || createProjectId;
-  const repositoryProjectId = creating ? creationProjectId : record?.projectId || projectId;
+  const creationProjectIds = projectId ? [projectId] : createProjectIds;
+  const creationProjectId = creationProjectIds[0];
+  const recordProjectIds = record?.projectIds?.length ? record.projectIds : [record?.projectId || projectId].filter(Boolean);
+  const repositoryProjectIds = creating ? creationProjectIds : recordProjectIds;
+  const repositoryProjectKey = repositoryProjectIds.join(',');
   const refresh = async () => setRecords(await window.agent.listRequirements(projectId));
   useEffect(() => {
     if (projectId) return;
-    setCreateProjectId((current) => projects.some((item) => item.id === current) ? current : projects[0]?.id || null);
+    setCreateProjectIds((current) => current.length ? current.filter((id) => projects.some((item) => item.id === id)) : projects[0] ? [projects[0].id] : []);
   }, [projectId, projects]);
   useEffect(() => {
     let cancelled = false;
     setRepositories([]);
     setRepositoryPaths([]);
     setRepositorySettings({});
-    if (!repositoryProjectId) return undefined;
-    window.agent.listRequirementRepositories(repositoryProjectId).then((items) => {
+    if (!repositoryProjectKey) return undefined;
+    window.agent.listRequirementRepositories(repositoryProjectKey.split(',')).then((items) => {
       if (cancelled) return;
       setRepositories(items);
       setRepositoryPaths(items.length === 1 ? [items[0].path] : []);
     }).catch((failure) => { if (!cancelled) setError(failure.message); });
     return () => { cancelled = true; };
-  }, [repositoryProjectId]);
+  }, [repositoryProjectKey]);
   useEffect(() => {
     if (busy) return undefined;
     let cancelled = false;
@@ -94,7 +97,7 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
   function select(item) {
     setError(''); setCreating(false); setSelectedId(item.id); setMode(BRANCH.NEW); setAdding(false);
     const entries = entriesOf(item);
-    setRepositoryPaths(!entries.length && item.projectId === repositoryProjectId && repositories.length === 1 ? [repositories[0].path] : []);
+    setRepositoryPaths(!entries.length && repositories.length === 1 ? [repositories[0].path] : []);
     setRepositorySettings({});
     setBranch(item.branch || `${item.type}/${item.title.replace(/[\s~^:?*[\\/]+/g, '-')}`);
   }
@@ -140,10 +143,13 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
         {creating ? <Flex vertical gap={8}>
           {!projectId && <Select
             aria-label="需求关联项目"
-            value={creationProjectId}
-            onChange={setCreateProjectId}
+            mode="multiple"
+            showSearch
+            optionFilterProp="label"
+            value={creationProjectIds}
+            onChange={setCreateProjectIds}
             options={projects.map((item) => ({ value: item.id, label: item.name || item.id }))}
-            placeholder="选择关联项目"
+            placeholder="选择一个或多个关联项目"
           />}
           <Select
             aria-label="从个人任务看板选择需求"
@@ -178,8 +184,8 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
               const boardTask = boardTasks.find((item) => item.key === boardTaskKey);
               const conversationId = linkConversationId || undefined;
               const item = boardTask
-                ? await window.agent.createRequirementFromTask(creationProjectId, boardTask, title, conversationId)
-                : await window.agent.createRequirement(creationProjectId, title, type, conversationId);
+                ? await window.agent.createRequirementFromTask(creationProjectId, boardTask, title, conversationId, creationProjectIds)
+                : await window.agent.createRequirement(creationProjectId, title, type, conversationId, creationProjectIds);
               if (conversationId === useStore.getState().currentConvId) await useStore.getState().reloadCurrent();
               await useStore.getState().refreshConvs();
               await refresh(); setTitle(''); setBoardTaskKey(''); setLinkConversationId(null); select(item);
@@ -191,7 +197,7 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
         <Flex vertical gap={4} style={{ maxHeight: 230, overflowY: 'auto' }}>
           {visible.map((item) => <Button key={item.id} aria-label={`查看需求 ${item.title}`} type={item.id === selectedId ? 'default' : 'text'} onClick={() => select(item)} style={{ justifyContent: 'flex-start' }}>
             <Typography.Text ellipsis>{item.title}</Typography.Text>
-            {!projectId && <Tag>{projects.find((project) => project.id === item.projectId)?.name || item.projectId}</Tag>}
+            {!projectId && (item.projectIds || [item.projectId]).map((id) => <Tag key={id}>{projects.find((project) => project.id === id)?.name || id}</Tag>)}
             {entriesOf(item).length > 0 && <Typography.Text type="secondary" ellipsis>{entriesOf(item).length} 个仓库</Typography.Text>}
             <Tag>{item.executing ? '运行中' : item.waiting ? '等待执行' : item.archived ? '已归档' : item.ready ? '可开发' : '待开发'}</Tag>
             {item.clean === false && <Tag color="gold">有改动</Tag>}
@@ -199,6 +205,20 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
         </Flex>
         {record && !creating && <>
           <Typography.Text strong>{record.title}</Typography.Text>
+          <Select
+            aria-label="编辑需求关联项目"
+            mode="multiple"
+            showSearch
+            optionFilterProp="label"
+            value={recordProjectIds}
+            onChange={(value) => run(async () => {
+              const item = await window.agent.updateRequirementProjects(record.projectId, record.id, value);
+              await refresh();
+              return item;
+            })}
+            options={projects.map((item) => ({ value: item.id, label: item.name || item.id, disabled: item.id === record.projectId }))}
+            placeholder="选择一个或多个关联项目"
+          />
           {record.error && <Alert type="warning" title={record.error} />}
           {recordEntries.length > 0 && <Flex vertical gap={4}>
             {recordEntries.map((item) => <Flex key={item.repoPath || item.cwd} align="center" gap={8}>

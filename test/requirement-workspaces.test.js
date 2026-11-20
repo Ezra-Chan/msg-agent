@@ -54,6 +54,7 @@ function requirementHandlers(requirements, project, opened = [], conversations =
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
     requirements, verifyWorkspace,
     requirementProject: (id) => { assert.equal(id, project.id); return project; },
+    requirementProjectContext: () => ({ ...project, relatedProjects: [project] }),
     requirementUsage: () => ({ inUse: false, conversations }),
     store: {
       listConversations: () => conversations,
@@ -516,6 +517,29 @@ test('新 worktree 使用需求名，重名追加序号并清理路径分隔符'
   assert.equal(path.basename(second.cwd), '退款导出-2');
   assert.equal(path.basename(safe.cwd), '订单-导出');
   assert.equal(path.basename(first.workspaces[0].cwd), 'main');
+});
+
+test('需求可关联多个项目并跨项目创建、编辑开发仓库', async (context) => {
+  const { root, origin, main, project, requirements } = setup(context);
+  const second = path.join(root, 'second');
+  git(root, 'clone', origin, second);
+  const primary = { ...project, name: '门户' };
+  const other = { id: 'project-b', name: '服务/后端', path: second };
+  const record = requirements.create(project.id, '跨项目需求', TYPE.FEATURE, [project.id, other.id]);
+  const started = await requirements.start({ ...primary, relatedProjects: [primary, other] }, record.id, '', BRANCH_MODE.NEW, [
+    { repoPath: main, branch: 'feature/cross-project', mode: BRANCH_MODE.NEW },
+    { repoPath: second, branch: 'feature/cross-project', mode: BRANCH_MODE.NEW },
+  ]);
+  assert.deepEqual(started.projectIds, [project.id, other.id]);
+  assert.deepEqual(new Set(started.workspaces.map((item) => item.projectId)), new Set([project.id, other.id]));
+  assert.equal(started.workspaces.length, 2);
+  assert.notEqual(started.workspaces[0].name, started.workspaces[1].name);
+  assert.ok(started.workspaces.every((item) => path.dirname(item.cwd) === started.cwd));
+  assert.equal(requirements.list(other.id)[0].id, record.id);
+  assert.equal(requirements.overview(other.id, true).folders.length, 2);
+  assert.throws(() => requirements.updateProjects(project.id, record.id, [project.id]), /请先移除已取消关联项目下的开发仓库/);
+  await requirements.removeRepository(project.id, record.id, second);
+  assert.deepEqual(requirements.updateProjects(project.id, record.id, [project.id]).projectIds, [project.id]);
 });
 
 test('新需求使用配置的工作区父目录，已有需求不随配置迁移', async (context) => {

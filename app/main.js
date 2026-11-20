@@ -2520,6 +2520,15 @@ function requirementProject(id) {
   return project;
 }
 
+function requirementProjectIds(projectId, projectIds) {
+  return [...new Set([projectId, ...(Array.isArray(projectIds) ? projectIds : [])].filter(Boolean))].map((id) => requirementProject(id).id);
+}
+
+function requirementProjectContext(record) {
+  const projects = (record.projectIds || [record.projectId]).map(requirementProject);
+  return { ...projects[0], relatedProjects: projects };
+}
+
 function assertRequirementLinkableConversation(id) {
   if (!id) return null;
   const conv = store.getConversation(id);
@@ -2587,33 +2596,41 @@ ipcMain.handle('requirements:list', async (_, projectId) => {
     return { ...record, conversations, executing, waiting, clean, error };
   }));
 });
-ipcMain.handle('requirements:create', (_, projectId, title, type, conversationId) => {
+ipcMain.handle('requirements:create', (_, projectId, title, type, conversationId, projectIds) => {
   assertRequirementLinkableConversation(conversationId);
-  const record = requirements.create(requirementProject(projectId).id, title, type);
+  const record = requirements.create(requirementProject(projectId).id, title, type, requirementProjectIds(projectId, projectIds));
   bindConversationToRequirement(conversationId, record);
   return record;
 });
-ipcMain.handle('requirements:createFromTask', async (_, projectId, task, title, conversationId) => {
+ipcMain.handle('requirements:createFromTask', async (_, projectId, task, title, conversationId, projectIds) => {
   assertRequirementLinkableConversation(conversationId);
   const { normalizeBoardRequirement } = await import('../lib/task-board-requirement.mjs');
-  const record = requirements.upsertFromBoard(requirementProject(projectId).id, normalizeBoardRequirement(task), title);
+  const record = requirements.upsertFromBoard(requirementProject(projectId).id, normalizeBoardRequirement(task), title, requirementProjectIds(projectId, projectIds));
   bindConversationToRequirement(conversationId, record);
   return record;
 });
-ipcMain.handle('requirements:repositories', (_, projectId) => requirements.repositories(requirementProject(projectId)));
-async function syncRequirementOverview(operation) {
+ipcMain.handle('requirements:updateProjects', (_, projectId, id, projectIds) => {
+  const previous = requirements.get(requirementProject(projectId).id, id);
+  return syncRequirementOverview(requirements.updateProjects(projectId, id, requirementProjectIds(projectId, projectIds)), previous.projectIds);
+});
+ipcMain.handle('requirements:repositories', (_, projectId) => {
+  const projects = [...new Set((Array.isArray(projectId) ? projectId : [projectId]).filter(Boolean))].map(requirementProject);
+  if (!projects.length) throw new Error('请至少选择一个关联项目');
+  return requirements.repositories({ ...projects[0], relatedProjects: projects });
+});
+async function syncRequirementOverview(operation, previousProjectIds) {
   const record = await operation;
-  try {
-    requirements.overview(record.projectId);
-    return record;
-  } catch (error) {
-    return { ...record, overviewWarning: `需求状态已保存，但项目总览未同步：${error.message}` };
+  const warnings = [];
+  for (const projectId of new Set([...(previousProjectIds || []), ...(record.projectIds || [record.projectId])])) {
+    try { requirements.overview(projectId); }
+    catch (error) { warnings.push(error.message); }
   }
+  return warnings.length ? { ...record, overviewWarning: `需求状态已保存，但项目总览未同步：${warnings.join('；')}` } : record;
 }
 ipcMain.handle('requirements:start', async (_, projectId, id, branch, mode, repoPath) => {
   const previous = requirements.get(requirementProject(projectId).id, id);
   if (!previous.ready && requirementUsage(previous, false).inUse) throw new Error('需求会话正在执行或等待执行，请结束后再开始开发');
-  const record = await syncRequirementOverview(requirements.start(requirementProject(projectId), id, branch, mode, repoPath));
+  const record = await syncRequirementOverview(requirements.start(requirementProjectContext(previous), id, branch, mode, repoPath));
   const activatedConversationIds = previous.ready ? [] : activateRequirementConversations(record);
   return { ...record, activatedConversationIds };
 });

@@ -29,7 +29,7 @@ test('新建需求可从看板选择并默认填入需求名称', () => {
   const controller = fs.readFileSync('app/browser/browser-controller.js', 'utf8');
   assert.match(manager, /aria-label="从个人任务看板选择需求"/);
   assert.match(manager, /if \(task\) setTitle\(task\.requirementName\)/);
-  assert.match(manager, /window\.agent\.createRequirementFromTask\(creationProjectId, boardTask, title, conversationId\)/);
+  assert.match(manager, /window\.agent\.createRequirementFromTask\(creationProjectId, boardTask, title, conversationId, creationProjectIds\)/);
   assert.match(preload, /list: \(\) => ipcRenderer\.invoke\('taskBoard:list'\)/);
   assert.match(preload, /createRequirementFromTask: \(\.\.\.args\) => ipcRenderer\.invoke\('requirements:createFromTask', \.\.\.args\)/);
   assert.match(controller, /'taskBoard:list': \(\) => taskBoard\.load\(\)/);
@@ -78,7 +78,7 @@ test('新建需求始终提供已有会话关联入口并保留聊天上下文',
   assert.match(manager, /window\.agent\.listConversations\(\)/);
   assert.match(manager, /linkableConversations\.map/);
   assert.match(manager, /保留所选会话的聊天记录，并将后续执行切换到该需求/);
-  assert.match(manager, /createRequirement\(creationProjectId, title, type, conversationId\)/);
+  assert.match(manager, /createRequirement\(creationProjectId, title, type, conversationId, creationProjectIds\)/);
   assert.match(manager, /reloadCurrent\(\)/);
   assert.match(main, /function bindConversationToRequirement[\s\S]*?conv\.requirementId = record\.id/);
   assert.match(main, /function bindConversationToRequirement[\s\S]*?conv\.initialWorkdir = discussionOnly \? project\.path : verifyWorkspace/);
@@ -178,10 +178,22 @@ test('需求讨论会话使用所选权限且允许后续切换', () => {
 test('需求资料随会话持久化、分支继承并注入后续任务', () => {
   const main = fs.readFileSync('app/main.js', 'utf8');
   const store = fs.readFileSync('lib/store.js', 'utf8');
-  assert.match(main, /upsertFromBoard\(requirementProject\(projectId\)\.id, normalizeBoardRequirement\(task\), title\)/);
+  assert.match(main, /upsertFromBoard\(requirementProject\(projectId\)\.id, normalizeBoardRequirement\(task\), title, requirementProjectIds\(projectId, projectIds\)\)/);
   assert.match(main, /requirementContext: record\.boardTask\?\.context \|\| null/);
   assert.match(main, /conv\.requirementContext \|\| ''/);
   assert.match(main, /persistentContext[\s\S]*?【本次请求】/);
   assert.match(store, /requirementContext: extra\.requirementContext \|\| null/);
   assert.match(store, /requirementContext: source\.requirementContext \|\| null/);
+});
+
+test('创建和编辑需求支持多项目关联并读取跨项目仓库', () => {
+  const manager = fs.readFileSync('app/renderer/src/components/RequirementManager.jsx', 'utf8');
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  const preload = fs.readFileSync('app/preload.js', 'utf8');
+  assert.match(manager, /aria-label="需求关联项目"[\s\S]*?mode="multiple"[\s\S]*?value=\{creationProjectIds\}/);
+  assert.match(manager, /aria-label="编辑需求关联项目"[\s\S]*?mode="multiple"[\s\S]*?updateRequirementProjects\(record\.projectId, record\.id, value\)/);
+  assert.match(manager, /listRequirementRepositories\(repositoryProjectKey\.split\(','\)\)/);
+  assert.match(main, /function requirementProjectContext[\s\S]*?relatedProjects: projects/);
+  assert.match(main, /requirements\.start\(requirementProjectContext\(previous\)/);
+  assert.match(preload, /updateRequirementProjects: \(\.\.\.args\) => ipcRenderer\.invoke\('requirements:updateProjects', \.\.\.args\)/);
 });

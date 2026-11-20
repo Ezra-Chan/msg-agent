@@ -191,6 +191,7 @@ contextBridge.exposeInMainWorld('agent', {
   listRequirements: (projectId) => ipcRenderer.invoke('requirements:list', projectId),
   createRequirement: (...args) => ipcRenderer.invoke('requirements:create', ...args),
   createRequirementFromTask: (...args) => ipcRenderer.invoke('requirements:createFromTask', ...args),
+  updateRequirementProjects: (...args) => ipcRenderer.invoke('requirements:updateProjects', ...args),
   listRequirementRepositories: (projectId) => ipcRenderer.invoke('requirements:repositories', projectId),
   startRequirement: (...args) => ipcRenderer.invoke('requirements:start', ...args),
   archiveRequirement: (...args) => ipcRenderer.invoke('requirements:archive', ...args),
