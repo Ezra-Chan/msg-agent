@@ -488,7 +488,7 @@ test('一个需求可选择多个仓库、分别设置分支并添加或移除�
   ]);
   assert.equal(started.ready, true);
   assert.equal(started.workspaces.length, 2);
-  assert.equal(started.cwd, path.join(requirements.overview(project.id, true).path, '..', '..', 'worktrees', record.id));
+  assert.equal(started.cwd, path.join(requirements.overview(project.id, true).path, '..', '..', 'worktrees', record.title));
   assert.equal(git(started.workspaces[0].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-web');
   assert.equal(git(started.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-service');
   assert.equal(requirements.overview(project.id, true).folders.length, 2);
@@ -507,6 +507,17 @@ test('一个需求可选择多个仓库、分别设置分支并添加或移除�
   assert.equal(git(added.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-service');
 });
 
+test('新 worktree 使用需求名，重名追加序号并清理路径分隔符', async (context) => {
+  const { project, requirements, create, start } = setup(context);
+  const first = await start(create('退款导出'));
+  const second = await start(create('退款导出'), 'feature/refund-export-2');
+  const safe = await start(create('订单/导出'));
+  assert.equal(path.basename(first.cwd), '退款导出');
+  assert.equal(path.basename(second.cwd), '退款导出-2');
+  assert.equal(path.basename(safe.cwd), '订单-导出');
+  assert.equal(path.basename(first.workspaces[0].cwd), 'main');
+});
+
 test('新需求使用配置的工作区父目录，已有需求不随配置迁移', async (context) => {
   const { root, project, requirements, create, start, storage } = setup(context);
   const existing = await start(create('existing-path'));
@@ -514,8 +525,8 @@ test('新需求使用配置的工作区父目录，已有需求不随配置迁�
   const configurable = createRequirementStore(storage, { worktreeRoot: () => configured });
   const created = configurable.create(project.id, 'configured-path');
   const started = await configurable.start(project, created.id, 'feature/configured-path');
-  assert.equal(started.cwd, path.join(configured, created.id));
-  assert.equal(fs.realpathSync(started.workspaces[0].cwd), fs.realpathSync(path.join(configured, created.id, 'main')));
+  assert.equal(started.cwd, path.join(configured, created.title));
+  assert.equal(fs.realpathSync(started.workspaces[0].cwd), fs.realpathSync(path.join(configured, created.title, 'main')));
   assert.equal(configurable.get(project.id, existing.id).cwd, existing.cwd);
   assert.equal((await configurable.start(project, existing.id)).cwd, existing.cwd);
 });
