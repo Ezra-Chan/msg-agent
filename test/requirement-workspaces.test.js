@@ -239,6 +239,14 @@ test('看板需求按来源复用记录并更新资料，创建会话时恢复�
   assert.deepEqual(requirements.list(project.id).map((item) => item.id), [created.id]);
 });
 
+test('需求列表支持跨项目统一查询，同时保留按关联项目查询', (context) => {
+  const { requirements, project } = setup(context);
+  const first = requirements.create(project.id, '第一个需求');
+  const second = requirements.create('project-b', '第二个需求');
+  assert.deepEqual(requirements.list().map((item) => item.id), [first.id, second.id]);
+  assert.deepEqual(requirements.list(project.id).map((item) => item.id), [first.id]);
+});
+
 test('设置提供与项目平级的需求管理入口，删除后同步当前会话和会话列表', () => {
   const settings = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/Settings.jsx'), 'utf8');
   const projects = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/ProjectSettings.jsx'), 'utf8');
@@ -251,10 +259,12 @@ test('设置提供与项目平级的需求管理入口，删除后同步当前�
   assert.match(styles, /\.settings-primary-nav \{[\s\S]*?grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/);
   assert.doesNotMatch(projects, /onManageRequirements/);
   assert.match(requirementSettings, /window\.agent\.listProjects\(\)/);
-  assert.match(requirementSettings, /aria-label="需求所属项目"/);
-  assert.match(requirementSettings, /<RequirementManager key=\{projectId\} inline projectId=\{projectId\}/);
+  assert.doesNotMatch(requirementSettings, /需求所属项目|所属项目/);
+  assert.match(requirementSettings, /<RequirementManager inline projects=\{projects\}/);
+  assert.match(manager, /aria-label="需求关联项目"/);
+  assert.match(manager, /window\.agent\.listRequirements\(projectId\)/);
   assert.match(manager, /if \(inline\) return content/);
-  assert.match(manager, /window\.agent\.deleteRequirement\(projectId, record\.id\)/);
+  assert.match(manager, /window\.agent\.deleteRequirement\(record\.projectId, record\.id\)/);
   assert.match(manager, /关联会话将一并删除；干净的工作目录会释放，本地分支和提交保留/);
   assert.match(manager, /await onDelete\?\.\(result\)/);
   assert.match(settings, /result\.deletedConversationIds\?\.includes[\s\S]*?backToInbox\(\)[\s\S]*?refreshConvs\(\)/);

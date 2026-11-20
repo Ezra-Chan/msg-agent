@@ -28,7 +28,7 @@ test('新建需求可从看板选择并默认填入需求名称', () => {
   const controller = fs.readFileSync('app/browser/browser-controller.js', 'utf8');
   assert.match(manager, /aria-label="从个人任务看板选择需求"/);
   assert.match(manager, /if \(task\) setTitle\(task\.requirementName\)/);
-  assert.match(manager, /window\.agent\.createRequirementFromTask\(projectId, boardTask, title\)/);
+  assert.match(manager, /window\.agent\.createRequirementFromTask\(creationProjectId, boardTask, title\)/);
   assert.match(preload, /list: \(\) => ipcRenderer\.invoke\('taskBoard:list'\)/);
   assert.match(preload, /createRequirementFromTask: \(\.\.\.args\) => ipcRenderer\.invoke\('requirements:createFromTask', \.\.\.args\)/);
   assert.match(controller, /'taskBoard:list': \(\) => taskBoard\.load\(\)/);

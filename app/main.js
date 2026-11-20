@@ -2521,7 +2521,7 @@ function assertRequirementConversationIdle(id, allowOpenWorkspace = false) {
 }
 
 ipcMain.handle('requirements:list', async (_, projectId) => {
-  const records = requirements.list(requirementProject(projectId).id);
+  const records = requirements.list(projectId ? requirementProject(projectId).id : undefined);
   return Promise.all(records.map(async (record) => {
     const { conversations, executing, waiting } = requirementUsage(record);
     let clean = null;

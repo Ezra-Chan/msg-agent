@@ -7,11 +7,12 @@ const BRANCH = { NEW: 'new', EXISTING: 'existing' };
 const repositoryLabel = (item) => item.relativePath === '.' ? item.name : item.relativePath;
 const entriesOf = (item) => item?.workspaces?.length ? item.workspaces : item?.cwd && item?.branch ? [item] : [];
 
-export default function RequirementManager({ projectId, onClose, onSelect, onOpen, onDelete, inline = false }) {
+export default function RequirementManager({ projectId, projects = [], onClose, onSelect, onOpen, onDelete, inline = false }) {
   const { message } = App.useApp();
   const [records, setRecords] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [createProjectId, setCreateProjectId] = useState(projectId || null);
   const [boardTasks, setBoardTasks] = useState([]);
   const [boardTaskKey, setBoardTaskKey] = useState('');
   const [boardLoading, setBoardLoading] = useState(false);
@@ -30,16 +31,26 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
   const record = records.find((item) => item.id === selectedId);
   const recordEntries = entriesOf(record);
   const visible = records.filter((item) => item.archived === archived);
+  const creationProjectId = projectId || createProjectId;
+  const repositoryProjectId = creating ? creationProjectId : record?.projectId || projectId;
   const refresh = async () => setRecords(await window.agent.listRequirements(projectId));
   useEffect(() => {
+    if (projectId) return;
+    setCreateProjectId((current) => projects.some((item) => item.id === current) ? current : projects[0]?.id || null);
+  }, [projectId, projects]);
+  useEffect(() => {
     let cancelled = false;
-    window.agent.listRequirementRepositories(projectId).then((items) => {
+    setRepositories([]);
+    setRepositoryPaths([]);
+    setRepositorySettings({});
+    if (!repositoryProjectId) return undefined;
+    window.agent.listRequirementRepositories(repositoryProjectId).then((items) => {
       if (cancelled) return;
       setRepositories(items);
-      setRepositoryPaths((current) => current.length ? current : items.length === 1 ? [items[0].path] : []);
+      setRepositoryPaths(items.length === 1 ? [items[0].path] : []);
     }).catch((failure) => { if (!cancelled) setError(failure.message); });
     return () => { cancelled = true; };
-  }, [projectId]);
+  }, [repositoryProjectId]);
   useEffect(() => {
     if (busy) return undefined;
     let cancelled = false;
@@ -71,7 +82,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
   function select(item) {
     setError(''); setCreating(false); setSelectedId(item.id); setMode(BRANCH.NEW); setAdding(false);
     const entries = entriesOf(item);
-    setRepositoryPaths(entries.length ? [] : repositories.length === 1 ? [repositories[0].path] : []);
+    setRepositoryPaths(!entries.length && item.projectId === repositoryProjectId && repositories.length === 1 ? [repositories[0].path] : []);
     setRepositorySettings({});
     setBranch(item.branch || `${item.type}/${item.title.replace(/[\s~^:?*[\\/]+/g, '-')}`);
   }
@@ -93,7 +104,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
   }
   async function openWorkspace(id) {
     const result = id
-      ? await window.agent.openRequirement(projectId, id)
+      ? await window.agent.openRequirement(record.projectId, id)
       : await window.agent.openRequirementOverview(projectId);
     if (!result?.ok) throw new Error(result?.error || '无法打开 VS Code');
     if (result.unavailable?.length) message.warning(`以下需求目录异常，未加入总览：${result.unavailable.map((item) => item.title).join('、')}`);
@@ -108,11 +119,18 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
         <Flex justify="space-between" gap={8} wrap>
           <Radio.Group value={archived} onChange={({ target }) => { setArchived(target.value); setCreating(false); setSelectedId(null); setAdding(false); setError(''); }} options={[{ label: '进行中', value: false }, { label: '已归档', value: true }]} />
           <Flex gap={8}>
-            <Button title="在 VS Code 多目录窗口中查看所有进行中的开发工作区" disabled={busy || !records.some((item) => item.ready && !item.archived)} onClick={() => run(() => openWorkspace())}>打开项目总览</Button>
-            <Button onClick={() => { setCreating(true); setArchived(false); setError(''); }}>新建需求</Button>
+            {projectId && <Button title="在 VS Code 多目录窗口中查看所有进行中的开发工作区" disabled={busy || !records.some((item) => item.ready && !item.archived)} onClick={() => run(() => openWorkspace())}>打开项目总览</Button>}
+            <Button onClick={() => { setCreating(true); setSelectedId(null); setArchived(false); setError(''); }}>新建需求</Button>
           </Flex>
         </Flex>
         {creating ? <Flex vertical gap={8}>
+          {!projectId && <Select
+            aria-label="需求关联项目"
+            value={creationProjectId}
+            onChange={setCreateProjectId}
+            options={projects.map((item) => ({ value: item.id, label: item.name || item.id }))}
+            placeholder="选择关联项目"
+          />}
           <Select
             aria-label="从个人任务看板选择需求"
             showSearch
@@ -132,11 +150,11 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
           <Flex gap={8}>
             <Select aria-label="需求类型" value={type} onChange={setType} options={[{ value: TYPE.FEATURE, label: '需求' }, { value: TYPE.FIX, label: '缺陷' }]} />
             <Input placeholder="需求名称" maxLength={120} value={title} onChange={({ target }) => setTitle(target.value)} />
-            <Button type="primary" disabled={!title.trim()} onClick={() => run(async () => {
+            <Button type="primary" disabled={!title.trim() || !creationProjectId} onClick={() => run(async () => {
               const boardTask = boardTasks.find((item) => item.key === boardTaskKey);
               const item = boardTask
-                ? await window.agent.createRequirementFromTask(projectId, boardTask, title)
-                : await window.agent.createRequirement(projectId, title, type);
+                ? await window.agent.createRequirementFromTask(creationProjectId, boardTask, title)
+                : await window.agent.createRequirement(creationProjectId, title, type);
               await refresh(); setTitle(''); setBoardTaskKey(''); select(item);
             })}>创建</Button>
           </Flex>
@@ -145,6 +163,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
         <Flex vertical gap={4} style={{ maxHeight: 230, overflowY: 'auto' }}>
           {visible.map((item) => <Button key={item.id} aria-label={`查看需求 ${item.title}`} type={item.id === selectedId ? 'default' : 'text'} onClick={() => select(item)} style={{ justifyContent: 'flex-start' }}>
             <Typography.Text ellipsis>{item.title}</Typography.Text>
+            {!projectId && <Tag>{projects.find((project) => project.id === item.projectId)?.name || item.projectId}</Tag>}
             {entriesOf(item).length > 0 && <Typography.Text type="secondary" ellipsis>{entriesOf(item).length} 个仓库</Typography.Text>}
             <Tag>{item.executing ? '运行中' : item.waiting ? '等待执行' : item.archived ? '已归档' : item.ready ? '可开发' : '待开发'}</Tag>
             {item.clean === false && <Tag color="gold">有改动</Tag>}
@@ -158,7 +177,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
               <Typography.Text>{item.name || repositories.find((repo) => repo.path === item.repoPath)?.name || '仓库'}</Typography.Text>
               <Typography.Text type="secondary">{item.branch}</Typography.Text>
               {!record.archived && record.ready && recordEntries.length > 1 && <Popconfirm title="移除前会检查未提交文件；本地分支和提交保留。" onConfirm={() => run(async () => {
-                const result = await window.agent.removeRequirementRepository(projectId, record.id, item.repoPath);
+                const result = await window.agent.removeRequirementRepository(record.projectId, record.id, item.repoPath);
                 await refresh(); return result;
               })}><Button size="small">移除仓库</Button></Popconfirm>}
             </Flex>)}
@@ -182,7 +201,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
           </>}
           <Flex gap={8} wrap>
             {!record.archived && (!record.ready || adding) && <Button type="primary" disabled={restoring ? false : !configValid} onClick={() => run(async () => {
-              const item = await window.agent.startRequirement(projectId, record.id, branch, mode, restoring ? undefined : configs);
+              const item = await window.agent.startRequirement(record.projectId, record.id, branch, mode, restoring ? undefined : configs);
               await refresh();
               if (adding) setAdding(false);
               else await onSelect(item);
@@ -195,7 +214,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
             {!record.archived && !adding && <Button disabled={!!record.error} type={record.ready ? 'primary' : 'default'} onClick={() => run(() => onSelect(record))}>{record.ready ? '新建开发会话' : '仅讨论方案'}</Button>}
             {!record.archived && record.ready && <Button title="在 VS Code 独立窗口中打开此需求" disabled={!!record.error || busy} onClick={() => run(() => openWorkspace(record.id))}>打开此需求（独立窗口）</Button>}
             <Button onClick={() => run(async () => {
-              const item = await window.agent.archiveRequirement(projectId, record.id, !archived);
+              const item = await window.agent.archiveRequirement(record.projectId, record.id, !archived);
               setSelectedId(null); await refresh(); return item;
             })}>{archived ? '恢复需求' : '归档需求'}</Button>
             <Popconfirm
@@ -205,7 +224,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
               okButtonProps={{ danger: true }}
               cancelText="取消"
               onConfirm={() => run(async () => {
-                const result = await window.agent.deleteRequirement(projectId, record.id);
+                const result = await window.agent.deleteRequirement(record.projectId, record.id);
                 setSelectedId(null); setAdding(false);
                 await refresh();
                 await onDelete?.(result);
@@ -214,7 +233,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
               })}
             ><Button danger>删除需求</Button></Popconfirm>
             {archived && record.ready && <Popconfirm title="请先关闭外部编辑器和终端，再释放本地目录；分支和会话将保留。" onConfirm={() => run(async () => {
-              const item = await window.agent.releaseRequirement(projectId, record.id);
+              const item = await window.agent.releaseRequirement(record.projectId, record.id);
               await refresh(); message.success('工作目录已释放'); return item;
             })}><Button>释放工作目录</Button></Popconfirm>}
           </Flex>
