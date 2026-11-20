@@ -66,6 +66,8 @@ test('看板创建会话可直接讨论或配置多仓库分支后一次进入�
   const flow = chat.match(/async function createBoardConversation[\s\S]*?\n  \}/)[0];
   assert.match(flow, /if \(mode === BOARD_CONVERSATION_MODE\.DEVELOPMENT\)[\s\S]*?startRequirement\(projectId, record\.id, undefined, undefined, configs\)/);
   assert.equal((flow.match(/createConversation\(/g) || []).length, 1);
+  assert.match(flow, /record\.activatedConversationIds\?\.\[0\]/);
+  assert.match(flow, /openConv\(conversationId\)/);
   assert.ok(flow.indexOf('startRequirement') < flow.indexOf('createConversation'));
 });
 
@@ -113,6 +115,45 @@ test('新建需求始终提供已有会话关联入口并保留聊天上下文',
   assert.equal(conversation.requirementContext, '需求资料');
   assert.equal(conversation.messages[0].text, '保留这段讨论');
   assert.equal(conversation.projectSessions['project-a'], undefined);
+});
+
+test('开始开发激活已关联讨论会话并优先打开原会话', () => {
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  const manager = fs.readFileSync('app/renderer/src/components/RequirementManager.jsx', 'utf8');
+  const conversation = {
+    id: 'conversation-a', requirementId: 'requirement-a', discussionOnly: true,
+    initialProjectId: 'project-a', initialWorkdir: '/projects/project-a',
+    initialWorkspace: 'auto', permissionMode: 'acceptEdits', alias: '需求名称',
+    messages: [{ role: 'user', text: '保留这段讨论' }],
+    projectSessions: { 'project-a': { sessionId: 'old-project-session', workdir: '/projects/project-a' } },
+  };
+  const otherConversation = { id: 'conversation-b', requirementId: 'requirement-b', discussionOnly: true };
+  const saved = [];
+  const context = {
+    store: {
+      listConversations: () => [conversation, otherConversation],
+      saveConversation: (item) => saved.push(item.id),
+    },
+    WORKSPACE_MODE: { AUTO: 'auto' },
+  };
+  vm.runInNewContext(main.match(/function activateRequirementConversations[\s\S]*?\n\}/)[0], context);
+  const ids = context.activateRequirementConversations({ id: 'requirement-a', projectId: 'project-a', cwd: '/worktrees/requirement-a' });
+  assert.deepEqual(Array.from(ids), ['conversation-a']);
+  assert.equal(conversation.discussionOnly, false);
+  assert.equal(conversation.initialWorkdir, '/worktrees/requirement-a');
+  assert.equal(conversation.initialWorkspace, 'auto');
+  assert.equal(conversation.projectSessions['project-a'], undefined);
+  assert.equal(conversation.permissionMode, 'acceptEdits');
+  assert.equal(conversation.alias, '需求名称');
+  assert.equal(conversation.messages[0].text, '保留这段讨论');
+  assert.equal(otherConversation.discussionOnly, true);
+  assert.deepEqual(saved, ['conversation-a']);
+  assert.match(main, /!previous\.ready && requirementUsage\(previous, false\)\.inUse/);
+  assert.match(main, /activateRequirementConversations\(record\)/);
+  const start = manager.match(/const item = await window\.agent\.startRequirement[\s\S]*?return item;/)[0];
+  assert.match(start, /item\.activatedConversationIds\.includes\(currentConv\?\.id\)/);
+  assert.match(start, /await onOpen\(conversationId\)/);
+  assert.match(start, /else await onSelect\(item\)/);
 });
 
 test('需求讨论会话使用所选权限且允许后续切换', () => {

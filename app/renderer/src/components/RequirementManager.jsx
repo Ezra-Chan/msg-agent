@@ -232,7 +232,10 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
               const item = await window.agent.startRequirement(record.projectId, record.id, branch, mode, restoring ? undefined : configs);
               await refresh();
               if (adding) setAdding(false);
-              else await onSelect(item);
+              else if (item.activatedConversationIds?.length) {
+                const conversationId = item.activatedConversationIds.includes(currentConv?.id) ? currentConv.id : item.activatedConversationIds[0];
+                await onOpen(conversationId);
+              } else await onSelect(item);
               return item;
             })}>{adding ? '添加仓库' : restoring ? '恢复开发' : '开始开发'}</Button>}
             {!record.archived && record.ready && !adding && <Button disabled={!!record.error || availableToAdd.length === 0} onClick={() => {

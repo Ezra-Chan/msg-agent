@@ -303,8 +303,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         record = await window.agent.startRequirement(projectId, record.id, undefined, undefined, configs);
         if (record.overviewWarning) message.warning(record.overviewWarning);
       }
-      const conversation = await window.agent.createConversation(projectId, undefined, permissionMode, record.id);
-      await useStore.getState().openConv(conversation.id);
+      const conversationId = record.activatedConversationIds?.[0]
+        || (await window.agent.createConversation(projectId, undefined, permissionMode, record.id)).id;
+      await useStore.getState().openConv(conversationId);
       await useStore.getState().refreshConvs();
       setBoardConversation(null);
       setSelectedProjectId(undefined);

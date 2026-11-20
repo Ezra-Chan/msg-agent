@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const { createRequirementStore, verifyWorkspace, TYPE, BRANCH_MODE } = require('../lib/requirement-workspaces');
 const { createScheduler } = require('../lib/scheduler');
+const { WORKSPACE_MODE } = require('../lib/conversation-project-binding');
 
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
@@ -48,17 +49,23 @@ function requirementHandlers(requirements, project, opened = [], conversations =
   const source = fs.readFileSync(path.join(__dirname, '../app/main.js'), 'utf8');
   const start = source.indexOf('async function syncRequirementOverview(');
   const end = source.indexOf('// ---- 会话 CRUD', start);
-  vm.runInNewContext(source.slice(start, end), {
+  const activateConversations = source.match(/function activateRequirementConversations[\s\S]*?\n\}/)[0];
+  vm.runInNewContext(`${activateConversations}\n${source.slice(start, end)}`, {
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
     requirements, verifyWorkspace,
     requirementProject: (id) => { assert.equal(id, project.id); return project; },
     requirementUsage: () => ({ inUse: false, conversations }),
-    store: { deleteConversations: (ids) => {
-      for (const id of ids) {
-        const index = conversations.findIndex((item) => item.id === id);
-        if (index >= 0) conversations.splice(index, 1);
-      }
-    } },
+    store: {
+      listConversations: () => conversations,
+      saveConversation: () => {},
+      deleteConversations: (ids) => {
+        for (const id of ids) {
+          const index = conversations.findIndex((item) => item.id === id);
+          if (index >= 0) conversations.splice(index, 1);
+        }
+      },
+    },
+    WORKSPACE_MODE,
     getJoyAnywhereBridge: () => ({ endConversation: async () => {} }),
     workspaceIpc: { openVscode: (target) => { opened.push(target); return { ok: true }; }, stopTerminal: () => {} },
   });
@@ -109,11 +116,17 @@ test('总览维护保留额外设置且内容不变时不重写，无效文件�
 test('产品开工、归档、恢复、释放时自动同步总览，不启动外部编辑器', async (context) => {
   const { project, requirements, create } = setup(context);
   const opened = [];
-  const handlers = requirementHandlers(requirements, project, opened);
+  const conversations = [];
+  const handlers = requirementHandlers(requirements, project, opened, conversations);
   const record = create('lifecycle');
+  conversations.push({ id: 'conv-lifecycle', requirementId: record.id, discussionOnly: true, initialWorkdir: project.path, projectSessions: { [project.id]: { sessionId: 'old' } } });
   const overview = requirements.overview(project.id, true);
   const folders = () => JSON.parse(fs.readFileSync(overview.path, 'utf8')).folders;
-  await handlers.get('requirements:start')(null, project.id, record.id, 'feature/lifecycle');
+  const started = await handlers.get('requirements:start')(null, project.id, record.id, 'feature/lifecycle');
+  assert.deepEqual(Array.from(started.activatedConversationIds), ['conv-lifecycle']);
+  assert.equal(conversations[0].discussionOnly, false);
+  assert.equal(conversations[0].initialWorkdir, started.cwd);
+  assert.equal(conversations[0].projectSessions[project.id], undefined);
   assert.equal(folders().length, 1);
   await handlers.get('requirements:archive')(null, project.id, record.id, true);
   assert.equal(folders().length, 0);

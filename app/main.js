@@ -2550,6 +2550,19 @@ function bindConversationToRequirement(id, record) {
   return conv;
 }
 
+function activateRequirementConversations(record) {
+  const activatedConversationIds = [];
+  for (const conv of store.listConversations().filter((item) => item.requirementId === record.id && item.discussionOnly)) {
+    conv.discussionOnly = false;
+    conv.initialWorkspace = WORKSPACE_MODE.AUTO;
+    conv.initialWorkdir = record.cwd;
+    if (conv.projectSessions) delete conv.projectSessions[record.projectId];
+    store.saveConversation(conv);
+    activatedConversationIds.push(conv.id);
+  }
+  return activatedConversationIds;
+}
+
 function assertRequirementConversationIdle(id, allowOpenWorkspace = false) {
   const conv = store.getConversation(id);
   if (!conv?.requirementId) return;
@@ -2597,7 +2610,13 @@ async function syncRequirementOverview(operation) {
     return { ...record, overviewWarning: `需求状态已保存，但项目总览未同步：${error.message}` };
   }
 }
-ipcMain.handle('requirements:start', (_, projectId, id, branch, mode, repoPath) => syncRequirementOverview(requirements.start(requirementProject(projectId), id, branch, mode, repoPath)));
+ipcMain.handle('requirements:start', async (_, projectId, id, branch, mode, repoPath) => {
+  const previous = requirements.get(requirementProject(projectId).id, id);
+  if (!previous.ready && requirementUsage(previous, false).inUse) throw new Error('需求会话正在执行或等待执行，请结束后再开始开发');
+  const record = await syncRequirementOverview(requirements.start(requirementProject(projectId), id, branch, mode, repoPath));
+  const activatedConversationIds = previous.ready ? [] : activateRequirementConversations(record);
+  return { ...record, activatedConversationIds };
+});
 ipcMain.handle('requirements:archive', (_, projectId, id, archived) => syncRequirementOverview(requirements.archive(projectId, id, archived, (record) => requirementUsage(record).inUse)));
 ipcMain.handle('requirements:release', (_, projectId, id) => syncRequirementOverview(requirements.release(projectId, id, (record) => requirementUsage(record).inUse)));
 ipcMain.handle('requirements:delete', (event, projectId, id) => syncRequirementOverview((async () => {
