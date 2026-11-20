@@ -306,6 +306,30 @@ test('手动删除旧 worktree 后重新使用其分支会先清理失效元数�
   assert.doesNotMatch(git(main, 'worktree', 'list', '--porcelain'), /manually-deleted-worktree/);
 });
 
+test('中断恢复自动复用上次已创建的分支，首次开工仍拒绝同名分支', async (context) => {
+  const { storage, main, requirements, project, create, start } = setup(context);
+  git(main, 'fetch', 'origin');
+  const baseCommit = git(main, 'rev-parse', 'origin/master');
+  const branch = 'feature/resume-created-branch';
+  git(main, 'checkout', '--no-track', '-b', branch, 'origin/master');
+  git(main, 'checkout', 'master');
+  await assert.rejects(start(create('first-attempt'), branch), /本地分支已存在/);
+
+  const record = create('resume-created-branch');
+  const cwd = path.join(storage, 'worktrees', record.id);
+  const repository = fs.realpathSync(path.join(main, '.git'));
+  const workspace = { name: 'main', repoPath: fs.realpathSync(main), cwd: path.join(cwd, 'main'), branch,
+    repository, baseCommit, detachedCommit: baseCommit, branchMode: BRANCH_MODE.NEW };
+  fs.writeFileSync(path.join(storage, 'requirements.json'), JSON.stringify([
+    { ...record, cwd, workspaces: [workspace], branch, repository, baseCommit, branchMode: BRANCH_MODE.NEW },
+  ]));
+  const restored = createRequirementStore(storage);
+  const resumed = await restored.start(project, record.id, branch);
+  assert.equal(resumed.ready, true);
+  assert.equal(resumed.workspaces[0].branchMode, BRANCH_MODE.EXISTING);
+  assert.equal(git(resumed.workspaces[0].cwd, 'rev-parse', 'HEAD'), baseCommit);
+});
+
 test('同需求串行、不同需求并行，符号链接不能绕过目录锁', { timeout: 10000 }, async (context) => {
   const { root, requirements, project, create, start } = setup(context);
   const first = await start(create('first'));
