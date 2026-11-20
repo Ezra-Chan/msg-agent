@@ -69,11 +69,13 @@ test('看板创建会话可直接讨论或配置多仓库分支后一次进入�
   assert.ok(flow.indexOf('startRequirement') < flow.indexOf('createConversation'));
 });
 
-test('新建需求可关联当前会话并保留聊天上下文', () => {
+test('新建需求始终提供已有会话关联入口并保留聊天上下文', () => {
   const manager = fs.readFileSync('app/renderer/src/components/RequirementManager.jsx', 'utf8');
   const main = fs.readFileSync('app/main.js', 'utf8');
-  assert.match(manager, /关联当前会话/);
-  assert.match(manager, /保留聊天记录并将后续执行切换到该需求/);
+  assert.match(manager, /aria-label="关联已有会话"/);
+  assert.match(manager, /window\.agent\.listConversations\(\)/);
+  assert.match(manager, /linkableConversations\.map/);
+  assert.match(manager, /保留所选会话的聊天记录，并将后续执行切换到该需求/);
   assert.match(manager, /createRequirement\(creationProjectId, title, type, conversationId\)/);
   assert.match(manager, /reloadCurrent\(\)/);
   assert.match(main, /function bindConversationToRequirement[\s\S]*?conv\.requirementId = record\.id/);
