@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-bulk-delete-'));
 process.env.MSG_AGENT_DATA = dataDirectory;
@@ -33,6 +34,9 @@ test('批量删除链路暴露 IPC 并在列表提供选择和确认交互', () 
 
   assert.match(main, /ipcMain\.handle\('conv:deleteMany'/);
   assert.match(main, /运行中的会话不能删除/);
+  assert.match(main, /ipcMain\.handle\('conv:delete'[\s\S]*?assertRequirementConversationIdle\(id, true\)/);
+  assert.match(main, /function requirementUsage\(record, includeWorkspace = true\)/);
+  assert.match(main, /includeWorkspace && workspaceIpc\.inUse\(ids\)/);
   assert.match(preload, /deleteConversations: \(ids\) => ipcRenderer\.invoke\('conv:deleteMany', ids\)/);
   assert.match(rendererStore, /deleteConvs: async \(ids\)/);
   assert.match(list, /\{ key: 'batch', label: '批量管理', icon: <CheckSquareOutlined \/> \}/);
@@ -41,4 +45,29 @@ test('批量删除链路暴露 IPC 并在列表提供选择和确认交互', () 
   assert.match(list, /batchMode \|\| showCount \? <div className="conversation-list__toolbar">/);
   assert.match(list, /删除选中的 \$\{targets\.length\} 个会话/);
   assert.match(list, /disabled=\{selectionDisabled\}/);
+  assert.match(list, /onOk: async \(\) => \{[\s\S]*?await deleteConv\(conversation\.id\)[\s\S]*?message\.error\(error\?\.message \|\| '删除会话失败'\)/);
+  assert.match(list, /await deleteConvs\(targets\)[\s\S]*?message\.error\(error\?\.message \|\| '批量删除会话失败'\)/);
+});
+
+test('需求目录已手动删除且编辑器占用未清理时仍允许删除会话', () => {
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  const source = main.slice(main.indexOf('function requirementUsage('), main.indexOf('function requirementProject('))
+    + main.slice(main.indexOf('function assertRequirementConversationIdle('), main.indexOf("ipcMain.handle('requirements:list'"));
+  const record = { id: 'requirement-a', cwd: '/deleted/worktree' };
+  const context = {
+    store: {
+      listConversations: () => [{ id: 'conv-a', requirementId: record.id }],
+      getConversation: () => ({ id: 'conv-a', requirementId: record.id, initialProjectId: 'project-a' }),
+    },
+    requirements: { get: () => record },
+    running: new Map(),
+    pendingMessageQueue: { load: () => ({}) },
+    scheduler: { status: () => ({ busyDirs: [] }) },
+    compactingConversations: new Set(),
+    workspaceIpc: { inUse: () => true },
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  assert.throws(() => vm.runInContext('assertRequirementConversationIdle("conv-a")', context), /需求仍在使用/);
+  assert.doesNotThrow(() => vm.runInContext('assertRequirementConversationIdle("conv-a", true)', context));
 });

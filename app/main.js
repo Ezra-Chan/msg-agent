@@ -2493,7 +2493,7 @@ const workspaceIpc = registerWorkspaceIpc({
   },
 });
 
-function requirementUsage(record) {
+function requirementUsage(record, includeWorkspace = true) {
   const conversations = store.listConversations().filter((item) => item.requirementId === record.id);
   const ids = new Set(conversations.map((item) => item.id));
   const tasks = [...running.values()].filter((task) => ids.has(task.convId));
@@ -2501,7 +2501,7 @@ function requirementUsage(record) {
   const waiting = conversations.some((item) => queue[item.id]?.length);
   const executing = tasks.some((task) => task.activeWorkdir) || !!scheduler?.status().busyDirs.includes(record.cwd);
   return { conversations, executing, waiting: waiting || tasks.length > 0 && !executing,
-    inUse: executing || tasks.length > 0 || waiting || [...compactingConversations].some((id) => ids.has(id)) || workspaceIpc.inUse(ids) };
+    inUse: executing || tasks.length > 0 || waiting || [...compactingConversations].some((id) => ids.has(id)) || includeWorkspace && workspaceIpc.inUse(ids) };
 }
 
 function requirementProject(id) {
@@ -2510,11 +2510,11 @@ function requirementProject(id) {
   return project;
 }
 
-function assertRequirementConversationIdle(id) {
+function assertRequirementConversationIdle(id, allowOpenWorkspace = false) {
   const conv = store.getConversation(id);
   if (!conv?.requirementId) return;
   const record = requirements.get(conv.initialProjectId, conv.requirementId);
-  if (requirementUsage(record).inUse) throw new Error('需求仍在使用，请先结束任务并关闭终端和编辑器');
+  if (requirementUsage(record, !allowOpenWorkspace).inUse) throw new Error('需求仍在使用，请先结束任务并关闭终端和编辑器');
 }
 
 ipcMain.handle('requirements:list', async (_, projectId) => {
@@ -2692,7 +2692,7 @@ ipcMain.handle('conv:selfdev', () => {
   return c;
 });
 ipcMain.handle('conv:delete', async (e, id) => {
-  assertRequirementConversationIdle(id);
+  assertRequirementConversationIdle(id, true);
   workspaceIpc.stopTerminal(e.sender, id);
   await getJoyAnywhereBridge().endConversation(id);
   store.deleteConversation(id);
@@ -2703,7 +2703,7 @@ ipcMain.handle('conv:deleteMany', async (e, ids) => {
   const activeConversationIds = new Set([...running.values()].map((control) => control.convId));
   const blocked = targets.filter((id) => activeConversationIds.has(id));
   if (blocked.length) throw new Error('运行中的会话不能删除，请等待任务结束后重试');
-  for (const id of targets) assertRequirementConversationIdle(id);
+  for (const id of targets) assertRequirementConversationIdle(id, true);
   for (const id of targets) {
     workspaceIpc.stopTerminal(e.sender, id);
     await getJoyAnywhereBridge().endConversation(id);

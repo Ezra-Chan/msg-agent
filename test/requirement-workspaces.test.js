@@ -294,6 +294,18 @@ test('中断的 detached 工作区只在干净且身份匹配时恢复', async (
   assert.equal(requirements.get(project.id, record.id).branch, pending.branch);
 });
 
+test('手动删除旧 worktree 后重新使用其分支会先清理失效元数据', async (context) => {
+  const { root, main, create, start } = setup(context);
+  const stale = path.join(root, 'manually-deleted-worktree');
+  git(main, 'checkout', '--no-track', '-b', 'feature/recreated', 'origin/master');
+  git(main, 'checkout', 'master');
+  git(main, 'worktree', 'add', stale, 'feature/recreated');
+  fs.rmSync(stale, { recursive: true, force: true });
+  const record = await start(create('recreated'), 'feature/recreated', BRANCH_MODE.EXISTING);
+  assert.equal(git(record.workspaces[0].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/recreated');
+  assert.doesNotMatch(git(main, 'worktree', 'list', '--porcelain'), /manually-deleted-worktree/);
+});
+
 test('同需求串行、不同需求并行，符号链接不能绕过目录锁', { timeout: 10000 }, async (context) => {
   const { root, requirements, project, create, start } = setup(context);
   const first = await start(create('first'));

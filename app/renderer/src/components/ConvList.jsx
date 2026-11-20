@@ -361,7 +361,15 @@ export default function ConvList() {
             okText: '删除',
             okType: 'danger',
             cancelText: '取消',
-            onOk: () => deleteConv(conversation.id),
+            onOk: async () => {
+              try {
+                await deleteConv(conversation.id);
+                message.success('会话已删除');
+              } catch (error) {
+                message.error(error?.message || '删除会话失败');
+                throw error;
+              }
+            },
           });
         }
       },
@@ -393,9 +401,14 @@ export default function ConvList() {
       okType: 'danger',
       cancelText: '取消',
       onOk: async () => {
-        await deleteConvs(targets);
-        cancelBatchMode();
-        message.success(`已删除 ${targets.length} 个会话`);
+        try {
+          await deleteConvs(targets);
+          cancelBatchMode();
+          message.success(`已删除 ${targets.length} 个会话`);
+        } catch (error) {
+          message.error(error?.message || '批量删除会话失败');
+          throw error;
+        }
       },
     });
   };
