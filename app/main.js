@@ -2513,7 +2513,8 @@ function requirementProject(id) {
 function assertRequirementConversationIdle(id, allowOpenWorkspace = false) {
   const conv = store.getConversation(id);
   if (!conv?.requirementId) return;
-  const record = requirements.get(conv.initialProjectId, conv.requirementId);
+  const record = requirements.list(conv.initialProjectId).find((item) => item.id === conv.requirementId);
+  if (!record) return;
   if (requirementUsage(record, !allowOpenWorkspace).inUse) throw new Error('需求仍在使用，请先结束任务并关闭终端和编辑器');
 }
 

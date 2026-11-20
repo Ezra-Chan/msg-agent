@@ -59,7 +59,7 @@ test('需求目录已手动删除且编辑器占用未清理时仍允许删除�
       listConversations: () => [{ id: 'conv-a', requirementId: record.id }],
       getConversation: () => ({ id: 'conv-a', requirementId: record.id, initialProjectId: 'project-a' }),
     },
-    requirements: { get: () => record },
+    requirements: { list: () => [record] },
     running: new Map(),
     pendingMessageQueue: { load: () => ({}) },
     scheduler: { status: () => ({ busyDirs: [] }) },
@@ -70,4 +70,6 @@ test('需求目录已手动删除且编辑器占用未清理时仍允许删除�
   vm.runInContext(source, context);
   assert.throws(() => vm.runInContext('assertRequirementConversationIdle("conv-a")', context), /需求仍在使用/);
   assert.doesNotThrow(() => vm.runInContext('assertRequirementConversationIdle("conv-a", true)', context));
+  context.store.getConversation = () => ({ id: 'orphan', requirementId: 'missing', initialProjectId: 'project-a' });
+  assert.doesNotThrow(() => vm.runInContext('assertRequirementConversationIdle("orphan")', context));
 });
