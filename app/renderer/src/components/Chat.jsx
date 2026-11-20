@@ -284,12 +284,12 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [boardConversationBusy, setBoardConversationBusy] = useState(false);
   const selectableProjects = projects.filter((project) => !project.selfDev);
 
-  async function createBoardConversation(task, projectId) {
-    if (!projectId || boardConversationBusy) return;
+  async function createBoardConversation(task, projectId, title, permissionMode) {
+    if (!projectId || !String(title || '').trim() || boardConversationBusy) return;
     setBoardConversationBusy(true);
     try {
-      const record = await window.agent.createRequirementFromTask(projectId, task);
-      const conversation = await window.agent.createConversation(projectId, undefined, undefined, record.id);
+      const record = await window.agent.createRequirementFromTask(projectId, task, title);
+      const conversation = await window.agent.createConversation(projectId, undefined, permissionMode, record.id);
       await useStore.getState().openConv(conversation.id);
       await useStore.getState().refreshConvs();
       setBoardConversation(null);
@@ -360,13 +360,11 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             .map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
           return labels.some((label) => taskNames.includes(label));
         });
-        if (matches.length === 1) {
-          await createBoardConversation(task, matches[0].id);
-          return;
-        }
         const currentProjectId = selectedProjectId || useStore.getState().currentConv?.initialProjectId;
         setBoardConversation({
           task,
+          title: task.requirementName,
+          permissionMode: currentPermissionMode,
           projectId: matches[0]?.id || (list.some((project) => project.id === currentProjectId) ? currentProjectId : list[0]?.id),
           projects: list,
         });
@@ -1080,7 +1078,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           : null)}
       {conv?.initialProjectId && !conv.selfDev && !conv.globalEntry && (
         <Flex align="center" gap={8} style={{ padding: '4px 16px' }}>
-          {conv.discussionOnly && <Tag>需求讨论 · 只读</Tag>}
+          {conv.discussionOnly && <Tag>需求讨论 · {currentPermission.label}</Tag>}
           <Button size="small" type="text" icon={<BranchesOutlined />} onClick={() => setRequirementsProjectId(conv.initialProjectId)}>项目需求</Button>
         </Flex>
       )}
@@ -1363,7 +1361,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                     <Dropdown
                       trigger={['click']}
                       placement="topLeft"
-                      disabled={fixedFullAccess || conv?.discussionOnly || running}
+                      disabled={fixedFullAccess || running}
                       menu={{
                         items: PERMISSION_OPTIONS.map((option) => ({
                           key: option.value,
@@ -1376,7 +1374,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                     >
                       <Button
                         icon={React.createElement(currentPermission.icon)}
-                        disabled={fixedFullAccess || conv?.discussionOnly || running}
+                        disabled={fixedFullAccess || running}
                         aria-label={`切换${currentConvId ? '当前会话' : '新会话'}权限，当前为${currentPermission.label}`}
                       />
                     </Dropdown>
@@ -1531,18 +1529,30 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         okText="创建会话"
         cancelText="取消"
         confirmLoading={boardConversationBusy}
-        okButtonProps={{ disabled: !boardConversation.projectId }}
+        okButtonProps={{ disabled: !boardConversation.projectId || !boardConversation.title.trim() }}
         onCancel={() => { if (!boardConversationBusy) setBoardConversation(null); }}
-        onOk={() => createBoardConversation(boardConversation.task, boardConversation.projectId)}
+        onOk={() => createBoardConversation(boardConversation.task, boardConversation.projectId, boardConversation.title, boardConversation.permissionMode)}
       >
         <Flex vertical gap={12}>
-          <div>需求：{boardConversation.task.requirementName}</div>
+          <Input
+            aria-label="需求会话名称"
+            maxLength={120}
+            value={boardConversation.title}
+            onChange={(event) => setBoardConversation((current) => ({ ...current, title: event.target.value }))}
+            placeholder="需求名称"
+          />
           <Select
             aria-label="需求会话所属项目"
             value={boardConversation.projectId}
             onChange={(projectId) => setBoardConversation((current) => ({ ...current, projectId }))}
             options={boardConversation.projects.map((project) => ({ value: project.id, label: project.name || project.id }))}
             placeholder="选择所属项目"
+          />
+          <Select
+            aria-label="需求会话权限"
+            value={boardConversation.permissionMode}
+            onChange={(permissionMode) => setBoardConversation((current) => ({ ...current, permissionMode }))}
+            options={PERMISSION_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
           />
           <div style={{ color: 'var(--ant-color-text-secondary)' }}>创建后会自动带入看板中的需求文档、接口文档、高保真链接和备注等资料。</div>
         </Flex>

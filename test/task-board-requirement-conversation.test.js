@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const vm = require('node:vm');
 
 test('看板需求按平台需求去重合并，默认名称并生成文档上下文', async () => {
   const { boardRequirementOptions, normalizeBoardRequirement } = await import('../lib/task-board-requirement.mjs');
@@ -34,7 +35,7 @@ test('新建需求可从看板选择并默认填入需求名称', () => {
   assert.match(controller, /'taskBoard:list': \(\) => taskBoard\.load\(\)/);
 });
 
-test('看板需求右键创建会话，无法识别项目时提供项目选择', () => {
+test('看板需求右键创建会话可修改名称并确认关联项目', () => {
   const grid = fs.readFileSync('app/renderer/src/components/TaskBoardGrid.jsx', 'utf8');
   const board = fs.readFileSync('app/renderer/src/components/TaskBoard.jsx', 'utf8');
   const app = fs.readFileSync('app/renderer/src/App.jsx', 'utf8');
@@ -44,9 +45,32 @@ test('看板需求右键创建会话，无法识别项目时提供项目选择',
   assert.match(grid, /onCreateConversation\(contextMenu\.task\)/);
   assert.match(board, /onCreateConversation=\{onCreateConversation\}/);
   assert.match(app, /task-board:create-conversation/);
-  assert.match(chat, /createRequirementFromTask\(projectId, task\)/);
-  assert.match(chat, /createConversation\(projectId, undefined, undefined, record\.id\)/);
+  assert.match(chat, /createRequirementFromTask\(projectId, task, title\)/);
+  assert.match(chat, /createConversation\(projectId, undefined, permissionMode, record\.id\)/);
   assert.match(chat, /aria-label="需求会话所属项目"/);
+  assert.match(chat, /aria-label="需求会话名称"/);
+  assert.match(chat, /aria-label="需求会话权限"/);
+  assert.match(chat, /title: task\.requirementName/);
+  assert.doesNotMatch(chat, /await createBoardConversation\(task, matches\[0\]\.id\)/);
+});
+
+test('需求讨论会话使用所选权限且允许后续切换', () => {
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+  assert.doesNotMatch(main, /permissionMode: discussionOnly/);
+  assert.doesNotMatch(chat, /disabled=\{fixedFullAccess \|\| conv\?\.discussionOnly \|\| running\}/);
+  assert.match(chat, /需求讨论 · \{currentPermission\.label\}/);
+  const conversation = { id: 'conversation-a', discussionOnly: true, permissionMode: 'plan' };
+  let setPermission;
+  vm.runInNewContext(main.match(/ipcMain\.handle\('conv:setPermission'[\s\S]*?\n\}\);/)[0], {
+    ipcMain: { handle: (channel, handler) => { if (channel === 'conv:setPermission') setPermission = handler; } },
+    store: { getConversation: () => conversation, saveConversation: () => {} },
+    PERMISSION_MODE: { READ_ONLY: 'plan', WORKSPACE_WRITE: 'acceptEdits', FULL_ACCESS: 'bypassPermissions' },
+  });
+  const result = setPermission(null, conversation.id, 'acceptEdits');
+  assert.equal(result.ok, true);
+  assert.equal(result.permissionMode, 'acceptEdits');
+  assert.equal(conversation.permissionMode, 'acceptEdits');
 });
 
 test('需求资料随会话持久化、分支继承并注入后续任务', () => {

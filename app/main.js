@@ -1775,7 +1775,7 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
     contextWindow: ctxConv ? (ctxConv.contextWindow || 200000) : 200000,
   });
 
-  notifyTaskResult(r, message, cfg);
+  notifyTaskResult(r, message, loadConfig());
   return { ...r, convId };
 }
 
@@ -2684,7 +2684,7 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode, requ
     if (record.archived) throw new Error('请先恢复该需求');
     const discussionOnly = !record.ready;
     const initialWorkdir = discussionOnly ? project.path : verifyWorkspace(record, record.cwd).cwd;
-    return store.createConversation(null, { ...defaults, permissionMode: discussionOnly ? PERMISSION_MODE.READ_ONLY : defaults.permissionMode, requirementId, discussionOnly, initialProjectId: projectId, initialWorkdir, alias: record.title, requirementContext: record.boardTask?.context || null });
+    return store.createConversation(null, { ...defaults, requirementId, discussionOnly, initialProjectId: projectId, initialWorkdir, alias: record.title, requirementContext: record.boardTask?.context || null });
   }
   const initialWorkspace = normalizeWorkspaceMode(workspaceMode);
   const registry = loadRegistry();
@@ -2790,7 +2790,6 @@ ipcMain.handle('conv:setPermission', (e, id, permissionMode) => {
   if (!conv) return { ok: false, error: '会话不存在' };
   if (conv.selfDev || conv.globalEntry) return { ok: false, error: `${conv.selfDev ? 'selfDev' : '全局助理'}会话固定为完全访问` };
   if (!Object.values(PERMISSION_MODE).includes(permissionMode)) return { ok: false, error: '无效的权限模式' };
-  if (conv.discussionOnly) return { ok: false, error: '讨论会话仅支持只读；请从需求列表开始开发' };
   conv.permissionMode = permissionMode;
   store.saveConversation(conv);
   return { ok: true, permissionMode };

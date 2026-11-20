@@ -75,7 +75,16 @@ test('应用内任务通知优先使用 Electron Notification', async () => {
   assert.match(shown[0].options.body, /任务：修复通知/);
   const main = fs.readFileSync('app/main.js', 'utf8');
   assert.match(main, /function notifyTaskResult\(result, message, cfg\) \{[\s\S]*?if \(!cfg\.notify\) return;[\s\S]*?notifyResult\(result, message, \{\s*Notification,\s*sound: cfg\.completionSound !== false,/);
-  assert.match(main, /notifyTaskResult\(r, message, cfg\)/);
+  assert.match(main, /notifyTaskResult\(r, message, loadConfig\(\)\)/);
+});
+
+test('普通任务和编排任务都在完成时读取最新提示音配置', () => {
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  const calls = main.match(/notifyTaskResult\(/g) || [];
+  assert.equal(calls.length, 3);
+  assert.doesNotMatch(main, /notifyTaskResult\(r, message, cfg\)/);
+  assert.match(main, /notifyTaskResult\(r, message, loadConfig\(\)\)/);
+  assert.match(main, /\}, taskMessage, loadConfig\(\)\)/);
 });
 
 test('编排仅在全部子任务完成后按配置发送完成通知', () => {
