@@ -4,6 +4,7 @@ import { Alert, App, Button, Empty, Flex, Input, Modal, Popconfirm, Radio, Selec
 const TYPE = { FEATURE: 'feature', FIX: 'fix' };
 const BRANCH = { NEW: 'new', EXISTING: 'existing' };
 const repositoryLabel = (item) => item.relativePath === '.' ? item.name : item.relativePath;
+const entriesOf = (item) => item?.workspaces?.length ? item.workspaces : item?.cwd && item?.branch ? [item] : [];
 
 export default function RequirementManager({ projectId, onClose, onSelect, onOpen }) {
   const { message } = App.useApp();
@@ -16,10 +17,13 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
   const [mode, setMode] = useState(BRANCH.NEW);
   const [branch, setBranch] = useState('');
   const [repositories, setRepositories] = useState([]);
-  const [repositoryPath, setRepositoryPath] = useState('');
+  const [repositoryPaths, setRepositoryPaths] = useState([]);
+  const [repositorySettings, setRepositorySettings] = useState({});
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const record = records.find((item) => item.id === selectedId);
+  const recordEntries = entriesOf(record);
   const visible = records.filter((item) => item.archived === archived);
   const refresh = async () => setRecords(await window.agent.listRequirements(projectId));
   useEffect(() => {
@@ -27,7 +31,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
     window.agent.listRequirementRepositories(projectId).then((items) => {
       if (cancelled) return;
       setRepositories(items);
-      setRepositoryPath((current) => items.some((item) => item.path === current) ? current : items.length === 1 ? items[0].path : '');
+      setRepositoryPaths((current) => current.length ? current : items.length === 1 ? [items[0].path] : []);
     }).catch((failure) => { if (!cancelled) setError(failure.message); });
     return () => { cancelled = true; };
   }, [projectId]);
@@ -49,10 +53,18 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
     return () => { cancelled = true; clearTimeout(timer); };
   }, [projectId, busy]);
   function select(item) {
-    setError(''); setCreating(false); setSelectedId(item.id); setMode(BRANCH.NEW);
-    if (item.repoPath) setRepositoryPath(item.repoPath);
-    else if (repositories.length > 1) setRepositoryPath('');
+    setError(''); setCreating(false); setSelectedId(item.id); setMode(BRANCH.NEW); setAdding(false);
+    const entries = entriesOf(item);
+    setRepositoryPaths(entries.length ? [] : repositories.length === 1 ? [repositories[0].path] : []);
+    setRepositorySettings({});
     setBranch(item.branch || `${item.type}/${item.title.replace(/[\s~^:?*[\\/]+/g, '-')}`);
+  }
+  function changeRepositories(paths) {
+    setRepositoryPaths(paths);
+    setRepositorySettings((current) => Object.fromEntries(paths.map((repoPath) => [repoPath, current[repoPath] || { branch, mode }])));
+  }
+  function updateRepository(repoPath, patch) {
+    setRepositorySettings((current) => ({ ...current, [repoPath]: { branch, mode, ...current[repoPath], ...patch } }));
   }
   async function run(operation) {
     if (busy) return;
@@ -70,11 +82,16 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
     if (!result?.ok) throw new Error(result?.error || '无法打开 VS Code');
     if (result.unavailable?.length) message.warning(`以下需求目录异常，未加入总览：${result.unavailable.map((item) => item.title).join('、')}`);
   }
-  return <Modal open title="项目需求" footer={null} onCancel={busy ? undefined : onClose} closable={!busy} maskClosable={!busy} width={660}>
+  const restoring = !!record && !record.ready && recordEntries.length > 0;
+  const configuring = !!record && !record.archived && (adding || !record.ready && !recordEntries.length);
+  const configs = repositoryPaths.map((repoPath) => ({ repoPath, branch, mode, ...repositorySettings[repoPath] }));
+  const configValid = configs.length > 0 && configs.every((item) => item.branch?.trim());
+  const availableToAdd = repositories.filter((item) => !recordEntries.some((entry) => entry.repoPath === item.path));
+  return <Modal open title="项目需求" footer={null} onCancel={busy ? undefined : onClose} closable={!busy} maskClosable={!busy} width={720}>
     <Spin spinning={busy}>
       <Flex vertical gap={12}>
         <Flex justify="space-between" gap={8} wrap>
-          <Radio.Group value={archived} onChange={({ target }) => { setArchived(target.value); setCreating(false); setSelectedId(null); setError(''); }} options={[{ label: '进行中', value: false }, { label: '已归档', value: true }]} />
+          <Radio.Group value={archived} onChange={({ target }) => { setArchived(target.value); setCreating(false); setSelectedId(null); setAdding(false); setError(''); }} options={[{ label: '进行中', value: false }, { label: '已归档', value: true }]} />
           <Flex gap={8}>
             <Button title="在 VS Code 多目录窗口中查看所有进行中的开发工作区" disabled={busy || !records.some((item) => item.ready && !item.archived)} onClick={() => run(() => openWorkspace())}>打开项目总览</Button>
             <Button onClick={() => { setCreating(true); setArchived(false); setError(''); }}>新建需求</Button>
@@ -92,7 +109,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
         <Flex vertical gap={4} style={{ maxHeight: 230, overflowY: 'auto' }}>
           {visible.map((item) => <Button key={item.id} aria-label={`查看需求 ${item.title}`} type={item.id === selectedId ? 'default' : 'text'} onClick={() => select(item)} style={{ justifyContent: 'flex-start' }}>
             <Typography.Text ellipsis>{item.title}</Typography.Text>
-            {item.branch && <Typography.Text type="secondary" ellipsis>{item.branch}</Typography.Text>}
+            {entriesOf(item).length > 0 && <Typography.Text type="secondary" ellipsis>{entriesOf(item).length} 个仓库</Typography.Text>}
             <Tag>{item.executing ? '运行中' : item.waiting ? '等待执行' : item.archived ? '已归档' : item.ready ? '可开发' : '待开发'}</Tag>
             {item.clean === false && <Tag color="gold">有改动</Tag>}
           </Button>)}
@@ -100,25 +117,46 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
         {record && !creating && <>
           <Typography.Text strong>{record.title}</Typography.Text>
           {record.error && <Alert type="warning" title={record.error} />}
-          {!record.archived && !record.ready && <>
-            {record.baseCommit ? <Typography.Text>从保留的分支恢复：{record.branch}</Typography.Text> : <>
-              {repositories.length === 0
-                ? <Alert type="error" title="项目目录不是 Git 仓库，也没有找到可用的子仓库，无法创建开发工作区" />
-                : repositories.length > 1 ? <Flex gap={8} align="center">
-                  <Typography.Text>目标仓库</Typography.Text>
-                  <Select aria-label="目标仓库" style={{ flex: 1 }} value={repositoryPath || undefined} onChange={setRepositoryPath} placeholder="请选择要把需求放在哪个仓库" options={repositories.map((item) => ({ value: item.path, label: repositoryLabel(item) }))} />
-                </Flex> : <Typography.Text type="secondary">目标仓库：{repositoryLabel(repositories[0])}</Typography.Text>}
-              <Radio.Group value={mode} onChange={({ target }) => setMode(target.value)} options={[{ value: BRANCH.NEW, label: '新分支（基于 origin/master）' }, { value: BRANCH.EXISTING, label: '已有本地分支' }]} />
-              <Input aria-label="分支名称" value={branch} onChange={({ target }) => setBranch(target.value)} placeholder="输入分支名称" />
-            </>}
+          {recordEntries.length > 0 && <Flex vertical gap={4}>
+            {recordEntries.map((item) => <Flex key={item.repoPath || item.cwd} align="center" gap={8}>
+              <Typography.Text>{item.name || repositories.find((repo) => repo.path === item.repoPath)?.name || '仓库'}</Typography.Text>
+              <Typography.Text type="secondary">{item.branch}</Typography.Text>
+              {!record.archived && record.ready && recordEntries.length > 1 && <Popconfirm title="移除前会检查未提交文件；本地分支和提交保留。" onConfirm={() => run(async () => {
+                const result = await window.agent.removeRequirementRepository(projectId, record.id, item.repoPath);
+                await refresh(); return result;
+              })}><Button size="small">移除仓库</Button></Popconfirm>}
+            </Flex>)}
+          </Flex>}
+          {restoring && <Typography.Text type="secondary">从保留的各仓库分支恢复工作目录</Typography.Text>}
+          {configuring && <>
+            {repositories.length === 0
+              ? <Alert type="error" title="项目目录不是 Git 仓库，也没有找到可用的子仓库，无法创建开发工作区" />
+              : (adding ? availableToAdd.length > 1 : repositories.length > 1) ? <Flex gap={8} align="center">
+                <Typography.Text>目标仓库</Typography.Text>
+                <Select aria-label="目标仓库" mode="multiple" style={{ flex: 1 }} value={repositoryPaths} onChange={changeRepositories} placeholder="可选择一个或多个仓库" options={(adding ? availableToAdd : repositories).map((item) => ({ value: item.path, label: repositoryLabel(item) }))} />
+              </Flex> : <Typography.Text type="secondary">目标仓库：{repositoryLabel((adding ? availableToAdd : repositories)[0])}</Typography.Text>}
+            {configs.map((item) => {
+              const repository = repositories.find((repo) => repo.path === item.repoPath);
+              return <Flex key={item.repoPath} vertical gap={6} style={{ border: '1px solid rgba(128,128,128,.25)', borderRadius: 6, padding: 10 }}>
+                <Typography.Text strong>{repository ? repositoryLabel(repository) : item.repoPath}</Typography.Text>
+                <Radio.Group value={item.mode} onChange={({ target }) => updateRepository(item.repoPath, { mode: target.value })} options={[{ value: BRANCH.NEW, label: '新分支（基于 origin/master）' }, { value: BRANCH.EXISTING, label: '已有本地分支' }]} />
+                <Input aria-label={`${repositoryLabel(repository)}分支名称`} value={item.branch} onChange={({ target }) => updateRepository(item.repoPath, { branch: target.value })} placeholder="输入该仓库的分支名称" />
+              </Flex>;
+            })}
           </>}
           <Flex gap={8} wrap>
-            {!record.archived && !record.ready && <Button type="primary" disabled={!branch.trim() || !repositories.length || (repositories.length > 1 && !repositoryPath)} onClick={() => run(async () => {
-              const item = await window.agent.startRequirement(projectId, record.id, branch, mode, repositoryPath || undefined);
-              await refresh(); await onSelect(item);
+            {!record.archived && (!record.ready || adding) && <Button type="primary" disabled={restoring ? false : !configValid} onClick={() => run(async () => {
+              const item = await window.agent.startRequirement(projectId, record.id, branch, mode, restoring ? undefined : configs);
+              await refresh();
+              if (adding) setAdding(false);
+              else await onSelect(item);
               return item;
-            })}>开始开发</Button>}
-            {!record.archived && <Button disabled={!!record.error} type={record.ready ? 'primary' : 'default'} onClick={() => run(() => onSelect(record))}>{record.ready ? '新建开发会话' : '仅讨论方案'}</Button>}
+            })}>{adding ? '添加仓库' : restoring ? '恢复开发' : '开始开发'}</Button>}
+            {!record.archived && record.ready && !adding && <Button disabled={!!record.error || availableToAdd.length === 0} onClick={() => {
+              setAdding(true); setRepositoryPaths(availableToAdd.length === 1 ? [availableToAdd[0].path] : []); setRepositorySettings({}); setError('');
+            }}>添加仓库</Button>}
+            {adding && <Button onClick={() => { setAdding(false); setRepositoryPaths([]); setError(''); }}>取消添加</Button>}
+            {!record.archived && !adding && <Button disabled={!!record.error} type={record.ready ? 'primary' : 'default'} onClick={() => run(() => onSelect(record))}>{record.ready ? '新建开发会话' : '仅讨论方案'}</Button>}
             {!record.archived && record.ready && <Button title="在 VS Code 独立窗口中打开此需求" disabled={!!record.error || busy} onClick={() => run(() => openWorkspace(record.id))}>打开此需求（独立窗口）</Button>}
             <Button onClick={() => run(async () => {
               const item = await window.agent.archiveRequirement(projectId, record.id, !archived);

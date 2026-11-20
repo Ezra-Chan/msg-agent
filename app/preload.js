@@ -193,6 +193,7 @@ contextBridge.exposeInMainWorld('agent', {
   startRequirement: (...args) => ipcRenderer.invoke('requirements:start', ...args),
   archiveRequirement: (...args) => ipcRenderer.invoke('requirements:archive', ...args),
   releaseRequirement: (...args) => ipcRenderer.invoke('requirements:release', ...args),
+  removeRequirementRepository: (...args) => ipcRenderer.invoke('requirements:removeRepository', ...args),
   openRequirement: (projectId, id) => ipcRenderer.invoke('requirements:open', projectId, id),
   openRequirementOverview: (projectId) => ipcRenderer.invoke('requirements:openOverview', projectId),
   setWorkspaceEditorOpen: (id, open) => ipcRenderer.send('workspace:editorOpen', id, open),

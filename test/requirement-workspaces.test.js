@@ -14,6 +14,10 @@ function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
 }
 
+function repositoryCwd(record) {
+  return record.workspaces?.[0]?.cwd || record.cwd;
+}
+
 function setup(context) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-requirements-')));
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -67,7 +71,7 @@ test('项目总览使用稳定路径和需求名，仅包含本项目有效的�
   const overview = requirements.overview(project.id, true);
   assert.equal(overview.path, empty.path);
   assert.equal(overview.folders.length, 2);
-  assert.deepEqual(new Set(overview.folders.map((folder) => folder.path)), new Set([first.cwd, second.cwd]));
+  assert.deepEqual(new Set(overview.folders.map((folder) => folder.path)), new Set([repositoryCwd(first), repositoryCwd(second)]));
   assert.ok(overview.folders.every((folder) => folder.path !== main && !folder.name.includes(first.id)));
   assert.ok(overview.folders.some((folder) => folder.name === '退款导出 · feature/退款导出'));
   assert.equal(path.relative(main, overview.path).startsWith('..'), true);
@@ -126,14 +130,14 @@ test('无会话也可打开指定需求，总览排除异常目录且空总览�
   const first = await start(create('open'));
   const second = await start(create('invalid'));
   await handlers.get('requirements:open')(null, project.id, first.id);
-  assert.equal(opened[0], first.cwd);
-  git(second.cwd, 'checkout', '--detach');
+  assert.equal(opened[0], repositoryCwd(first));
+  git(repositoryCwd(second), 'checkout', '--detach');
   assert.throws(() => handlers.get('requirements:open')(null, project.id, second.id), /目录或分支已变化/);
   const result = await handlers.get('requirements:openOverview')(null, project.id);
   assert.equal(result.ok, true);
   assert.equal(result.unavailable[0].id, second.id);
   const document = JSON.parse(fs.readFileSync(opened[1], 'utf8'));
-  assert.deepEqual(document.folders.map((folder) => folder.path), [first.cwd]);
+  assert.deepEqual(document.folders.map((folder) => folder.path), [repositoryCwd(first)]);
   requirements.archive(project.id, first.id, true);
   assert.throws(() => handlers.get('requirements:open')(null, project.id, first.id), /已归档/);
   assert.equal((await handlers.get('requirements:openOverview')(null, project.id)).ok, false);
@@ -167,14 +171,14 @@ test('两个需求使用最新远端基线、独立分支和暂存区，主目�
   const second = await start(create('validation', TYPE.FIX));
   assert.notEqual(first.cwd, second.cwd);
   assert.equal(first.baseCommit, git(seed, 'rev-parse', 'HEAD'));
-  assert.equal(git(first.cwd, 'for-each-ref', '--format=%(upstream)', `refs/heads/${first.branch}`), '');
-  assert.equal(git(second.cwd, 'for-each-ref', '--format=%(upstream)', `refs/heads/${second.branch}`), '');
-  fs.writeFileSync(path.join(first.cwd, 'sample.txt'), 'export\n');
-  git(first.cwd, 'add', 'sample.txt');
-  fs.writeFileSync(path.join(second.cwd, 'sample.txt'), 'validation\n');
-  assert.match(git(first.cwd, 'diff', '--cached'), /export/);
-  assert.equal(git(second.cwd, 'diff', '--cached'), '');
-  assert.match(git(second.cwd, 'diff'), /validation/);
+  assert.equal(git(repositoryCwd(first), 'for-each-ref', '--format=%(upstream)', `refs/heads/${first.branch}`), '');
+  assert.equal(git(repositoryCwd(second), 'for-each-ref', '--format=%(upstream)', `refs/heads/${second.branch}`), '');
+  fs.writeFileSync(path.join(repositoryCwd(first), 'sample.txt'), 'export\n');
+  git(repositoryCwd(first), 'add', 'sample.txt');
+  fs.writeFileSync(path.join(repositoryCwd(second), 'sample.txt'), 'validation\n');
+  assert.match(git(repositoryCwd(first), 'diff', '--cached'), /export/);
+  assert.equal(git(repositoryCwd(second), 'diff', '--cached'), '');
+  assert.match(git(repositoryCwd(second), 'diff'), /validation/);
   assert.equal(git(main, 'diff', 'HEAD'), before);
   assert.equal(git(main, 'branch', '--show-current'), 'master');
   const restored = createRequirementStore(path.dirname(path.dirname(first.cwd)));
@@ -189,6 +193,23 @@ test('重复开工幂等，同一仓库的需求不能重复占用分支', async
   assert.equal(first.cwd, repeated.cwd);
   assert.equal((await start(record)).cwd, first.cwd);
   await assert.rejects(start(create('duplicate'), first.branch), /已绑定其他需求/);
+});
+
+test('旧版单仓库需求无需重建即可继续、归档和释放', async (context) => {
+  const { storage, requirements, project, create, start } = setup(context);
+  const started = await start(create('legacy'));
+  const file = path.join(storage, 'requirements.json');
+  const legacy = { ...started, cwd: repositoryCwd(started) };
+  delete legacy.workspaces;
+  fs.writeFileSync(file, JSON.stringify([legacy]));
+  const restored = createRequirementStore(storage);
+  const migrated = restored.get(project.id, started.id);
+  assert.equal(migrated.workspaces.length, 1);
+  assert.equal(verifyWorkspace(migrated, migrated.cwd).id, started.id);
+  assert.equal((await restored.start(project, started.id)).cwd, migrated.cwd);
+  restored.archive(project.id, started.id, true);
+  await restored.release(project.id, started.id);
+  assert.equal(fs.existsSync(migrated.cwd), false);
 });
 
 test('讨论需求不创建分支，错误类型、分支名和缺失基线不会回退主目录', async (context) => {
@@ -213,14 +234,14 @@ test('已有分支保留 upstream，检出中的分支不强制抢占', async (c
   git(main, 'branch', '--set-upstream-to=origin/master');
   git(main, 'checkout', 'master');
   const record = await start(create('existing'), 'feature/existing', BRANCH_MODE.EXISTING);
-  assert.equal(git(record.cwd, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/master');
+  assert.equal(git(repositoryCwd(record), 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/master');
 });
 
 test('目录异常或外部切换 HEAD 后校验拒绝继续，不占用主目录', async (context) => {
   const { main, create, start } = setup(context);
   const record = await start(create('verify'));
   assert.throws(() => verifyWorkspace(record, main), /目录或分支已变化/);
-  git(record.cwd, 'checkout', '--detach');
+  git(repositoryCwd(record), 'checkout', '--detach');
   assert.throws(() => verifyWorkspace(record, record.cwd), /目录或分支已变化/);
   await assert.rejects(start(record), /目录或分支已变化/);
   assert.equal(git(main, 'branch', '--show-current'), 'master');
@@ -234,12 +255,12 @@ test('归档保留代码，占用或忽略文件阻止释放，释放后可从�
   assert.equal(fs.existsSync(record.cwd), true);
   assert.throws(() => verifyWorkspace(requirements.get(project.id, record.id), record.cwd), /已归档/);
   await assert.rejects(requirements.release(project.id, record.id, () => true), /仍在使用/);
-  fs.writeFileSync(path.join(record.cwd, '.env'), 'local settings');
+  fs.writeFileSync(path.join(repositoryCwd(record), '.env'), 'local settings');
   await assert.rejects(requirements.release(project.id, record.id), /被忽略/);
-  fs.unlinkSync(path.join(record.cwd, '.env'));
-  fs.writeFileSync(path.join(record.cwd, 'sample.txt'), 'dirty');
+  fs.unlinkSync(path.join(repositoryCwd(record), '.env'));
+  fs.writeFileSync(path.join(repositoryCwd(record), 'sample.txt'), 'dirty');
   await assert.rejects(requirements.release(project.id, record.id), /未提交/);
-  fs.writeFileSync(path.join(record.cwd, 'sample.txt'), 'initial\n');
+  fs.writeFileSync(path.join(repositoryCwd(record), 'sample.txt'), 'initial\n');
   await requirements.release(project.id, record.id);
   assert.equal(fs.existsSync(record.cwd), false);
   assert.equal(requirements.get(project.id, record.id).ready, false);
@@ -294,7 +315,7 @@ test('同需求串行、不同需求并行，符号链接不能绕过目录锁',
   assert.equal(scheduler.status().waiting, 0);
 });
 
-test('多仓库项目必须选择目标仓库，父目录不会被当成 Git 仓库', async (context) => {
+test('一个需求可选择多个仓库、分别设置分支并添加或移除仓库', async (context) => {
   const { root, origin, requirements } = setup(context);
   const umbrella = path.join(root, 'umbrella');
   const alpha = path.join(umbrella, 'alpha');
@@ -307,12 +328,29 @@ test('多仓库项目必须选择目标仓库，父目录不会被当成 Git 仓
 
   const record = requirements.create(project.id, '作战地图');
   await assert.rejects(requirements.start(project, record.id, 'feature/warmap'), /包含多个 Git 仓库，请选择目标仓库/);
-  const started = await requirements.start(project, record.id, 'feature/warmap', BRANCH_MODE.NEW, alpha);
+  const started = await requirements.start(project, record.id, '', BRANCH_MODE.NEW, [
+    { repoPath: alpha, branch: 'feature/warmap-web', mode: BRANCH_MODE.NEW },
+    { repoPath: beta, branch: 'feature/warmap-service', mode: BRANCH_MODE.NEW },
+  ]);
   assert.equal(started.ready, true);
-  assert.equal(started.repoPath, fs.realpathSync(alpha));
-  assert.equal(git(started.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap');
-  assert.match(git(alpha, 'worktree', 'list', '--porcelain'), new RegExp(started.cwd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.equal(started.workspaces.length, 2);
+  assert.equal(started.cwd, path.join(requirements.overview(project.id, true).path, '..', '..', 'worktrees', record.id));
+  assert.equal(git(started.workspaces[0].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-web');
+  assert.equal(git(started.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-service');
+  assert.equal(requirements.overview(project.id, true).folders.length, 2);
+  assert.match(requirements.vscode(project.id, record.id), /\.code-workspace$/);
+  assert.match(git(alpha, 'worktree', 'list', '--porcelain'), new RegExp(started.workspaces[0].cwd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.equal((await requirements.start(project, record.id, 'feature/warmap')).cwd, started.cwd);
+  const dirty = path.join(started.workspaces[1].cwd, 'dirty.txt');
+  fs.writeFileSync(dirty, 'keep');
+  await assert.rejects(requirements.removeRepository(project.id, record.id, beta), /未提交/);
+  fs.unlinkSync(dirty);
+  const removed = await requirements.removeRepository(project.id, record.id, beta);
+  assert.equal(removed.workspaces.length, 1);
+  assert.equal(fs.existsSync(started.workspaces[1].cwd), false);
+  const added = await requirements.start(project, record.id, '', BRANCH_MODE.NEW, [{ repoPath: beta, branch: 'feature/warmap-service', mode: BRANCH_MODE.EXISTING }]);
+  assert.equal(added.workspaces.length, 2);
+  assert.equal(git(added.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-service');
 });
 
 test('项目目录没有 Git 仓库时给出可操作的错误', async (context) => {

@@ -2524,7 +2524,8 @@ ipcMain.handle('requirements:list', async (_, projectId) => {
     if (record.ready && !record.archived) {
       try {
         verifyWorkspace(record, record.cwd);
-        clean = await require('../lib/git-info').isClean(record.cwd);
+        const entries = record.workspaces?.length ? record.workspaces : [record];
+        clean = (await Promise.all(entries.map((item) => require('../lib/git-info').isClean(item.cwd)))).every(Boolean);
       } catch (failure) { error = failure.message; }
     }
     return { ...record, conversations, executing, waiting, clean, error };
@@ -2544,10 +2545,10 @@ async function syncRequirementOverview(operation) {
 ipcMain.handle('requirements:start', (_, projectId, id, branch, mode, repoPath) => syncRequirementOverview(requirements.start(requirementProject(projectId), id, branch, mode, repoPath)));
 ipcMain.handle('requirements:archive', (_, projectId, id, archived) => syncRequirementOverview(requirements.archive(projectId, id, archived, (record) => requirementUsage(record).inUse)));
 ipcMain.handle('requirements:release', (_, projectId, id) => syncRequirementOverview(requirements.release(projectId, id, (record) => requirementUsage(record).inUse)));
+ipcMain.handle('requirements:removeRepository', (_, projectId, id, repoPath) => syncRequirementOverview(requirements.removeRepository(projectId, id, repoPath, (record) => requirementUsage(record).inUse)));
 ipcMain.handle('requirements:open', (_, projectId, id) => {
   const record = requirements.get(requirementProject(projectId).id, id);
-  verifyWorkspace(record, record.cwd);
-  return workspaceIpc.openVscode(record.cwd);
+  return workspaceIpc.openVscode(requirements.vscode(record.projectId, record.id));
 });
 ipcMain.handle('requirements:openOverview', async (_, projectId) => {
   const overview = requirements.overview(requirementProject(projectId).id, true);
