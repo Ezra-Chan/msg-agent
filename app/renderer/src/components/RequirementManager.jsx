@@ -3,6 +3,7 @@ import { Alert, App, Button, Empty, Flex, Input, Modal, Popconfirm, Radio, Selec
 
 const TYPE = { FEATURE: 'feature', FIX: 'fix' };
 const BRANCH = { NEW: 'new', EXISTING: 'existing' };
+const repositoryLabel = (item) => item.relativePath === '.' ? item.name : item.relativePath;
 
 export default function RequirementManager({ projectId, onClose, onSelect, onOpen }) {
   const { message } = App.useApp();
@@ -14,11 +15,22 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
   const [type, setType] = useState(TYPE.FEATURE);
   const [mode, setMode] = useState(BRANCH.NEW);
   const [branch, setBranch] = useState('');
+  const [repositories, setRepositories] = useState([]);
+  const [repositoryPath, setRepositoryPath] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const record = records.find((item) => item.id === selectedId);
   const visible = records.filter((item) => item.archived === archived);
   const refresh = async () => setRecords(await window.agent.listRequirements(projectId));
+  useEffect(() => {
+    let cancelled = false;
+    window.agent.listRequirementRepositories(projectId).then((items) => {
+      if (cancelled) return;
+      setRepositories(items);
+      setRepositoryPath((current) => items.some((item) => item.path === current) ? current : items.length === 1 ? items[0].path : '');
+    }).catch((failure) => { if (!cancelled) setError(failure.message); });
+    return () => { cancelled = true; };
+  }, [projectId]);
   useEffect(() => {
     if (busy) return undefined;
     let cancelled = false;
@@ -38,6 +50,8 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
   }, [projectId, busy]);
   function select(item) {
     setError(''); setCreating(false); setSelectedId(item.id); setMode(BRANCH.NEW);
+    if (item.repoPath) setRepositoryPath(item.repoPath);
+    else if (repositories.length > 1) setRepositoryPath('');
     setBranch(item.branch || `${item.type}/${item.title.replace(/[\s~^:?*[\\/]+/g, '-')}`);
   }
   async function run(operation) {
@@ -88,13 +102,19 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
           {record.error && <Alert type="warning" title={record.error} />}
           {!record.archived && !record.ready && <>
             {record.baseCommit ? <Typography.Text>从保留的分支恢复：{record.branch}</Typography.Text> : <>
+              {repositories.length === 0
+                ? <Alert type="error" title="项目目录不是 Git 仓库，也没有找到可用的子仓库，无法创建开发工作区" />
+                : repositories.length > 1 ? <Flex gap={8} align="center">
+                  <Typography.Text>目标仓库</Typography.Text>
+                  <Select aria-label="目标仓库" style={{ flex: 1 }} value={repositoryPath || undefined} onChange={setRepositoryPath} placeholder="请选择要把需求放在哪个仓库" options={repositories.map((item) => ({ value: item.path, label: repositoryLabel(item) }))} />
+                </Flex> : <Typography.Text type="secondary">目标仓库：{repositoryLabel(repositories[0])}</Typography.Text>}
               <Radio.Group value={mode} onChange={({ target }) => setMode(target.value)} options={[{ value: BRANCH.NEW, label: '新分支（基于 origin/master）' }, { value: BRANCH.EXISTING, label: '已有本地分支' }]} />
               <Input aria-label="分支名称" value={branch} onChange={({ target }) => setBranch(target.value)} placeholder="输入分支名称" />
             </>}
           </>}
           <Flex gap={8} wrap>
-            {!record.archived && !record.ready && <Button type="primary" disabled={!branch.trim()} onClick={() => run(async () => {
-              const item = await window.agent.startRequirement(projectId, record.id, branch, mode);
+            {!record.archived && !record.ready && <Button type="primary" disabled={!branch.trim() || !repositories.length || (repositories.length > 1 && !repositoryPath)} onClick={() => run(async () => {
+              const item = await window.agent.startRequirement(projectId, record.id, branch, mode, repositoryPath || undefined);
               await refresh(); await onSelect(item);
               return item;
             })}>开始开发</Button>}

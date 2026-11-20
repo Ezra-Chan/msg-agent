@@ -294,6 +294,38 @@ test('同需求串行、不同需求并行，符号链接不能绕过目录锁',
   assert.equal(scheduler.status().waiting, 0);
 });
 
+test('多仓库项目必须选择目标仓库，父目录不会被当成 Git 仓库', async (context) => {
+  const { root, origin, requirements } = setup(context);
+  const umbrella = path.join(root, 'umbrella');
+  const alpha = path.join(umbrella, 'alpha');
+  const beta = path.join(umbrella, 'beta');
+  fs.mkdirSync(umbrella);
+  git(root, 'clone', origin, alpha);
+  git(root, 'clone', origin, beta);
+  const project = { id: 'multi-repo', path: umbrella };
+  assert.deepEqual(requirements.repositories(project).map((item) => item.relativePath), ['alpha', 'beta']);
+
+  const record = requirements.create(project.id, '作战地图');
+  await assert.rejects(requirements.start(project, record.id, 'feature/warmap'), /包含多个 Git 仓库，请选择目标仓库/);
+  const started = await requirements.start(project, record.id, 'feature/warmap', BRANCH_MODE.NEW, alpha);
+  assert.equal(started.ready, true);
+  assert.equal(started.repoPath, fs.realpathSync(alpha));
+  assert.equal(git(started.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap');
+  assert.match(git(alpha, 'worktree', 'list', '--porcelain'), new RegExp(started.cwd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.equal((await requirements.start(project, record.id, 'feature/warmap')).cwd, started.cwd);
+});
+
+test('项目目录没有 Git 仓库时给出可操作的错误', async (context) => {
+  const { root, requirements } = setup(context);
+  const plain = path.join(root, 'plain');
+  fs.mkdirSync(plain);
+  const project = { id: 'plain-project', path: plain };
+  assert.deepEqual(requirements.repositories(project), []);
+  const record = requirements.create(project.id, '无仓库');
+  await assert.rejects(requirements.start(project, record.id, 'feature/none'), /不是 Git 仓库，也未在子目录找到 Git 仓库/);
+  assert.equal(requirements.get(project.id, record.id).ready, false);
+});
+
 test('排队期间目录消失会拒绝该任务，并继续调度其他目录', { timeout: 10000 }, async (context) => {
   const { root, project } = setup(context);
   const scheduler = createScheduler({ maxConcurrent: 1 });

@@ -2531,6 +2531,7 @@ ipcMain.handle('requirements:list', async (_, projectId) => {
   }));
 });
 ipcMain.handle('requirements:create', (_, projectId, title, type) => requirements.create(requirementProject(projectId).id, title, type));
+ipcMain.handle('requirements:repositories', (_, projectId) => requirements.repositories(requirementProject(projectId)));
 async function syncRequirementOverview(operation) {
   const record = await operation;
   try {
@@ -2540,7 +2541,7 @@ async function syncRequirementOverview(operation) {
     return { ...record, overviewWarning: `需求状态已保存，但项目总览未同步：${error.message}` };
   }
 }
-ipcMain.handle('requirements:start', (_, projectId, id, branch, mode) => syncRequirementOverview(requirements.start(requirementProject(projectId), id, branch, mode)));
+ipcMain.handle('requirements:start', (_, projectId, id, branch, mode, repoPath) => syncRequirementOverview(requirements.start(requirementProject(projectId), id, branch, mode, repoPath)));
 ipcMain.handle('requirements:archive', (_, projectId, id, archived) => syncRequirementOverview(requirements.archive(projectId, id, archived, (record) => requirementUsage(record).inUse)));
 ipcMain.handle('requirements:release', (_, projectId, id) => syncRequirementOverview(requirements.release(projectId, id, (record) => requirementUsage(record).inUse)));
 ipcMain.handle('requirements:open', (_, projectId, id) => {
