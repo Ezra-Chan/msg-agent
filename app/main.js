@@ -163,7 +163,7 @@ const { JOYCODE_TERMINAL_ACTION } = require('../lib/joycode-terminal-constants')
 const { dataPath, ensureDir } = require('../lib/paths');
 const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue');
 const store = require('../lib/store');
-const { createRequirementStore, verifyWorkspace } = require('../lib/requirement-workspaces');
+const { createRequirementStore, verifyWorkspace, workspacesOf } = require('../lib/requirement-workspaces');
 const requirements = createRequirementStore(path.join(app.getPath('userData'), 'requirement-workspaces'), {
   worktreeRoot: () => loadConfig().requirementWorkspaceDir,
 });
@@ -1833,6 +1833,13 @@ function resolveConvWorkdir(id) {
   return { cwd, projectId, label: projectId ? projectLabel(projectId) : '', sessionId };
 }
 
+function resolveConvRepositories(id) {
+  const resolved = resolveConvWorkdir(id);
+  if (!resolved.requirementId) return [];
+  const record = requirements.get(resolved.projectId, resolved.requirementId);
+  return workspacesOf(record).map((item) => ({ cwd: item.cwd, name: item.name, branch: item.branch }));
+}
+
 function assertLegacyWorkdir(cwd) {
   if (requirements.reserves(cwd)) throw new Error('该目录已绑定需求，请从项目需求入口打开');
 }
@@ -2481,6 +2488,7 @@ const workspaceIpc = registerWorkspaceIpc({
   ipcMain,
   shell,
   resolveConvWorkdir,
+  resolveConvRepositories,
   resolveProjectWorkdir,
   getScheduler,
   generateCommitMessage: async (id, cwd) => {

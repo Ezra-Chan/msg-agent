@@ -203,7 +203,7 @@ function vscodeOpenCommand(resolved, target, platform = process.platform) {
   return { command: resolved.command, args: ['--new-window', target] };
 }
 
-function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProjectWorkdir, generateCommitMessage, getScheduler }) {
+function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveConvRepositories, resolveProjectWorkdir, generateCommitMessage, getScheduler }) {
   const terminalManager = createTerminalManager();
   const mutations = new Set();
   const editors = new Map();
@@ -270,8 +270,12 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
   ipcMain.handle('workspace:info', async (event, id) => {
     try {
       const { cwd, label, projectId, requirementId } = resolveConvWorkdir(id);
-      const info = await gitInfo.gitInfo(cwd);
-      return { cwd, label, projectId, requirementId, ...info };
+      const repositories = typeof resolveConvRepositories === 'function' ? resolveConvRepositories(id) : [];
+      const [info, repositoryInfo] = await Promise.all([
+        gitInfo.gitInfo(cwd),
+        Promise.all(repositories.map(async (repository) => ({ ...repository, ...await gitInfo.gitInfo(repository.cwd) }))),
+      ]);
+      return { cwd, label, projectId, requirementId, repositories: repositoryInfo, ...info };
     } catch (error) {
       return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], stagedFiles: [], unstagedFiles: [], ahead: 0, behind: 0, error: error.message };
     }
@@ -308,9 +312,15 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveProje
     const { cwd } = resolveConvWorkdir(id);
     return gitInfo.gitHistory(cwd, limit);
   });
-  ipcMain.handle('workspace:fileDiff', async (event, id, file, oldPath) => {
+  ipcMain.handle('workspace:fileDiff', async (event, id, file, oldPath, repositoryCwd) => {
     try {
-      const { cwd } = resolveConvWorkdir(id);
+      let { cwd } = resolveConvWorkdir(id);
+      if (repositoryCwd) {
+        const repositories = typeof resolveConvRepositories === 'function' ? resolveConvRepositories(id) : [];
+        const repository = repositories.find((item) => item.cwd === repositoryCwd);
+        if (!repository) throw new Error('仓库不属于当前需求');
+        cwd = repository.cwd;
+      }
       return await gitInfo.gitFileDiff(cwd, file, oldPath);
     } catch (error) {
       return `(读取 diff 失败: ${error.message})`;

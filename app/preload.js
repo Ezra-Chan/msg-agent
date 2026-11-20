@@ -270,7 +270,7 @@ contextBridge.exposeInMainWorld('agent', {
   projectWorkspaceGitAction: (projectId, workspaceMode, action, options) => ipcRenderer.invoke('workspace:projectGitAction', projectId, workspaceMode, action, options),
   workspaceGitStage: (id, action, file, oldPath) => ipcRenderer.invoke('workspace:gitStage', id, action, file, oldPath),
   workspaceGitHistory: (id, limit) => ipcRenderer.invoke('workspace:gitHistory', id, limit),
-  workspaceFileDiff: (id, file, oldPath) => ipcRenderer.invoke('workspace:fileDiff', id, file, oldPath),
+  workspaceFileDiff: (id, file, oldPath, repositoryCwd) => ipcRenderer.invoke('workspace:fileDiff', id, file, oldPath, repositoryCwd),
   projectWorkspaceFileDiff: (projectId, workspaceMode, file, oldPath) => ipcRenderer.invoke('workspace:projectFileDiff', projectId, workspaceMode, file, oldPath),
   workspaceFileContents: (id, file, oldPath) => ipcRenderer.invoke('workspace:fileContents', id, file, oldPath),
   workspaceGenerateCommitMessage: (id) => ipcRenderer.invoke('workspace:generateCommitMessage', id),

@@ -75,6 +75,28 @@ function FileRow({ file, loadDiff }) {
   );
 }
 
+function RepositorySection({ repository, targetKey, loadDiff }) {
+  const [expanded, setExpanded] = useState(false);
+  const files = repository.files || [];
+  return <div>
+    <div
+      onClick={() => files.length && setExpanded((value) => !value)}
+      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 4px', cursor: files.length ? 'pointer' : 'default', fontSize: 12 }}
+    >
+      <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 10, width: 10 }}>{files.length ? (expanded ? <DownOutlined /> : <RightOutlined />) : null}</span>
+      <span style={{ color: 'var(--ant-color-text)', fontWeight: 600 }}>{repository.name}</span>
+      <BranchesOutlined style={{ color: 'var(--ant-color-primary)' }} />
+      <span>{repository.branch || '(游离)'}</span>
+      {repository.ahead ? <Tooltip title="领先上游"><Tag color="green" style={{ marginInlineEnd: 0 }}>↑{repository.ahead}</Tag></Tooltip> : null}
+      {repository.behind ? <Tooltip title="落后上游"><Tag color="orange" style={{ marginInlineEnd: 0 }}>↓{repository.behind}</Tag></Tooltip> : null}
+      <span style={{ marginLeft: 'auto', color: files.length ? 'var(--ant-color-warning)' : 'var(--ant-color-text-quaternary)' }}>{files.length ? `${files.length} 个改动` : '无改动'}</span>
+    </div>
+    {expanded && files.length ? <div style={{ paddingLeft: 18 }}>
+      {files.map((file) => <FileRow key={`${targetKey}:${repository.cwd}:${file.path}`} file={file} loadDiff={(filePath) => loadDiff(filePath, '', repository.cwd)} />)}
+    </div> : null}
+  </div>;
+}
+
 // 工作区面板：支持已创建会话和新任务已选项目两种模式。
 export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
   const { message } = App.useApp();
@@ -141,6 +163,10 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
     setBranchSearch('');
   }, [targetKey]);
 
+  useEffect(() => {
+    if (info?.repositories?.length) setExpanded(true);
+  }, [targetKey, info?.repositories?.length]);
+
   // 目标项目、会话数据、运行态或工作目录变化时重新加载
   useEffect(() => { refresh(); }, [refresh, currentConv, running, liveWorkspaceKey]);
 
@@ -205,15 +231,17 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
     window.dispatchEvent(new CustomEvent('workspace-files-changed', { detail: { convId, projectId } }));
   }
 
-  async function loadDiff(file) {
+  async function loadDiff(file, oldPath = '', repositoryCwd) {
     return projectMode
       ? window.agent.projectWorkspaceFileDiff(projectId, workspaceMode, file)
-      : window.agent.workspaceFileDiff(convId, file);
+      : window.agent.workspaceFileDiff(convId, file, oldPath, repositoryCwd);
   }
 
   if (!convId && !projectId) return null;
 
   const files = (info && info.files) || [];
+  const repositories = info?.repositories || [];
+  const repositoryChangeCount = repositories.reduce((total, repository) => total + (repository.files?.length || 0), 0);
   const isRepo = info && info.isRepo;
   const branches = (info && info.branches) || [];
   const branchMenuItems = buildBranchMenuItems(info, branchSearch);
@@ -238,10 +266,14 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
       {/* 折叠栏 */}
       <div
         className="workspace-panel__toolbar"
-        onClick={() => isRepo && files.length && setExpanded((v) => !v)}
-        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 16px', fontSize: 12, cursor: isRepo && files.length ? 'pointer' : 'default', color: 'var(--ant-color-text-secondary)' }}
+        onClick={() => (repositories.length || isRepo && files.length) && setExpanded((v) => !v)}
+        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 16px', fontSize: 12, cursor: repositories.length || isRepo && files.length ? 'pointer' : 'default', color: 'var(--ant-color-text-secondary)' }}
       >
-        {isRepo ? (
+        {repositories.length ? <>
+          <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 10 }}>{expanded ? <DownOutlined /> : <RightOutlined />}</span>
+          <span>{repositories.length} 个仓库</span>
+          <span style={{ color: repositoryChangeCount ? 'var(--ant-color-warning)' : 'var(--ant-color-text-quaternary)' }}>{repositoryChangeCount ? `${repositoryChangeCount} 个改动` : '无改动'}</span>
+        </> : isRepo ? (
           <>
             <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 10 }}>{files.length ? (expanded ? <DownOutlined /> : <RightOutlined />) : <span style={{ display: 'inline-block', width: 10 }} />}</span>
             <BranchesOutlined style={{ color: 'var(--ant-color-primary)' }} />
@@ -341,7 +373,9 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
       </div>
 
       {/* 展开：改动文件列表 */}
-      {expanded && isRepo && files.length ? (
+      {expanded && repositories.length ? <div style={{ maxHeight: 380, overflowY: 'auto', padding: '0 16px 8px' }}>
+        {repositories.map((repository) => <RepositorySection key={repository.cwd} repository={repository} targetKey={targetKey} loadDiff={loadDiff} />)}
+      </div> : expanded && isRepo && files.length ? (
         <div style={{ maxHeight: 380, overflowY: 'auto', padding: '0 16px 8px' }}>
           {files.map((f) => <FileRow key={`${targetKey}:${f.path}`} file={f} loadDiff={loadDiff} />)}
         </div>

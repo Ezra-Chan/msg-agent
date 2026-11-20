@@ -56,3 +56,17 @@ test('项目预会话在同项目后台任务运行时禁用 Git 操作', () => 
   assert.match(panel, /event\.stage === 'routed'[\s\S]*?event\.detail\?\.projectId === projectId/);
   assert.match(panel, /event\.stage === 'worker'[\s\S]*?event\.detail\?\.inner\?\.stage === 'routed'[\s\S]*?event\.detail\.inner\.detail\?\.projectId === projectId/);
 });
+
+test('多仓库需求按仓库展示分支和改动，不再展示根目录非 Git 状态', () => {
+  const panel = fs.readFileSync('app/renderer/src/components/WorkspacePanel.jsx', 'utf8');
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  assert.match(panel, /function RepositorySection/);
+  assert.match(panel, /repositories\.length\} 个仓库/);
+  assert.match(panel, /repository\.name/);
+  assert.match(panel, /repository\.branch \|\| '\(游离\)'/);
+  assert.match(panel, /repositoryChangeCount \? `\$\{repositoryChangeCount\} 个改动`/);
+  assert.match(panel, /workspaceFileDiff\(convId, file, oldPath, repositoryCwd\)/);
+  assert.match(panel, /repositories\.length \? <>[\s\S]*? : isRepo \?/);
+  assert.match(main, /function resolveConvRepositories[\s\S]*?workspacesOf\(record\)\.map/);
+  assert.match(main, /resolveConvRepositories,/);
+});

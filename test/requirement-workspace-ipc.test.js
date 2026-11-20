@@ -6,10 +6,11 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { registerWorkspaceIpc } = require('../app/workspace-ipc');
 const { createScheduler } = require('../lib/scheduler');
 
-function setup(context) {
+function setup(context, repositories = []) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-requirement-ipc-'));
   const handlers = new Map();
   const ipcMain = new EventEmitter();
@@ -20,10 +21,39 @@ function setup(context) {
     if (!valid) throw new Error('需求目录或分支已变化');
     return { cwd: directory, requirementId: 'requirement-a' };
   };
-  const workspace = registerWorkspaceIpc({ ipcMain, shell: {}, resolveConvWorkdir, getScheduler: () => scheduler });
+  const workspace = registerWorkspaceIpc({ ipcMain, shell: {}, resolveConvWorkdir, resolveConvRepositories: () => repositories, getScheduler: () => scheduler });
   context.after(() => { workspace.destroy(); fs.rmSync(directory, { recursive: true, force: true }); });
   return { directory, handlers, scheduler, workspace, ipcMain, invalidate: () => { valid = false; } };
 }
+
+test('多仓库需求分别展示真实分支和改动，并按仓库读取 diff', async (context) => {
+  const repositories = [];
+  const { directory, handlers } = setup(context, repositories);
+  for (const [name, branch] of [['系统 A', 'feature/system-a'], ['系统 B', 'feature/system-b']]) {
+    const cwd = path.join(directory, name);
+    fs.mkdirSync(cwd);
+    execFileSync('git', ['init', '--quiet'], { cwd });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd });
+    execFileSync('git', ['checkout', '--quiet', '-b', branch], { cwd });
+    fs.writeFileSync(path.join(cwd, 'index.txt'), 'initial\n');
+    execFileSync('git', ['add', 'index.txt'], { cwd });
+    execFileSync('git', ['commit', '--quiet', '-m', 'initial'], { cwd });
+    repositories.push({ cwd, name, branch });
+  }
+  fs.writeFileSync(path.join(repositories[0].cwd, 'index.txt'), 'changed\n');
+  const info = await handlers.get('workspace:info')({}, 'conv-a');
+  assert.equal(info.isRepo, false);
+  assert.equal(info.repositories.length, 2);
+  assert.deepEqual(info.repositories.map((item) => item.name), ['系统 A', '系统 B']);
+  assert.deepEqual(info.repositories.map((item) => item.branch), ['feature/system-a', 'feature/system-b']);
+  assert.deepEqual(info.repositories.map((item) => item.files.length), [1, 0]);
+  const diff = await handlers.get('workspace:fileDiff')({}, 'conv-a', 'index.txt', '', repositories[0].cwd);
+  assert.match(diff, /-initial/);
+  assert.match(diff, /\+changed/);
+  const rejected = await handlers.get('workspace:fileDiff')({}, 'conv-a', 'index.txt', '', directory);
+  assert.match(rejected, /仓库不属于当前需求/);
+});
 
 test('需求编辑器写入等待 Agent 目录锁，等待期间仍标记资源占用', { timeout: 5000 }, async (context) => {
   const { directory, handlers, scheduler, workspace } = setup(context);
