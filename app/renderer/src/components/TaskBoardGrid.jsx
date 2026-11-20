@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Empty, Table, Tag } from 'antd';
+import { Dropdown, Empty, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { DATE_DIMENSIONS, INLINE_TASK_COLUMNS, LINK_TASK_COLUMNS, ganttOverflowDirection, taskBoardHierarchy, taskBoardRows, taskBoardDimensionSorter, syncTaskBoardScroll, taskCalendarDay } from '../utils/taskBoardLayout.mjs';
 import calendar from '../../../task-board/holidays.json';
@@ -21,7 +21,7 @@ const readColumnWidths = (userKey) => {
 
 const hasLinks = (value) => String(value || '').split('\n').some((url) => /^https?:\/\//i.test(url));
 
-export default function TaskBoardGrid({ tasks, columns, dimension, range, groupBy, statuses, loading, onEdit, userKey }) {
+export default function TaskBoardGrid({ tasks, columns, dimension, range, groupBy, statuses, loading, onEdit, onCreateConversation, userKey }) {
   const containerRef = useRef(null);
   const leftRef = useRef(null);
   const rightRef = useRef(null);
@@ -36,6 +36,7 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
   const [columnWidths, setColumnWidths] = useState(() => readColumnWidths(userKey));
   const [hoveredRow, setHoveredRow] = useState(null);
   const [hoveredDay, setHoveredDay] = useState(null);
+  const [contextMenu, setContextMenu] = useState(null);
   const [timelineViewport, setTimelineViewport] = useState({ left: 0, width: 0 });
   const fields = DATE_DIMENSIONS[dimension] || DATE_DIMENSIONS.dev;
   const start = (range?.[0] || dayjs()).startOf('day');
@@ -110,7 +111,15 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
     task.hierarchyOrphan ? 'task-hierarchy-orphan-row' : '',
     hoveredRow === task.id ? 'task-row-hover' : '',
   ].filter(Boolean).join(' ');
-  const onRow = (task) => ({ onMouseEnter: () => setHoveredRow(task.id), onMouseLeave: () => setHoveredRow(null) });
+  const onRow = (task) => ({
+    onMouseEnter: () => setHoveredRow(task.id),
+    onMouseLeave: () => setHoveredRow(null),
+    onContextMenu: (event) => {
+      if (task.group || !onCreateConversation) return;
+      event.preventDefault();
+      setContextMenu({ task, x: event.clientX, y: event.clientY });
+    },
+  });
   const calendarDays = useMemo(() => Array.from({ length: days }, (_, index) => {
     const date = start.add(index, 'day');
     return { date, ...taskCalendarDay(date, calendar) };
@@ -239,9 +248,21 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
     };
   });
 
-  return <div ref={containerRef} className="task-board-split" style={{ '--task-row-height': `${ROW_HEIGHT}px`, '--task-header-height': `${HEADER_HEIGHT}px`, '--day-width': `${DAY_WIDTH}px` }}>
+  return <><div ref={containerRef} className="task-board-split" style={{ '--task-row-height': `${ROW_HEIGHT}px`, '--task-header-height': `${HEADER_HEIGHT}px`, '--day-width': `${DAY_WIDTH}px` }}>
     <div ref={leftRef} className="task-grid-table" style={{ width: `${split}%` }}><Table size="small" rowKey="id" tableLayout="fixed" loading={loading} columns={tableColumns} dataSource={rows} pagination={false} scroll={{ x: tableColumns.reduce((sum, column) => sum + column.width, 0), y: height }} onScroll={(event) => syncScroll(event.currentTarget, rightRef)} locale={{ emptyText: <Empty description="当前筛选下暂无任务" /> }} rowClassName={rowClassName} onRow={onRow} /></div>
     <div role="separator" aria-label="调整表格和甘特图宽度" aria-orientation="vertical" aria-valuenow={Math.round(split)} tabIndex={0} className="task-board-divider" style={{ height: dividerHeight || undefined }} onPointerDown={resize} onKeyDown={(event) => { if (event.key === 'ArrowLeft') setSplit((value) => Math.max(30, value - 2)); if (event.key === 'ArrowRight') setSplit((value) => Math.min(75, value + 2)); }} />
     <div ref={rightRef} className="task-grid-gantt" style={{ height: gridHeight || undefined }} onMouseLeave={() => setHoveredDay(null)}><Table size="small" rowKey="id" tableLayout="fixed" loading={loading} columns={[{ key: 'gantt', title, width: timelineWidth, render: renderGantt }]} dataSource={rows} pagination={false} scroll={{ x: timelineWidth, y: height }} onScroll={(event) => syncScroll(event.currentTarget, leftRef)} locale={{ emptyText: <Empty description="任务与排期逐行对齐" /> }} rowClassName={rowClassName} onRow={onRow} /></div>
-  </div>;
+  </div>
+  <Dropdown
+    open={!!contextMenu}
+    onOpenChange={(open) => { if (!open) setContextMenu(null); }}
+    menu={{
+      items: [{ key: 'create', label: '创建需求会话' }],
+      onClick: ({ key }) => {
+        if (key === 'create' && contextMenu) onCreateConversation(contextMenu.task);
+        setContextMenu(null);
+      },
+    }}
+  ><div aria-hidden style={{ position: 'fixed', left: contextMenu?.x || 0, top: contextMenu?.y || 0, width: 1, height: 1, pointerEvents: 'none' }} /></Dropdown>
+  </>;
 }

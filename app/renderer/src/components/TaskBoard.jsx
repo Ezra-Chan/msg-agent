@@ -66,7 +66,7 @@ const storedArray = (key, fallback) => {
 };
 const normalizedOrder = (saved) => [...new Set([...saved.filter((key) => ALL_COLUMN_KEYS.includes(key)), ...ALL_COLUMN_KEYS])];
 
-export default function TaskBoard({ user, active }) {
+export default function TaskBoard({ user, active, onCreateConversation }) {
   const { message, modal } = App.useApp();
   const [form] = Form.useForm();
   const [data, setData] = useState({ tasks: [], localData: {} });
@@ -426,7 +426,7 @@ export default function TaskBoard({ user, active }) {
         {overdue > 0 && <Tag color="warning">逾期 {overdue}</Tag>}
       </Space>
     </Flex>
-    <TaskBoardGrid tasks={filtered} columns={displayedColumns} dimension={dimension} range={range} groupBy={groupBy} statuses={statuses} loading={loading} onEdit={edit} userKey={user.erp} />
+    <TaskBoardGrid tasks={filtered} columns={displayedColumns} dimension={dimension} range={range} groupBy={groupBy} statuses={statuses} loading={loading} onEdit={edit} onCreateConversation={onCreateConversation} userKey={user.erp} />
     <Modal open={statsOpen} title={`${annualStats.year} 年个人状态统计`} footer={null} onCancel={() => setStatsOpen(false)} width={720}>
       <Select value={statsYear} onChange={setStatsYear} options={statsYears.map((value) => ({ value, label: `${value} 年` }))} style={{ width: 120, marginBottom: 16 }} />
       <Flex justify="space-between" gap={16} wrap>

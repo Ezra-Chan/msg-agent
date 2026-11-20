@@ -1,9 +1,10 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Alert, Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress, Modal, Tabs } from 'antd';
-import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, HolderOutlined, InfoCircleOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
+import { BarChartOutlined, BranchesOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, HolderOutlined, InfoCircleOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { openLink } from '../utils/openLink.js';
 import ProjectSettings from './ProjectSettings.jsx';
+import RequirementSettings from './RequirementSettings.jsx';
 import MemorySettings from './MemorySettings.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
 import JoyAnywhereSettings from './JoyAnywhereSettings.jsx';
@@ -1592,6 +1593,7 @@ const Settings = React.forwardRef(function Settings({ initialSection = 'general'
   const sections = [
     { key: 'general', label: '通用', description: '应用偏好与运行方式', icon: <SettingOutlined /> },
     { key: 'projects', label: '项目', icon: <FolderOpenOutlined /> },
+    { key: 'requirements', label: '需求', icon: <BranchesOutlined />, content: <RequirementSettings onDelete={deleteRequirement} onOpen={openRequirement} onSelect={selectRequirement} /> },
     { key: 'memory', label: '记忆', icon: <BulbOutlined />, content: <MemorySettings /> },
     { key: 'metrics', label: '数据', icon: <BarChartOutlined />, content: <MetricsPanel /> },
   ];
@@ -1630,6 +1632,23 @@ const Settings = React.forwardRef(function Settings({ initialSection = 'general'
     if (!saved) return;
     setCloseConfirmOpen(false);
     onClose();
+  }
+
+  async function deleteRequirement(result) {
+    if (result.deletedConversationIds?.includes(useStore.getState().currentConvId)) useStore.getState().backToInbox();
+    await useStore.getState().refreshConvs();
+  }
+
+  async function openRequirement(id) {
+    await useStore.getState().openConv(id);
+    requestClose();
+  }
+
+  async function selectRequirement(record) {
+    const conversation = await window.agent.createConversation(record.projectId, undefined, undefined, record.id);
+    await useStore.getState().openConv(conversation.id);
+    await useStore.getState().refreshConvs();
+    requestClose();
   }
 
   useImperativeHandle(ref, () => ({ requestClose }));

@@ -43,7 +43,7 @@ function setup(context) {
   return { root, seed, origin, main, storage, requirements, project, create, start };
 }
 
-function requirementHandlers(requirements, project, opened = []) {
+function requirementHandlers(requirements, project, opened = [], conversations = []) {
   const handlers = new Map();
   const source = fs.readFileSync(path.join(__dirname, '../app/main.js'), 'utf8');
   const start = source.indexOf('async function syncRequirementOverview(');
@@ -52,8 +52,15 @@ function requirementHandlers(requirements, project, opened = []) {
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
     requirements, verifyWorkspace,
     requirementProject: (id) => { assert.equal(id, project.id); return project; },
-    requirementUsage: () => ({ inUse: false }),
-    workspaceIpc: { openVscode: (target) => { opened.push(target); return { ok: true }; } },
+    requirementUsage: () => ({ inUse: false, conversations }),
+    store: { deleteConversations: (ids) => {
+      for (const id of ids) {
+        const index = conversations.findIndex((item) => item.id === id);
+        if (index >= 0) conversations.splice(index, 1);
+      }
+    } },
+    getJoyAnywhereBridge: () => ({ endConversation: async () => {} }),
+    workspaceIpc: { openVscode: (target) => { opened.push(target); return { ok: true }; }, stopTerminal: () => {} },
   });
   return handlers;
 }
@@ -216,6 +223,86 @@ test('需求会话创建入口使用需求名称作为默认别名', () => {
   const source = fs.readFileSync(path.join(__dirname, '../app/main.js'), 'utf8');
   const handler = source.match(/ipcMain\.handle\('conv:create'[\s\S]*?\n\}\);/)?.[0] || '';
   assert.match(handler, /if \(requirementId\)[\s\S]*?alias: record\.title/);
+});
+
+test('看板需求按来源复用记录并更新资料，创建会话时恢复归档需求', (context) => {
+  const { requirements, project } = setup(context);
+  const boardTask = { key: 'platform:requirement-1', requirementName: '看板需求', context: '【个人任务看板需求资料】\n需求名称：看板需求' };
+  const created = requirements.upsertFromBoard(project.id, boardTask, '编辑后的需求名称');
+  assert.equal(created.title, '编辑后的需求名称');
+  requirements.archive(project.id, created.id, true);
+  const updated = requirements.upsertFromBoard(project.id, { ...boardTask, remark: '补充备注' });
+  assert.equal(updated.id, created.id);
+  assert.equal(updated.title, '编辑后的需求名称');
+  assert.equal(updated.archived, false);
+  assert.equal(updated.boardTask.remark, '补充备注');
+  assert.deepEqual(requirements.list(project.id).map((item) => item.id), [created.id]);
+});
+
+test('设置提供与项目平级的需求管理入口，删除后同步当前会话和会话列表', () => {
+  const settings = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/Settings.jsx'), 'utf8');
+  const projects = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/ProjectSettings.jsx'), 'utf8');
+  const manager = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementManager.jsx'), 'utf8');
+  const requirementSettings = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementSettings.jsx'), 'utf8');
+  const chat = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/Chat.jsx'), 'utf8');
+  const preload = fs.readFileSync(path.join(__dirname, '../app/preload.js'), 'utf8');
+  assert.match(settings, /\{ key: 'requirements', label: '需求'[\s\S]*?content: <RequirementSettings/);
+  assert.doesNotMatch(projects, /onManageRequirements/);
+  assert.match(requirementSettings, /window\.agent\.listProjects\(\)/);
+  assert.match(requirementSettings, /aria-label="需求所属项目"/);
+  assert.match(requirementSettings, /<RequirementManager key=\{projectId\} inline projectId=\{projectId\}/);
+  assert.match(manager, /if \(inline\) return content/);
+  assert.match(manager, /window\.agent\.deleteRequirement\(projectId, record\.id\)/);
+  assert.match(manager, /关联会话将一并删除；干净的工作目录会释放，本地分支和提交保留/);
+  assert.match(manager, /await onDelete\?\.\(result\)/);
+  assert.match(settings, /result\.deletedConversationIds\?\.includes[\s\S]*?backToInbox\(\)[\s\S]*?refreshConvs\(\)/);
+  assert.match(chat, /result\.deletedConversationIds\?\.includes[\s\S]*?backToInbox\(\)[\s\S]*?refreshConvs\(\)/);
+  assert.match(preload, /deleteRequirement: \(\.\.\.args\) => ipcRenderer\.invoke\('requirements:delete', \.\.\.args\)/);
+});
+
+test('删除需求阻止使用中和脏目录，干净删除保留本地分支与提交', async (context) => {
+  const { main, requirements, project, create, start } = setup(context);
+  const record = await start(create('delete-safe'));
+  const cwd = repositoryCwd(record);
+  await assert.rejects(requirements.deleteRecord(project.id, record.id, () => true), /仍在使用/);
+  fs.writeFileSync(path.join(cwd, 'untracked.txt'), 'keep\n');
+  await assert.rejects(requirements.deleteRecord(project.id, record.id), /未提交、未跟踪或被忽略/);
+  assert.equal(requirements.get(project.id, record.id).id, record.id);
+  assert.equal(fs.existsSync(cwd), true);
+  fs.unlinkSync(path.join(cwd, 'untracked.txt'));
+  fs.writeFileSync(path.join(cwd, 'sample.txt'), 'committed\n');
+  git(cwd, 'add', 'sample.txt');
+  git(cwd, 'commit', '-m', 'requirement work');
+  const commit = git(cwd, 'rev-parse', 'HEAD');
+  await requirements.deleteRecord(project.id, record.id);
+  assert.equal(fs.existsSync(record.cwd), false);
+  assert.equal(git(main, 'rev-parse', `refs/heads/${record.branch}`), commit);
+  assert.throws(() => requirements.get(project.id, record.id), /找不到该需求/);
+});
+
+test('删除需求允许目录已手动移除并清理失效 worktree 元数据', async (context) => {
+  const { main, requirements, project, create, start } = setup(context);
+  const record = await start(create('delete-missing'));
+  const cwd = repositoryCwd(record);
+  fs.rmSync(cwd, { recursive: true, force: true });
+  await requirements.deleteRecord(project.id, record.id);
+  assert.doesNotMatch(git(main, 'worktree', 'list', '--porcelain'), new RegExp(cwd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.deepEqual(requirements.list(project.id), []);
+});
+
+test('删除需求 IPC 同步关联会话和项目总览', async (context) => {
+  const { requirements, project, create } = setup(context);
+  const handlers = requirementHandlers(requirements, project);
+  const record = await handlers.get('requirements:start')(null, project.id, create('delete-ipc').id, 'feature/delete-ipc');
+  const overview = requirements.overview(project.id, true);
+  assert.equal(JSON.parse(fs.readFileSync(overview.path, 'utf8')).folders.length, 1);
+  const conversations = [{ id: 'conv-delete', requirementId: record.id }];
+  const deleteHandlers = requirementHandlers(requirements, project, [], conversations);
+  const result = await deleteHandlers.get('requirements:delete')({ sender: {} }, project.id, record.id);
+  assert.deepEqual(result.deletedConversationIds, ['conv-delete']);
+  assert.deepEqual(conversations, []);
+  assert.deepEqual(JSON.parse(fs.readFileSync(overview.path, 'utf8')).folders, []);
+  assert.deepEqual(requirements.list(project.id), []);
 });
 
 test('讨论需求不创建分支，错误类型、分支名和缺失基线不会回退主目录', async (context) => {

@@ -367,6 +367,7 @@ function createBrowserController({ ipcMain }) {
 
   const workspaceMethods = {
     'taskBoard:load': () => taskBoard.load({ force: true }),
+    'taskBoard:list': () => taskBoard.load(),
     'taskBoard:lookupRequirement': (payload) => taskBoard.lookupRequirement(payload),
     'taskBoard:updateLocalFields': (payload) => taskBoard.updateLocalFields(payload),
     'taskBoard:upsertCustomTask': (payload) => taskBoard.upsertCustomTask(payload),

@@ -1221,9 +1221,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
   }
   const selectedEngine = conv.engine || cfg.defaultEngine || 'claude';
   requireEngineAvailable(selectedEngine);
-  if (conv.goal) {
-    executionMessage = `【当前会话持续目标】\n${conv.goal}\n\n【本次请求】\n${executionMessage}`;
-  }
+  const persistentContext = [
+    conv.goal ? `【当前会话持续目标】\n${conv.goal}` : '',
+    conv.requirementContext || '',
+  ].filter(Boolean).join('\n\n');
+  if (persistentContext) executionMessage = `${persistentContext}\n\n【本次请求】\n${executionMessage}`;
 
   const isSelfDev = !!conv.selfDev;
   const permissionMode = isSelfDev || conv.globalEntry
@@ -2535,6 +2537,10 @@ ipcMain.handle('requirements:list', async (_, projectId) => {
   }));
 });
 ipcMain.handle('requirements:create', (_, projectId, title, type) => requirements.create(requirementProject(projectId).id, title, type));
+ipcMain.handle('requirements:createFromTask', async (_, projectId, task, title) => {
+  const { normalizeBoardRequirement } = await import('../lib/task-board-requirement.mjs');
+  return requirements.upsertFromBoard(requirementProject(projectId).id, normalizeBoardRequirement(task), title);
+});
 ipcMain.handle('requirements:repositories', (_, projectId) => requirements.repositories(requirementProject(projectId)));
 async function syncRequirementOverview(operation) {
   const record = await operation;
@@ -2548,6 +2554,19 @@ async function syncRequirementOverview(operation) {
 ipcMain.handle('requirements:start', (_, projectId, id, branch, mode, repoPath) => syncRequirementOverview(requirements.start(requirementProject(projectId), id, branch, mode, repoPath)));
 ipcMain.handle('requirements:archive', (_, projectId, id, archived) => syncRequirementOverview(requirements.archive(projectId, id, archived, (record) => requirementUsage(record).inUse)));
 ipcMain.handle('requirements:release', (_, projectId, id) => syncRequirementOverview(requirements.release(projectId, id, (record) => requirementUsage(record).inUse)));
+ipcMain.handle('requirements:delete', (event, projectId, id) => syncRequirementOverview((async () => {
+  const record = requirements.get(requirementProject(projectId).id, id);
+  const { conversations, inUse } = requirementUsage(record);
+  if (inUse) throw new Error('需求仍在使用，请先结束任务并关闭终端和编辑器');
+  await requirements.deleteRecord(record.projectId, record.id, (current) => requirementUsage(current).inUse);
+  for (const conversation of conversations) {
+    workspaceIpc.stopTerminal(event.sender, conversation.id);
+    await getJoyAnywhereBridge().endConversation(conversation.id);
+  }
+  const deletedConversationIds = conversations.map((item) => item.id);
+  store.deleteConversations(deletedConversationIds);
+  return { ...record, deletedConversationIds };
+})()));
 ipcMain.handle('requirements:removeRepository', (_, projectId, id, repoPath) => syncRequirementOverview(requirements.removeRepository(projectId, id, repoPath, (record) => requirementUsage(record).inUse)));
 ipcMain.handle('requirements:open', (_, projectId, id) => {
   const record = requirements.get(requirementProject(projectId).id, id);
@@ -2665,7 +2684,7 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode, requ
     if (record.archived) throw new Error('请先恢复该需求');
     const discussionOnly = !record.ready;
     const initialWorkdir = discussionOnly ? project.path : verifyWorkspace(record, record.cwd).cwd;
-    return store.createConversation(null, { ...defaults, permissionMode: discussionOnly ? PERMISSION_MODE.READ_ONLY : defaults.permissionMode, requirementId, discussionOnly, initialProjectId: projectId, initialWorkdir, alias: record.title });
+    return store.createConversation(null, { ...defaults, permissionMode: discussionOnly ? PERMISSION_MODE.READ_ONLY : defaults.permissionMode, requirementId, discussionOnly, initialProjectId: projectId, initialWorkdir, alias: record.title, requirementContext: record.boardTask?.context || null });
   }
   const initialWorkspace = normalizeWorkspaceMode(workspaceMode);
   const registry = loadRegistry();

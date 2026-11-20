@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Select, Segmented } from 'antd';
+import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Select, Segmented, Modal } from 'antd';
 import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined, DesktopOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
@@ -280,7 +280,28 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [selectedProjectId, setSelectedProjectId] = useState();
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
   const [requirementsProjectId, setRequirementsProjectId] = useState(null);
+  const [boardConversation, setBoardConversation] = useState(null);
+  const [boardConversationBusy, setBoardConversationBusy] = useState(false);
   const selectableProjects = projects.filter((project) => !project.selfDev);
+
+  async function createBoardConversation(task, projectId) {
+    if (!projectId || boardConversationBusy) return;
+    setBoardConversationBusy(true);
+    try {
+      const record = await window.agent.createRequirementFromTask(projectId, task);
+      const conversation = await window.agent.createConversation(projectId, undefined, undefined, record.id);
+      await useStore.getState().openConv(conversation.id);
+      await useStore.getState().refreshConvs();
+      setBoardConversation(null);
+      setSelectedProjectId(undefined);
+      setSelectedWorkspace(WORKSPACE_MODE.AUTO);
+      message.success(record.ready ? '已创建需求会话并带入看板资料' : '已创建需求讨论会话并带入看板资料，可在需求管理中开始开发');
+    } catch (failure) {
+      message.error(failure.message || '创建需求会话失败');
+    } finally {
+      setBoardConversationBusy(false);
+    }
+  }
 
   async function selectProjectFolder() {
     const folder = await window.agent.pickProjectDir();
@@ -322,6 +343,40 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       .then(({ projects: list }) => setProjects(list || []))
       .catch(() => setProjects([]));
   }, [currentConvId, projectsRevision]);
+
+  useEffect(() => {
+    const handleBoardConversation = async (event) => {
+      const task = event.detail?.task;
+      if (!task) return;
+      try {
+        const result = await window.agent.listProjects();
+        const list = (result.projects || []).filter((project) => !project.selfDev);
+        setProjects(result.projects || []);
+        const taskNames = [task.projectName, task.systemName].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
+        const matches = list.filter((project) => {
+          const descriptionName = String(project.description || '').match(/^【([^】]+)】/)?.[1];
+          const pathName = String(project.path || '').split(/[\\/]+/).filter(Boolean).pop();
+          const labels = [project.name, project.id, descriptionName, pathName, ...(project.keywords || [])]
+            .map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
+          return labels.some((label) => taskNames.includes(label));
+        });
+        if (matches.length === 1) {
+          await createBoardConversation(task, matches[0].id);
+          return;
+        }
+        const currentProjectId = selectedProjectId || useStore.getState().currentConv?.initialProjectId;
+        setBoardConversation({
+          task,
+          projectId: matches[0]?.id || (list.some((project) => project.id === currentProjectId) ? currentProjectId : list[0]?.id),
+          projects: list,
+        });
+      } catch (failure) {
+        message.error(failure.message || '读取项目列表失败');
+      }
+    };
+    window.addEventListener('task-board:create-conversation', handleBoardConversation);
+    return () => window.removeEventListener('task-board:create-conversation', handleBoardConversation);
+  }, [message, selectedProjectId, boardConversationBusy]);
 
   // 新任务里选的项目/工作区属于「新任务草稿」：切到别的会话再切回来要保留，
   // 只在真正发出消息、建出新会话后复位（见 doSend）。
@@ -1457,6 +1512,10 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           await useStore.getState().openConv(id);
           setRequirementsProjectId(null);
         }}
+        onDelete={async (result) => {
+          if (result.deletedConversationIds?.includes(useStore.getState().currentConvId)) useStore.getState().backToInbox();
+          await useStore.getState().refreshConvs();
+        }}
         onSelect={async (record) => {
           const conversation = await window.agent.createConversation(record.projectId, undefined, record.ready && conv?.discussionOnly ? undefined : currentPermissionMode, record.id);
           await useStore.getState().openConv(conversation.id);
@@ -1466,6 +1525,28 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           setRequirementsProjectId(null);
         }}
       />}
+      {boardConversation && <Modal
+        open
+        title="创建需求会话"
+        okText="创建会话"
+        cancelText="取消"
+        confirmLoading={boardConversationBusy}
+        okButtonProps={{ disabled: !boardConversation.projectId }}
+        onCancel={() => { if (!boardConversationBusy) setBoardConversation(null); }}
+        onOk={() => createBoardConversation(boardConversation.task, boardConversation.projectId)}
+      >
+        <Flex vertical gap={12}>
+          <div>需求：{boardConversation.task.requirementName}</div>
+          <Select
+            aria-label="需求会话所属项目"
+            value={boardConversation.projectId}
+            onChange={(projectId) => setBoardConversation((current) => ({ ...current, projectId }))}
+            options={boardConversation.projects.map((project) => ({ value: project.id, label: project.name || project.id }))}
+            placeholder="选择所属项目"
+          />
+          <div style={{ color: 'var(--ant-color-text-secondary)' }}>创建后会自动带入看板中的需求文档、接口文档、高保真链接和备注等资料。</div>
+        </Flex>
+      </Modal>}
       <ExternalSessionImportModal
         open={externalSessionOpen}
         onCancel={closeExternalSessionImport}

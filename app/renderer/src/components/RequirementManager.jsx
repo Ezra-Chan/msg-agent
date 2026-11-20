@@ -1,16 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, App, Button, Empty, Flex, Input, Modal, Popconfirm, Radio, Select, Spin, Tag, Typography } from 'antd';
+import { boardRequirementOptions } from '../../../../lib/task-board-requirement.mjs';
 
 const TYPE = { FEATURE: 'feature', FIX: 'fix' };
 const BRANCH = { NEW: 'new', EXISTING: 'existing' };
 const repositoryLabel = (item) => item.relativePath === '.' ? item.name : item.relativePath;
 const entriesOf = (item) => item?.workspaces?.length ? item.workspaces : item?.cwd && item?.branch ? [item] : [];
 
-export default function RequirementManager({ projectId, onClose, onSelect, onOpen }) {
+export default function RequirementManager({ projectId, onClose, onSelect, onOpen, onDelete, inline = false }) {
   const { message } = App.useApp();
   const [records, setRecords] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [boardTasks, setBoardTasks] = useState([]);
+  const [boardTaskKey, setBoardTaskKey] = useState('');
+  const [boardLoading, setBoardLoading] = useState(false);
+  const [boardError, setBoardError] = useState('');
   const [archived, setArchived] = useState(false);
   const [title, setTitle] = useState('');
   const [type, setType] = useState(TYPE.FEATURE);
@@ -52,6 +57,17 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
     poll();
     return () => { cancelled = true; clearTimeout(timer); };
   }, [projectId, busy]);
+  useEffect(() => {
+    if (!creating || boardTasks.length || boardLoading) return undefined;
+    let cancelled = false;
+    setBoardLoading(true); setBoardError('');
+    window.agent.taskBoard.list().then((result) => {
+      if (!result.ok) throw new Error(result.error);
+      if (!cancelled) setBoardTasks(boardRequirementOptions(result.data.tasks));
+    }).catch((failure) => { if (!cancelled) setBoardError(failure.message); })
+      .finally(() => { if (!cancelled) setBoardLoading(false); });
+    return () => { cancelled = true; };
+  }, [creating, projectId]);
   function select(item) {
     setError(''); setCreating(false); setSelectedId(item.id); setMode(BRANCH.NEW); setAdding(false);
     const entries = entriesOf(item);
@@ -87,8 +103,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
   const configs = repositoryPaths.map((repoPath) => ({ repoPath, branch, mode, ...repositorySettings[repoPath] }));
   const configValid = configs.length > 0 && configs.every((item) => item.branch?.trim());
   const availableToAdd = repositories.filter((item) => !recordEntries.some((entry) => entry.repoPath === item.path));
-  return <Modal open title="项目需求" footer={null} onCancel={busy ? undefined : onClose} closable={!busy} maskClosable={!busy} width={720}>
-    <Spin spinning={busy}>
+  const content = <Spin spinning={busy}>
       <Flex vertical gap={12}>
         <Flex justify="space-between" gap={8} wrap>
           <Radio.Group value={archived} onChange={({ target }) => { setArchived(target.value); setCreating(false); setSelectedId(null); setAdding(false); setError(''); }} options={[{ label: '进行中', value: false }, { label: '已归档', value: true }]} />
@@ -97,13 +112,34 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
             <Button onClick={() => { setCreating(true); setArchived(false); setError(''); }}>新建需求</Button>
           </Flex>
         </Flex>
-        {creating ? <Flex gap={8}>
-          <Select aria-label="需求类型" value={type} onChange={setType} options={[{ value: TYPE.FEATURE, label: '需求' }, { value: TYPE.FIX, label: '缺陷' }]} />
-          <Input placeholder="需求名称" maxLength={120} value={title} onChange={({ target }) => setTitle(target.value)} />
-          <Button type="primary" disabled={!title.trim()} onClick={() => run(async () => {
-            const item = await window.agent.createRequirement(projectId, title, type);
-            await refresh(); setTitle(''); select(item);
-          })}>创建</Button>
+        {creating ? <Flex vertical gap={8}>
+          <Select
+            aria-label="从个人任务看板选择需求"
+            showSearch
+            allowClear
+            optionFilterProp="label"
+            loading={boardLoading}
+            value={boardTaskKey || undefined}
+            placeholder="从个人任务看板选择（可选）"
+            notFoundContent={boardError || '暂无可选择的看板需求'}
+            options={boardTasks.map((task) => ({ value: task.key, label: `${task.requirementName}${task.requirementCode ? ` · ${task.requirementCode}` : ''}` }))}
+            onChange={(value) => {
+              setBoardTaskKey(value || '');
+              const task = boardTasks.find((item) => item.key === value);
+              if (task) setTitle(task.requirementName);
+            }}
+          />
+          <Flex gap={8}>
+            <Select aria-label="需求类型" value={type} onChange={setType} options={[{ value: TYPE.FEATURE, label: '需求' }, { value: TYPE.FIX, label: '缺陷' }]} />
+            <Input placeholder="需求名称" maxLength={120} value={title} onChange={({ target }) => setTitle(target.value)} />
+            <Button type="primary" disabled={!title.trim()} onClick={() => run(async () => {
+              const boardTask = boardTasks.find((item) => item.key === boardTaskKey);
+              const item = boardTask
+                ? await window.agent.createRequirementFromTask(projectId, boardTask, title)
+                : await window.agent.createRequirement(projectId, title, type);
+              await refresh(); setTitle(''); setBoardTaskKey(''); select(item);
+            })}>创建</Button>
+          </Flex>
         </Flex> : null}
         {!visible.length && !creating && <Empty description="暂无需求" />}
         <Flex vertical gap={4} style={{ maxHeight: 230, overflowY: 'auto' }}>
@@ -162,6 +198,21 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
               const item = await window.agent.archiveRequirement(projectId, record.id, !archived);
               setSelectedId(null); await refresh(); return item;
             })}>{archived ? '恢复需求' : '归档需求'}</Button>
+            <Popconfirm
+              title={`删除需求「${record.title}」？`}
+              description="关联会话将一并删除；干净的工作目录会释放，本地分支和提交保留。有改动或仍在使用时不会删除。"
+              okText="删除"
+              okButtonProps={{ danger: true }}
+              cancelText="取消"
+              onConfirm={() => run(async () => {
+                const result = await window.agent.deleteRequirement(projectId, record.id);
+                setSelectedId(null); setAdding(false);
+                await refresh();
+                await onDelete?.(result);
+                message.success('需求已删除');
+                return result;
+              })}
+            ><Button danger>删除需求</Button></Popconfirm>
             {archived && record.ready && <Popconfirm title="请先关闭外部编辑器和终端，再释放本地目录；分支和会话将保留。" onConfirm={() => run(async () => {
               const item = await window.agent.releaseRequirement(projectId, record.id);
               await refresh(); message.success('工作目录已释放'); return item;
@@ -174,6 +225,7 @@ export default function RequirementManager({ projectId, onClose, onSelect, onOpe
         </>}
         {error && <Alert type="error" title={error} />}
       </Flex>
-    </Spin>
-  </Modal>;
+  </Spin>;
+  if (inline) return content;
+  return <Modal open title="项目需求" footer={null} onCancel={busy ? undefined : onClose} closable={!busy} maskClosable={!busy} width={720}>{content}</Modal>;
 }

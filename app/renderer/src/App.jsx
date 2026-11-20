@@ -208,6 +208,10 @@ export default function App() {
     window.addEventListener('workspace:open-task-board', openTaskBoard);
     return () => window.removeEventListener('workspace:open-task-board', openTaskBoard);
   }, [selectWorkspace, user]);
+  const createRequirementConversation = useCallback((task) => {
+    selectWorkspace(WORKSPACE.CHAT);
+    window.dispatchEvent(new CustomEvent('task-board:create-conversation', { detail: { task } }));
+  }, [selectWorkspace]);
   const openLibrary = useCallback((view = LIBRARY_VIEW.BOOKMARKS) => { setLibraryView(view); selectWorkspace(WORKSPACE.LIBRARY); }, [selectWorkspace]);
   const newWebTab = useCallback(async (incognito = false, url) => {
     const result = await window.agent.browser.createTab({ incognito, url });
@@ -651,7 +655,7 @@ export default function App() {
                   onAllClosed={closeDocWorkspace}
                 />
               </section>
-              {user && <section className="native-workspace" style={{ display: workspace === WORKSPACE.BOARD ? 'block' : 'none' }}><TaskBoard key={user.erp || user.name} user={user} active={workspace === WORKSPACE.BOARD} /></section>}
+              {user && <section className="native-workspace" style={{ display: workspace === WORKSPACE.BOARD ? 'block' : 'none' }}><TaskBoard key={user.erp || user.name} user={user} active={workspace === WORKSPACE.BOARD} onCreateConversation={createRequirementConversation} /></section>}
               {workspace === WORKSPACE.LIBRARY && <section className="native-workspace"><BrowserLibrary initialView={libraryView} onOpen={(url) => newWebTab(false, url)} /></section>}
             </Content>
           </Layout>
