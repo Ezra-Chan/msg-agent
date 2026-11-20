@@ -72,6 +72,7 @@ const DEFAULTS = {
   headroom: DEFAULT_HEADROOM_CONFIG,
   defaultPermissionMode: DEFAULT_PERMISSION_MODE,
   quickMessages: ['继续'], // 输入框上方的快捷发送内容
+  requirementWorkspaceDir: '', // 需求 worktree 父目录，空=应用数据目录；已有需求不迁移
   sourceDir: '',           // 源码目录(git 仓库)，空=默认 ~/msg-agent；用于自检更新
 };
 

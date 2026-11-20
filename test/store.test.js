@@ -32,6 +32,13 @@ test('需求绑定在会话落盘、列表、分叉和清空后保持不变', ()
   assert.equal(store.listConversations().find((item) => item.id === conversation.id).requirementId, extra.requirementId);
 });
 
+test('创建会话时支持需求名称作为默认别名', () => {
+  const conversation = store.createConversation(null, { alias: '  自营逆向分析  ' });
+  assert.equal(conversation.alias, '自营逆向分析');
+  assert.equal(store.getConversation(conversation.id).alias, '自营逆向分析');
+  assert.equal(store.listConversations().find((item) => item.id === conversation.id).alias, '自营逆向分析');
+});
+
 test('会话和索引以完整 JSON 落盘', () => {
   const conversation = store.createConversation('原子写测试');
   store.appendMessage(conversation.id, { role: 'user', text: 'hello' });

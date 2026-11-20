@@ -164,7 +164,9 @@ const { dataPath, ensureDir } = require('../lib/paths');
 const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue');
 const store = require('../lib/store');
 const { createRequirementStore, verifyWorkspace } = require('../lib/requirement-workspaces');
-const requirements = createRequirementStore(path.join(app.getPath('userData'), 'requirement-workspaces'));
+const requirements = createRequirementStore(path.join(app.getPath('userData'), 'requirement-workspaces'), {
+  worktreeRoot: () => loadConfig().requirementWorkspaceDir,
+});
 const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));
 const { buildConversationContext } = require('../lib/conversation-context');
 const {
@@ -2662,7 +2664,7 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode, requ
     if (record.archived) throw new Error('请先恢复该需求');
     const discussionOnly = !record.ready;
     const initialWorkdir = discussionOnly ? project.path : verifyWorkspace(record, record.cwd).cwd;
-    return store.createConversation(null, { ...defaults, permissionMode: discussionOnly ? PERMISSION_MODE.READ_ONLY : defaults.permissionMode, requirementId, discussionOnly, initialProjectId: projectId, initialWorkdir });
+    return store.createConversation(null, { ...defaults, permissionMode: discussionOnly ? PERMISSION_MODE.READ_ONLY : defaults.permissionMode, requirementId, discussionOnly, initialProjectId: projectId, initialWorkdir, alias: record.title });
   }
   const initialWorkspace = normalizeWorkspaceMode(workspaceMode);
   const registry = loadRegistry();

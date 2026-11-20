@@ -21,3 +21,9 @@ test('执行设置保留手动刷新授权、加载状态和失败提示', () =>
   assert.match(picker, /catch \(error\)[\s\S]*?setSyncError\([\s\S]*?message\.error\([\s\S]*?finally \{\s*setSyncing\(false\)/);
   assert.match(picker, /\{syncError \? <Text type="danger"/);
 });
+
+test('运行选项支持选择需求工作区目录并说明已有目录不迁移', () => {
+  assert.match(source, /Field label="需求工作区目录" info="[^"]*已有需求保持原目录，不会自动迁移/);
+  assert.match(source, /pickProjectDir\('选择需求工作区目录'\)/);
+  assert.match(source, /patchCfg\(\{ requirementWorkspaceDir: selected \}\)/);
+});

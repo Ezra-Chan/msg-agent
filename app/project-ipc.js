@@ -66,9 +66,9 @@ function registerProjectIpc({ dialog, getMainWindow, ipcMain, projectsStore, sto
     try { return projectsStore.deleteProject(id); }
     catch (error) { return { ok: false, error: error.message }; }
   });
-  ipcMain.handle('dialog:pickDir', async () => {
+  ipcMain.handle('dialog:pickDir', async (_, title = '选择项目目录') => {
     const result = await dialog.showOpenDialog(getMainWindow(), {
-      title: '选择项目目录',
+      title,
       properties: ['openDirectory'],
     });
     if (result.canceled || !result.filePaths.length) return '';

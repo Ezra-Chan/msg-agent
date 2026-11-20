@@ -1399,6 +1399,21 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
                   <Text strong>运行方式</Text>
                   <Text type="secondary">工作区打开方式、上下文压缩和并发等选项，不影响默认模型选择。</Text>
                 </div>
+        <Field label="需求工作区目录" info="新需求在此目录下按需求创建 worktree；已有需求保持原目录，不会自动迁移。留空使用应用数据目录。">
+          <Flex gap={8}>
+            <Input
+              key={cfg.requirementWorkspaceDir || ''}
+              defaultValue={cfg.requirementWorkspaceDir || ''}
+              allowClear
+              placeholder="默认：应用数据目录/requirement-workspaces/worktrees"
+              onBlur={(event) => patchCfg({ requirementWorkspaceDir: event.target.value.trim() })}
+            />
+            <Button icon={<FolderOpenOutlined />} onClick={async () => {
+              const selected = await window.agent.pickProjectDir('选择需求工作区目录');
+              if (selected) await patchCfg({ requirementWorkspaceDir: selected });
+            }}>选择</Button>
+          </Flex>
+        </Field>
         <Field label="默认打开方式" info="点击会话工作区的打开按钮时，默认使用这里选择的工具">
           <Select
             style={{ width: '100%' }}

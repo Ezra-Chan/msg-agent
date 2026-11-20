@@ -212,6 +212,12 @@ test('旧版单仓库需求无需重建即可继续、归档和释放', async (c
   assert.equal(fs.existsSync(migrated.cwd), false);
 });
 
+test('需求会话创建入口使用需求名称作为默认别名', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../app/main.js'), 'utf8');
+  const handler = source.match(/ipcMain\.handle\('conv:create'[\s\S]*?\n\}\);/)?.[0] || '';
+  assert.match(handler, /if \(requirementId\)[\s\S]*?alias: record\.title/);
+});
+
 test('讨论需求不创建分支，错误类型、分支名和缺失基线不会回退主目录', async (context) => {
   const { main, origin, requirements, project, create, start } = setup(context);
   const record = create('draft');
@@ -351,6 +357,19 @@ test('一个需求可选择多个仓库、分别设置分支并添加或移除�
   const added = await requirements.start(project, record.id, '', BRANCH_MODE.NEW, [{ repoPath: beta, branch: 'feature/warmap-service', mode: BRANCH_MODE.EXISTING }]);
   assert.equal(added.workspaces.length, 2);
   assert.equal(git(added.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-service');
+});
+
+test('新需求使用配置的工作区父目录，已有需求不随配置迁移', async (context) => {
+  const { root, project, requirements, create, start, storage } = setup(context);
+  const existing = await start(create('existing-path'));
+  const configured = path.join(root, 'custom-workspaces');
+  const configurable = createRequirementStore(storage, { worktreeRoot: () => configured });
+  const created = configurable.create(project.id, 'configured-path');
+  const started = await configurable.start(project, created.id, 'feature/configured-path');
+  assert.equal(started.cwd, path.join(configured, created.id));
+  assert.equal(fs.realpathSync(started.workspaces[0].cwd), fs.realpathSync(path.join(configured, created.id, 'main')));
+  assert.equal(configurable.get(project.id, existing.id).cwd, existing.cwd);
+  assert.equal((await configurable.start(project, existing.id)).cwd, existing.cwd);
 });
 
 test('项目目录没有 Git 仓库时给出可操作的错误', async (context) => {

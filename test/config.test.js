@@ -26,6 +26,12 @@ test('常用引擎模型推理组合持久化', () => {
   assert.deepEqual(loadConfig().quickProfiles, quickProfiles);
 });
 
+test('需求工作区目录默认使用应用数据目录并可配置持久化', () => {
+  assert.equal(DEFAULTS.requirementWorkspaceDir, '');
+  saveConfig({ requirementWorkspaceDir: '/Users/test/worktrees' });
+  assert.equal(loadConfig().requirementWorkspaceDir, '/Users/test/worktrees');
+});
+
 test('默认推理强度按默认引擎归一化并持久化', () => {
   assert.equal(DEFAULTS.defaultEffort, null);
 
