@@ -1444,7 +1444,11 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       }
       if (!project) throw new Error('未能确定目标项目，无法编排');
       let memory = '';
-      try { memory = await require('../lib/memory').readMemoryHybrid(conv.requirementId || projectId, message, conv.requirementId ? projectId : null) || ''; } catch (e) {}
+      try {
+        const memoryStore = require('../lib/memory');
+        const repositoryScopes = memoryStore.repositoryMemoryScopes(project);
+        memory = await memoryStore.readMemoryHybrid(project?.requirement ? null : projectId, message, project?.requirement ? repositoryScopes : null) || '';
+      } catch (e) {}
       const plan = await planSubtasks(executionMessage, { projectId, projectLabel: project.description || projectId, memory }, {
         signal: ac.signal,
         engine: conv.engine || loadConfig().defaultEngine || 'claude',
