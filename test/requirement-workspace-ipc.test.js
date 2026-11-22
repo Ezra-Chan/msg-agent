@@ -51,8 +51,22 @@ test('多仓库需求分别展示真实分支和改动，并按仓库读取 diff
   const diff = await handlers.get('workspace:fileDiff')({}, 'conv-a', 'index.txt', '', repositories[0].cwd);
   assert.match(diff, /-initial/);
   assert.match(diff, /\+changed/);
+  const contents = await handlers.get('workspace:fileContents')({}, 'conv-a', 'index.txt', '', repositories[0].cwd);
+  assert.equal(contents.ok, true);
+  assert.equal(contents.modified, 'changed\n');
+  assert.equal((await handlers.get('workspace:gitStage')({}, 'conv-a', 'stage-file', 'index.txt', '', repositories[0].cwd)).ok, true);
+  const stagedInfo = await handlers.get('workspace:info')({}, 'conv-a');
+  assert.equal(stagedInfo.repositories[0].stagedFiles.length, 1);
+  assert.equal(stagedInfo.repositories[1].stagedFiles.length, 0);
+  assert.equal((await handlers.get('workspace:gitHistory')({}, 'conv-a', 50, repositories[0].cwd)).length, 1);
+  assert.equal((await handlers.get('workspace:gitAction')({}, 'conv-a', 'commit', { message: 'change' }, repositories[0].cwd)).ok, true);
+  const history = await handlers.get('workspace:gitHistory')({}, 'conv-a', 50, repositories[0].cwd);
+  assert.equal(history.length, 2);
+  assert.equal(history[0].subject, 'change');
+  assert.equal((await handlers.get('workspace:info')({}, 'conv-a')).repositories[0].files.length, 0);
   const rejected = await handlers.get('workspace:fileDiff')({}, 'conv-a', 'index.txt', '', directory);
   assert.match(rejected, /仓库不属于当前需求/);
+  await assert.rejects(handlers.get('workspace:gitHistory')({}, 'conv-a', 50, directory), /仓库不属于当前需求/);
 });
 
 test('需求编辑器写入等待 Agent 目录锁，等待期间仍标记资源占用', { timeout: 5000 }, async (context) => {

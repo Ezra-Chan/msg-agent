@@ -10,6 +10,7 @@ const { execFileSync } = require('node:child_process');
 const { createRequirementStore, verifyWorkspace, TYPE, BRANCH_MODE } = require('../lib/requirement-workspaces');
 const { createScheduler } = require('../lib/scheduler');
 const { WORKSPACE_MODE } = require('../lib/conversation-project-binding');
+const { SETUP_STAGE, SETUP_STATUS } = require('../lib/worktree-setup');
 
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
@@ -19,7 +20,7 @@ function repositoryCwd(record) {
   return record.workspaces?.[0]?.cwd || record.cwd;
 }
 
-function setup(context) {
+function setup(context, storeOptions = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-requirements-')));
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const seed = path.join(root, 'seed');
@@ -37,7 +38,7 @@ function setup(context) {
   git(root, 'clone', origin, main);
   git(main, 'config', 'branch.autoSetupMerge', 'always');
   const storage = path.join(root, 'state');
-  const requirements = createRequirementStore(storage);
+  const requirements = createRequirementStore(storage, storeOptions);
   const project = { id: 'project-a', path: main };
   const create = (name, type) => requirements.create(project.id, name, type);
   const start = (record, branch = `${record.type}/${record.title}`, mode) => requirements.start(project, record.id, branch, mode);
@@ -140,6 +141,63 @@ test('产品开工、归档、恢复、释放时自动同步总览，不启动�
   await handlers.get('requirements:start')(null, project.id, record.id, 'feature/lifecycle');
   assert.equal(folders().length, 1);
   assert.equal(opened.length, 0);
+});
+
+test('worktree 初始化失败保留现场，重试成功后不重复执行，释放重建会重新初始化', async (context) => {
+  let attempts = 0;
+  const events = [];
+  const fixture = setup(context, { setupWorktree: async (cwd, { onProgress }) => {
+    attempts += 1;
+    onProgress({ stage: SETUP_STAGE.INSTALL, status: SETUP_STATUS.RUNNING, progress: 15, message: '安装依赖（npm）', detail: 'npm ci' });
+    if (attempts === 1) throw new Error('npm ci 执行失败：依赖下载失败');
+    onProgress({ stage: SETUP_STAGE.COMPLETE, status: SETUP_STATUS.SUCCESS, progress: 100, message: '工作区初始化完成' });
+  } });
+  const record = fixture.create('setup-retry');
+  const start = () => fixture.requirements.start(fixture.project, record.id, 'feature/setup-retry', undefined, undefined, {
+    onProgress: (event) => events.push(event),
+  });
+  await assert.rejects(start(), /npm ci 执行失败：依赖下载失败/);
+  const failed = fixture.requirements.get(fixture.project.id, record.id);
+  assert.equal(failed.ready, false);
+  assert.equal(failed.workspaces[0].setupComplete, false);
+  assert.equal(fs.existsSync(failed.workspaces[0].cwd), true);
+  const started = await start();
+  assert.equal(started.ready, true);
+  assert.equal(started.workspaces[0].setupComplete, true);
+  assert.equal(attempts, 2);
+  assert.equal(events.at(-1).progress, 100);
+  assert.equal(events.at(-1).requirementId, record.id);
+  await fixture.requirements.start(fixture.project, record.id, 'feature/setup-retry');
+  assert.equal(attempts, 2);
+  fixture.requirements.archive(fixture.project.id, record.id, true);
+  await fixture.requirements.release(fixture.project.id, record.id);
+  fixture.requirements.archive(fixture.project.id, record.id, false);
+  await start();
+  assert.equal(attempts, 3);
+});
+
+test('多仓库初始化聚合并发进度，已完成仓库也会上报完成状态', async (context) => {
+  const events = [];
+  const fixture = setup(context, { setupWorktree: async (cwd, { onProgress }) => {
+    onProgress({ stage: SETUP_STAGE.COMPLETE, status: SETUP_STATUS.SUCCESS, progress: 100, message: '工作区初始化完成' });
+  } });
+  const second = path.join(fixture.root, 'second');
+  git(fixture.root, 'clone', fixture.origin, second);
+  const project = { ...fixture.project, relatedProjects: [fixture.project, { id: 'project-b', path: second }] };
+  const record = fixture.create('setup-progress');
+  const options = { onProgress: (event) => events.push(event) };
+  const started = await fixture.requirements.start(project, record.id, '', BRANCH_MODE.NEW, [
+    { repoPath: fixture.main, branch: 'feature/setup-web', mode: BRANCH_MODE.NEW },
+    { repoPath: second, branch: 'feature/setup-service', mode: BRANCH_MODE.NEW },
+  ], options);
+  assert.ok(started.workspaces.every((item) => item.setupComplete));
+  assert.deepEqual(events.filter((event) => event.stage === SETUP_STAGE.COMPLETE).map((event) => event.progress), [50, 100]);
+  await fixture.requirements.start(project, record.id, '', BRANCH_MODE.NEW, [
+    { repoPath: second, branch: 'feature/setup-service-2', mode: BRANCH_MODE.NEW },
+  ], options);
+  const completed = events.filter((event) => event.stage === SETUP_STAGE.COMPLETE);
+  assert.equal(completed.at(-2).progress, 50);
+  assert.equal(completed.at(-1).progress, 100);
 });
 
 test('无会话也可打开指定需求，总览排除异常目录且空总览不打开主目录', async (context) => {

@@ -7,6 +7,7 @@ import GlobalAssistantMessage from './GlobalAssistantMessage.jsx';
 import ConversationSearch from './ConversationSearch.jsx';
 import ContextRing from './ContextRing.jsx';
 import WorkspacePanel from './WorkspacePanel.jsx';
+import RequirementSetupProgress from './RequirementSetupProgress.jsx';
 import { NewProjectModal } from './ProjectSettings.jsx';
 import ExternalSessionImportModal from './ExternalSessionImportModal.jsx';
 import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelChoicesForEngine, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
@@ -284,6 +285,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
   const [boardConversation, setBoardConversation] = useState(null);
   const [boardConversationBusy, setBoardConversationBusy] = useState(false);
+  const [boardSetupProgress, setBoardSetupProgress] = useState(null);
   const selectableProjects = projects.filter((project) => !project.selfDev);
   const boardRepositoryConfigs = (boardConversation?.repositoryPaths || []).map((repoPath) => ({
     repoPath,
@@ -297,9 +299,11 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     if (!projectId || !String(title || '').trim() || boardConversationBusy) return;
     if (mode === BOARD_CONVERSATION_MODE.DEVELOPMENT && (!configs.length || configs.some((item) => !item.branch?.trim()))) return;
     setBoardConversationBusy(true);
+    setBoardSetupProgress(null);
     try {
       let record = await window.agent.createRequirementFromTask(projectId, task, title);
       if (mode === BOARD_CONVERSATION_MODE.DEVELOPMENT) {
+        setBoardConversation((current) => ({ ...current, requirementId: record.id }));
         record = await window.agent.startRequirement(projectId, record.id, undefined, undefined, configs);
         if (record.overviewWarning) message.warning(record.overviewWarning);
       }
@@ -360,6 +364,11 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   }, [currentConvId, projectsRevision]);
 
   useEffect(() => {
+    if (!window.agent?.onRequirementSetupProgress) return undefined;
+    return window.agent.onRequirementSetupProgress(setBoardSetupProgress);
+  }, []);
+
+  useEffect(() => {
     const handleBoardConversation = async (event) => {
       const task = event.detail?.task;
       if (!task) return;
@@ -376,6 +385,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           return labels.some((label) => taskNames.includes(label));
         });
         const currentProjectId = selectedProjectId || useStore.getState().currentConv?.initialProjectId;
+        setBoardSetupProgress(null);
         setBoardConversation({
           task,
           title: task.requirementName,
@@ -1618,6 +1628,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             ]}
           />
           {boardConversation.mode === BOARD_CONVERSATION_MODE.DEVELOPMENT && <>
+            <RequirementSetupProgress progress={boardSetupProgress?.requirementId === boardConversation.requirementId ? boardSetupProgress : null} />
             {boardConversation.repositoryError && <Alert type="error" title={boardConversation.repositoryError} />}
             {!boardConversation.repositoryLoading && !boardConversation.repositoryError && boardConversation.repositories.length === 0
               ? <Alert type="warning" title="关联项目没有可用的 Git 仓库，无法开始开发" />

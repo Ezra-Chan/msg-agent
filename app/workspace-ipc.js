@@ -233,6 +233,14 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveConvR
     }
   }
 
+  function repositoryWorkdir(id, repositoryCwd) {
+    const { cwd } = resolveConvWorkdir(id);
+    if (!repositoryCwd) return cwd;
+    const repository = typeof resolveConvRepositories === 'function' ? resolveConvRepositories(id).find((item) => item.cwd === repositoryCwd) : null;
+    if (!repository) throw new Error('仓库不属于当前需求');
+    return repository.cwd;
+  }
+
   async function openWorkspaceAt(cwd, openerId, newWindow = false) {
     if (!cwd) return { ok: false, error: '无工作目录' };
     const opener = WORKSPACE_OPENERS.find((item) => item.id === openerId);
@@ -298,18 +306,20 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveConvR
     const { cwd } = resolveProjectWorkdir(projectId, workspaceMode);
     return gitInfo.switchBranch(cwd, branch);
   });
-  ipcMain.handle('workspace:gitAction', async (event, id, action, options) => {
-    return mutateWorkspace(id, (cwd) => gitInfo.gitAction(cwd, action, options));
+  ipcMain.handle('workspace:gitAction', async (event, id, action, options, repositoryCwd) => {
+    const cwd = repositoryWorkdir(id, repositoryCwd);
+    return mutateWorkspace(id, () => gitInfo.gitAction(cwd, action, options));
   });
   ipcMain.handle('workspace:projectGitAction', async (event, projectId, workspaceMode, action, options) => {
     const { cwd } = resolveProjectWorkdir(projectId, workspaceMode);
     return gitInfo.gitAction(cwd, action, options);
   });
-  ipcMain.handle('workspace:gitStage', async (event, id, action, file, oldPath) => {
-    return mutateWorkspace(id, (cwd) => gitInfo.gitStage(cwd, action, file, oldPath));
+  ipcMain.handle('workspace:gitStage', async (event, id, action, file, oldPath, repositoryCwd) => {
+    const cwd = repositoryWorkdir(id, repositoryCwd);
+    return mutateWorkspace(id, () => gitInfo.gitStage(cwd, action, file, oldPath));
   });
-  ipcMain.handle('workspace:gitHistory', async (event, id, limit) => {
-    const { cwd } = resolveConvWorkdir(id);
+  ipcMain.handle('workspace:gitHistory', async (event, id, limit, repositoryCwd) => {
+    const cwd = repositoryWorkdir(id, repositoryCwd);
     return gitInfo.gitHistory(cwd, limit);
   });
   ipcMain.handle('workspace:fileDiff', async (event, id, file, oldPath, repositoryCwd) => {
@@ -334,18 +344,18 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveConvR
       return `(读取 diff 失败: ${error.message})`;
     }
   });
-  ipcMain.handle('workspace:fileContents', async (event, id, file, oldPath) => {
+  ipcMain.handle('workspace:fileContents', async (event, id, file, oldPath, repositoryCwd) => {
     try {
-      const { cwd } = resolveConvWorkdir(id);
+      const cwd = repositoryWorkdir(id, repositoryCwd);
       return await gitInfo.gitFileContents(cwd, file, oldPath);
     } catch (error) {
       return { ok: false, error: `读取文件对比失败：${error.message}` };
     }
   });
-  ipcMain.handle('workspace:generateCommitMessage', async (event, id) => {
+  ipcMain.handle('workspace:generateCommitMessage', async (event, id, repositoryCwd) => {
     if (typeof generateCommitMessage !== 'function') return { ok: false, error: '提交信息生成能力不可用' };
     try {
-      const { cwd } = resolveConvWorkdir(id);
+      const cwd = repositoryWorkdir(id, repositoryCwd);
       return await generateCommitMessage(id, cwd);
     } catch (error) {
       return { ok: false, error: error.message || '生成提交信息失败' };

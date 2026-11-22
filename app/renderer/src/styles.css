@@ -3462,6 +3462,10 @@ textarea {
   margin: 0 8px 8px;
 }
 
+.code-repository-picker {
+  padding: 0 8px 8px;
+}
+
 .code-explorer-section-title {
   display: flex;
   flex: 0 0 26px;

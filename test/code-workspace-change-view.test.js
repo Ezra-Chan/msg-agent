@@ -23,7 +23,7 @@ test('查看源文件复用正常文件打开流程，使用当前路径并禁�
   const opened = [];
   const { changeFileMenu, FILE_STATUS } = vm.runInNewContext(
     `${statusSource}\n${menuSource.replace('<FileOutlined />', 'null')}\n({ changeFileMenu, FILE_STATUS });`,
-    { openFile: (filePath) => opened.push(filePath) },
+    { openFile: (filePath) => opened.push(filePath), workspaceFilePath: (filePath) => filePath },
   );
 
   for (const status of [FILE_STATUS.MODIFIED, FILE_STATUS.ADDED, FILE_STATUS.RENAMED]) {

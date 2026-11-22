@@ -2627,10 +2627,12 @@ async function syncRequirementOverview(operation, previousProjectIds) {
   }
   return warnings.length ? { ...record, overviewWarning: `需求状态已保存，但项目总览未同步：${warnings.join('；')}` } : record;
 }
-ipcMain.handle('requirements:start', async (_, projectId, id, branch, mode, repoPath) => {
+ipcMain.handle('requirements:start', async (event, projectId, id, branch, mode, repoPath) => {
   const previous = requirements.get(requirementProject(projectId).id, id);
   if (!previous.ready && requirementUsage(previous, false).inUse) throw new Error('需求会话正在执行或等待执行，请结束后再开始开发');
-  const record = await syncRequirementOverview(requirements.start(requirementProjectContext(previous), id, branch, mode, repoPath));
+  const record = await syncRequirementOverview(requirements.start(requirementProjectContext(previous), id, branch, mode, repoPath, {
+    onProgress: (progress) => { if (event?.sender && !event.sender.isDestroyed()) event.sender.send('requirements:setupProgress', progress); },
+  }));
   const activatedConversationIds = previous.ready ? [] : activateRequirementConversations(record);
   return { ...record, activatedConversationIds };
 });

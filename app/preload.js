@@ -192,6 +192,11 @@ contextBridge.exposeInMainWorld('agent', {
   createRequirement: (...args) => ipcRenderer.invoke('requirements:create', ...args),
   createRequirementFromTask: (...args) => ipcRenderer.invoke('requirements:createFromTask', ...args),
   updateRequirementProjects: (...args) => ipcRenderer.invoke('requirements:updateProjects', ...args),
+  onRequirementSetupProgress: (callback) => {
+    const listener = (_, progress) => callback(progress);
+    ipcRenderer.on('requirements:setupProgress', listener);
+    return () => ipcRenderer.removeListener('requirements:setupProgress', listener);
+  },
   listRequirementRepositories: (projectId) => ipcRenderer.invoke('requirements:repositories', projectId),
   startRequirement: (...args) => ipcRenderer.invoke('requirements:start', ...args),
   archiveRequirement: (...args) => ipcRenderer.invoke('requirements:archive', ...args),
@@ -267,14 +272,14 @@ contextBridge.exposeInMainWorld('agent', {
   projectWorkspaceInfo: (projectId, workspaceMode) => ipcRenderer.invoke('workspace:projectInfo', projectId, workspaceMode),
   switchWorkspaceBranch: (id, branch) => ipcRenderer.invoke('workspace:switchBranch', id, branch),
   switchProjectWorkspaceBranch: (projectId, workspaceMode, branch) => ipcRenderer.invoke('workspace:projectSwitchBranch', projectId, workspaceMode, branch),
-  workspaceGitAction: (id, action, options) => ipcRenderer.invoke('workspace:gitAction', id, action, options),
+  workspaceGitAction: (id, action, options, repositoryCwd) => ipcRenderer.invoke('workspace:gitAction', id, action, options, repositoryCwd),
   projectWorkspaceGitAction: (projectId, workspaceMode, action, options) => ipcRenderer.invoke('workspace:projectGitAction', projectId, workspaceMode, action, options),
-  workspaceGitStage: (id, action, file, oldPath) => ipcRenderer.invoke('workspace:gitStage', id, action, file, oldPath),
-  workspaceGitHistory: (id, limit) => ipcRenderer.invoke('workspace:gitHistory', id, limit),
+  workspaceGitStage: (id, action, file, oldPath, repositoryCwd) => ipcRenderer.invoke('workspace:gitStage', id, action, file, oldPath, repositoryCwd),
+  workspaceGitHistory: (id, limit, repositoryCwd) => ipcRenderer.invoke('workspace:gitHistory', id, limit, repositoryCwd),
   workspaceFileDiff: (id, file, oldPath, repositoryCwd) => ipcRenderer.invoke('workspace:fileDiff', id, file, oldPath, repositoryCwd),
   projectWorkspaceFileDiff: (projectId, workspaceMode, file, oldPath) => ipcRenderer.invoke('workspace:projectFileDiff', projectId, workspaceMode, file, oldPath),
-  workspaceFileContents: (id, file, oldPath) => ipcRenderer.invoke('workspace:fileContents', id, file, oldPath),
-  workspaceGenerateCommitMessage: (id) => ipcRenderer.invoke('workspace:generateCommitMessage', id),
+  workspaceFileContents: (id, file, oldPath, repositoryCwd) => ipcRenderer.invoke('workspace:fileContents', id, file, oldPath, repositoryCwd),
+  workspaceGenerateCommitMessage: (id, repositoryCwd) => ipcRenderer.invoke('workspace:generateCommitMessage', id, repositoryCwd),
   workspaceListDirectory: (id, relativePath) => ipcRenderer.invoke('workspace:listDirectory', id, relativePath),
   workspaceSearchFiles: (id, query) => ipcRenderer.invoke('workspace:searchFiles', id, query),
   workspaceSearchText: (id, query) => ipcRenderer.invoke('workspace:searchText', id, query),

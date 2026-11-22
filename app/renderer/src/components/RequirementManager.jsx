@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, App, Button, Empty, Flex, Input, Modal, Popconfirm, Radio, Select, Spin, Tag, Typography } from 'antd';
 import { boardRequirementOptions } from '../../../../lib/task-board-requirement.mjs';
 import { useStore } from '../store.js';
+import RequirementSetupProgress from './RequirementSetupProgress.jsx';
 
 const TYPE = { FEATURE: 'feature', FIX: 'fix' };
 const BRANCH = { NEW: 'new', EXISTING: 'existing' };
@@ -32,6 +33,7 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
   const [linkConversationId, setLinkConversationId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [setupProgress, setSetupProgress] = useState({});
   const record = records.find((item) => item.id === selectedId);
   const recordEntries = entriesOf(record);
   const visible = records.filter((item) => item.archived === archived);
@@ -40,7 +42,15 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
   const recordProjectIds = record?.projectIds?.length ? record.projectIds : [record?.projectId || projectId].filter(Boolean);
   const repositoryProjectIds = creating ? creationProjectIds : recordProjectIds;
   const repositoryProjectKey = repositoryProjectIds.join(',');
+  const currentSetupProgress = record ? setupProgress[record.id] : null;
   const refresh = async () => setRecords(await window.agent.listRequirements(projectId));
+  useEffect(() => {
+    if (!window.agent.onRequirementSetupProgress) return undefined;
+    return window.agent.onRequirementSetupProgress((progress) => {
+      if (!progress?.requirementId) return;
+      setSetupProgress((current) => ({ ...current, [progress.requirementId]: progress }));
+    });
+  }, []);
   useEffect(() => {
     if (projectId) return;
     setCreateProjectIds((current) => current.length ? current.filter((id) => projects.some((item) => item.id === id)) : projects[0] ? [projects[0].id] : []);
@@ -231,6 +241,7 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
             </Flex>)}
           </Flex>}
           {restoring && <Typography.Text type="secondary">从保留的各仓库分支恢复工作目录</Typography.Text>}
+          {currentSetupProgress && (busy || !record.ready) && <RequirementSetupProgress progress={currentSetupProgress} />}
           {configuring && <>
             {repositories.length === 0
               ? <Alert type="error" title="项目目录不是 Git 仓库，也没有找到可用的子仓库，无法创建开发工作区" />

@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Dropdown, Empty, Image, Input, Modal, Spin, Tree, Tooltip } from 'antd';
+import { App, Button, Dropdown, Empty, Image, Input, Modal, Select, Spin, Tree, Tooltip } from 'antd';
 import {
   ApartmentOutlined,
   CheckOutlined,
@@ -405,6 +405,10 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const undoStackRef = useRef([]);
   const lastEditAtRef = useRef(0);
   const [workspace, setWorkspace] = useState(null);
+  const [repositoryCwd, setRepositoryCwd] = useState('');
+  const repositories = workspace?.repositories || [];
+  const activeRepository = repositories.find((item) => item.cwd === repositoryCwd) || null;
+  const gitWorkspace = activeRepository || workspace;
   const [history, setHistory] = useState([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [changesOpen, setChangesOpen] = useState(true);
@@ -588,13 +592,16 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     if (!convId) return;
     const refreshSeq = ++refreshSeqRef.current;
     setLoadingTree(true);
-    const [workspaceResult, rootResult, historyResult] = await Promise.all([
+    const [workspaceResult, rootResult] = await Promise.all([
       window.agent.workspaceInfo(convId),
       window.agent.workspaceListDirectory(convId, ''),
-      window.agent.workspaceGitHistory(convId, 50),
     ]);
+    const nextRepositoryCwd = workspaceResult.repositories?.some((item) => item.cwd === repositoryCwd)
+      ? repositoryCwd : workspaceResult.repositories?.[0]?.cwd || '';
+    const historyResult = await window.agent.workspaceGitHistory(convId, 50, nextRepositoryCwd || undefined);
     if (refreshSeq !== refreshSeqRef.current) return;
     setWorkspace(workspaceResult);
+    setRepositoryCwd(nextRepositoryCwd);
     setHistory(Array.isArray(historyResult) ? historyResult : []);
     if (!rootResult?.ok) {
       setLoadingTree(false);
@@ -615,7 +622,9 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setTreeData(nextTree);
     setLoadedKeys(restoredKeys);
     setLoadingTree(false);
-  }, [convId, message]);
+  }, [convId, message, repositoryCwd]);
+
+  useEffect(() => { setRepositoryCwd(''); }, [convId]);
 
   useEffect(() => {
     if (!active || !convId) return;
@@ -700,6 +709,15 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     });
   }, [convId]);
 
+  const workspaceFilePath = useCallback((filePath) => {
+    if (!activeRepository || !workspace?.cwd) return filePath;
+    const root = workspace.cwd.replace(/\\/g, '/').replace(/\/$/, '');
+    const repository = activeRepository.cwd.replace(/\\/g, '/').replace(/\/$/, '');
+    const prefix = repository.startsWith(`${root}/`) ? repository.slice(root.length + 1) : '';
+    return prefix ? `${prefix}/${filePath}` : filePath;
+  }, [activeRepository, workspace?.cwd]);
+  const activeWorkspaceFile = diffFile ? workspaceFilePath(diffFile) : selectedFile;
+
   const openDiff = useCallback(async (file) => {
     const filePath = typeof file === 'string' ? file : file?.path;
     if (!filePath || !window.agent) return;
@@ -712,7 +730,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       setUndoDepth(0);
     }
     const oldPath = typeof file === 'string'
-      ? workspace?.files?.find((item) => item.path === filePath)?.oldPath
+      ? gitWorkspace?.files?.find((item) => item.path === filePath)?.oldPath
       : file.oldPath;
     const requestSeq = ++diffSeqRef.current;
     setSelectedFile('');
@@ -727,7 +745,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setDiffSavedContent('');
     setDiffOriginal('');
     setLoadingDiff(true);
-    const result = await window.agent.workspaceFileContents(convId, filePath, oldPath);
+    const result = await window.agent.workspaceFileContents(convId, filePath, oldPath, activeRepository?.cwd);
     if (requestSeq !== diffSeqRef.current) return;
     if (!result?.ok) {
       message.error(result?.error || '文件对比读取失败');
@@ -740,16 +758,16 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setDiffSavedContent(result.modified);
     setDiffOriginal(result.original);
     setMarkdownPreview(false);
-    revealFileInTree(result.path);
+    revealFileInTree(workspaceFilePath(result.path));
     setLoadingDiff(false);
-  }, [confirmDiscard, content, convId, diffFile, dirty, message, revealFileInTree, savedContent, selectedFile, workspace?.files]);
+  }, [activeRepository, confirmDiscard, content, convId, diffFile, dirty, gitWorkspace?.files, message, revealFileInTree, savedContent, selectedFile, workspaceFilePath]);
 
   const changeStage = useCallback(async (action, file = null) => {
     if (!convId || stageBusy) return;
     const busyKey = file ? `${action}:${file.path}` : action;
     setStageBusy(busyKey);
     try {
-      const result = await window.agent.workspaceGitStage(convId, action, file?.path, file?.oldPath);
+      const result = await window.agent.workspaceGitStage(convId, action, file?.path, file?.oldPath, activeRepository?.cwd);
       if (!result?.ok) {
         message.error(result?.error || '暂存操作失败');
         return;
@@ -760,7 +778,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     } finally {
       setStageBusy('');
     }
-  }, [convId, diffFile, message, openDiff, stageBusy]);
+  }, [activeRepository, convId, diffFile, message, openDiff, stageBusy]);
 
   const publishEditorSelection = useCallback((value, start, end) => {
     if (!selectedFile && !value) return;
@@ -776,10 +794,10 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
 
   const handleWorkspaceSelection = useCallback(({ startLine, endLine, selectedText }) => {
     updateEditorContext(convId, {
-      path: diffFile || selectedFile,
+      path: activeWorkspaceFile,
       ...(selectedText ? { startLine, endLine, selectedText } : {}),
     });
-  }, [convId, diffFile, selectedFile]);
+  }, [activeWorkspaceFile, convId]);
 
   const openFile = useCallback(async (filePath, location = null, skipDiscard = false, revealInTree = true) => {
     if (filePath === selectedFile && !diffFile) {
@@ -869,6 +887,16 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     setDiffOriginal('');
   }, [confirmDiscard]);
 
+  const changeRepository = useCallback(async (value) => {
+    if (value === repositoryCwd || !(await confirmDiscard())) return;
+    if (!diffFile && selectedFile) setContent(savedContent);
+    setDiffFile('');
+    setDiffContent('');
+    setDiffSavedContent('');
+    setDiffOriginal('');
+    setRepositoryCwd(value);
+  }, [confirmDiscard, diffFile, repositoryCwd, savedContent, selectedFile]);
+
   const loadDirectory = useCallback(async (node) => {
     if (node.children) return;
     const result = await window.agent.workspaceListDirectory(convId, node.key);
@@ -897,7 +925,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     const nextContent = diffFile ? diffContent : content;
     if (!filePath || !dirty || saving) return;
     setSaving(true);
-    const result = await window.agent.workspaceWriteFile(convId, filePath, nextContent);
+    const result = await window.agent.workspaceWriteFile(convId, activeWorkspaceFile, nextContent);
     setSaving(false);
     if (!result?.ok) {
       message.error(result?.error || '文件保存失败');
@@ -908,17 +936,17 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     const nextWorkspace = await window.agent.workspaceInfo(convId);
     setWorkspace(nextWorkspace);
     message.success('文件已保存');
-  }, [content, convId, diffContent, diffFile, dirty, message, saving, selectedFile]);
+  }, [activeWorkspaceFile, content, convId, diffContent, diffFile, dirty, message, saving, selectedFile]);
 
   const handleGenerateCommitMessage = useCallback(async () => {
     if (!convId || generatingCommitMessage) return;
-    if (!workspace?.stagedFiles?.length) {
+    if (!gitWorkspace?.stagedFiles?.length) {
       message.warning('请先暂存需要提交的改动');
       return;
     }
     setGeneratingCommitMessage(true);
     try {
-      const result = await window.agent.workspaceGenerateCommitMessage(convId);
+      const result = await window.agent.workspaceGenerateCommitMessage(convId, activeRepository?.cwd);
       if (!result?.ok) {
         message.error(result?.error || '生成提交信息失败');
         return;
@@ -928,27 +956,27 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     } finally {
       setGeneratingCommitMessage(false);
     }
-  }, [convId, generatingCommitMessage, message, workspace?.stagedFiles?.length]);
+  }, [activeRepository, convId, generatingCommitMessage, gitWorkspace?.stagedFiles?.length, message]);
 
   const handleCommit = useCallback(async () => {
     const value = commitMessage.trim();
     if (!convId || !value || committing) return;
     setCommitting(true);
     try {
-      const result = await window.agent.workspaceGitAction(convId, GIT_ACTION.COMMIT, { message: value });
+      const result = await window.agent.workspaceGitAction(convId, GIT_ACTION.COMMIT, { message: value }, activeRepository?.cwd);
       if (!result?.ok) {
         message.error(result?.error || '提交失败');
         return;
       }
       setCommitMessage('');
       setWorkspace(await window.agent.workspaceInfo(convId));
-      const nextHistory = await window.agent.workspaceGitHistory(convId, 80);
+      const nextHistory = await window.agent.workspaceGitHistory(convId, 80, activeRepository?.cwd);
       setHistory(Array.isArray(nextHistory) ? nextHistory : []);
       message.success('提交成功');
     } finally {
       setCommitting(false);
     }
-  }, [commitMessage, committing, convId, message]);
+  }, [activeRepository, commitMessage, committing, convId, message]);
 
   const syncSelectedFile = useCallback(async ({ force = false } = {}) => {
     if (!active || !convId || !selectedFile || (dirty && !force)) return;
@@ -1002,7 +1030,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   }, [active, convId, diffFile, dirty, loadRoot, onDirtyChange, openDiff, syncSelectedFile]);
 
   useEffect(() => {
-    const activeFile = diffFile || selectedFile;
+    const activeFile = activeWorkspaceFile;
     if (activeFile) {
       if (window.__msgAgentEditorContexts[convId]?.path !== activeFile) {
         setEditorSelection(null);
@@ -1017,7 +1045,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
         updateEditorContext(convId, null);
       }
     };
-  }, [convId, diffFile, selectedFile]);
+  }, [activeWorkspaceFile, convId]);
 
   const handleEditorSelection = useCallback((event) => {
     if (!selectedFile) return;
@@ -1143,7 +1171,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       return;
     }
     state.setPendingAttachments(convId, [...pending, { name: filePath.split('/').pop(), path: absolutePath }]);
-    if (dirty && filePath === (diffFile || selectedFile)) {
+    if (dirty && filePath === activeWorkspaceFile) {
       message.warning('已添加附件；发送前请保存修改，否则附件不含未保存内容');
     } else {
       message.success('已添加到当前会话的待发送附件');
@@ -1206,13 +1234,19 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     const nextPath = (value) => isSameOrInside(value, from) ? `${to}${value.slice(from.length)}` : value;
     setOpenFiles((files) => files.map(nextPath));
     setSelectedFile((value) => nextPath(value));
-    setDiffFile((value) => nextPath(value));
+    setDiffFile((value) => {
+      const workspacePath = workspaceFilePath(value);
+      if (!isSameOrInside(workspacePath, from)) return value;
+      const moved = `${to}${workspacePath.slice(from.length)}`;
+      const prefix = workspaceFilePath('');
+      return prefix && moved.startsWith(prefix) ? moved.slice(prefix.length) : moved;
+    });
   };
 
   const dropOpenPaths = (target) => {
     setOpenFiles((files) => files.filter((value) => !isSameOrInside(value, target)));
-    if (isSameOrInside(selectedFile, target)) clearEditorAfterDelete();
-    if (isSameOrInside(diffFile, target)) {
+    if (isSameOrInside(activeWorkspaceFile, target)) {
+      if (!diffFile) clearEditorAfterDelete();
       setDiffFile('');
       setDiffContent('');
       setDiffSavedContent('');
@@ -1250,7 +1284,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   };
 
   const requestDeleteEntry = async (node) => {
-    if (isSameOrInside(diffFile || selectedFile, node.key) && !(await confirmDiscard())) return;
+    if (isSameOrInside(activeWorkspaceFile, node.key) && !(await confirmDiscard())) return;
     modal.confirm({
       title: node.isLeaf ? '删除文件' : '删除文件夹',
       content: `“${node.key}”将被移到废纸篓。`,
@@ -1301,7 +1335,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       label: '查看源文件',
       disabled: file.status === FILE_STATUS.DELETED,
     }],
-    onClick: () => openFile(file.path),
+    onClick: () => openFile(workspaceFilePath(file.path)),
   });
 
   const renderFileTitle = (node) => (
@@ -1313,8 +1347,8 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const visibleTreeData = treeData;
   const visibleExpandedKeys = expandedKeys;
   const treeBusy = loadingTree;
-  const stagedFiles = workspace?.stagedFiles || [];
-  const unstagedFiles = workspace?.unstagedFiles || workspace?.files || [];
+  const stagedFiles = gitWorkspace?.stagedFiles || [];
+  const unstagedFiles = gitWorkspace?.unstagedFiles || gitWorkspace?.files || [];
   const changeCount = stagedFiles.length + unstagedFiles.length;
   const changeFingerprint = [
     ...stagedFiles.map((file) => `staged:${file.status}:${file.path}:${file.added}:${file.deleted}`),
@@ -1327,8 +1361,8 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const toggleChangeGroup = (key) => {
     setCollapsedChangeGroups((value) => ({ ...value, [key]: !value[key] }));
   };
-  const commitPlaceholder = workspace?.branch
-    ? `消息（按 ${COMMIT_SHORTCUT} 在 "${workspace.branch}" 上提交）`
+  const commitPlaceholder = gitWorkspace?.branch
+    ? `消息（按 ${COMMIT_SHORTCUT} 在 "${gitWorkspace.branch}" 上提交）`
     : `消息（按 ${COMMIT_SHORTCUT} 提交）`;
 
   useEffect(() => {
@@ -1368,7 +1402,20 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             <Button className="code-explorer-action" type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
           </Tooltip>
         </div>
-      {workspace?.isRepo && changeCount > 0 ? (
+        {repositories.length > 0 && <div className="code-repository-picker">
+          <Select
+            aria-label="当前 Git 仓库"
+            size="small"
+            style={{ width: '100%' }}
+            value={activeRepository?.cwd}
+            onChange={changeRepository}
+            options={repositories.map((item) => ({
+              value: item.cwd,
+              label: `${item.name} · ${item.branch || '无分支'} · ${(item.stagedFiles?.length || 0) + (item.unstagedFiles?.length || item.files?.length || 0)} 项改动`,
+            }))}
+          />
+        </div>}
+      {gitWorkspace?.isRepo && changeCount > 0 ? (
           <section
           className={`code-changes${changesOpen ? ' is-open' : ''}`}
             ref={changesPanel.panelRef}
@@ -1478,7 +1525,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
             })}</> : null}
           </section>
         ) : null}
-      {workspace?.isRepo && changeCount > 0 && changesOpen ? (
+      {gitWorkspace?.isRepo && changeCount > 0 && changesOpen ? (
         <ExplorerSectionResizeHandle
             dragging={changesPanel.dragging}
             label="调整文件改动区域高度"
@@ -1537,7 +1584,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
                 treeData={visibleTreeData}
                 titleRender={renderFileTitle}
                 expandedKeys={visibleExpandedKeys}
-                selectedKeys={(diffFile || selectedFile) ? [diffFile || selectedFile] : []}
+                selectedKeys={activeWorkspaceFile ? [activeWorkspaceFile] : []}
                 onExpand={(keys) => {
                   expandedKeysRef.current = keys;
                   setExpandedKeys(keys);
@@ -1549,7 +1596,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
         </div>
         </> : null}
       </section>
-        {workspace?.isRepo ? (
+        {gitWorkspace?.isRepo ? (
           <>
         {historyOpen && filesOpen ? (
             <ExplorerSectionResizeHandle
@@ -1593,10 +1640,10 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
           <>
             <div className="code-editor-toolbar">
               <div className="code-editor-tabs">
-            <Dropdown menu={fileMenu(diffFile)} trigger={['contextMenu']}>
-              <button type="button" className="code-editor-tab is-active" title={diffFile}>
+            <Dropdown menu={fileMenu(activeWorkspaceFile)} trigger={['contextMenu']}>
+              <button type="button" className="code-editor-tab is-active" title={activeWorkspaceFile}>
                 <DiffOutlined />
-                <span>{diffFile}</span>
+                <span>{activeWorkspaceFile}</span>
                 {dirty ? <i title="有未保存修改" /> : null}
                 <CloseOutlined onClick={closeDiff} aria-label={`关闭 ${diffFile} 对比`} />
               </button>
@@ -1606,8 +1653,8 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
           <Spin spinning={loadingDiff} classNames={{ root: 'code-editor-spinner' }}>
             {!loadingDiff ? <Suspense fallback={<div className="code-editor-loading"><Spin size="small" /></div>}>
               <WorkspaceDiffEditor
-                key={diffFile}
-                filePath={diffFile}
+                key={`${repositoryCwd}:${diffFile}`}
+                filePath={activeWorkspaceFile}
                 original={diffOriginal}
                 modified={diffContent}
                 theme={monacoTheme}

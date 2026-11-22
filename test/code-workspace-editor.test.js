@@ -50,7 +50,7 @@ test('文件树和已打开标签支持右键添加文件到当前会话附件',
 
   assert.match(workspace, /const renderFileTitle = \(node\) => \(\s*<Dropdown menu=\{entryMenu\(node\)\} trigger=\{\['contextMenu'\]\}>/);
   assert.equal([...workspace.matchAll(/titleRender=\{renderFileTitle\}/g)].length, 2);
-  assert.match(workspace, /<Dropdown menu=\{fileMenu\(diffFile\)\} trigger=\{\['contextMenu'\]\}>/);
+  assert.match(workspace, /<Dropdown menu=\{fileMenu\(activeWorkspaceFile\)\} trigger=\{\['contextMenu'\]\}>/);
   assert.match(workspace, /<Dropdown key=\{filePath\} menu=\{fileMenu\(filePath\)\} trigger=\{\['contextMenu'\]\}>/);
   assert.match(workspace, /workspace\.cwd\.replace\(/);
   assert.match(workspace, /pending\.some\(\(attachment\) => attachment\.path === absolutePath\)/);
@@ -62,7 +62,7 @@ test('文件对比展示完整内容且右侧可编辑', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   const editor = fs.readFileSync('app/renderer/src/components/WorkspaceEditor.jsx', 'utf8');
 
-  assert.match(workspace, /workspaceFileContents\(convId, filePath, oldPath\)/);
+  assert.match(workspace, /workspaceFileContents\(convId, filePath, oldPath, activeRepository\?\.cwd\)/);
   assert.match(workspace, /<WorkspaceDiffEditor[\s\S]*?onChange=\{setDiffContent\}/);
   assert.match(workspace, /diffFile \? \([\s\S]*?aria-label=\{`关闭 \$\{diffFile\} 对比`\}/);
   assert.doesNotMatch(workspace, /diffFile \? \([\s\S]*?code-editor-actions[\s\S]*?<WorkspaceDiffEditor/);
@@ -91,7 +91,7 @@ test('文件改动、文件树和提交记录支持拖拽调整高度', () => {
 test('空改动隐藏变更区且搜索打开文件时展开文件树', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
 
-  assert.match(workspace, /workspace\?\.isRepo && changeCount > 0/);
+  assert.match(workspace, /gitWorkspace\?\.isRepo && changeCount > 0/);
   assert.match(workspace, /const revealFileInTree = useCallback/);
   assert.match(workspace, /revealFileInTree\(result\.file\.path\)/);
 });
@@ -111,14 +111,26 @@ test('文件树直开不重复展开且提交记录默认收起', () => {
 test('改动区提供 AI 提交信息生成入口', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
 
-  assert.match(workspace, /workspaceGenerateCommitMessage\(convId\)/);
-  assert.match(workspace, /workspace\?\.stagedFiles\?\.length[\s\S]*?请先暂存需要提交的改动/);
+  assert.match(workspace, /workspaceGenerateCommitMessage\(convId, activeRepository\?\.cwd\)/);
+  assert.match(workspace, /gitWorkspace\?\.stagedFiles\?\.length[\s\S]*?请先暂存需要提交的改动/);
   assert.match(workspace, /根据当前改动生成提交信息/);
   assert.match(workspace, /<textarea[\s\S]*?className="code-commit-input"/);
   assert.match(workspace, /placeholder=\{commitPlaceholder\}/);
   assert.match(workspace, /消息（按 \$\{COMMIT_SHORTCUT\}/);
-  assert.match(workspace, /workspaceGitAction\(convId, GIT_ACTION\.COMMIT, \{ message: value \}\)/);
+  assert.match(workspace, /workspaceGitAction\(convId, GIT_ACTION\.COMMIT, \{ message: value \}, activeRepository\?\.cwd\)/);
   assert.match(workspace, /className="code-commit-button"[\s\S]*?icon=\{<CheckOutlined \/>\}/);
+});
+
+test('多仓库工作区按当前仓库展示状态并隔离 Git 操作和文件路径', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  assert.match(workspace, /aria-label="当前 Git 仓库"/);
+  assert.match(workspace, /const activeRepository = repositories\.find/);
+  assert.match(workspace, /const gitWorkspace = activeRepository \|\| workspace/);
+  assert.match(workspace, /workspaceGitHistory\(convId, 50, nextRepositoryCwd \|\| undefined\)/);
+  assert.match(workspace, /workspaceGitStage\(convId, action, file\?\.path, file\?\.oldPath, activeRepository\?\.cwd\)/);
+  assert.match(workspace, /workspaceFileContents\(convId, filePath, oldPath, activeRepository\?\.cwd\)/);
+  assert.match(workspace, /workspaceWriteFile\(convId, activeWorkspaceFile, nextContent\)/);
+  assert.match(workspace, /const activeWorkspaceFile = diffFile \? workspaceFilePath\(diffFile\) : selectedFile/);
 });
 
 test('全局文件搜索默认平铺并在关闭时清空查询', () => {
