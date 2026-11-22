@@ -415,10 +415,10 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveConvR
   ipcMain.handle('workspace:open', (event, id, openerId = 'vscode') => openWorkspace(id, openerId));
   ipcMain.handle('workspace:projectOpen', (event, projectId, workspaceMode, openerId = 'vscode') => openProjectWorkspace(projectId, workspaceMode, openerId));
   ipcMain.handle('workspace:openVscode', (event, id) => openWorkspace(id, 'vscode'));
-  ipcMain.handle('workspace:terminal:start', (event, id, dimensions) => {
+  ipcMain.handle('workspace:terminal:start', (event, id, dimensions, terminalId) => {
     try {
       const { cwd } = resolveConvWorkdir(id);
-      return terminalManager.start(event.sender, id, cwd, dimensions);
+      return terminalManager.start(event.sender, id, cwd, dimensions, terminalId);
     } catch (error) {
       return { ok: false, error: error.message };
     }
@@ -433,7 +433,7 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveConvR
   return {
     openVscode: (target) => openWorkspaceAt(target, VSCODE_OPENER_ID, true),
     inUse: (ids) => [...mutations].some((operation) => ids.has(operation.id)) || terminalManager.inUse(ids) || [...editors.values()].some((open) => [...ids].some((id) => open.has(id))),
-    stopTerminal: (sender, id) => terminalManager.stop(sender, id),
+    stopTerminal: (sender, id) => terminalManager.stopConversation(sender, id),
     destroy: () => terminalManager.destroy(),
   };
 }

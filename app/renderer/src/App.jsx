@@ -386,13 +386,13 @@ export default function App() {
   }, [browserDisplayMode]);
 
   useEffect(() => {
-    const revealTerminal = () => {
+    const revealTerminal = (event) => {
       const { currentConvId: convId, currentConv } = useStore.getState();
       if (!convId || currentConv?.globalEntry) return;
       if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
       conversationInteractionRef.current = false;
       setCodeMode(true);
-      requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('code-workspace:open-terminal')));
+      requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('code-workspace:open-terminal', { detail: event.detail })));
     };
     window.addEventListener('code-workspace:reveal-terminal', revealTerminal);
     return () => window.removeEventListener('code-workspace:reveal-terminal', revealTerminal);

@@ -50,7 +50,7 @@ test('更改和暂存的更改支持平铺与树形展示', async () => {
   assert.match(workspace, /平铺展示[\s\S]*?FILE_SEARCH_VIEW\.FLAT/);
   assert.match(workspace, /树形展示[\s\S]*?FILE_SEARCH_VIEW\.TREE/);
   assert.match(workspace, /<ChangeFileList[\s\S]*?files=\{group\.files\}[\s\S]*?tree/);
-  assert.match(changeList, /<Tree[\s\S]*?defaultExpandAll[\s\S]*?titleRender=/);
+  assert.match(changeList, /<Tree[\s\S]*?expandedKeys=\{expandedKeys\}[\s\S]*?titleRender=/);
   assert.match(styles, /\.code-change-tree[\s\S]*?\.code-change-directory/);
 
   const files = [
@@ -83,11 +83,25 @@ test('更改文件树复用文件树的层级布局，树形视图文件名不�
   assert.match(styles, /\.code-change-dir \{[^}]*?text-overflow: ellipsis;[^}]*?white-space: nowrap;/);
 });
 
+test('更改文件树可点击文件夹名称展开或收起，并保留已有展开状态', () => {
+  const changeList = fs.readFileSync('app/renderer/src/components/ChangeFileList.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+  assert.match(changeList, /const \[expandedKeys, setExpandedKeys\] = useState\(\(\) => directoryKeys\)/);
+  assert.match(changeList, /previousDirectoryKeysRef/);
+  assert.match(changeList, /expandedKeys=\{expandedKeys\}/);
+  assert.match(changeList, /onExpand=\{setExpandedKeys\}/);
+  assert.match(changeList, /className="code-change-directory code-change-directory-toggle"/);
+  assert.match(changeList, /aria-expanded=\{expandedKeys\.includes\(node\.key\)\}/);
+  assert.match(changeList, /onClick=\{\(event\) => \{ event\.stopPropagation\(\); toggleDirectory\(node\.key\); \}\}/);
+  assert.doesNotMatch(changeList, /defaultExpandAll/);
+  assert.match(styles, /\.code-change-directory-toggle \{[^}]*?cursor: pointer;/);
+});
+
 test('重新展示内置编辑器时自动恢复当前会话已有终端', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
 
   assert.match(workspace, /if \(!active \|\| !convId\) return undefined;/);
-  assert.match(workspace, /workspaceTerminalList\(\)[\s\S]*?sessions\.some\(\(session\) => session\.id === convId\)[\s\S]*?setTerminalOpenConvId\(convId\)/);
+  assert.match(workspace, /workspaceTerminalList\(\)[\s\S]*?sessions\.some\(\(session\) => \(session\.conversationId \|\| session\.id\) === convId\)[\s\S]*?setTerminalOpenConvId\(convId\)/);
   assert.match(workspace, /<TerminalPanel[\s\S]*?convId=\{convId\}[\s\S]*?open=\{terminalOpen\}/);
 });
 test('更改面板按 VS Code 风格重做：轻量按钮、文本域提交框、状态右对齐', () => {

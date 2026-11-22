@@ -168,12 +168,29 @@ test('内置编辑器支持位图预览和 SVG 代码预览双栏', () => {
   assert.match(styles, /\.code-editor-spinner[\s\S]*?width: 100%[\s\S]*?height: 100%/);
 });
 
-test('终端面板关闭按钮停止进程后关闭面板', () => {
+test('终端面板支持新建、切换和独立关闭多个终端', () => {
   const terminal = fs.readFileSync('app/renderer/src/components/TerminalPanel.jsx', 'utf8');
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const background = fs.readFileSync('app/renderer/src/components/BackgroundTerminals.jsx', 'utf8');
+  const app = fs.readFileSync('app/renderer/src/App.jsx', 'utf8');
+  const preload = fs.readFileSync('app/preload.js', 'utf8');
+  const ipc = fs.readFileSync('app/workspace-ipc.js', 'utf8');
+  assert.match(terminal, /<Tooltip title="新建终端">[\s\S]*?<PlusOutlined \/>/);
+  assert.match(terminal, /const createTerminal = useCallback\(\(\) => \{[\s\S]*?window\.crypto\.randomUUID\(\)[\s\S]*?selectTerminal\(terminalId\)/);
+  assert.match(terminal, /workspaceTerminalStart\(convId,[\s\S]*?\}, terminalId\)/);
+  assert.match(terminal, /role="tablist" aria-label="终端列表"/);
+  assert.match(terminal, /role="tab"[\s\S]*?aria-selected=\{item\.id === activeTerminalId\}/);
+  assert.match(terminal, /onClick=\{\(\) => selectTerminal\(item\.id\)\}/);
+  assert.match(terminal, /closeTerminal\(item\.id\)/);
   assert.match(terminal, /<Tooltip title="关闭终端">[\s\S]*?<CloseOutlined \/>/);
-  assert.match(terminal, /const closeTerminal = useCallback\(async \(\) => \{[\s\S]*?workspaceTerminalStop\(convId\)[\s\S]*?startedRef\.current = false;[\s\S]*?setRunning\(false\);[\s\S]*?setCwd\(''\);[\s\S]*?terminalRef\.current\?\.reset\(\);[\s\S]*?onClose\(\);/);
-  assert.match(terminal, /<CloseOutlined \/>[\s\S]*?onClick=\{closeTerminal\}/);
+  assert.match(terminal, /const closeTerminal = useCallback\(async \(terminalId = activeTerminalIdRef\.current\) => \{[\s\S]*?workspaceTerminalStop\(terminalId\)[\s\S]*?const remaining = terminalsRef\.current\.filter[\s\S]*?onClose\(\)/);
+  assert.match(terminal, /workspaceTerminalDetach\(terminalId\)/);
+  assert.match(background, /openConv\(terminal\.conversationId \|\| terminal\.id\)/);
+  assert.match(background, /detail: \{ terminalId: terminal\.id \}/);
+  assert.match(app, /const revealTerminal = \(event\) => \{[\s\S]*?code-workspace:open-terminal', \{ detail: event\.detail \}/);
+  assert.match(preload, /workspaceTerminalStart: \(id, dimensions, terminalId\)/);
+  assert.match(ipc, /terminalManager\.start\(event\.sender, id, cwd, dimensions, terminalId\)/);
+  assert.match(ipc, /stopTerminal: \(sender, id\) => terminalManager\.stopConversation\(sender, id\)/);
   assert.doesNotMatch(terminal, /<Tooltip title="隐藏终端">/);
   assert.match(workspace, /<Tooltip title=\{terminalOpen \? '隐藏终端' : '打开终端'\}>[\s\S]*?setTerminalOpenConvId\(\(value\) => value === convId \? '' : convId\)/);
 });

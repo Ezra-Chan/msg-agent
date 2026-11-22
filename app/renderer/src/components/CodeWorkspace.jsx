@@ -544,7 +544,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     if (!active || !convId) return undefined;
     let canceled = false;
     window.agent.workspaceTerminalList().then((sessions) => {
-      if (!canceled && Array.isArray(sessions) && sessions.some((session) => session.id === convId)) setTerminalOpenConvId(convId);
+      if (!canceled && Array.isArray(sessions) && sessions.some((session) => (session.conversationId || session.id) === convId)) setTerminalOpenConvId(convId);
     }).catch(() => {});
     return () => { canceled = true; };
   }, [active, convId]);
@@ -1764,6 +1764,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
         )}
         {terminalOpen ? <TerminalResizeHandle dragging={terminal.dragging} {...terminal.handleProps} /> : null}
         <TerminalPanel
+          key={convId}
           convId={convId}
           open={terminalOpen}
           onClose={() => setTerminalOpenConvId('')}

@@ -113,7 +113,7 @@ function createTerminalManager(options = {}) {
     untrackSender(sender);
   }
 
-  function start(sender, id, cwd, dimensions = {}) {
+  function start(sender, id, cwd, dimensions = {}, terminalId = id) {
     if (!id || !cwd) return { ok: false, error: '无工作目录' };
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
       return { ok: false, error: '工作目录不存在' };
@@ -122,14 +122,15 @@ function createTerminalManager(options = {}) {
     const requestedDimensions = dimensions || {};
     const cols = terminalSize(requestedDimensions.cols, DEFAULT_COLS, 500);
     const rows = terminalSize(requestedDimensions.rows, DEFAULT_ROWS, 300);
-    const key = sessionKey(sender, id);
+    const sessionId = terminalId || id;
+    const key = sessionKey(sender, sessionId);
     const existing = sessions.get(key);
     if (existing?.terminal && !existing.exited) {
       existing.sender = sender;
       existing.attached = true;
       existing.terminal.resize(cols, rows);
       trackSender(sender);
-      return { ok: true, cwd: existing.cwd, shell: existing.shell, running: true, buffer: existing.buffer };
+      return { ok: true, id: sessionId, conversationId: id, cwd: existing.cwd, shell: existing.shell, running: true, buffer: existing.buffer };
     }
 
     const shell = resolveShell();
@@ -151,7 +152,7 @@ function createTerminalManager(options = {}) {
       return { ok: false, error: `终端启动失败：${error.message}` };
     }
 
-    const session = { terminal, cwd, shell, sender, id, exited: false, attached: true, buffer: '', startedAt: Date.now() };
+    const session = { terminal, cwd, shell, sender, id: sessionId, conversationId: id, exited: false, attached: true, buffer: '', startedAt: Date.now() };
     sessions.set(key, session);
     trackSender(sender);
 
@@ -160,17 +161,17 @@ function createTerminalManager(options = {}) {
       if (session.buffer.length > MAX_BUFFER_LENGTH) {
         session.buffer = session.buffer.slice(session.buffer.length - MAX_BUFFER_LENGTH);
       }
-      if (session.attached) send(session.sender, 'workspace:terminal:data', { id, data });
+      if (session.attached) send(session.sender, 'workspace:terminal:data', { id: sessionId, conversationId: id, data });
     };
     terminal.onData(forward);
     terminal.onExit(({ exitCode, signal }) => {
       session.exited = true;
       if (sessions.get(key) === session) sessions.delete(key);
       untrackIdleSender(session.sender);
-      if (session.attached) send(session.sender, 'workspace:terminal:exit', { id, code: exitCode, signal });
+      if (session.attached) send(session.sender, 'workspace:terminal:exit', { id: sessionId, conversationId: id, code: exitCode, signal });
     });
 
-    return { ok: true, cwd, shell, running: true, buffer: '' };
+    return { ok: true, id: sessionId, conversationId: id, cwd, shell, running: true, buffer: '' };
   }
 
   function write(sender, id, data) {
@@ -209,6 +210,13 @@ function createTerminalManager(options = {}) {
     return { ok: true };
   }
 
+  function stopConversation(sender, id) {
+    for (const session of [...sessions.values()]) {
+      if (session.sender === sender && session.conversationId === id) stop(sender, session.id);
+    }
+    return { ok: true };
+  }
+
   function detach(sender, id) {
     const session = sessions.get(sessionKey(sender, id));
     if (!session) return { ok: true };
@@ -222,7 +230,9 @@ function createTerminalManager(options = {}) {
       if (session.sender !== sender || session.exited) continue;
       result.push({
         id: session.id,
+        conversationId: session.conversationId,
         cwd: session.cwd,
+        shell: session.shell,
         attached: !!session.attached,
         startedAt: session.startedAt,
       });
@@ -236,8 +246,8 @@ function createTerminalManager(options = {}) {
     for (const sender of senderDestroyedHandlers.keys()) untrackSender(sender);
   }
 
-  return { start, write, resize, interrupt, stop, detach, list, destroy,
-    inUse: (ids) => [...sessions.values()].some((session) => !session.exited && ids.has(session.id)) };
+  return { start, write, resize, interrupt, stop, stopConversation, detach, list, destroy,
+    inUse: (ids) => [...sessions.values()].some((session) => !session.exited && ids.has(session.conversationId)) };
 }
 
 module.exports = { createTerminalManager };

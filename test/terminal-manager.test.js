@@ -133,6 +133,40 @@ test('终端会话按渲染进程隔离', (t) => {
   assert.equal(manager.write(senderB, 'same-id', 'echo forbidden\n').ok, false);
 });
 
+test('同一会话可运行多个独立终端并分别关闭，会话清理会停止全部终端', async (t) => {
+  if (process.platform === 'win32') return t.skip('Windows shell 行为单独由平台验证');
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-terminal-'));
+  const messages = [];
+  const sender = { id: 11, isDestroyed: () => false, send: (channel, payload) => messages.push({ channel, payload }) };
+  const manager = createTerminalManager({ resolveShell: () => '/bin/sh' });
+  const ids = ['terminal-one', 'terminal-two'];
+  t.after(() => {
+    manager.destroy();
+    fs.rmSync(cwd, { recursive: true, force: true });
+  });
+
+  for (const id of ids) {
+    assert.equal(manager.start(sender, 'conversation-multi', cwd, {}, id).ok, true);
+    assert.equal(manager.write(sender, id, 'printf "__PID__%s\\n" "$$"\n').ok, true);
+  }
+  await waitFor(() => ids.every((id) => /__PID__\d+/.test(terminalOutput(messages, id))));
+  const pids = ids.map((id) => Number(terminalOutput(messages, id).match(/__PID__(\d+)/)?.[1]));
+  assert.notEqual(pids[0], pids[1]);
+  assert.deepEqual(new Set(manager.list(sender).map((session) => session.id)), new Set(ids));
+  assert.ok(manager.list(sender).every((session) => session.conversationId === 'conversation-multi' && session.shell === '/bin/sh'));
+  assert.equal(manager.inUse(new Set(['conversation-multi'])), true);
+
+  assert.equal(manager.stop(sender, ids[0]).ok, true);
+  await waitFor(() => !processExists(pids[0]));
+  assert.equal(processExists(pids[1]), true);
+  assert.deepEqual(manager.list(sender).map((session) => session.id), [ids[1]]);
+
+  assert.equal(manager.stopConversation(sender, 'conversation-multi').ok, true);
+  await waitFor(() => !processExists(pids[1]));
+  assert.deepEqual(manager.list(sender), []);
+  assert.equal(manager.inUse(new Set(['conversation-multi'])), false);
+});
+
 test('终端按界面尺寸启动并支持动态调整', async (t) => {
   if (process.platform === 'win32') return t.skip('Windows shell 行为单独由平台验证');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-terminal-'));

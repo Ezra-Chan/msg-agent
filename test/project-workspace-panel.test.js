@@ -66,6 +66,14 @@ test('多仓库需求按仓库展示分支和改动，不再展示根目录非 G
   assert.match(panel, /repository\.branch \|\| '\(游离\)'/);
   assert.match(panel, /repositoryChangeCount \? `\$\{repositoryChangeCount\} 个改动`/);
   assert.match(panel, /workspaceFileDiff\(convId, file, oldPath, repositoryCwd\)/);
+  assert.match(panel, /function RepositoryGitActions/);
+  assert.match(panel, /workspaceGitAction\(convId, action, undefined, repositoryCwd\)/);
+  assert.match(panel, /aria-label=\{`抓取\$\{repository\.name\}远端仓库`\}/);
+  assert.match(panel, /aria-label=\{`拉取\$\{repository\.name\}仓库`\}/);
+  assert.match(panel, /aria-label=\{`推送\$\{repository\.name\}仓库`\}/);
+  assert.match(panel, /title=\{`丢弃 \$\{repository\.name\} 当前所有改动？`\}/);
+  assert.match(panel, /disabled=\{!!running \|\| loading \|\| !!gitActionBusy\}/);
+  assert.match(panel, /\{!repositories\.length \? <>[\s\S]*?aria-label="抓取远端仓库"/);
   assert.match(panel, /repositories\.length \? <>[\s\S]*? : isRepo \?/);
   assert.match(main, /function resolveConvRepositories[\s\S]*?workspacesOf\(record\)\.map/);
   assert.match(main, /resolveConvRepositories,/);

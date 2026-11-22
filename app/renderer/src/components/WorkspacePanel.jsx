@@ -3,6 +3,14 @@ import { App, Button, Dropdown, Input, Popconfirm, Space, Spin, Tag, Tooltip } f
 import { CloudDownloadOutlined, CloudUploadOutlined, DeleteOutlined, DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 
+const GIT_ACTION = Object.freeze({ FETCH: 'fetch', PULL: 'pull', PUSH: 'push', DISCARD_ALL: 'discardAll' });
+const GIT_ACTION_SUCCESS = Object.freeze({
+  [GIT_ACTION.FETCH]: '抓取完成',
+  [GIT_ACTION.PULL]: '拉取完成',
+  [GIT_ACTION.PUSH]: '推送完成',
+  [GIT_ACTION.DISCARD_ALL]: '已丢弃全部改动',
+});
+
 // 改动状态 → 颜色/字样
 const ST = {
   A: { c: '#10B981', t: '新增' },
@@ -75,13 +83,36 @@ function FileRow({ file, loadDiff }) {
   );
 }
 
-function RepositorySection({ repository, targetKey, loadDiff }) {
+function RepositoryGitActions({ repository, disabled, busyKey, onAction }) {
+  const props = (action) => ({
+    type: 'text', size: 'small', disabled,
+    loading: busyKey === `${repository.cwd}:${action}`,
+    onClick: (event) => { event.stopPropagation(); onAction(action, repository); },
+  });
+  return <span style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }} onClick={(event) => event.stopPropagation()}>
+    <Tooltip title="抓取"><Button {...props(GIT_ACTION.FETCH)} icon={<SyncOutlined />} aria-label={`抓取${repository.name}远端仓库`} /></Tooltip>
+    <Tooltip title="拉取"><Button {...props(GIT_ACTION.PULL)} icon={<CloudDownloadOutlined />} aria-label={`拉取${repository.name}仓库`} /></Tooltip>
+    <Tooltip title="推送"><Button {...props(GIT_ACTION.PUSH)} icon={<CloudUploadOutlined />} aria-label={`推送${repository.name}仓库`} /></Tooltip>
+    <Popconfirm
+      title={`丢弃 ${repository.name} 当前所有改动？`}
+      description="将执行 git reset --hard 和 git clean -fd，此操作不可撤销。"
+      okText="确认丢弃"
+      cancelText="取消"
+      okButtonProps={{ danger: true }}
+      onConfirm={() => onAction(GIT_ACTION.DISCARD_ALL, repository)}
+    >
+      <Tooltip title="丢弃全部改动"><Button {...props(GIT_ACTION.DISCARD_ALL)} onClick={(event) => event.stopPropagation()} danger icon={<DeleteOutlined />} aria-label={`丢弃${repository.name}全部改动`} /></Tooltip>
+    </Popconfirm>
+  </span>;
+}
+
+function RepositorySection({ repository, targetKey, loadDiff, disabled, gitActionBusy, onGitAction }) {
   const [expanded, setExpanded] = useState(false);
   const files = repository.files || [];
   return <div>
     <div
       onClick={() => files.length && setExpanded((value) => !value)}
-      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 4px', cursor: files.length ? 'pointer' : 'default', fontSize: 12 }}
+      style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '6px 4px', cursor: files.length ? 'pointer' : 'default', fontSize: 12 }}
     >
       <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 10, width: 10 }}>{files.length ? (expanded ? <DownOutlined /> : <RightOutlined />) : null}</span>
       <span style={{ color: 'var(--ant-color-text)', fontWeight: 600 }}>{repository.name}</span>
@@ -90,6 +121,7 @@ function RepositorySection({ repository, targetKey, loadDiff }) {
       {repository.ahead ? <Tooltip title="领先上游"><Tag color="green" style={{ marginInlineEnd: 0 }}>↑{repository.ahead}</Tag></Tooltip> : null}
       {repository.behind ? <Tooltip title="落后上游"><Tag color="orange" style={{ marginInlineEnd: 0 }}>↓{repository.behind}</Tag></Tooltip> : null}
       <span style={{ marginLeft: 'auto', color: files.length ? 'var(--ant-color-warning)' : 'var(--ant-color-text-quaternary)' }}>{files.length ? `${files.length} 个改动` : '无改动'}</span>
+      <RepositoryGitActions repository={repository} disabled={disabled} busyKey={gitActionBusy} onAction={onGitAction} />
     </div>
     {expanded && files.length ? <div style={{ paddingLeft: 18 }}>
       {files.map((file) => <FileRow key={`${targetKey}:${repository.cwd}:${file.path}`} file={file} loadDiff={(filePath) => loadDiff(filePath, '', repository.cwd)} />)}
@@ -133,6 +165,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [switchingBranch, setSwitchingBranch] = useState(false);
+  const [gitActionBusy, setGitActionBusy] = useState('');
   const [branchSearch, setBranchSearch] = useState('');
   const [openers, setOpeners] = useState([]);
   const refreshSeqRef = useRef(0);
@@ -218,17 +251,25 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
     }
   }
 
-  async function runGitAction(action, successText) {
-    const result = projectMode
-      ? await window.agent.projectWorkspaceGitAction(projectId, workspaceMode, action)
-      : await window.agent.workspaceGitAction(convId, action);
-    if (!result?.ok) {
-      message.error(result?.error || 'Git 操作失败');
-      return;
+  async function runGitAction(action, successText, repository) {
+    const repositoryCwd = repository?.cwd;
+    const busyKey = `${repositoryCwd || ''}:${action}`;
+    if (gitActionBusy) return;
+    setGitActionBusy(busyKey);
+    try {
+      const result = projectMode
+        ? await window.agent.projectWorkspaceGitAction(projectId, workspaceMode, action)
+        : await window.agent.workspaceGitAction(convId, action, undefined, repositoryCwd);
+      if (!result?.ok) {
+        message.error(result?.error || 'Git 操作失败');
+        return;
+      }
+      message.success(repository ? `${repository.name}${successText}` : successText);
+      await refresh();
+      window.dispatchEvent(new CustomEvent('workspace-files-changed', { detail: { convId, projectId } }));
+    } finally {
+      setGitActionBusy('');
     }
-    message.success(successText);
-    await refresh();
-    window.dispatchEvent(new CustomEvent('workspace-files-changed', { detail: { convId, projectId } }));
   }
 
   async function loadDiff(file, oldPath = '', repositoryCwd) {
@@ -354,19 +395,20 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
             </span>
           </Tooltip>
         </div>
-        <Tooltip title="抓取"><Button type="text" size="small" icon={<SyncOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction('fetch', '抓取完成'); }} aria-label="抓取远端仓库" /></Tooltip>
-        <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction('pull', '拉取完成'); }} aria-label="拉取仓库" /></Tooltip>
-        <Tooltip title="推送"><Button type="text" size="small" icon={<CloudUploadOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction('push', '推送完成'); }} aria-label="推送仓库" /></Tooltip>
+        {!repositories.length ? <>
+        <Tooltip title="抓取"><Button type="text" size="small" icon={<SyncOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.FETCH, '抓取完成'); }} aria-label="抓取远端仓库" /></Tooltip>
+        <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.PULL, '拉取完成'); }} aria-label="拉取仓库" /></Tooltip>
+        <Tooltip title="推送"><Button type="text" size="small" icon={<CloudUploadOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.PUSH, '推送完成'); }} aria-label="推送仓库" /></Tooltip>
         <Popconfirm
           title="丢弃当前所有改动？"
           description="将执行 git reset --hard 和 git clean -fd，此操作不可撤销。"
           okText="确认丢弃"
           cancelText="取消"
           okButtonProps={{ danger: true }}
-          onConfirm={() => runGitAction('discardAll', '已丢弃全部改动')}
+          onConfirm={() => runGitAction(GIT_ACTION.DISCARD_ALL, '已丢弃全部改动')}
         >
           <Tooltip title="丢弃全部改动"><Button type="text" danger size="small" icon={<DeleteOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => e.stopPropagation()} aria-label="丢弃全部改动" /></Tooltip>
-        </Popconfirm>
+        </Popconfirm></> : null}
         <Tooltip title="刷新状态">
           <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={(e) => { e.stopPropagation(); refresh(); }} aria-label="刷新仓库状态" />
         </Tooltip>
@@ -374,7 +416,15 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
 
       {/* 展开：改动文件列表 */}
       {expanded && repositories.length ? <div style={{ maxHeight: 380, overflowY: 'auto', padding: '0 16px 8px' }}>
-        {repositories.map((repository) => <RepositorySection key={repository.cwd} repository={repository} targetKey={targetKey} loadDiff={loadDiff} />)}
+        {repositories.map((repository) => <RepositorySection
+          key={repository.cwd}
+          repository={repository}
+          targetKey={targetKey}
+          loadDiff={loadDiff}
+          disabled={!!running || loading || !!gitActionBusy}
+          gitActionBusy={gitActionBusy}
+          onGitAction={(action, currentRepository) => runGitAction(action, GIT_ACTION_SUCCESS[action], currentRepository)}
+        />)}
       </div> : expanded && isRepo && files.length ? (
         <div style={{ maxHeight: 380, overflowY: 'auto', padding: '0 16px 8px' }}>
           {files.map((f) => <FileRow key={`${targetKey}:${f.path}`} file={f} loadDiff={loadDiff} />)}

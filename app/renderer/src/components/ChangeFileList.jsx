@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dropdown, Tree, Tooltip } from 'antd';
 import { FileOutlined, FolderOutlined } from '@ant-design/icons';
 import { buildChangeFileTree } from '../utils/changeFileTree.mjs';
@@ -43,6 +43,29 @@ function ChangeFileRow({ file, label, tree = false, activePath, action, actionTi
 
 export default function ChangeFileList({ files, tree, activePath, action, actionTitle, actionIcon, stageBusy, getStatus, getFileMenu, onOpen, onStage }) {
   const treeData = useMemo(() => buildChangeFileTree(files), [files]);
+  const directoryKeys = useMemo(() => {
+    const keys = [];
+    const visit = (nodes) => nodes.forEach((node) => {
+      if (node.isLeaf) return;
+      keys.push(node.key);
+      visit(node.children);
+    });
+    visit(treeData);
+    return keys;
+  }, [treeData]);
+  const [expandedKeys, setExpandedKeys] = useState(() => directoryKeys);
+  const previousDirectoryKeysRef = useRef(new Set(directoryKeys));
+  useEffect(() => {
+    const nextKeys = new Set(directoryKeys);
+    setExpandedKeys((current) => [
+      ...current.filter((key) => nextKeys.has(key)),
+      ...directoryKeys.filter((key) => !previousDirectoryKeysRef.current.has(key)),
+    ]);
+    previousDirectoryKeysRef.current = nextKeys;
+  }, [directoryKeys]);
+  const toggleDirectory = (key) => setExpandedKeys((current) => current.includes(key)
+    ? current.filter((item) => item !== key)
+    : [...current, key]);
   if (!tree) {
     return files.map((file) => <ChangeFileRow
       key={file.path}
@@ -63,7 +86,8 @@ export default function ChangeFileList({ files, tree, activePath, action, action
   return <Tree
     className="code-change-tree code-file-tree"
     blockNode
-    defaultExpandAll
+    expandedKeys={expandedKeys}
+    onExpand={setExpandedKeys}
     selectable={false}
     showIcon
     icon={(node) => node.isLeaf
@@ -85,6 +109,13 @@ export default function ChangeFileList({ files, tree, activePath, action, action
         onOpen={onOpen}
         onStage={onStage}
       />
-      : <span className="code-change-directory" title={node.name}>{node.name}</span>}
+      : <button
+        type="button"
+        className="code-change-directory code-change-directory-toggle"
+        title={node.path}
+        aria-expanded={expandedKeys.includes(node.key)}
+        aria-label={`${expandedKeys.includes(node.key) ? '收起' : '展开'}文件夹 ${node.name}`}
+        onClick={(event) => { event.stopPropagation(); toggleDirectory(node.key); }}
+      >{node.name}</button>}
   />;
 }

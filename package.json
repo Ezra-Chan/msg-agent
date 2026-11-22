@@ -41,6 +41,7 @@
     "antd": "^6.5.0",
     "electron": "^33.4.11",
     "electron-builder": "^25.1.8",
+    "happy-dom": "^21.0.4",
     "mermaid": "^11.17.2",
     "monaco-editor": "^0.56.0",
     "react": "^19.2.7",

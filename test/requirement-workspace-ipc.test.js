@@ -64,6 +64,10 @@ test('多仓库需求分别展示真实分支和改动，并按仓库读取 diff
   assert.equal(history.length, 2);
   assert.equal(history[0].subject, 'change');
   assert.equal((await handlers.get('workspace:info')({}, 'conv-a')).repositories[0].files.length, 0);
+  fs.writeFileSync(path.join(repositories[1].cwd, 'index.txt'), 'discard me\n');
+  assert.equal((await handlers.get('workspace:gitAction')({}, 'conv-a', 'discardAll', undefined, repositories[1].cwd)).ok, true);
+  assert.equal(fs.readFileSync(path.join(repositories[1].cwd, 'index.txt'), 'utf8'), 'initial\n');
+  assert.equal((await handlers.get('workspace:info')({}, 'conv-a')).repositories.every((item) => item.files.length === 0), true);
   const rejected = await handlers.get('workspace:fileDiff')({}, 'conv-a', 'index.txt', '', directory);
   assert.match(rejected, /仓库不属于当前需求/);
   await assert.rejects(handlers.get('workspace:gitHistory')({}, 'conv-a', 50, directory), /仓库不属于当前需求/);
