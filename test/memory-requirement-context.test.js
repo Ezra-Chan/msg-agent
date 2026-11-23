@@ -49,7 +49,7 @@ test('多仓库记忆按显式仓库名保存且无法判断时不写入', () =>
   assert.doesNotMatch(memory.readMemory(scopes[1].id, '提交前运行前端测试'), /提交前运行前端测试/);
 });
 
-test('单仓库需求无需显式标记也直接归属该仓库', () => {
+test('单仓库需求无需显式标记也直接归属该仓库', async () => {
   const singleRepositoryProject = {
     id: 'project-b',
     requirement: { id: 'requirement-b', workspaces: [{ name: 'admin', repoPath: '/repos/admin' }] },
@@ -57,6 +57,13 @@ test('单仓库需求无需显式标记也直接归属该仓库', () => {
   assert.equal(memory.saveRepositoryMark(singleRepositoryProject, '坑| 构建前先生成类型'), true);
   const [scope] = memory.repositoryMemoryScopes(singleRepositoryProject);
   assert.match(memory.readMemory(scope.id, '构建前先生成类型'), /构建前先生成类型/);
+  const context = memory.readMemoryContext(null, '构建前先生成类型', [scope]);
+  assert.match(context.project, /构建前先生成类型/);
+  assert.doesNotMatch(context.project, /【仓库：/);
+  const hybridContext = await memory.readMemoryContextHybrid(null, '构建前先生成类型', [scope]);
+  assert.doesNotMatch(hybridContext.project, /【仓库：/);
+  const hybridText = await memory.readMemoryHybrid(null, '构建前先生成类型', [scope]);
+  assert.doesNotMatch(hybridText, /【仓库：/);
 });
 
 test('普通项目仍沿用原项目记忆且异步读取保留仓库标签', async () => {
