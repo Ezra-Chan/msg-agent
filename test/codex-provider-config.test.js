@@ -10,6 +10,7 @@ const {
   MANAGED_START,
   collectLegacyProviderNames,
   prepareCodexProviderConfig,
+  replaceManagedBlock,
   syncCodexProviderConfig,
 } = require('../lib/codex-provider-config');
 
@@ -85,6 +86,38 @@ test('重复同步只更新受管区块，不重复写入 Provider', () => {
   assert.equal(config.split(MANAGED_START).length - 1, 1);
   assert.equal(config.split('[model_providers.').length - 1, 1);
   assert.match(config, /base_url = "https:\/\/new\.example\.com\/v1"/);
+});
+
+test('清理第三方工具重写后残留的未标记 Provider 表', () => {
+  const stale = [
+    '[model_providers.msg_agent_5a20a1de4f4a]',
+    'name = "旧 Provider"',
+    'base_url = "http://llm-gw.jd.local/v1"',
+    'wire_api = "responses"',
+    '  [model_providers.msg_agent_5a20a1de4f4a.auth]',
+    '  command = "/usr/bin/security"',
+    '  args = ["find-generic-password", "-w", "-a", "x", "-s", "com.msg-agent.codex-provider"]',
+    '',
+    '[model_providers.other]',
+    'name = "保留我"',
+    'base_url = "https://example.com/v1"',
+  ].join('\n');
+  const block = [
+    '[model_providers.msg_agent_5a20a1de4f4a]',
+    'name = "新 Provider"',
+    'base_url = "http://llm-gw.jd.local/v1"',
+    'wire_api = "responses"',
+  ].join('\n');
+
+  const result = replaceManagedBlock(`model = "keep"\n\n${stale}\n`, block);
+
+  assert.equal(result.split('[model_providers.msg_agent_5a20a1de4f4a]').length - 1, 1);
+  assert.doesNotMatch(result, /旧 Provider/);
+  assert.doesNotMatch(result, /msg_agent_5a20a1de4f4a\.auth/);
+  assert.match(result, /\[model_providers\.other\]/);
+  assert.match(result, /name = "保留我"/);
+  assert.match(result, /model = "keep"/);
+  assert.equal(result.split(MANAGED_START).length - 1, 1);
 });
 
 test('钥匙串认证时运行参数不再重复注入 env_key', () => {
