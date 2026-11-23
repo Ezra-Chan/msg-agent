@@ -1344,6 +1344,9 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
         <Field label="聚焦当前会话输入框">
           <ShortcutInput value={shortcuts.focusComposer} onChange={(value) => patchShortcut('focusComposer', value)} />
         </Field>
+        <Field label="显示/隐藏浏览器书签栏">
+          <ShortcutInput value={shortcuts.toggleBookmarkBar} onChange={(value) => patchShortcut('toggleBookmarkBar', value)} />
+        </Field>
         <Field label="发起新任务">
           <ShortcutInput value={shortcuts.newConversation} onChange={(value) => patchShortcut('newConversation', value)} />
         </Field>

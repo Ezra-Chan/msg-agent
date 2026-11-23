@@ -38,3 +38,15 @@ test('浏览器右侧操作区不展示关闭和快捷验证按钮', () => {
   assert.match(tabs, /新建无痕页签 · ⌘⇧N/);
   assert.doesNotMatch(tabs, /新建标签页 · ⌘T/);
 });
+
+test('书签栏支持快捷键切换显隐并保留展示状态', async () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/BrowserWorkspace.jsx', 'utf8');
+  const settings = fs.readFileSync('app/renderer/src/components/Settings.jsx', 'utf8');
+  const { DEFAULT_SHORTCUTS, matchesShortcut } = await import('../app/renderer/src/utils/shortcuts.js');
+  assert.equal(DEFAULT_SHORTCUTS.toggleBookmarkBar, 'CommandOrControl+B');
+  assert.equal(matchesShortcut({ type: 'keydown', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, code: 'KeyB', key: 'b' }, DEFAULT_SHORTCUTS.toggleBookmarkBar), true);
+  assert.match(workspace, /matchesShortcut\(event, shortcuts\.toggleBookmarkBar, trackedShortcut\)/);
+  assert.match(workspace, /unified && bookmarkBarVisible && <BookmarkBar/);
+  assert.match(workspace, /localStorage\.setItem\('browserBookmarkBarVisible', next \? '1' : '0'\)/);
+  assert.match(settings, /显示\/隐藏浏览器书签栏[\s\S]*?patchShortcut\('toggleBookmarkBar', value\)/);
+});

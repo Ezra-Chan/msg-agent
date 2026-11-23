@@ -41,6 +41,7 @@ const DEFAULTS = {
     newConversation: 'Control+N',
     switchRunningConversation: 'CommandOrControl+E',
     toggleNotch: 'CommandOrControl+L',
+    toggleBookmarkBar: 'CommandOrControl+B',
   },
   theme: 'light',          // 外观主题：light(浅) | dark(深) | auto(跟随系统)
   defaultModel: '',        // 全局默认模型(空=claude CLI 默认)；会话可单独覆盖

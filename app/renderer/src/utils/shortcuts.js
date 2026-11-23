@@ -10,6 +10,7 @@ export const DEFAULT_SHORTCUTS = Object.freeze({
   newConversation: 'Control+N',
   switchRunningConversation: 'CommandOrControl+E',
   toggleNotch: 'CommandOrControl+L',
+  toggleBookmarkBar: 'CommandOrControl+B',
 });
 
 export const MODIFIER_TAP_INTERVAL_MS = 400;

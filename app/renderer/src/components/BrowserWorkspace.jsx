@@ -22,6 +22,8 @@ import {
 } from '@ant-design/icons';
 import deviceProfiles from '../../../browser/device-profiles.json';
 import BookmarkBar from './BookmarkBar.jsx';
+import { useStore } from '../store.js';
+import { createShortcutEventTracker, DEFAULT_SHORTCUTS, matchesShortcut } from '../utils/shortcuts.js';
 import { LIBRARY_ACTION } from '../constants/workspace.js';
 import { hasVisibleBrowserOverlay } from '../utils/browserOverlay.mjs';
 import { BROWSER_SUGGESTION_SOURCE, browserSuggestions } from '../utils/browserSuggestions.mjs';
@@ -59,6 +61,7 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
   const navigationTooltipPlacement = standalone ? 'right' : 'top';
   const viewportRef = useRef(null);
   const addressInputRef = useRef(null);
+  const bookmarkShortcutTrackerRef = useRef(createShortcutEventTracker());
   const debugTimerRef = useRef(0);
   const draggedTabRef = useRef(null);
   const droppedTabRef = useRef(false);
@@ -102,6 +105,7 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
     previousTabRectsRef.current = nextRects;
   }, [previewTabs, draggingTabId]);
   const [bookmarks, setBookmarks] = useState([]);
+  const [bookmarkBarVisible, setBookmarkBarVisible] = useState(() => localStorage.getItem('browserBookmarkBarVisible') !== '0');
   const [history, setHistory] = useState([]);
   const [bookmarkModalOpen, setBookmarkModalOpen] = useState(false);
   const [bookmarkForm, setBookmarkForm] = useState({ id: null, title: '', url: '', folder: '', createFolder: false });
@@ -139,6 +143,18 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
     }
   }), []);
   useEffect(() => { if (active && unified) refreshLibrary(); }, [active, unified, refreshLibrary]);
+  useEffect(() => {
+    if (!active || !unified || useStore.getState().cfg) return;
+    window.agent.getConfig().then((cfg) => useStore.getState().setCfg(cfg)).catch(() => {});
+  }, [active, unified]);
+
+  const toggleBookmarkBar = useCallback(() => {
+    setBookmarkBarVisible((current) => {
+      const next = !current;
+      localStorage.setItem('browserBookmarkBarVisible', next ? '1' : '0');
+      return next;
+    });
+  }, []);
 
   const applyResult = useCallback((result) => {
     if (result?.state) setBrowserState(result.state);
@@ -175,6 +191,24 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
   }, [active, invoke, standalone]);
+
+  useEffect(() => {
+    if (!active || !unified) return undefined;
+    const handleShortcut = (event) => {
+      const trackedShortcut = bookmarkShortcutTrackerRef.current.handle(event);
+      if (event.type === 'keyup' && !trackedShortcut) return;
+      const shortcuts = { ...DEFAULT_SHORTCUTS, ...(useStore.getState().cfg?.shortcuts || {}) };
+      if (!matchesShortcut(event, shortcuts.toggleBookmarkBar, trackedShortcut)) return;
+      event.preventDefault();
+      toggleBookmarkBar();
+    };
+    window.addEventListener('keydown', handleShortcut);
+    window.addEventListener('keyup', handleShortcut);
+    return () => {
+      window.removeEventListener('keydown', handleShortcut);
+      window.removeEventListener('keyup', handleShortcut);
+    };
+  }, [active, toggleBookmarkBar, unified]);
 
   const refreshDebug = useCallback(async () => {
     if (!window.agent?.browser) return;
@@ -545,7 +579,7 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
           ))}
         </div>
       )}
-      {unified && <BookmarkBar bookmarks={bookmarks} onNavigate={(url) => invoke('navigate', url)} onEdit={openBookmarkEditor} onDelete={removeBookmark} />}
+      {unified && bookmarkBarVisible && <BookmarkBar bookmarks={bookmarks} onNavigate={(url) => invoke('navigate', url)} onEdit={openBookmarkEditor} onDelete={removeBookmark} />}
       {browserState.incognito && <div className="private-notice"><LockOutlined /> 无痕浏览 · 不保存访问历史，不同步产品登录态，不向 Agent 开放；下载和主动收藏仍会保留。</div>}
       <div
         ref={viewportRef}
