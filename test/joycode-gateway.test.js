@@ -14,6 +14,10 @@ const {
   extractCompletionText,
   GatewayError,
   JOYCODE_AUTH_JSON,
+  JOYCODE_AUTH_ERROR,
+  readJoyCodeState,
+  clearJoyCodeLoginCache,
+  resolveJoyCodeAuthPath,
 } = require('../lib/joycode-gateway');
 
 test('resolveJoyCodeModel 原样返回模型名（不再做别名转换）', () => {
@@ -343,6 +347,64 @@ test('JOYCODE_AUTH_JSON 指向 ~/.joycode/auth.json', () => {
   const path = require('path');
   const os = require('os');
   assert.strictEqual(JOYCODE_AUTH_JSON, path.join(os.homedir(), '.joycode', 'auth.json'));
+});
+
+test('resolveJoyCodeAuthPath 支持环境变量覆盖与 ~ 展开', () => {
+  const path = require('path');
+  const os = require('os');
+  assert.strictEqual(resolveJoyCodeAuthPath({}), JOYCODE_AUTH_JSON);
+  assert.strictEqual(resolveJoyCodeAuthPath({ MSG_AGENT_JOYCODE_AUTH_JSON: '   ' }), JOYCODE_AUTH_JSON);
+  assert.strictEqual(resolveJoyCodeAuthPath({ MSG_AGENT_JOYCODE_AUTH_JSON: '/tmp/shared/auth.json' }), '/tmp/shared/auth.json');
+  assert.strictEqual(resolveJoyCodeAuthPath({ MSG_AGENT_JOYCODE_AUTH_JSON: '~/shared/auth.json' }), path.join(os.homedir(), 'shared', 'auth.json'));
+});
+
+test('MSG_AGENT_JOYCODE_AUTH_JSON 指定后从自定义文件读取登录态', () => {
+  const fs = require('fs');
+  const customPath = '/tmp/msg-agent-joycode-custom-auth.json';
+  const originalRead = fs.readFileSync;
+  process.env.MSG_AGENT_JOYCODE_AUTH_JSON = customPath;
+  clearJoyCodeLoginCache();
+  mock.method(fs, 'readFileSync', (file, ...args) => file === customPath
+    ? JSON.stringify({ tokens: { access_token: 'custom-token' }, login_type: 'ERP', base_url: 'https://custom.example.com' })
+    : originalRead(file, ...args));
+  try {
+    const request = createJoyCodeDesktopRequest({
+      model: 'GPT-6 Sol', input: 'hello', stream: true,
+    }, 'request-id', JOYCODE_PROTOCOL.RESPONSES, { force: true });
+    assert.strictEqual(request.headers.ptKey, 'custom-token');
+    assert.ok(request.url.startsWith('https://custom.example.com/'));
+  } finally {
+    delete process.env.MSG_AGENT_JOYCODE_AUTH_JSON;
+    clearJoyCodeLoginCache();
+    mock.restoreAll();
+  }
+});
+
+test('自定义登录态文件不可用时不再回退 JoyCode 桌面端登录态', () => {
+  const fs = require('fs');
+  const customPath = '/tmp/msg-agent-joycode-missing-auth.json';
+  const originalRead = fs.readFileSync;
+  let fallbackCalled = false;
+  process.env.MSG_AGENT_JOYCODE_AUTH_JSON = customPath;
+  clearJoyCodeLoginCache();
+  mock.method(fs, 'readFileSync', (file, ...args) => {
+    if (file === customPath) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    return originalRead(file, ...args);
+  });
+  try {
+    assert.throws(() => readJoyCodeState({
+      force: true,
+      readStateVscDb: () => {
+        fallbackCalled = true;
+        return { jdhLoginInfo: { ptKey: 'desktop-token', loginType: 'ERP', baseUrl: 'https://desktop.example.com' } };
+      },
+    }), (error) => error.code === JOYCODE_AUTH_ERROR.CODE);
+    assert.strictEqual(fallbackCalled, false);
+  } finally {
+    delete process.env.MSG_AGENT_JOYCODE_AUTH_JSON;
+    clearJoyCodeLoginCache();
+    mock.restoreAll();
+  }
 });
 
 test('inferProtocol GPT 系列走 Responses 协议', () => {
