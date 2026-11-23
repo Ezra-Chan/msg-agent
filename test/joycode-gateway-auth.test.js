@@ -9,6 +9,13 @@ const { JOYCODE_AUTH_ERROR, JOYCODE_AUTH_JSON } = gateway;
 const originalFetch = globalThis.fetch;
 let authToken;
 
+const savedJoyCodeAuthEnv = process.env.MSG_AGENT_JOYCODE_AUTH_JSON;
+delete process.env.MSG_AGENT_JOYCODE_AUTH_JSON;
+test.after(() => {
+  if (savedJoyCodeAuthEnv === undefined) delete process.env.MSG_AGENT_JOYCODE_AUTH_JSON;
+  else process.env.MSG_AGENT_JOYCODE_AUTH_JSON = savedJoyCodeAuthEnv;
+});
+
 test.beforeEach(() => {
   authToken = 'test-token';
   gateway.clearJoyCodeLoginCache();

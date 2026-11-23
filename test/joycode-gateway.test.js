@@ -4,6 +4,13 @@ const { test } = require('node:test');
 const { mock } = require('node:test');
 const assert = require('node:assert');
 
+const savedJoyCodeAuthEnv = process.env.MSG_AGENT_JOYCODE_AUTH_JSON;
+delete process.env.MSG_AGENT_JOYCODE_AUTH_JSON;
+test.after(() => {
+  if (savedJoyCodeAuthEnv === undefined) delete process.env.MSG_AGENT_JOYCODE_AUTH_JSON;
+  else process.env.MSG_AGENT_JOYCODE_AUTH_JSON = savedJoyCodeAuthEnv;
+});
+
 const {
   resolveJoyCodeModel,
   createColorGatewayUrl,
@@ -17,7 +24,9 @@ const {
   JOYCODE_AUTH_ERROR,
   readJoyCodeState,
   clearJoyCodeLoginCache,
+  setJoyCodeAuthPath,
   resolveJoyCodeAuthPath,
+  joyCodeAuthPathInfo,
 } = require('../lib/joycode-gateway');
 
 test('resolveJoyCodeModel 原样返回模型名（不再做别名转换）', () => {
@@ -356,6 +365,31 @@ test('resolveJoyCodeAuthPath 支持环境变量覆盖与 ~ 展开', () => {
   assert.strictEqual(resolveJoyCodeAuthPath({ MSG_AGENT_JOYCODE_AUTH_JSON: '   ' }), JOYCODE_AUTH_JSON);
   assert.strictEqual(resolveJoyCodeAuthPath({ MSG_AGENT_JOYCODE_AUTH_JSON: '/tmp/shared/auth.json' }), '/tmp/shared/auth.json');
   assert.strictEqual(resolveJoyCodeAuthPath({ MSG_AGENT_JOYCODE_AUTH_JSON: '~/shared/auth.json' }), path.join(os.homedir(), 'shared', 'auth.json'));
+});
+
+test('应用设置可指定登录态文件，清空后恢复默认登录态', () => {
+  const path = require('path');
+  const os = require('os');
+  setJoyCodeAuthPath('~/shared/setting-auth.json');
+  assert.strictEqual(resolveJoyCodeAuthPath({}), path.join(os.homedir(), 'shared', 'setting-auth.json'));
+  assert.deepStrictEqual(joyCodeAuthPathInfo({}), {
+    path: path.join(os.homedir(), 'shared', 'setting-auth.json'),
+    source: 'setting',
+    exists: false,
+    defaultPath: JOYCODE_AUTH_JSON,
+    envOverridden: false,
+  });
+
+  // 应用设置优先于环境变量，避免“恢复我的登录态”被遗留环境变量覆盖
+  assert.strictEqual(resolveJoyCodeAuthPath({ MSG_AGENT_JOYCODE_AUTH_JSON: '/tmp/env-auth.json' }), path.join(os.homedir(), 'shared', 'setting-auth.json'));
+  assert.strictEqual(joyCodeAuthPathInfo({ MSG_AGENT_JOYCODE_AUTH_JSON: '/tmp/env-auth.json' }).source, 'setting');
+  assert.strictEqual(joyCodeAuthPathInfo({ MSG_AGENT_JOYCODE_AUTH_JSON: '/tmp/env-auth.json' }).envOverridden, true);
+
+  setJoyCodeAuthPath('');
+  assert.strictEqual(resolveJoyCodeAuthPath({ MSG_AGENT_JOYCODE_AUTH_JSON: '/tmp/env-auth.json' }), '/tmp/env-auth.json');
+  assert.strictEqual(joyCodeAuthPathInfo({ MSG_AGENT_JOYCODE_AUTH_JSON: '/tmp/env-auth.json' }).source, 'env');
+  assert.strictEqual(resolveJoyCodeAuthPath({}), JOYCODE_AUTH_JSON);
+  assert.strictEqual(joyCodeAuthPathInfo({}).source, 'default');
 });
 
 test('MSG_AGENT_JOYCODE_AUTH_JSON 指定后从自定义文件读取登录态', () => {

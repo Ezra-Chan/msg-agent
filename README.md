@@ -298,5 +298,5 @@ node scripts/joycode-gateway-term.js models        # 列出网关可用模型
   **Claude 系**——传错模型名会报 `1032 HTTP调用异常`。因此 codex 模型列表只收 GPT 系、
   claude 只用 Claude 系。
 - 依赖 `~/.joycode/auth.json` 登录态；任务启动前检查本地登录信息。网关返回登录失效（包括 HTTP 200 包裹的业务 401）时，会立即提示重新登录，不再显示为空响应错误。可在「设置 → 执行 → 模型来源」打开 JoyCode 登录页，或运行 `joycode-cli login`，完成后重试原任务；鉴权失败时会清除旧凭据缓存，但不会清除会话或模型配置。
-- 需要独立调试或使用其他登录态文件时，可设置环境变量 `MSG_AGENT_JOYCODE_AUTH_JSON=/path/to/auth.json`（支持 `~`）。设置后只读该文件，不再回退 JoyCode 桌面端登录态；文件缺失或内容不完整会按未登录处理。macOS 从终端启动示例：`MSG_AGENT_JOYCODE_AUTH_JSON=~/shared/joycode-auth.json /Applications/msg-agent.app/Contents/MacOS/msg-agent`。
+- 需要独立调试或使用其他登录态文件时，可在「设置 → 执行 → 模型来源 → JoyCode 登录态文件」选择文件；点「恢复我的登录态」切回 `~/.joycode/auth.json`。也可设置环境变量 `MSG_AGENT_JOYCODE_AUTH_JSON=/path/to/auth.json`（支持 `~`），应用设置优先于环境变量。显式指定文件后不再回退 JoyCode 桌面端登录态；文件缺失或内容不完整会按未登录处理。
 - 日志在 `~/.joycode/gateway-term.log`。

@@ -142,6 +142,7 @@ contextBridge.exposeInMainWorld('agent', {
   syncJoycodeGatewayModels: () => ipcRenderer.invoke('joycodeGateway:syncModels'),
   loginJoycodeGateway: () => ipcRenderer.invoke('joycodeGateway:login'),
   joycodeLoginStatus: () => ipcRenderer.invoke('joycodeGateway:loginStatus'),
+  joycodeAuthPathInfo: () => ipcRenderer.invoke('joycodeGateway:authPathInfo'),
   joycodeTerminalActions: JOYCODE_TERMINAL_ACTION,
   joycodeTerminalStatus: () => ipcRenderer.invoke('joycodeGateway:terminalStatus'),
   joycodeTerminalAction: (action) => ipcRenderer.invoke('joycodeGateway:terminalAction', action),
@@ -255,6 +256,7 @@ contextBridge.exposeInMainWorld('agent', {
   addProject: (project) => ipcRenderer.invoke('projects:add', project),
   deleteProject: (id) => ipcRenderer.invoke('projects:delete', id),
   pickProjectDir: (title) => ipcRenderer.invoke('dialog:pickDir', title),
+  pickFile: (options) => ipcRenderer.invoke('dialog:pickFile', options),
   // 自检更新
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   performUpdate: () => ipcRenderer.invoke('update:perform'),

@@ -75,6 +75,7 @@ const DEFAULTS = {
   quickMessages: ['继续'], // 输入框上方的快捷发送内容
   requirementWorkspaceDir: '', // 需求 worktree 父目录，空=应用数据目录；已有需求不迁移
   sourceDir: '',           // 源码目录(git 仓库)，空=默认 ~/msg-agent；用于自检更新
+  joycodeAuthPath: '',     // JoyCode 登录态文件，空=~/.joycode/auth.json（用户自己的登录态）
 };
 
 function loadConfig() {
@@ -99,6 +100,7 @@ function loadConfig() {
     cfg.headroom = normalizeHeadroomConfig(cfg.headroom);
     cfg.joyAnywhere = normalizeJoyAnywhereConfig(cfg.joyAnywhere);
     cfg.computerUse = normalizeComputerUseConfig(cfg.computerUse);
+    cfg.joycodeAuthPath = typeof cfg.joycodeAuthPath === 'string' ? cfg.joycodeAuthPath.trim() : '';
     // 已删除的邮件/语音插件：旧配置里的键不再返回给调用方
     stripRemovedConfigKeys(cfg);
     return cfg;
@@ -124,6 +126,7 @@ function saveConfig(cfg) {
     headroom: normalizeHeadroomConfig(cfg && cfg.headroom),
     joyAnywhere: normalizeJoyAnywhereConfig(cfg && cfg.joyAnywhere),
     computerUse: normalizeComputerUseConfig(cfg && cfg.computerUse),
+    joycodeAuthPath: typeof cfg?.joycodeAuthPath === 'string' ? cfg.joycodeAuthPath.trim() : '',
   };
   stripRemovedConfigKeys(merged);
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 2) + '\n');

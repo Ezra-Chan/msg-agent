@@ -251,6 +251,7 @@ test('真实 CLI 配置在后台启动成功后退出，可停止重启并还原
   const env = { ...process.env, HOME: home, MSG_AGENT_JOYCODE_BIN: fakeCliPath };
   delete env.PKG_EXECPATH;
   delete env.JOYCODE_GATEWAY_TERM_CHILD;
+  delete env.MSG_AGENT_JOYCODE_AUTH_JSON;
   const execute = promisify(execFile);
   const runCommand = (command) => execute(process.execPath, [scriptPath, command], { env, timeout: 10000 });
   const setup = await runCommand('setup');

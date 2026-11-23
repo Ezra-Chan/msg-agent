@@ -230,11 +230,36 @@ function JoycodeSourceSection({ cfg }) {
   const [syncing, setSyncing] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
   const [error, setError] = useState('');
+  const [authPathInfo, setAuthPathInfo] = useState(null);
   const gw = cfg.joycodeGateway || {};
+  const authPath = cfg.joycodeAuthPath || '';
+  const defaultAuthPath = authPathInfo?.defaultPath || '';
+  const usingOwnAuth = authPathInfo ? authPathInfo.path === defaultAuthPath : !authPath;
   const gatewayModels = (cfg.jdGateway?.authorizedModels || []).filter((model) => model.source === JOYCODE_GATEWAY_SOURCE);
   const models = cfg.joycodeConfig?.official_models?.length
     ? cfg.joycodeConfig.official_models
     : gatewayModels.map((model) => ({ model: model.target, label: model.target }));
+
+  async function refreshAuthPathInfo() {
+    if (!window.agent?.joycodeAuthPathInfo) return;
+    try { setAuthPathInfo(await window.agent.joycodeAuthPathInfo()); } catch (_) {}
+  }
+
+  useEffect(() => { refreshAuthPathInfo(); }, [authPath]);
+
+  async function saveAuthPath(value) {
+    const next = await window.agent.setConfig({ joycodeAuthPath: value });
+    if (next) setCfg(next);
+    await refreshAuthPathInfo();
+  }
+
+  async function chooseAuthPath() {
+    const selected = await window.agent.pickFile({
+      title: '选择 JoyCode 登录态文件',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (selected) await saveAuthPath(selected);
+  }
 
   async function refresh() {
     setSyncing(true);
@@ -265,6 +290,7 @@ function JoycodeSourceSection({ cfg }) {
   }
 
   return (
+    <Flex vertical gap={16}>
     <Field label="JoyCode 模型来源" info="统一读取 JoyCode 官方模型，一次同步更新 JoyCode 引擎目录、网关模型目录及已配置的终端 GPT 列表。网关模型名带 -joycode 后缀，可供支持的引擎使用。">
       <Flex vertical gap={8} style={{ width: '100%' }}>
         <Flex gap={8} align="center" wrap>
@@ -317,6 +343,44 @@ function JoycodeSourceSection({ cfg }) {
         </Flex>
       </Flex>
     </Field>
+    <Field label="JoyCode 登录态文件" info="默认读取 ~/.joycode/auth.json，也就是你自己的登录态。需要临时使用其他登录态时，可选择独立文件，不会覆盖本机登录态；点「恢复我的登录态」立即切回默认文件。本设置优先于环境变量 MSG_AGENT_JOYCODE_AUTH_JSON；未设置时才读取环境变量。">
+      <Flex vertical gap={8} style={{ width: '100%' }}>
+        <Flex gap={8}>
+          <Input
+            key={authPath}
+            defaultValue={authPath}
+            placeholder="默认：~/.joycode/auth.json"
+            onBlur={(event) => {
+              const value = event.target.value.trim();
+              if (value !== authPath) saveAuthPath(value);
+            }}
+          />
+          <Button icon={<FolderOpenOutlined />} onClick={chooseAuthPath}>选择文件</Button>
+        </Flex>
+        <Flex gap={8} align="center" wrap>
+          {usingOwnAuth ? <Tag color="green">使用我的登录态</Tag> : <Tag color="orange">正在使用自定义登录态</Tag>}
+          <Button size="small" disabled={usingOwnAuth} onClick={() => saveAuthPath(defaultAuthPath || '~/.joycode/auth.json')}>恢复我的登录态</Button>
+        </Flex>
+        {authPathInfo ? (
+          <Text type={authPathInfo.exists ? 'secondary' : 'danger'} style={{ fontSize: 12 }}>
+            当前生效：{authPathInfo.path}
+            {authPathInfo.source === 'env'
+              ? '（环境变量）'
+              : authPathInfo.source === 'setting'
+                ? (usingOwnAuth ? '（我的登录态）' : '（自定义登录态）')
+                : '（我的登录态）'}
+            {authPathInfo.envOverridden ? '，已覆盖环境变量' : ''}
+            {authPathInfo.exists ? '' : '，文件不存在'}
+          </Text>
+        ) : null}
+        {!usingOwnAuth ? (
+          <Text type="warning" style={{ fontSize: 12 }}>
+            「打开 JoyCode 登录页」只会更新 ~/.joycode/auth.json；使用自定义文件时，登录不会写入该文件。
+          </Text>
+        ) : null}
+      </Flex>
+    </Field>
+    </Flex>
   );
 }
 

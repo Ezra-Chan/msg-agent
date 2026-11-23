@@ -55,6 +55,23 @@ test('网关同步错误提供可见提示和登录按钮，登录完成后重�
   assert.match(preload, /loginJoycodeGateway: \(\) => ipcRenderer\.invoke\('joycodeGateway:login'\)/);
 });
 
+test('JoyCode 登录态文件支持选择、恢复我的登录态并展示当前生效路径', () => {
+  const settings = fs.readFileSync('app/renderer/src/components/Settings.jsx', 'utf8');
+  const section = settings.slice(settings.indexOf('function JoycodeSourceSection'), settings.indexOf('function JoycodeModelPicker'));
+  const preload = fs.readFileSync('app/preload.js', 'utf8');
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  assert.match(section, /label="JoyCode 登录态文件"/);
+  assert.match(section, /window\.agent\.pickFile\(\{[\s\S]*?filters: \[\{ name: 'JSON', extensions: \['json'\] \}\]/);
+  assert.match(section, /saveAuthPath\(defaultAuthPath \|\| '~\/\.joycode\/auth\.json'\)\}>恢复我的登录态/);
+  assert.match(section, /当前生效：\{authPathInfo\.path\}/);
+  assert.match(section, /已覆盖环境变量/);
+  assert.match(section, /只会更新 ~\/\.joycode\/auth\.json/);
+  assert.match(preload, /pickFile: \(options\) => ipcRenderer\.invoke\('dialog:pickFile', options\)/);
+  assert.match(preload, /joycodeAuthPathInfo: \(\) => ipcRenderer\.invoke\('joycodeGateway:authPathInfo'\)/);
+  assert.match(main, /ipcMain\.handle\('joycodeGateway:authPathInfo', \(\) => joyCodeAuthPathInfo\(\)\)/);
+  assert.match(main, /setJoyCodeAuthPath\(cfg\.joycodeAuthPath\)/);
+});
+
 function gatewayHandlers({ loadJoycodeConfig = async () => ({ official_models: [{ model: 'test', label: 'Test' }] }), ...overrides } = {}) {
   const source = fs.readFileSync('app/main.js', 'utf8');
   const handlers = new Map();

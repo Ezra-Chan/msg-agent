@@ -157,7 +157,13 @@ const {
   loginJoyCodeGateway,
   mergeJoyCodeGatewayCatalog,
 } = require('../lib/joycode-gateway-config');
-const { extractLogin, readJoyCodeState, JOYCODE_AUTH_ERROR } = require('../lib/joycode-gateway');
+const {
+  extractLogin,
+  readJoyCodeState,
+  JOYCODE_AUTH_ERROR,
+  setJoyCodeAuthPath,
+  joyCodeAuthPathInfo,
+} = require('../lib/joycode-gateway');
 const joycodeTerminal = require('../scripts/joycode-gateway-term');
 const { JOYCODE_TERMINAL_ACTION } = require('../lib/joycode-terminal-constants');
 const { dataPath, ensureDir } = require('../lib/paths');
@@ -168,6 +174,7 @@ const requirements = createRequirementStore(path.join(app.getPath('userData'), '
   worktreeRoot: () => loadConfig().requirementWorkspaceDir,
 });
 const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));
+setJoyCodeAuthPath(loadConfig().joycodeAuthPath);
 const { buildConversationContext } = require('../lib/conversation-context');
 const {
   buildCompactionPrompt,
@@ -2128,6 +2135,7 @@ ipcMain.handle('joycodeGateway:loginStatus', async () => {
     return { ok: false, loggedIn: false, error: error.message };
   }
 });
+ipcMain.handle('joycodeGateway:authPathInfo', () => joyCodeAuthPathInfo());
 ipcMain.handle('joycodeGateway:terminalStatus', async () => {
   try {
     return { ok: true, status: await joycodeTerminal.terminalStatus() };
@@ -2202,6 +2210,7 @@ ipcMain.handle('cli:defaults', () => readCliDefaults());
 ipcMain.handle('config:set', async (e, patch) => {
   if (patch.defaultEngine) requireEngineAvailable(patch.defaultEngine);
   const cfg = saveConfig({ ...loadConfig(), ...patch });
+  if (Object.prototype.hasOwnProperty.call(patch, 'joycodeAuthPath')) setJoyCodeAuthPath(cfg.joycodeAuthPath);
   if (patch.shortcuts) syncShowAppShortcut(cfg);
   // 并发数变了要重建调度器（仅在空闲时安全，这里简单重建）
   if (patch.concurrent) getScheduler().setConcurrency(cfg.concurrent);

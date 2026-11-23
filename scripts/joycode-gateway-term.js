@@ -39,7 +39,7 @@ const http = require('http');
 
 const ROOT = path.join(__dirname, '..');
 const { startJoyCodeGatewayProxy } = require(path.join(ROOT, 'lib/joycode-gateway-proxy'));
-const { readJoyCodeState } = require(path.join(ROOT, 'lib/joycode-gateway'));
+const { readJoyCodeState, setJoyCodeAuthPath } = require(path.join(ROOT, 'lib/joycode-gateway'));
 const { JOYCODE_TERMINAL_ACTION } = require(path.join(ROOT, 'lib/joycode-terminal-constants'));
 
 const DEFAULT_PORT = 18789;
@@ -203,6 +203,10 @@ async function startDaemon({ foreground = false } = {}) {
 
   const models = listModelsCli();
   if (!models.length) console.warn('! 未取到模型列表（不影响启动，/v1/models 将为空）');
+
+  try {
+    setJoyCodeAuthPath(require(path.join(ROOT, 'app/config')).loadConfig().joycodeAuthPath);
+  } catch (_) {}
 
   const adapter = await startJoyCodeGatewayProxy({
     port,

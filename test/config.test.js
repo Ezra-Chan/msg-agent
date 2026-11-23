@@ -32,6 +32,14 @@ test('需求工作区目录默认使用应用数据目录并可配置持久化',
   assert.equal(loadConfig().requirementWorkspaceDir, '/Users/test/worktrees');
 });
 
+test('JoyCode 登录态文件默认为空并可持久化', () => {
+  assert.equal(DEFAULTS.joycodeAuthPath, '');
+  saveConfig({ joycodeAuthPath: '  /Users/test/joycode-auth.json  ' });
+  assert.equal(loadConfig().joycodeAuthPath, '/Users/test/joycode-auth.json');
+  saveConfig({ joycodeAuthPath: '' });
+  assert.equal(loadConfig().joycodeAuthPath, '');
+});
+
 test('默认推理强度按默认引擎归一化并持久化', () => {
   assert.equal(DEFAULTS.defaultEffort, null);
 

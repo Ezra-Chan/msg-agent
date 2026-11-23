@@ -140,6 +140,14 @@ function registerFileIpc({ app, clipboard, dialog, getMainWindow, ipcMain, nativ
       size: (() => { try { return fs.statSync(filePath).size; } catch (_) { return 0; } })(),
     }));
   });
+  ipcMain.handle('dialog:pickFile', async (event, options = {}) => {
+    const result = await dialog.showOpenDialog(getMainWindow(), {
+      title: options.title || '选择文件',
+      properties: ['openFile'],
+      ...(Array.isArray(options.filters) ? { filters: options.filters } : {}),
+    });
+    return result.canceled ? null : result.filePaths[0] || null;
+  });
 }
 
 module.exports = { discardClipboardTemp, registerFileIpc, resolveExistingPath };
