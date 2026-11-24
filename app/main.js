@@ -169,7 +169,7 @@ const { JOYCODE_TERMINAL_ACTION } = require('../lib/joycode-terminal-constants')
 const { dataPath, ensureDir } = require('../lib/paths');
 const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue');
 const store = require('../lib/store');
-const { createRequirementStore, verifyWorkspace, workspacesOf } = require('../lib/requirement-workspaces');
+const { checkedOutBranch, createRequirementStore, verifyWorkspace, workspacesOf } = require('../lib/requirement-workspaces');
 const requirements = createRequirementStore(path.join(app.getPath('userData'), 'requirement-workspaces'), {
   worktreeRoot: () => loadConfig().requirementWorkspaceDir,
 });
@@ -2610,7 +2610,8 @@ ipcMain.handle('requirements:list', async (_, projectId) => {
         clean = (await Promise.all(entries.map((item) => require('../lib/git-info').isClean(item.cwd)))).every(Boolean);
       } catch (failure) { error = failure.message; }
     }
-    return { ...record, conversations, executing, waiting, clean, error };
+    const workspaces = error ? workspacesOf(record).map(item => ({ ...item, currentBranch: checkedOutBranch(item) })) : record.workspaces;
+    return { ...record, workspaces, conversations, executing, waiting, clean, error };
   }));
 });
 ipcMain.handle('requirements:create', (_, projectId, title, type, conversationId, projectIds) => {
@@ -2669,6 +2670,16 @@ ipcMain.handle('requirements:delete', (event, projectId, id) => syncRequirementO
   return { ...record, deletedConversationIds };
 })()));
 ipcMain.handle('requirements:removeRepository', (_, projectId, id, repoPath) => syncRequirementOverview(requirements.removeRepository(projectId, id, repoPath, (record) => requirementUsage(record).inUse)));
+ipcMain.handle('requirements:bindCurrentBranch', async (_, projectId, id, cwd, branch) => {
+  const record = await syncRequirementOverview(requirements.bindCurrentBranch(projectId, id, cwd, branch, item => requirementUsage(item).inUse));
+  for (const summary of store.listConversations().filter(item => item.requirementId === id)) {
+    const conv = store.getConversation(summary.id);
+    if (!conv?.projectSessions?.[projectId]) continue;
+    delete conv.projectSessions[projectId];
+    store.saveConversation(conv);
+  }
+  return record;
+});
 ipcMain.handle('requirements:open', (_, projectId, id) => {
   const record = requirements.get(requirementProject(projectId).id, id);
   return workspaceIpc.openVscode(requirements.vscode(record.projectId, record.id));

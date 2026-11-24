@@ -233,7 +233,17 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
           {recordEntries.length > 0 && <Flex vertical gap={4}>
             {recordEntries.map((item) => <Flex key={item.repoPath || item.cwd} align="center" gap={8}>
               <Typography.Text>{item.name || repositories.find((repo) => repo.path === item.repoPath)?.name || '仓库'}</Typography.Text>
-              <Typography.Text type="secondary">{item.branch}</Typography.Text>
+              <Typography.Text type="secondary" title={`需求工作目录：${item.cwd}。在此目录切换本地分支后，可在这里确认绑定。`}>{item.branch}</Typography.Text>
+              {item.currentBranch && item.currentBranch !== item.branch && <Popconfirm
+                key={item.currentBranch}
+                title={`将 ${item.name} 的绑定从 ${item.branch} 改为 ${item.currentBranch}？`}
+                description="只更新此仓库的需求绑定，保留原会话和工作目录，不修改任何文件。"
+                okText="确认绑定" cancelText="取消"
+                onConfirm={() => run(async () => {
+                  const result = await window.agent.bindRequirementCurrentBranch(record.projectId, record.id, item.cwd, item.currentBranch);
+                  await refresh(); message.success(`已绑定 ${item.currentBranch}`); return result;
+                })}
+              ><Button size="small" disabled={record.executing || record.waiting}>绑定当前分支：{item.currentBranch}</Button></Popconfirm>}
               {!record.archived && record.ready && recordEntries.length > 1 && <Popconfirm title="移除前会检查未提交文件；本地分支和提交保留。" onConfirm={() => run(async () => {
                 const result = await window.agent.removeRequirementRepository(record.projectId, record.id, item.repoPath);
                 await refresh(); return result;

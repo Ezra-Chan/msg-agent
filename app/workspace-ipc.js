@@ -299,7 +299,7 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveConvR
   });
   ipcMain.handle('workspace:switchBranch', async (event, id, branch) => {
     const { cwd, requirementId } = resolveConvWorkdir(id);
-    if (requirementId) return { ok: false, error: '需求工作区不能切换分支' };
+    if (requirementId) return { ok: false, error: '请在对应需求仓库的 worktree 中切换分支，再到需求管理确认「绑定当前分支」' };
     return gitInfo.switchBranch(cwd, branch);
   });
   ipcMain.handle('workspace:projectSwitchBranch', async (event, projectId, workspaceMode, branch) => {

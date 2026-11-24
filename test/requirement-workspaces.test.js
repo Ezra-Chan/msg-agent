@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
-const { createRequirementStore, verifyWorkspace, TYPE, BRANCH_MODE } = require('../lib/requirement-workspaces');
+const { checkedOutBranch, createRequirementStore, verifyWorkspace, TYPE, BRANCH_MODE } = require('../lib/requirement-workspaces');
 const { createScheduler } = require('../lib/scheduler');
 const { WORKSPACE_MODE } = require('../lib/conversation-project-binding');
 const { SETUP_STAGE, SETUP_STATUS } = require('../lib/worktree-setup');
@@ -59,6 +59,7 @@ function requirementHandlers(requirements, project, opened = [], conversations =
     requirementUsage: () => ({ inUse: false, conversations }),
     store: {
       listConversations: () => conversations,
+      getConversation: (id) => conversations.find(item => item.id === id),
       saveConversation: () => {},
       deleteConversations: (ids) => {
         for (const id of ids) {
@@ -424,6 +425,56 @@ test('目录异常或外部切换 HEAD 后校验拒绝继续，不占用主目�
   assert.equal(git(main, 'branch', '--show-current'), 'master');
 });
 
+test('主动确认外部切换的本地分支后原需求与会话可继续，暂存与未跟踪文件保持不变', async (context) => {
+  const { project, requirements, create, start, main } = setup(context);
+  const record = await start(create('绑定'));
+  const [item] = record.workspaces;
+  const branch = 'feature/revised';
+  git(item.cwd, 'switch', '-c', branch);
+  fs.writeFileSync(path.join(item.cwd, 'sample.txt'), 'keep staged');
+  git(item.cwd, 'add', 'sample.txt');
+  fs.writeFileSync(path.join(item.cwd, 'draft.txt'), 'keep untracked');
+  const status = git(item.cwd, 'status', '--porcelain');
+  assert.throws(() => verifyWorkspace(record, record.cwd), /绑定当前分支/);
+  assert.equal(checkedOutBranch(item), branch);
+  const conversations = [record.id, 'other'].map(id => ({ id, requirementId: id, messages: ['原消息'], projectSessions: { [project.id]: { sessionId: 'old' } } }));
+  const handlers = requirementHandlers(requirements, project, [], conversations);
+  const adopt = (cwd, confirmed) => handlers.get('requirements:bindCurrentBranch')(null, project.id, record.id, cwd, confirmed);
+  await assert.rejects(adopt(main, branch), /不属于此需求/);
+  await assert.rejects(adopt(item.cwd, record.branch), /当前分支已变化/);
+  await assert.rejects(requirements.bindCurrentBranch(project.id, record.id, item.cwd, branch, () => true), /工作区仍在使用/);
+  assert.equal(requirements.get(project.id, record.id).branch, record.branch);
+  const updated = await adopt(item.cwd, branch);
+  assert.equal(verifyWorkspace(requirements.get(project.id, record.id), record.cwd).branch, branch);
+  assert.equal(updated.branchMode, BRANCH_MODE.EXISTING);
+  assert.equal(git(item.cwd, 'status', '--porcelain'), status);
+  assert.deepEqual(conversations[0].messages, ['原消息']);
+  assert.deepEqual(conversations[0].projectSessions, {});
+  assert.equal(conversations[1].projectSessions[project.id].sessionId, 'old');
+  assert.equal(git(main, 'branch', '--show-current'), 'master');
+});
+
+test('拒绝绑定其他需求保留的分支、游离 HEAD 或身份不匹配的工作目录', async (context) => {
+  const { project, requirements, create, start } = setup(context);
+  const reserved = await start(create('预留'));
+  requirements.archive(project.id, reserved.id, true);
+  await requirements.release(project.id, reserved.id);
+  const record = await start(create('进行中'));
+  const [item] = record.workspaces;
+  const adopt = branch => requirements.bindCurrentBranch(project.id, record.id, item.cwd, branch);
+  git(item.cwd, 'switch', reserved.branch);
+  await assert.rejects(adopt(reserved.branch), /已绑定其他需求/);
+  git(item.cwd, 'checkout', '--detach');
+  assert.equal(checkedOutBranch(item), null);
+  await assert.rejects(adopt(record.branch), /实际检出的本地分支/);
+  git(item.cwd, 'switch', record.branch);
+  const pointer = path.join(item.cwd, '.git');
+  fs.renameSync(pointer, `${pointer}.bak`);
+  assert.equal(checkedOutBranch(item), null);
+  await assert.rejects(adopt(record.branch), /工作目录或当前分支已变化/);
+  assert.equal(requirements.get(project.id, record.id).branch, record.branch);
+});
+
 test('归档保留代码，占用或忽略文件阻止释放，释放后可从原分支恢复', async (context) => {
   const { project, requirements, create, start } = setup(context);
   const record = await start(create('archive'));
@@ -554,6 +605,9 @@ test('一个需求可选择多个仓库、分别设置分支并添加或移除�
   assert.match(requirements.vscode(project.id, record.id), /\.code-workspace$/);
   assert.match(git(alpha, 'worktree', 'list', '--porcelain'), new RegExp(started.workspaces[0].cwd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.equal((await requirements.start(project, record.id, 'feature/warmap')).cwd, started.cwd);
+  git(started.workspaces[0].cwd, 'switch', '-c', 'feature/web-v2');
+  const rebound = await requirements.bindCurrentBranch(project.id, record.id, started.workspaces[0].cwd, 'feature/web-v2');
+  assert.deepEqual(verifyWorkspace(rebound, started.cwd).workspaces.map(item => item.branch), ['feature/web-v2', 'feature/warmap-service']);
   const dirty = path.join(started.workspaces[1].cwd, 'dirty.txt');
   fs.writeFileSync(dirty, 'keep');
   await assert.rejects(requirements.removeRepository(project.id, record.id, beta), /未提交/);
