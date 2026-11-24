@@ -11,7 +11,7 @@ function recordRouteCorrection(message, toProject, fromProject) {
   return true;
 }
 
-function registerProjectIpc({ dialog, getMainWindow, ipcMain, projectsStore, store }) {
+function registerProjectIpc({ dialog, getMainWindow, ipcMain, projectsStore, requirements, store }) {
   ipcMain.handle('projects:list', () => projectsStore.listProjects());
   ipcMain.handle('projects:discover', (event, rootPath) => {
     const { projects } = projectsStore.listProjects();
@@ -40,7 +40,7 @@ function registerProjectIpc({ dialog, getMainWindow, ipcMain, projectsStore, sto
     });
     return { ok: true, projectIds: ids };
   });
-  ipcMain.handle('memory:list', () => { try { return memory.listAll(); } catch (_) { return []; } });
+  ipcMain.handle('memory:list', () => { try { return memory.listAll(requirements.list()); } catch (_) { return []; } });
   ipcMain.handle('memory:delete', (event, name, line) => { try { return memory.deleteLine(name, line); } catch (_) { return false; } });
   ipcMain.handle('memory:invalidate', (event, name, line) => { try { return memory.invalidateLine(name, line); } catch (_) { return false; } });
   ipcMain.handle('memory:clear', (event, name) => { try { return memory.clearFile(name); } catch (_) { return false; } });

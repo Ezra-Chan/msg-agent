@@ -220,6 +220,7 @@ try {
   mem.migrateDevToMemory(pf);
   mem.removeLegacyDecisionPreferences();
   mem.pruneTransientMemories();
+  mem.migrateRepositoryMemories(requirements.list());
 } catch (e) {}
 
 let mainWindow = null;
@@ -1194,6 +1195,7 @@ function notifyTaskResult(result, message, cfg) {
 async function handleMessage(message, source, convId, attachmentPaths, execOverride = null, extraOpts = {}) {
   const cfg = loadConfig();
   let executionMessage = appendEditorContext(extraOpts.executionMessage || message, extraOpts.editorContext);
+  const memoryRequest = [message, extraOpts.editorContext?.path].filter(Boolean).join('\n');
   // 所有渠道统一执行并允许写入。
   const execute = true;
   const allowWrite = true;
@@ -1453,8 +1455,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       let memory = '';
       try {
         const memoryStore = require('../lib/memory');
-        const repositoryScopes = memoryStore.repositoryMemoryScopes(project);
-        memory = await memoryStore.readMemoryHybrid(project?.requirement ? null : projectId, message, project?.requirement ? repositoryScopes : null) || '';
+        const scopes = memoryStore.relevantRepositoryScopes(memoryStore.repositoryMemoryScopes(project, pinnedWorkdir || project.path, [extraOpts.editorContext?.path]), memoryRequest);
+        memory = await memoryStore.readMemoryHybrid(null, message, scopes) || '';
       } catch (e) {}
       const plan = await planSubtasks(executionMessage, { projectId, projectLabel: project.description || projectId, memory }, {
         signal: ac.signal,
@@ -1560,6 +1562,8 @@ async function handleMessage(message, source, convId, attachmentPaths, execOverr
       };
     }
     r = await withConversationGlobalAssistant(conv, ac.signal, (mcpServers) => processMessage(executionMessage, {
+      memoryRequest,
+      memoryFile: extraOpts.editorContext?.path,
       mcpServers,
       dispatchedConversations: listDispatchedConversations(),
       execute,
@@ -3192,7 +3196,7 @@ ipcMain.handle('conv:compact', async (e, id) => {
     return { ok: false, error: err.message };
   }
 });
-registerProjectIpc({ dialog, getMainWindow: () => mainWindow, ipcMain, projectsStore, store });
+registerProjectIpc({ dialog, getMainWindow: () => mainWindow, ipcMain, projectsStore, requirements, store });
 function getUpdateOptions() {
   return {
     edition: capabilities.edition,
