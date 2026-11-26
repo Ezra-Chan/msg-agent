@@ -2645,6 +2645,14 @@ async function syncRequirementOverview(operation, previousProjectIds) {
   }
   return warnings.length ? { ...record, overviewWarning: `需求状态已保存，但项目总览未同步：${warnings.join('；')}` } : record;
 }
+function resetRequirementProjectSessions(projectId, requirementId) {
+  for (const summary of store.listConversations().filter((item) => item.requirementId === requirementId)) {
+    const conv = store.getConversation(summary.id);
+    if (!conv?.projectSessions?.[projectId]) continue;
+    delete conv.projectSessions[projectId];
+    store.saveConversation(conv);
+  }
+}
 ipcMain.handle('requirements:start', async (event, projectId, id, branch, mode, repoPath) => {
   const previous = requirements.get(requirementProject(projectId).id, id);
   if (!previous.ready && requirementUsage(previous, false).inUse) throw new Error('需求会话正在执行或等待执行，请结束后再开始开发');
@@ -2670,14 +2678,15 @@ ipcMain.handle('requirements:delete', (event, projectId, id) => syncRequirementO
   return { ...record, deletedConversationIds };
 })()));
 ipcMain.handle('requirements:removeRepository', (_, projectId, id, repoPath) => syncRequirementOverview(requirements.removeRepository(projectId, id, repoPath, (record) => requirementUsage(record).inUse)));
+ipcMain.handle('requirements:branches', (_, projectId, id, cwd) => requirements.listBranches(projectId, id, cwd));
 ipcMain.handle('requirements:bindCurrentBranch', async (_, projectId, id, cwd, branch) => {
   const record = await syncRequirementOverview(requirements.bindCurrentBranch(projectId, id, cwd, branch, item => requirementUsage(item).inUse));
-  for (const summary of store.listConversations().filter(item => item.requirementId === id)) {
-    const conv = store.getConversation(summary.id);
-    if (!conv?.projectSessions?.[projectId]) continue;
-    delete conv.projectSessions[projectId];
-    store.saveConversation(conv);
-  }
+  resetRequirementProjectSessions(projectId, id);
+  return record;
+});
+ipcMain.handle('requirements:switchBranch', async (_, projectId, id, cwd, branch) => {
+  const record = await syncRequirementOverview(requirements.switchBranch(projectId, id, cwd, branch, (item) => requirementUsage(item).inUse));
+  resetRequirementProjectSessions(projectId, id);
   return record;
 });
 ipcMain.handle('requirements:open', (_, projectId, id) => {

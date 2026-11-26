@@ -34,6 +34,7 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [setupProgress, setSetupProgress] = useState({});
+  const [iteration, setIteration] = useState(null);
   const record = records.find((item) => item.id === selectedId);
   const recordEntries = entriesOf(record);
   const visible = records.filter((item) => item.archived === archived);
@@ -105,11 +106,36 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
     return () => { cancelled = true; };
   }, [creating]);
   function select(item) {
-    setError(''); setCreating(false); setSelectedId(item.id); setMode(BRANCH.NEW); setAdding(false);
+    setError(''); setCreating(false); setSelectedId(item.id); setMode(BRANCH.NEW); setAdding(false); setIteration(null);
     const entries = entriesOf(item);
     setRepositoryPaths(!entries.length && repositories.length === 1 ? [repositories[0].path] : []);
     setRepositorySettings({});
     setBranch(item.branch || `${item.type}/${item.title.replace(/[\s~^:?*[\\/]+/g, '-')}`);
+  }
+  async function openIteration(currentRecord, item) {
+    setIteration({ projectId: currentRecord.projectId, recordId: currentRecord.id, cwd: item.cwd,
+      name: item.name || '仓库', current: '', boundBranch: item.branch, branch: '',
+      branches: [], remoteBranches: [], clean: null, changes: '', loading: true, error: '' });
+    try {
+      const result = await window.agent.listRequirementBranches(currentRecord.projectId, currentRecord.id, item.cwd);
+      setIteration((state) => state?.cwd === item.cwd ? { ...state, ...result, loading: false } : state);
+    } catch (failure) {
+      setIteration((state) => state?.cwd === item.cwd ? { ...state, loading: false, error: failure.message } : state);
+    }
+  }
+  async function switchIteration() {
+    if (!iteration?.branch || busy) return;
+    const target = iteration;
+    setBusy(true);
+    setIteration((state) => state ? { ...state, loading: true, error: '' } : state);
+    try {
+      const updated = await window.agent.switchRequirementBranch(target.projectId, target.recordId, target.cwd, target.branch);
+      await refresh();
+      setIteration(null);
+      message.success(`已切换并绑定 ${updated.branch}`);
+    } catch (failure) {
+      setIteration((state) => state ? { ...state, loading: false, error: failure.message } : state);
+    } finally { setBusy(false); }
   }
   function changeRepositories(paths) {
     setRepositoryPaths(paths);
@@ -141,7 +167,13 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
   const availableToAdd = repositories.filter((item) => !recordEntries.some((entry) => entry.repoPath === item.path));
   const canLinkCurrent = !!currentConv && !currentConv.requirementId && !currentConv.selfDev && !currentConv.globalEntry;
   const linkableConversations = conversations.filter((item) => !item.requirementId && !item.selfDev && !item.globalEntry);
-  const content = <Spin spinning={busy}>
+  const localBranchNames = new Set(iteration?.branches || []);
+  const remoteOnlyBranches = (iteration?.remoteBranches || []).filter((name) => !localBranchNames.has(name.split('/').slice(1).join('/')));
+  const iterationOptions = iteration ? [
+    ...(iteration.branches?.length ? [{ label: '本地分支', options: iteration.branches.map((name) => ({ value: name, label: name, disabled: name === iteration.current })) }] : []),
+    ...(remoteOnlyBranches.length ? [{ label: '远程分支（切换后自动创建本地跟踪分支）', options: remoteOnlyBranches.map((name) => ({ value: name, label: name })) }] : []),
+  ] : [];
+  const content = <><Spin spinning={busy}>
       <Flex vertical gap={12}>
         <Flex justify="space-between" gap={8} wrap>
           <Radio.Group value={archived} onChange={({ target }) => { setArchived(target.value); setCreating(false); setSelectedId(null); setAdding(false); setError(''); }} options={[{ label: '进行中', value: false }, { label: '已归档', value: true }]} />
@@ -231,9 +263,10 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
           />
           {record.error && <Alert type="warning" title={record.error} />}
           {recordEntries.length > 0 && <Flex vertical gap={4}>
-            {recordEntries.map((item) => <Flex key={item.repoPath || item.cwd} align="center" gap={8}>
+            {recordEntries.map((item) => <Flex key={item.repoPath || item.cwd} align="center" gap={8} wrap>
               <Typography.Text>{item.name || repositories.find((repo) => repo.path === item.repoPath)?.name || '仓库'}</Typography.Text>
               <Typography.Text type="secondary" title={`需求工作目录：${item.cwd}。在此目录切换本地分支后，可在这里确认绑定。`}>{item.branch}</Typography.Text>
+              {!record.archived && record.ready && <Button size="small" title="在该需求工作目录切换本地/远程分支并更新绑定" disabled={record.executing || record.waiting} onClick={() => openIteration(record, item)}>切换分支</Button>}
               {item.currentBranch && item.currentBranch !== item.branch && <Popconfirm
                 key={item.currentBranch}
                 title={`将 ${item.name} 的绑定从 ${item.branch} 改为 ${item.currentBranch}？`}
@@ -316,7 +349,37 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
         </>}
         {error && <Alert type="error" title={error} />}
       </Flex>
-  </Spin>;
+  </Spin>
+  <Modal
+    open={!!iteration}
+    title={`需求迭代 · ${iteration?.name || '仓库'} 切换绑定分支`}
+    okText="切换并绑定"
+    cancelText="取消"
+    onOk={switchIteration}
+    onCancel={busy ? undefined : () => setIteration(null)}
+    okButtonProps={{ disabled: !iteration?.branch || iteration?.loading || iteration?.clean === false }}
+    confirmLoading={iteration?.loading}
+    closable={!busy}
+    maskClosable={!busy}
+  >
+    <Flex vertical gap={10}>
+      <Typography.Text type="secondary">只切换此仓库的需求工作目录和绑定，不改动其他仓库、历史消息或分支提交。需先提交或暂存未提交改动。</Typography.Text>
+      {iteration && <Typography.Text>当前检出：{iteration.current || '游离 HEAD'}{iteration.boundBranch && iteration.boundBranch !== iteration.current ? `（原绑定：${iteration.boundBranch}）` : ''}</Typography.Text>}
+      <Select
+        aria-label="迭代目标分支"
+        showSearch
+        optionFilterProp="label"
+        value={iteration?.branch || undefined}
+        onChange={(value) => setIteration((state) => state ? { ...state, branch: value } : state)}
+        placeholder="选择要绑定的本地或远程分支"
+        options={iterationOptions}
+        loading={iteration?.loading}
+      />
+      {iteration?.clean === false && <Alert type="warning" title="工作区有未提交或未跟踪文件，请先提交或暂存后再切换" />}
+      {iteration?.error && <Alert type="error" title={iteration.error} />}
+    </Flex>
+  </Modal>
+  </>;
   if (inline) return content;
   return <Modal open title="项目需求" footer={null} onCancel={busy ? undefined : onClose} closable={!busy} maskClosable={!busy} width={720}>{content}</Modal>;
 }

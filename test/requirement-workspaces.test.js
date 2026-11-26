@@ -475,6 +475,42 @@ test('拒绝绑定其他需求保留的分支、游离 HEAD 或身份不匹配�
   assert.equal(requirements.get(project.id, record.id).branch, record.branch);
 });
 
+test('需求迭代可直接切换并绑定分支，脏工作区或他需求分支拒绝', async (context) => {
+  const { main, requirements, project, create, start } = setup(context);
+  const record = await start(create('迭代'));
+  const [item] = record.workspaces;
+  git(main, 'checkout', '--no-track', '-b', 'feature/iteration', 'origin/master');
+  git(main, 'push', 'origin', 'feature/iteration');
+  git(main, 'checkout', 'master');
+  git(main, 'branch', '-D', 'feature/iteration');
+
+  const branches = await requirements.listBranches(project.id, record.id, item.cwd);
+  assert.equal(branches.current, record.branch);
+  assert.equal(branches.clean, true);
+  assert.ok(branches.remoteBranches.includes('origin/feature/iteration'));
+
+  const switched = await requirements.switchBranch(project.id, record.id, item.cwd, 'origin/feature/iteration');
+  assert.equal(switched.branch, 'feature/iteration');
+  assert.equal(switched.branchMode, BRANCH_MODE.EXISTING);
+  assert.equal(checkedOutBranch(switched.workspaces[0]), 'feature/iteration');
+  assert.equal(verifyWorkspace(switched, switched.cwd).branch, 'feature/iteration');
+
+  git(main, 'checkout', '--no-track', '-b', 'feature/local-iteration', 'origin/master');
+  git(main, 'checkout', 'master');
+  const local = await requirements.switchBranch(project.id, record.id, item.cwd, 'feature/local-iteration');
+  assert.equal(local.branch, 'feature/local-iteration');
+
+  fs.writeFileSync(path.join(item.cwd, 'dirty.txt'), 'dirty');
+  assert.equal((await requirements.listBranches(project.id, record.id, item.cwd)).clean, false);
+  await assert.rejects(requirements.switchBranch(project.id, record.id, item.cwd, 'master'), /未提交/);
+  assert.equal(requirements.get(project.id, record.id).branch, 'feature/local-iteration');
+  fs.unlinkSync(path.join(item.cwd, 'dirty.txt'));
+
+  const other = await start(create('其他'));
+  await assert.rejects(requirements.switchBranch(project.id, record.id, item.cwd, other.branch), /已绑定其他需求/);
+  assert.equal(requirements.get(project.id, record.id).branch, 'feature/local-iteration');
+});
+
 test('归档保留代码，占用或忽略文件阻止释放，释放后可从原分支恢复', async (context) => {
   const { project, requirements, create, start } = setup(context);
   const record = await start(create('archive'));
