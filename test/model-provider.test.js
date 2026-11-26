@@ -137,6 +137,71 @@ test('Responses 请求可转换为 Chat Completions 请求', () => {
   assert.equal(request.stream_options.include_usage, true);
 });
 
+test('Responses 图片输入转换为 Chat image_url，工具读图结果补成用户消息', () => {
+  const request = responsesToChat({
+    model: 'vision-model',
+    input: [
+      { role: 'user', content: [
+        { type: 'input_text', text: '看图' },
+        { type: 'input_image', image_url: 'data:image/png;base64,AAA' },
+      ] },
+      { type: 'function_call', call_id: 'call_1', name: 'view_image', arguments: '{"path":"a.png"}' },
+      { type: 'function_call_output', call_id: 'call_1', output: [
+        { type: 'input_text', text: '图片已读取' },
+        { type: 'input_image', image_url: 'data:image/png;base64,BBB' },
+      ] },
+    ],
+  });
+
+  assert.deepEqual(request.messages.map((message) => message.role), ['user', 'assistant', 'tool', 'user']);
+  assert.deepEqual(request.messages[0].content, [
+    { type: 'text', text: '看图' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,AAA' } },
+  ]);
+  assert.equal(request.messages[2].content, '图片已读取');
+  assert.deepEqual(request.messages[3].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,BBB' } });
+});
+
+test('Responses 兼容代理遇到图片请求改走 Chat Completions', async () => {
+  let upstreamUrl = '';
+  let forwardedBody = null;
+  const upstream = http.createServer(async (request, response) => {
+    upstreamUrl = request.url;
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    forwardedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end('data: {"choices":[{"delta":{"content":"看到了"}}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}\n\ndata: [DONE]\n\n');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const proxy = await startResponsesCompatibilityProxy({ baseUrl: `http://127.0.0.1:${upstream.address().port}/v1` }, 'upstream-key');
+
+  try {
+    const response = await fetch(`${proxy.baseUrl}/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${proxy.apiKey}` },
+      body: JSON.stringify({
+        model: 'vision-model',
+        stream: true,
+        input: [{ role: 'user', content: [
+          { type: 'input_text', text: '看图' },
+          { type: 'input_image', image_url: 'data:image/png;base64,AAA' },
+        ] }],
+      }),
+    });
+    const body = await response.text();
+
+    assert.equal(response.status, 200);
+    assert.equal(upstreamUrl, '/v1/chat/completions');
+    assert.deepEqual(forwardedBody.messages[0].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,AAA' } });
+    assert.match(body, /response\.completed/);
+    assert.match(body, /看到了/);
+  } finally {
+    await proxy.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  }
+});
+
 test('Responses 并行工具调用按序列完整转换为 Chat 消息', () => {
   const request = responsesToChat({
     input: [
