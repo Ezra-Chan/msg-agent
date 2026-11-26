@@ -34,7 +34,7 @@ test('批量删除链路暴露 IPC 并在列表提供选择和确认交互', () 
 
   assert.match(main, /ipcMain\.handle\('conv:deleteMany'/);
   assert.match(main, /运行中的会话不能删除/);
-  assert.match(main, /ipcMain\.handle\('conv:delete'[\s\S]*?assertRequirementConversationIdle\(id, true\)/);
+  assert.match(main, /ipcMain\.handle\('conv:delete'[\s\S]*?assertConversationDeletable\(id\)/);
   assert.match(main, /function requirementUsage\(record, includeWorkspace = true\)/);
   assert.match(main, /includeWorkspace && workspaceIpc\.inUse\(ids\)/);
   assert.match(preload, /deleteConversations: \(ids\) => ipcRenderer\.invoke\('conv:deleteMany', ids\)/);
@@ -72,4 +72,21 @@ test('需求目录已手动删除且编辑器占用未清理时仍允许删除�
   assert.doesNotThrow(() => vm.runInContext('assertRequirementConversationIdle("conv-a", true)', context));
   context.store.getConversation = () => ({ id: 'orphan', requirementId: 'missing', initialProjectId: 'project-a' });
   assert.doesNotThrow(() => vm.runInContext('assertRequirementConversationIdle("orphan")', context));
+});
+
+test('删除会话只检查目标会话自身，不被同一需求的其他排队会话误拦', () => {
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  const start = main.indexOf('function assertConversationDeletable(');
+  const source = main.slice(start, main.indexOf('\nipcMain.handle(', start));
+  const context = {
+    running: new Map([['task-a', { convId: 'conv-running' }]]),
+    pendingMessageQueue: { load: () => ({ 'conv-queued': [{ id: 'queued' }], other: [{ id: 'other' }] }) },
+    compactingConversations: new Set(['conv-compacting']),
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  assert.doesNotThrow(() => vm.runInContext('assertConversationDeletable("conv-idle")', context));
+  assert.throws(() => vm.runInContext('assertConversationDeletable("conv-running")', context), /会话仍在使用/);
+  assert.throws(() => vm.runInContext('assertConversationDeletable("conv-queued")', context), /会话仍在使用/);
+  assert.throws(() => vm.runInContext('assertConversationDeletable("conv-compacting")', context), /会话仍在使用/);
 });
