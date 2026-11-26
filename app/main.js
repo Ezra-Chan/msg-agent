@@ -2527,8 +2527,10 @@ function requirementUsage(record, includeWorkspace = true) {
   const queue = pendingMessageQueue.load();
   const waiting = conversations.some((item) => queue[item.id]?.length);
   const executing = tasks.some((task) => task.activeWorkdir) || !!scheduler?.status().busyDirs.includes(record.cwd);
-  return { conversations, executing, waiting: waiting || tasks.length > 0 && !executing,
-    inUse: executing || tasks.length > 0 || waiting || [...compactingConversations].some((id) => ids.has(id)) || includeWorkspace && workspaceIpc.inUse(ids) };
+  const taskBusy = tasks.length > 0 || [...compactingConversations].some((id) => ids.has(id));
+  const active = executing || taskBusy || includeWorkspace && workspaceIpc.inUse(ids);
+  return { conversations, executing, waiting: waiting || tasks.length > 0 && !executing, active, taskBusy,
+    inUse: active || waiting };
 }
 
 function requirementProject(id) {
@@ -2607,7 +2609,7 @@ function assertConversationDeletable(id) {
 ipcMain.handle('requirements:list', async (_, projectId) => {
   const records = requirements.list(projectId ? requirementProject(projectId).id : undefined);
   return Promise.all(records.map(async (record) => {
-    const { conversations, executing, waiting } = requirementUsage(record);
+    const { conversations, executing, waiting, active, taskBusy } = requirementUsage(record);
     let clean = null;
     let error = '';
     if (record.ready && !record.archived) {
@@ -2618,7 +2620,7 @@ ipcMain.handle('requirements:list', async (_, projectId) => {
       } catch (failure) { error = failure.message; }
     }
     const workspaces = error ? workspacesOf(record).map(item => ({ ...item, currentBranch: checkedOutBranch(item) })) : record.workspaces;
-    return { ...record, workspaces, conversations, executing, waiting, clean, error };
+    return { ...record, workspaces, conversations, executing, waiting, branchBusy: active, bindBusy: taskBusy, clean, error };
   }));
 });
 ipcMain.handle('requirements:create', (_, projectId, title, type, conversationId, projectIds) => {
@@ -2687,14 +2689,20 @@ ipcMain.handle('requirements:delete', (event, projectId, id) => syncRequirementO
 ipcMain.handle('requirements:removeRepository', (_, projectId, id, repoPath) => syncRequirementOverview(requirements.removeRepository(projectId, id, repoPath, (record) => requirementUsage(record).inUse)));
 ipcMain.handle('requirements:branches', (_, projectId, id, cwd) => requirements.listBranches(projectId, id, cwd));
 ipcMain.handle('requirements:bindCurrentBranch', async (_, projectId, id, cwd, branch) => {
-  const record = await syncRequirementOverview(requirements.bindCurrentBranch(projectId, id, cwd, branch, item => requirementUsage(item).inUse));
+  const record = await syncRequirementOverview(requirements.bindCurrentBranch(projectId, id, cwd, branch, (item) => requirementUsage(item).taskBusy));
   resetRequirementProjectSessions(projectId, id);
   return record;
 });
 ipcMain.handle('requirements:switchBranch', async (_, projectId, id, cwd, branch) => {
-  const record = await syncRequirementOverview(requirements.switchBranch(projectId, id, cwd, branch, (item) => requirementUsage(item).inUse));
+  const record = await syncRequirementOverview(requirements.switchBranch(projectId, id, cwd, branch, (item) => requirementUsage(item).active));
   resetRequirementProjectSessions(projectId, id);
   return record;
+});
+ipcMain.handle('requirements:createIteration', async (_, projectId, id, branch) => {
+  const result = await requirements.createIterationBranch(projectId, id, branch, (item) => requirementUsage(item).active);
+  const synced = await syncRequirementOverview(Promise.resolve(result.record));
+  if (result.switched.length) resetRequirementProjectSessions(projectId, id);
+  return { ...synced, switched: result.switched, skipped: result.skipped, failed: result.failed };
 });
 ipcMain.handle('requirements:open', (_, projectId, id) => {
   const record = requirements.get(requirementProject(projectId).id, id);

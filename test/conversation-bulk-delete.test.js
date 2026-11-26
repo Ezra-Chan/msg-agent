@@ -90,3 +90,23 @@ test('删除会话只检查目标会话自身，不被同一需求的其他排�
   assert.throws(() => vm.runInContext('assertConversationDeletable("conv-queued")', context), /会话仍在使用/);
   assert.throws(() => vm.runInContext('assertConversationDeletable("conv-compacting")', context), /会话仍在使用/);
 });
+
+test('排队消息算需求占用，但不阻塞需求分支切换', () => {
+  const main = fs.readFileSync('app/main.js', 'utf8');
+  const source = main.slice(main.indexOf('function requirementUsage('), main.indexOf('function requirementProject('));
+  const context = {
+    store: { listConversations: () => [{ id: 'conv-a', requirementId: 'requirement-a' }] },
+    running: new Map(),
+    pendingMessageQueue: { load: () => ({ 'conv-a': [{ id: 'queued' }] }) },
+    scheduler: { status: () => ({ busyDirs: [] }) },
+    compactingConversations: new Set(),
+    workspaceIpc: { inUse: () => false },
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  const usage = vm.runInContext('requirementUsage({ id: "requirement-a", cwd: "/worktree" })', context);
+  assert.equal(usage.waiting, true);
+  assert.equal(usage.inUse, true);
+  assert.equal(usage.active, false);
+  assert.equal(usage.taskBusy, false);
+});

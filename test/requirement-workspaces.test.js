@@ -656,6 +656,44 @@ test('一个需求可选择多个仓库、分别设置分支并添加或移除�
   assert.equal(git(added.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-service');
 });
 
+test('需求可填写新分支名，一键在所有仓库创建迭代分支并汇总跳过的仓库', async (context) => {
+  const { root, origin, requirements } = setup(context);
+  const umbrella = path.join(root, 'umbrella-all');
+  const alpha = path.join(umbrella, 'alpha');
+  const beta = path.join(umbrella, 'beta');
+  fs.mkdirSync(umbrella);
+  git(root, 'clone', origin, alpha);
+  git(root, 'clone', origin, beta);
+  const project = { id: 'multi-repo-all', path: umbrella };
+  const record = requirements.create(project.id, '一键迭代');
+  const started = await requirements.start(project, record.id, '', BRANCH_MODE.NEW, [
+    { repoPath: alpha, branch: 'feature/iteration-web', mode: BRANCH_MODE.NEW },
+    { repoPath: beta, branch: 'feature/iteration-service', mode: BRANCH_MODE.NEW },
+  ]);
+
+  await assert.rejects(requirements.createIterationBranch(project.id, record.id, 'iteration-all'), /须以 feature\//);
+  await assert.rejects(requirements.createIterationBranch(project.id, record.id, 'feature/bad..name'), /分支名格式无效/);
+
+  const dirty = path.join(started.workspaces[1].cwd, 'dirty.txt');
+  fs.writeFileSync(dirty, 'keep');
+  const partial = await requirements.createIterationBranch(project.id, record.id, 'feature/iteration-all');
+  assert.deepEqual(partial.switched.map((item) => item.name), ['alpha']);
+  assert.deepEqual(partial.skipped.map((item) => item.name), ['beta']);
+  assert.deepEqual(partial.failed, []);
+  assert.equal(partial.switched[0].created, true);
+  assert.equal(checkedOutBranch(partial.record.workspaces[0]), 'feature/iteration-all');
+  assert.equal(checkedOutBranch(partial.record.workspaces[1]), started.workspaces[1].branch);
+  fs.unlinkSync(dirty);
+
+  const all = await requirements.createIterationBranch(project.id, record.id, 'feature/iteration-all');
+  assert.equal(all.switched.length, 2);
+  assert.deepEqual(all.switched.map((item) => [item.name, item.created]), [['alpha', false], ['beta', true]]);
+  assert.deepEqual(all.skipped, []);
+  assert.deepEqual(all.failed, []);
+  assert.ok(all.record.workspaces.every((item) => item.branch === 'feature/iteration-all'));
+  assert.ok(verifyWorkspace(all.record, all.record.cwd).workspaces.every((item) => item.branch === 'feature/iteration-all'));
+});
+
 test('新 worktree 使用需求名，重名追加序号并清理路径分隔符', async (context) => {
   const { project, requirements, create, start } = setup(context);
   const first = await start(create('退款导出'));
