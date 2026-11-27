@@ -12,6 +12,7 @@ const {
   startChatResponsesProxy,
   startResponsesChatProxy,
   startResponsesCompatibilityProxy,
+  trimHistoryImages,
 } = require('../lib/responses-chat-proxy');
 
 test('Codex Provider 生成独立配置参数和密钥环境变量', () => {
@@ -196,6 +197,67 @@ test('Responses 兼容代理遇到图片请求改走 Chat Completions', async ()
     assert.deepEqual(forwardedBody.messages[0].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,AAA' } });
     assert.match(body, /response\.completed/);
     assert.match(body, /看到了/);
+  } finally {
+    await proxy.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  }
+});
+
+test('历史截图只保留最近四张，超出部分替换为占位文本', () => {
+  const image = (size) => ({ type: 'input_image', image_url: `data:image/png;base64,${'A'.repeat(size)}` });
+  const body = {
+    input: Array.from({ length: 6 }, (_, index) => ({
+      type: 'function_call_output',
+      call_id: `call_${index}`,
+      output: index === 0 ? [image(10)] : [{ type: 'input_text', text: '截图' }, image(10)],
+    })),
+  };
+
+  const result = trimHistoryImages(body);
+
+  assert.deepEqual(result, { kept: 4, dropped: 2 });
+  assert.equal(body.input[0].output, '[历史图片已省略]');
+  assert.deepEqual(body.input.slice(1).map((item) => item.output.filter((part) => part.type === 'input_image').length), [0, 1, 1, 1, 1]);
+  assert.deepEqual(body.input[1].output, [{ type: 'input_text', text: '截图' }]);
+
+  const budgeted = { input: Array.from({ length: 6 }, (_, index) => ({ type: 'function_call_output', call_id: `c${index}`, output: [image(10)] })) };
+  assert.deepEqual(trimHistoryImages(budgeted, { count: 10, bytes: 70 }), { kept: 2, dropped: 4 });
+});
+
+test('历史截图超出上限时只把最近的图片发给上游', async () => {
+  let forwardedBody = null;
+  const upstream = http.createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    forwardedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}\n\ndata: [DONE]\n\n');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const proxy = await startResponsesCompatibilityProxy({ baseUrl: `http://127.0.0.1:${upstream.address().port}/v1` }, 'upstream-key');
+
+  try {
+    const response = await fetch(`${proxy.baseUrl}/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${proxy.apiKey}` },
+      body: JSON.stringify({
+        model: 'vision-model',
+        stream: true,
+        input: Array.from({ length: 6 }, (_, index) => ({
+          type: 'function_call_output',
+          call_id: `call_${index}`,
+          output: [{ type: 'input_text', text: `第 ${index} 张` }, { type: 'input_image', image_url: `data:image/png;base64,${String(index).repeat(8)}` }],
+        })),
+      }),
+    });
+    const body = await response.text();
+    const sentImages = forwardedBody.messages
+      .flatMap((message) => Array.isArray(message.content) ? message.content : [])
+      .filter((part) => part.type === 'image_url');
+
+    assert.equal(response.status, 200);
+    assert.match(body, /response\.completed/);
+    assert.equal(sentImages.length, 4);
   } finally {
     await proxy.close();
     await new Promise((resolve) => upstream.close(resolve));
