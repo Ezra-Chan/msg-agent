@@ -410,7 +410,7 @@ export default function RequirementManager({ projectId, projects = [], onClose, 
     maskClosable={!iterationInput?.loading}
   >
     <Flex vertical gap={10}>
-      <Typography.Text type="secondary">输入新分支名，应用会在该需求下所有仓库基于最新 origin/master 创建或切换到该分支并更新绑定；有未提交改动的仓库会跳过。</Typography.Text>
+      <Typography.Text type="secondary">输入分支名：本地或远程已存在的分支会直接切换，不存在才基于最新 origin/master 新建并绑定；有未提交改动的仓库会跳过。</Typography.Text>
       <Input
         autoFocus
         prefix={<BranchesOutlined />}

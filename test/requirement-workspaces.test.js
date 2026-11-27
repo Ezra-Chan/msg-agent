@@ -671,8 +671,15 @@ test('需求可填写新分支名，一键在所有仓库创建迭代分支并�
     { repoPath: beta, branch: 'feature/iteration-service', mode: BRANCH_MODE.NEW },
   ]);
 
-  await assert.rejects(requirements.createIterationBranch(project.id, record.id, 'iteration-all'), /须以 feature\//);
   await assert.rejects(requirements.createIterationBranch(project.id, record.id, 'feature/bad..name'), /分支名格式无效/);
+
+  git(alpha, 'checkout', '--no-track', '-b', 'fix/逆向分析数据问题', 'origin/master');
+  git(alpha, 'push', 'origin', 'fix/逆向分析数据问题');
+  git(alpha, 'checkout', 'master');
+  const existing = await requirements.createIterationBranch(project.id, record.id, 'fix/逆向分析数据问题');
+  assert.equal(existing.switched.length, 2);
+  assert.ok(existing.switched.every((item) => item.created === false));
+  assert.ok(existing.record.workspaces.every((item) => item.branch === 'fix/逆向分析数据问题'));
 
   const dirty = path.join(started.workspaces[1].cwd, 'dirty.txt');
   fs.writeFileSync(dirty, 'keep');
@@ -682,7 +689,7 @@ test('需求可填写新分支名，一键在所有仓库创建迭代分支并�
   assert.deepEqual(partial.failed, []);
   assert.equal(partial.switched[0].created, true);
   assert.equal(checkedOutBranch(partial.record.workspaces[0]), 'feature/iteration-all');
-  assert.equal(checkedOutBranch(partial.record.workspaces[1]), started.workspaces[1].branch);
+  assert.equal(checkedOutBranch(partial.record.workspaces[1]), 'fix/逆向分析数据问题');
   fs.unlinkSync(dirty);
 
   const all = await requirements.createIterationBranch(project.id, record.id, 'feature/iteration-all');
