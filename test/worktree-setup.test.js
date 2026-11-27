@@ -117,7 +117,7 @@ test('真实 npm 工作区可完成依赖、构建和 pre-commit 完整检查', 
 
 test('需求管理和看板开工均展示初始化阶段、进度与详细原因', () => {
   const component = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementSetupProgress.jsx'), 'utf8');
-  const manager = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementManager.jsx'), 'utf8');
+  const manager = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementDetail.jsx'), 'utf8');
   const chat = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/Chat.jsx'), 'utf8');
   const preload = fs.readFileSync(path.join(__dirname, '../app/preload.js'), 'utf8');
   assert.match(component, /<Progress percent=\{progress\.progress\} status=\{status\}/);

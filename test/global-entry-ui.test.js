@@ -103,7 +103,7 @@ test('全局助理不打开内置编辑器或终端', () => {
   assert.match(app, /const toggleBuiltInEditor = useCallback\(\(\) => \{\s*if \(useStore\.getState\(\)\.currentConv\?\.globalEntry\) return/);
   assert.equal((app.match(/if \(!convId \|\| currentConv\?\.globalEntry\) return/g) || []).length, 2);
   assert.match(app, /if \(!st\.currentConvId \|\| st\.currentConv\?\.globalEntry\) return/);
-  assert.match(app, /const splitMode = codeMode && !globalEntry/);
+  assert.match(app, /const splitMode = codeMode && !requirementView && !globalEntry/);
 });
 
 test('全局助理路由可停止，超时不会再次调用完整 AI', () => {

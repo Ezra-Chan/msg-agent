@@ -320,28 +320,28 @@ test('需求列表支持跨项目统一查询，同时保留按关联项目查�
   assert.deepEqual(requirements.list(project.id).map((item) => item.id), [first.id]);
 });
 
-test('需求仅在独立入口管理，会话内不重复展示项目需求', () => {
+test('需求在会话侧栏独立入口管理，会话内不重复展示项目需求', () => {
   const settings = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/Settings.jsx'), 'utf8');
   const projects = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/ProjectSettings.jsx'), 'utf8');
-  const manager = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementManager.jsx'), 'utf8');
-  const requirementSettings = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementSettings.jsx'), 'utf8');
+  const detail = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementDetail.jsx'), 'utf8');
+  const create = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/RequirementCreateModal.jsx'), 'utf8');
+  const sidebar = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/Sidebar.jsx'), 'utf8');
+  const listState = fs.readFileSync(path.join(__dirname, '../app/renderer/src/utils/conversationListState.mjs'), 'utf8');
   const chat = fs.readFileSync(path.join(__dirname, '../app/renderer/src/components/Chat.jsx'), 'utf8');
   const preload = fs.readFileSync(path.join(__dirname, '../app/preload.js'), 'utf8');
   const styles = fs.readFileSync(path.join(__dirname, '../app/renderer/src/styles.css'), 'utf8');
-  assert.match(settings, /\{ key: 'requirements', label: '需求'[\s\S]*?content: <RequirementSettings/);
-  assert.match(styles, /\.settings-primary-nav \{[\s\S]*?grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/);
+  assert.doesNotMatch(settings, /key: 'requirements'|RequirementSettings/);
+  assert.match(styles, /\.settings-primary-nav \{[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
   assert.doesNotMatch(projects, /onManageRequirements/);
-  assert.match(requirementSettings, /window\.agent\.listProjects\(\)/);
-  assert.doesNotMatch(requirementSettings, /需求所属项目|所属项目/);
-  assert.match(requirementSettings, /<RequirementManager inline projects=\{projects\}/);
-  assert.match(manager, /aria-label="需求关联项目"/);
-  assert.match(manager, /window\.agent\.listRequirements\(projectId\)/);
-  assert.match(manager, /if \(inline\) return content/);
-  assert.match(manager, /window\.agent\.deleteRequirement\(record\.projectId, record\.id\)/);
-  assert.match(manager, /关联会话将一并删除；干净的工作目录会释放，本地分支和提交保留/);
-  assert.match(manager, /await onDelete\?\.\(result\)/);
-  assert.match(settings, /result\.deletedConversationIds\?\.includes[\s\S]*?backToInbox\(\)[\s\S]*?refreshConvs\(\)/);
-  assert.doesNotMatch(chat, /RequirementManager|requirementsProjectId|>项目需求</);
+  assert.match(create, /window\.agent\.listProjects\(\)/);
+  assert.doesNotMatch(create, /需求所属项目|所属项目/);
+  assert.match(sidebar, /<RequirementTree \/>[\s\S]*?<RequirementCreateModal/);
+  assert.match(listState, /isListedConversation\(conversation\) && !conversation\.requirementId/);
+  assert.match(detail, /window\.agent\.deleteRequirement\(record\.projectId, record\.id\)/);
+  assert.match(detail, /关联会话将一并删除；干净的工作目录会释放，本地分支和提交保留/);
+  assert.match(detail, /result\.deletedConversationIds\?\.includes[\s\S]*?backToInbox\(\)[\s\S]*?refreshConvs\(\)/);
+  assert.match(detail, /onDeleted\?\.\(\)/);
+  assert.doesNotMatch(chat, /RequirementManager|requirementsProjectId|>项目需求/);
   assert.match(preload, /deleteRequirement: \(\.\.\.args\) => ipcRenderer\.invoke\('requirements:delete', \.\.\.args\)/);
 });
 

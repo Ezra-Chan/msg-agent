@@ -24,12 +24,12 @@ test('看板需求按平台需求去重合并，默认名称并生成文档上�
 });
 
 test('新建需求可从看板选择并默认填入需求名称', () => {
-  const manager = fs.readFileSync('app/renderer/src/components/RequirementManager.jsx', 'utf8');
+  const manager = fs.readFileSync('app/renderer/src/components/RequirementCreateModal.jsx', 'utf8');
   const preload = fs.readFileSync('app/preload.js', 'utf8');
   const controller = fs.readFileSync('app/browser/browser-controller.js', 'utf8');
   assert.match(manager, /aria-label="从个人任务看板选择需求"/);
   assert.match(manager, /if \(task\) setTitle\(task\.requirementName\)/);
-  assert.match(manager, /window\.agent\.createRequirementFromTask\(creationProjectId, boardTask, title, conversationId, creationProjectIds\)/);
+  assert.match(manager, /window\.agent\.createRequirementFromTask\(projectIds\[0\], boardTask, title\.trim\(\), conversationId, projectIds\)/);
   assert.match(preload, /list: \(\) => ipcRenderer\.invoke\('taskBoard:list'\)/);
   assert.match(preload, /createRequirementFromTask: \(\.\.\.args\) => ipcRenderer\.invoke\('requirements:createFromTask', \.\.\.args\)/);
   assert.match(controller, /'taskBoard:list': \(\) => taskBoard\.load\(\)/);
@@ -72,13 +72,13 @@ test('看板创建会话可直接讨论或配置多仓库分支后一次进入�
 });
 
 test('新建需求始终提供已有会话关联入口并保留聊天上下文', () => {
-  const manager = fs.readFileSync('app/renderer/src/components/RequirementManager.jsx', 'utf8');
+  const manager = fs.readFileSync('app/renderer/src/components/RequirementCreateModal.jsx', 'utf8');
   const main = fs.readFileSync('app/main.js', 'utf8');
   assert.match(manager, /aria-label="关联已有会话"/);
   assert.match(manager, /window\.agent\.listConversations\(\)/);
-  assert.match(manager, /linkableConversations\.map/);
-  assert.match(manager, /保留所选会话的聊天记录，并将后续执行切换到该需求/);
-  assert.match(manager, /createRequirement\(creationProjectId, title, type, conversationId, creationProjectIds\)/);
+  assert.match(manager, /linkable\.filter\([\s\S]*?\.map/);
+  assert.match(manager, /关联会话会保留聊天记录并切换到该需求/);
+  assert.match(manager, /createRequirement\(projectIds\[0\], title\.trim\(\), type, conversationId, projectIds\)/);
   assert.match(manager, /reloadCurrent\(\)/);
   assert.match(main, /function bindConversationToRequirement[\s\S]*?conv\.requirementId = record\.id/);
   assert.match(main, /function bindConversationToRequirement[\s\S]*?conv\.initialWorkdir = discussionOnly \? project\.path : verifyWorkspace/);
@@ -119,7 +119,7 @@ test('新建需求始终提供已有会话关联入口并保留聊天上下文',
 
 test('开始开发激活已关联讨论会话并优先打开原会话', () => {
   const main = fs.readFileSync('app/main.js', 'utf8');
-  const manager = fs.readFileSync('app/renderer/src/components/RequirementManager.jsx', 'utf8');
+  const manager = fs.readFileSync('app/renderer/src/components/RequirementDetail.jsx', 'utf8');
   const conversation = {
     id: 'conversation-a', requirementId: 'requirement-a', discussionOnly: true,
     initialProjectId: 'project-a', initialWorkdir: '/projects/project-a',
@@ -151,9 +151,9 @@ test('开始开发激活已关联讨论会话并优先打开原会话', () => {
   assert.match(main, /!previous\.ready && requirementUsage\(previous, false\)\.inUse/);
   assert.match(main, /activateRequirementConversations\(record\)/);
   const start = manager.match(/const item = await window\.agent\.startRequirement[\s\S]*?return item;/)[0];
-  assert.match(start, /item\.activatedConversationIds\.includes\(currentConv\?\.id\)/);
-  assert.match(start, /await onOpen\(conversationId\)/);
-  assert.match(start, /else await onSelect\(item\)/);
+  assert.match(start, /item\.activatedConversationIds\.includes\(currentConvId\)/);
+  assert.match(start, /useStore\.getState\(\)\.openConv\(conversationId\)/);
+  assert.match(start, /else await newConversation\(\)/);
 });
 
 test('需求讨论会话使用所选权限且允许后续切换', () => {
@@ -187,12 +187,13 @@ test('需求资料随会话持久化、分支继承并注入后续任务', () =>
 });
 
 test('创建和编辑需求支持多项目关联并读取跨项目仓库', () => {
-  const manager = fs.readFileSync('app/renderer/src/components/RequirementManager.jsx', 'utf8');
+  const create = fs.readFileSync('app/renderer/src/components/RequirementCreateModal.jsx', 'utf8');
+  const detail = fs.readFileSync('app/renderer/src/components/RequirementDetail.jsx', 'utf8');
   const main = fs.readFileSync('app/main.js', 'utf8');
   const preload = fs.readFileSync('app/preload.js', 'utf8');
-  assert.match(manager, /aria-label="需求关联项目"[\s\S]*?mode="multiple"[\s\S]*?value=\{creationProjectIds\}/);
-  assert.match(manager, /aria-label="编辑需求关联项目"[\s\S]*?mode="multiple"[\s\S]*?updateRequirementProjects\(record\.projectId, record\.id, value\)/);
-  assert.match(manager, /listRequirementRepositories\(repositoryProjectKey\.split\(','\)\)/);
+  assert.match(create, /aria-label="需求关联项目"[\s\S]*?mode="multiple"[\s\S]*?value=\{projectIds\}/);
+  assert.match(detail, /aria-label="编辑需求关联项目"[\s\S]*?mode="multiple"[\s\S]*?updateRequirementProjects\(record\.projectId, record\.id, value\)/);
+  assert.match(detail, /listRequirementRepositories\(projectKey\.split\(','\)\)/);
   assert.match(main, /function requirementProjectContext[\s\S]*?relatedProjects: projects/);
   assert.match(main, /requirements\.start\(requirementProjectContext\(previous\)/);
   assert.match(preload, /updateRequirementProjects: \(\.\.\.args\) => ipcRenderer\.invoke\('requirements:updateProjects', \.\.\.args\)/);

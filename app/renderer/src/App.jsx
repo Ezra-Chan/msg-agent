@@ -21,6 +21,7 @@ import FirstRunSetup from './components/FirstRunSetup.jsx';
 import WorkspaceTabs from './components/WorkspaceTabs.jsx';
 import TaskBoard from './components/TaskBoard.jsx';
 import BrowserLibrary from './components/BrowserLibrary.jsx';
+import RequirementDetail from './components/RequirementDetail.jsx';
 import { WORKSPACE, LIBRARY_VIEW } from './constants/workspace.js';
 import './workspace.css';
 
@@ -112,6 +113,7 @@ export default function App() {
   const browserEnabled = useStore((s) => s.cfg?.builtInBrowserEnabled !== false);
   const currentConvId = useStore((s) => s.currentConvId);
   const requirementId = useStore((s) => s.currentConv?.requirementId);
+  const requirementViewId = useStore((s) => s.requirementViewId);
   const discussionOnly = useStore((s) => s.currentConv?.discussionOnly);
   const globalEntry = useStore((s) => !!s.currentConv?.globalEntry);
   const [themeMode, setThemeMode] = useState(DEFAULT_THEME_MODE);
@@ -208,6 +210,8 @@ export default function App() {
     window.addEventListener('workspace:open-task-board', openTaskBoard);
     return () => window.removeEventListener('workspace:open-task-board', openTaskBoard);
   }, [selectWorkspace, user]);
+  // 从侧栏打开需求详情时，内容区切回会话页签
+  useEffect(() => { if (requirementViewId) selectWorkspace(WORKSPACE.CHAT); }, [requirementViewId, selectWorkspace]);
   const createRequirementConversation = useCallback((task) => {
     selectWorkspace(WORKSPACE.CHAT);
     window.dispatchEvent(new CustomEvent('task-board:create-conversation', { detail: { task } }));
@@ -549,7 +553,8 @@ export default function App() {
   const codeConversation = useResizable({ storageKey: 'codeConversationW', defaultWidth: 520, min: 360, maxRatio: 0.9, lockWidth: false, dir: conversationSide === 'left' ? 1 : -1 });
   const browserMode = workspace === WORKSPACE.BROWSER && browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED;
   const browserOpen = browserDisplayMode !== BROWSER_DISPLAY_MODE.HIDDEN;
-  const splitMode = codeMode && !globalEntry && !discussionOnly;
+  const requirementView = !!requirementViewId;
+  const splitMode = codeMode && !requirementView && !globalEntry && !discussionOnly;
   const requirementEditorIds = new Set(dirtyRequirementEditors);
   if (requirementId && !discussionOnly && splitMode) requirementEditorIds.add(currentConvId);
 
@@ -607,7 +612,7 @@ export default function App() {
               <section
                 className="code-conversation-pane"
                 ref={(node) => { codeConversation.panelRef.current = node || null; }}
-                style={workspace !== WORKSPACE.CHAT ? { display: 'none' } : splitMode ? {
+                style={workspace !== WORKSPACE.CHAT || requirementView ? { display: 'none' } : splitMode ? {
                   order: conversationSide === 'left' ? 0 : 2,
                   width: codeConversation.width,
                   minWidth: 360,
@@ -637,6 +642,9 @@ export default function App() {
                     onClose={closeBuiltInEditor}
                   />
                 ))}
+              </section>
+              <section className="native-workspace requirement-detail-pane" style={{ display: requirementView && workspace === WORKSPACE.CHAT ? 'flex' : 'none' }}>
+                {requirementViewId ? <RequirementDetail id={requirementViewId} onDeleted={() => useStore.getState().setSidebarView('inbox')} /> : null}
               </section>
               <section className={`browser-pane${browserMode ? ' is-active' : ''}`} style={browserMode ? { order: 1, flex: 1, minWidth: 0 } : { display: 'none' }}>
                 <BrowserWorkspace

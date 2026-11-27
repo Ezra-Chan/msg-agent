@@ -17,6 +17,8 @@ let reloadSeq = 0;
 // 搜索请求并发守卫：输入时会连续发 conv:list(带不同关键词)，返回顺序无保证。
 // 只让最后发起的那次写 convs，避免慢的旧查询把新关键词的结果覆盖回去。
 let convListSeq = 0;
+// 需求列表轮询序号：只让最后一次请求生效，避免慢响应覆盖刷新后的状态。
+let requirementSeq = 0;
 const STEER_SEND_DELAY_MS = 500;
 const steerTimers = new Map();
 
@@ -56,6 +58,9 @@ export const useStore = create((set, get) => ({
   convs: [],                 // 收件箱条目摘要列表
   currentConv: null,         // 当前打开条目的完整对象
   currentConvId: null,
+  sidebarView: 'inbox',      // 侧栏视图：inbox 收件箱 / requirements 需求树
+  requirementViewId: null,   // 非空时内容区展示该需求的详情页
+  requirements: [],          // 需求记录列表（侧栏需求视图打开期间轮询）
   runningByConv: {},         // convId -> taskId（串行：每会话同时只有一个在跑）
   taskStageById: {},         // taskId -> 最新任务阶段，用于列表展示执行中或验收中
   liveProgress: {},          // taskId -> { convId, msgId, source, message, events:[], startedAt }
@@ -126,12 +131,20 @@ export const useStore = create((set, get) => ({
     if (!window.agent) return;
     const conv = await window.agent.getConversation(id);
     if (!conv) return;
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
     get().requestFocus('composer');
   },
 
+  setSidebarView: (view) => set(view === 'inbox' ? { sidebarView: 'inbox', requirementViewId: null } : { sidebarView: 'requirements' }),
+  refreshRequirements: async () => {
+    const seq = ++requirementSeq;
+    const list = await window.agent.listRequirements();
+    if (seq === requirementSeq) set({ requirements: Array.isArray(list) ? list : [] });
+  },
+  openRequirementView: (id) => set({ sidebarView: 'requirements', requirementViewId: id, currentConv: null, currentConvId: null }),
+
   // 回到收件箱(不选中任何条目)。清空引擎/模型/推理强度暂存，下一个新会话从全局默认起。
-  backToInbox: () => set({ currentConv: null, currentConvId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined }),
+  backToInbox: () => set({ currentConv: null, currentConvId: null, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined }),
 
   openGlobalEntry: async () => {
     if (!window.agent) return null;

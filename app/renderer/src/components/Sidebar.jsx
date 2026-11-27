@@ -1,9 +1,13 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Flex, Button, Dropdown, Segmented, Input } from 'antd';
-import { EditOutlined, ImportOutlined, RobotOutlined, SearchOutlined } from '@ant-design/icons';
+import { EditOutlined, ImportOutlined, PlusOutlined, RobotOutlined, SearchOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { isGlobalAssistantProcessing, isInboxConversation } from '../utils/conversationListState.mjs';
 import ConvList from './ConvList.jsx';
+import RequirementTree from './RequirementTree.jsx';
+import RequirementCreateModal from './RequirementCreateModal.jsx';
+
+const SIDEBAR_VIEW = Object.freeze({ INBOX: 'inbox', REQUIREMENTS: 'requirements' });
 
 // 状态过滤项的 label：文字 + 右上角绝对定位的数字徽标。
 // absolute 不占文字宽度、不影响布局；配合 CSS 解除 .ant-segmented-item-label 的 overflow 裁切。
@@ -23,7 +27,7 @@ function FilterLabel({ text, count, color }) {
   );
 }
 
-// 左侧栏：写新消息 + 搜索 + 收件箱(状态过滤 + 条目列表)。
+// 左侧栏：「收件箱 / 需求」两级导航 + 搜索 + 列表。需求是高频入口，和收件箱平级而不是藏在设置里。
 // 「开发 msg-agent」入口移到顶部 logo 双击。
 export default function Sidebar() {
   const openGlobalEntry = useStore((s) => s.openGlobalEntry);
@@ -41,13 +45,35 @@ export default function Sidebar() {
   const runningByConv = useStore((s) => s.runningByConv);
   const pendingByConv = useStore((s) => s.pendingByConv);
   const liveProgress = useStore((s) => s.liveProgress);
+  const sidebarView = useStore((s) => s.sidebarView);
+  const setSidebarView = useStore((s) => s.setSidebarView);
+  const openRequirementView = useStore((s) => s.openRequirementView);
+  const refreshRequirements = useStore((s) => s.refreshRequirements);
   const searchRef = useRef(null);
+  const [creatingRequirement, setCreatingRequirement] = useState(false);
+  const isInbox = sidebarView !== SIDEBAR_VIEW.REQUIREMENTS;
+
+  // 需求视图下不走会话全文搜索：需求树和详情页按 requirementId 从 convs 取会话，列表必须完整。
+  useEffect(() => {
+    if (isInbox) return undefined;
+    let cancelled = false;
+    let timer;
+    async function poll() {
+      try { await refreshRequirements(); } catch (_) {
+        // 轮询失败等下一轮
+      } finally {
+        if (!cancelled) timer = setTimeout(poll, 3000);
+      }
+    }
+    poll();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [isInbox, refreshRequirements]);
 
   useEffect(() => { refreshConvs(); }, [refreshConvs]);
   useEffect(() => {
-    const timer = setTimeout(() => refreshConvs(searchText), 200);
+    const timer = setTimeout(() => refreshConvs(isInbox ? searchText : ''), 200);
     return () => clearTimeout(timer);
-  }, [searchText, refreshConvs]);
+  }, [searchText, refreshConvs, isInbox]);
 
   useEffect(() => {
     if (focusRequest.target !== 'search') return;
@@ -79,11 +105,17 @@ export default function Sidebar() {
 
   return (
     <Flex className="sidebar-inner" vertical style={{ height: '100%', padding: 14, boxSizing: 'border-box' }} gap={10}>
-      <div className="sidebar-section-heading">
-        <span>工作收件箱</span>
-        <span className="sidebar-count">{convs.filter(isInboxConversation).length}</span>
-      </div>
-      <Dropdown
+      <Segmented
+        className="sidebar-view-switch"
+        block
+        value={isInbox ? SIDEBAR_VIEW.INBOX : SIDEBAR_VIEW.REQUIREMENTS}
+        onChange={setSidebarView}
+        options={[
+          { value: SIDEBAR_VIEW.INBOX, label: <FilterLabel text="收件箱" count={convs.filter(isInboxConversation).length} color="#1677ff" /> },
+          { value: SIDEBAR_VIEW.REQUIREMENTS, label: '需求' },
+        ]}
+      />
+      {isInbox ? <Dropdown
         trigger={['contextMenu']}
         menu={{
           items: [{ key: 'import', icon: <ImportOutlined />, label: '续接外部会话' }],
@@ -98,7 +130,13 @@ export default function Sidebar() {
           title="点击发起新任务；右键可续接外部会话"
           onClick={() => { backToInbox(); requestFocus('composer'); }}
         >发起新任务</Button>
-      </Dropdown>
+      </Dropdown> : <Button
+        className="new-message-button"
+        type="primary"
+        icon={<PlusOutlined />}
+        block
+        onClick={() => setCreatingRequirement(true)}
+      >新建需求</Button>}
       <Button
         className={`global-assistant-entry${globalAssistantProcessing ? ' is-processing' : ''}`}
         icon={<RobotOutlined className="global-assistant-entry__icon" />}
@@ -112,13 +150,18 @@ export default function Sidebar() {
       <Input
         ref={searchRef}
         className="conversation-search" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
-        placeholder="搜索会话全文、项目" value={searchText}
+        placeholder={isInbox ? '搜索会话全文、项目' : '搜索需求名称、编号'} value={searchText}
         onChange={(e) => setSearchText(e.target.value)}
       />
-      <Segmented className="inbox-filter" size="small" block value={statusFilter} onChange={setStatusFilter} options={filterOptions} />
+      {isInbox ? <Segmented className="inbox-filter" size="small" block value={statusFilter} onChange={setStatusFilter} options={filterOptions} /> : null}
       <div className="conversation-list-scroll" style={{ flex: 1, overflow: 'auto', marginInline: -4 }}>
-        <ConvList />
+        {isInbox ? <ConvList /> : <RequirementTree />}
       </div>
+      <RequirementCreateModal
+        open={creatingRequirement}
+        onClose={() => setCreatingRequirement(false)}
+        onCreated={(item) => { setCreatingRequirement(false); openRequirementView(item.id); }}
+      />
     </Flex>
   );
 }
