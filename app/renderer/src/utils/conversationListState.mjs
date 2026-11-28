@@ -3,9 +3,9 @@ export function isListedConversation(conversation) {
   return !!conversation && !conversation.selfDev && !conversation.globalEntry;
 }
 
-// 收件箱条目：关联了需求的会话归到侧栏「需求」树下，不再散落在项目分组里。
+// 收件箱条目：所有普通会话都进同一个列表，需求会话不再被剔除。
 export function isInboxConversation(conversation) {
-  return isListedConversation(conversation) && !conversation.requirementId;
+  return isListedConversation(conversation);
 }
 
 export function isGlobalAssistantProcessing({ conversations, currentConversation, runningByConv, pendingByConv, liveProgress }) {

@@ -644,7 +644,7 @@ export default function App() {
                 ))}
               </section>
               <section className="native-workspace requirement-detail-pane" style={{ display: requirementView && workspace === WORKSPACE.CHAT ? 'flex' : 'none' }}>
-                {requirementViewId ? <RequirementDetail id={requirementViewId} onDeleted={() => useStore.getState().setSidebarView('inbox')} /> : null}
+                {requirementViewId ? <RequirementDetail id={requirementViewId} onDeleted={() => useStore.getState().closeRequirementView()} /> : null}
               </section>
               <section className={`browser-pane${browserMode ? ' is-active' : ''}`} style={browserMode ? { order: 1, flex: 1, minWidth: 0 } : { display: 'none' }}>
                 <BrowserWorkspace

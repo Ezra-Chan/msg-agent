@@ -189,7 +189,7 @@ export default function RequirementDetail({ id, onDeleted }) {
   return (
     <div className="requirement-detail">
       <header className="requirement-detail__header">
-        <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => useStore.getState().setSidebarView('inbox')} aria-label="返回收件箱" />
+        <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => useStore.getState().closeRequirementView()} aria-label="返回收件箱" />
         <div className="requirement-detail__heading">
           <Flex align="center" gap={8} wrap>
             <Typography.Title level={4} className="requirement-detail__title" ellipsis>{record.title}</Typography.Title>

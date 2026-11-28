@@ -14,7 +14,7 @@ test('普通新任务与全局助理使用独立入口', () => {
   assert.match(sidebar, /发起新任务[\s\S]*?backToInbox\(\)/);
   assert.match(sidebar, /global-assistant-entry[\s\S]*?全局助理/);
   assert.match(sidebar, /openGlobalEntry\(\)/);
-  assert.match(sidebar, /if \(!isInboxConversation\(c\)\) continue/);
+  assert.match(sidebar, /const listed = convs\.filter\(isInboxConversation\)/);
   assert.match(sidebar, /isGlobalAssistantProcessing\(\{[\s\S]*?liveProgress/);
   assert.match(sidebar, /global-assistant-entry__status[\s\S]*?处理中/);
   assert.match(sidebar, /globalAssistantProcessing \? ' is-processing'/);

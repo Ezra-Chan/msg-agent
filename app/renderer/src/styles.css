@@ -159,25 +159,131 @@ textarea {
   letter-spacing: 0;
 }
 
-/* 侧栏「收件箱 / 需求」两级导航 */
-.sidebar-view-switch {
-  margin-bottom: 2px;
+/* 收件箱标题 + 计数：放在同一行文字流里，避免徽标被容器裁切 */
+.sidebar-heading {
+  min-height: 24px;
+  padding: 0 2px;
+}
+
+.sidebar-heading__title {
+  color: var(--ant-color-text);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: .2px;
+}
+
+.sidebar-heading__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--ant-color-text-secondary);
   background: var(--ant-color-fill-quaternary);
+  font-size: 10px;
   font-weight: 600;
+  line-height: 1;
+}
+
+/* 过滤器 / 视图切换的文字 + 内联计数徽标 */
+.filter-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  line-height: 1;
+}
+
+.filter-label__count {
+  display: inline-flex;
+  min-width: 14px;
+  height: 14px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+/* 侧栏需求区块：需求是高频入口，但会话仍统一留在收件箱列表里 */
+.sidebar-requirements {
+  border: 1px solid color-mix(in srgb, var(--ant-color-border) 70%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ant-color-bg-container) 72%, transparent);
+}
+
+.sidebar-requirements__header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px 3px 6px;
+}
+
+.sidebar-requirements__toggle {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 2px;
+  border: 0;
+  color: var(--ant-color-text);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+}
+
+.sidebar-requirements__chevron {
+  color: var(--ant-color-text-quaternary);
+  font-size: 9px;
+}
+
+.sidebar-requirements__icon {
+  color: var(--ant-color-primary);
+}
+
+.sidebar-requirements__name {
+  flex: 0 1 auto;
+}
+
+.sidebar-requirements__count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.sidebar-requirements__body {
+  max-height: min(220px, 32vh);
+  padding: 0 4px 4px;
+  overflow: auto;
+}
+
+.sidebar-requirements__body .conversation-list__empty {
+  padding: 4px 0 8px;
+}
+
+.sidebar-requirements__body .requirement-row {
+  margin-bottom: 3px;
+  padding: 7px 8px;
 }
 
 .requirement-row {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-}
-
-.requirement-row__chevron {
-  flex: 0 0 auto;
-  margin-top: 2px;
-  color: var(--ant-color-text-quaternary);
-  font-size: 10px;
-  cursor: pointer;
 }
 
 .requirement-row__branch {
@@ -196,10 +302,6 @@ textarea {
 .requirement-conversation-row {
   margin-bottom: 4px;
   padding: 7px 10px;
-}
-
-.requirement-group > .conversation-group__items {
-  padding-left: 14px;
 }
 
 .requirement-tree__archived {
@@ -421,6 +523,11 @@ textarea {
 .inbox-filter .ant-segmented-item {
   border-radius: 8px !important;
   font-size: 11px;
+}
+
+.inbox-filter .ant-segmented-item-label {
+  overflow: visible;
+  padding-inline: 2px;
 }
 
 .conversation-list-scroll {

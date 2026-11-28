@@ -1,33 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Flex, Button, Dropdown, Segmented, Input } from 'antd';
-import { EditOutlined, ImportOutlined, PlusOutlined, RobotOutlined, SearchOutlined } from '@ant-design/icons';
+import { Flex, Button, Dropdown, Input, Segmented } from 'antd';
+import {
+  DownOutlined, EditOutlined, ImportOutlined, PlusOutlined, ProjectOutlined,
+  RightOutlined, RobotOutlined, SearchOutlined,
+} from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { isGlobalAssistantProcessing, isInboxConversation } from '../utils/conversationListState.mjs';
 import ConvList from './ConvList.jsx';
 import RequirementTree from './RequirementTree.jsx';
 import RequirementCreateModal from './RequirementCreateModal.jsx';
 
-const SIDEBAR_VIEW = Object.freeze({ INBOX: 'inbox', REQUIREMENTS: 'requirements' });
-
-// 状态过滤项的 label：文字 + 右上角绝对定位的数字徽标。
-// absolute 不占文字宽度、不影响布局；配合 CSS 解除 .ant-segmented-item-label 的 overflow 裁切。
+// 计数徽标放进文字流里，不再绝对定位到文字右上角，避免被 Segmented 的 overflow 裁掉。
 function FilterLabel({ text, count, color }) {
   return (
-    <span style={{ position: 'relative', display: 'inline-block' }}>
-      {text}
-      {count ? (
-        <span style={{
-          position: 'absolute', top: -8, right: -14,
-          minWidth: 15, height: 15, lineHeight: '15px', padding: '0 4px',
-          borderRadius: 8, fontSize: 10, fontWeight: 600, color: '#fff',
-          background: color, textAlign: 'center', boxSizing: 'border-box', zIndex: 2,
-        }}>{count}</span>
-      ) : null}
+    <span className="filter-label">
+      <span>{text}</span>
+      {count ? <span className="filter-label__count" style={{ background: color }}>{count}</span> : null}
     </span>
   );
 }
 
-// 左侧栏：「收件箱 / 需求」两级导航 + 搜索 + 列表。需求是高频入口，和收件箱平级而不是藏在设置里。
+// 左侧栏：一个收件箱列表承载所有会话（含需求会话），需求作为可折叠的高频区块置顶展示。
 // 「开发 msg-agent」入口移到顶部 logo 双击。
 export default function Sidebar() {
   const openGlobalEntry = useStore((s) => s.openGlobalEntry);
@@ -45,46 +38,48 @@ export default function Sidebar() {
   const runningByConv = useStore((s) => s.runningByConv);
   const pendingByConv = useStore((s) => s.pendingByConv);
   const liveProgress = useStore((s) => s.liveProgress);
-  const sidebarView = useStore((s) => s.sidebarView);
-  const setSidebarView = useStore((s) => s.setSidebarView);
-  const openRequirementView = useStore((s) => s.openRequirementView);
+  const requirements = useStore((s) => s.requirements);
+  const requirementViewId = useStore((s) => s.requirementViewId);
   const refreshRequirements = useStore((s) => s.refreshRequirements);
   const searchRef = useRef(null);
   const [creatingRequirement, setCreatingRequirement] = useState(false);
-  const isInbox = sidebarView !== SIDEBAR_VIEW.REQUIREMENTS;
+  const [requirementsOpen, setRequirementsOpen] = useState(true);
 
-  // 需求视图下不走会话全文搜索：需求树和详情页按 requirementId 从 convs 取会话，列表必须完整。
+  const listed = convs.filter(isInboxConversation);
+  const activeRequirementCount = requirements.filter((item) => !item.archived).length;
+
+  useEffect(() => { refreshRequirements().catch(() => {}); }, [refreshRequirements]);
+
+  // 需求状态（分支、改动、运行中）需要刷新；折叠且没在看详情时不轮询，避免空跑 git status。
   useEffect(() => {
-    if (isInbox) return undefined;
+    if (!requirementsOpen && !requirementViewId) return undefined;
     let cancelled = false;
     let timer;
     async function poll() {
       try { await refreshRequirements(); } catch (_) {
         // 轮询失败等下一轮
       } finally {
-        if (!cancelled) timer = setTimeout(poll, 3000);
+        if (!cancelled) timer = setTimeout(poll, 5000);
       }
     }
-    poll();
+    timer = setTimeout(poll, 5000);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [isInbox, refreshRequirements]);
+  }, [requirementsOpen, requirementViewId, refreshRequirements]);
 
   useEffect(() => { refreshConvs(); }, [refreshConvs]);
   useEffect(() => {
-    const timer = setTimeout(() => refreshConvs(isInbox ? searchText : ''), 200);
+    const timer = setTimeout(() => refreshConvs(searchText), 200);
     return () => clearTimeout(timer);
-  }, [searchText, refreshConvs, isInbox]);
+  }, [searchText, refreshConvs]);
 
   useEffect(() => {
     if (focusRequest.target !== 'search') return;
     searchRef.current?.focus({ cursor: 'all' });
   }, [focusRequest]);
 
-
   // 各状态计数(给过滤器加徽标)
   const counts = { active: 0, needs: 0 };
-  for (const c of convs) {
-    if (!isInboxConversation(c)) continue;
+  for (const c of listed) {
     if (runningByConv[c.id]) counts.active++;
     else if (c.lastStatus === 'needs_input') counts.needs++;
   }
@@ -105,17 +100,11 @@ export default function Sidebar() {
 
   return (
     <Flex className="sidebar-inner" vertical style={{ height: '100%', padding: 14, boxSizing: 'border-box' }} gap={10}>
-      <Segmented
-        className="sidebar-view-switch"
-        block
-        value={isInbox ? SIDEBAR_VIEW.INBOX : SIDEBAR_VIEW.REQUIREMENTS}
-        onChange={setSidebarView}
-        options={[
-          { value: SIDEBAR_VIEW.INBOX, label: <FilterLabel text="收件箱" count={convs.filter(isInboxConversation).length} color="#1677ff" /> },
-          { value: SIDEBAR_VIEW.REQUIREMENTS, label: '需求' },
-        ]}
-      />
-      {isInbox ? <Dropdown
+      <Flex className="sidebar-heading" align="center" gap={8}>
+        <span className="sidebar-heading__title">收件箱</span>
+        <span className="sidebar-heading__count">{listed.length}</span>
+      </Flex>
+      <Dropdown
         trigger={['contextMenu']}
         menu={{
           items: [{ key: 'import', icon: <ImportOutlined />, label: '续接外部会话' }],
@@ -130,13 +119,7 @@ export default function Sidebar() {
           title="点击发起新任务；右键可续接外部会话"
           onClick={() => { backToInbox(); requestFocus('composer'); }}
         >发起新任务</Button>
-      </Dropdown> : <Button
-        className="new-message-button"
-        type="primary"
-        icon={<PlusOutlined />}
-        block
-        onClick={() => setCreatingRequirement(true)}
-      >新建需求</Button>}
+      </Dropdown>
       <Button
         className={`global-assistant-entry${globalAssistantProcessing ? ' is-processing' : ''}`}
         icon={<RobotOutlined className="global-assistant-entry__icon" />}
@@ -150,17 +133,50 @@ export default function Sidebar() {
       <Input
         ref={searchRef}
         className="conversation-search" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
-        placeholder={isInbox ? '搜索会话全文、项目' : '搜索需求名称、编号'} value={searchText}
+        placeholder="搜索会话全文、项目" value={searchText}
         onChange={(e) => setSearchText(e.target.value)}
       />
-      {isInbox ? <Segmented className="inbox-filter" size="small" block value={statusFilter} onChange={setStatusFilter} options={filterOptions} /> : null}
+
+      <section className={`sidebar-requirements${requirementsOpen ? ' is-open' : ''}`}>
+        <div className="sidebar-requirements__header">
+          <button
+            type="button"
+            className="sidebar-requirements__toggle"
+            aria-expanded={requirementsOpen}
+            onClick={() => setRequirementsOpen((open) => !open)}
+          >
+            <span className="sidebar-requirements__chevron">{requirementsOpen ? <DownOutlined /> : <RightOutlined />}</span>
+            <ProjectOutlined className="sidebar-requirements__icon" />
+            <span className="sidebar-requirements__name">需求</span>
+            {activeRequirementCount ? <span className="sidebar-requirements__count">{activeRequirementCount}</span> : null}
+          </button>
+          <Button
+            size="small"
+            type="text"
+            icon={<PlusOutlined />}
+            aria-label="新建需求"
+            title="新建需求"
+            onClick={() => setCreatingRequirement(true)}
+          />
+        </div>
+        {requirementsOpen ? <div className="sidebar-requirements__body"><RequirementTree /></div> : null}
+      </section>
+
+      <Segmented
+        className="inbox-filter"
+        size="small"
+        block
+        value={statusFilter}
+        onChange={setStatusFilter}
+        options={filterOptions}
+      />
       <div className="conversation-list-scroll" style={{ flex: 1, overflow: 'auto', marginInline: -4 }}>
-        {isInbox ? <ConvList /> : <RequirementTree />}
+        <ConvList />
       </div>
       <RequirementCreateModal
         open={creatingRequirement}
         onClose={() => setCreatingRequirement(false)}
-        onCreated={(item) => { setCreatingRequirement(false); openRequirementView(item.id); }}
+        onCreated={(item) => { setCreatingRequirement(false); useStore.getState().openRequirementView(item.id); }}
       />
     </Flex>
   );

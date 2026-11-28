@@ -58,7 +58,6 @@ export const useStore = create((set, get) => ({
   convs: [],                 // 收件箱条目摘要列表
   currentConv: null,         // 当前打开条目的完整对象
   currentConvId: null,
-  sidebarView: 'inbox',      // 侧栏视图：inbox 收件箱 / requirements 需求树
   requirementViewId: null,   // 非空时内容区展示该需求的详情页
   requirements: [],          // 需求记录列表（侧栏需求视图打开期间轮询）
   runningByConv: {},         // convId -> taskId（串行：每会话同时只有一个在跑）
@@ -135,13 +134,13 @@ export const useStore = create((set, get) => ({
     get().requestFocus('composer');
   },
 
-  setSidebarView: (view) => set(view === 'inbox' ? { sidebarView: 'inbox', requirementViewId: null } : { sidebarView: 'requirements' }),
+  closeRequirementView: () => set({ requirementViewId: null }),
   refreshRequirements: async () => {
     const seq = ++requirementSeq;
     const list = await window.agent.listRequirements();
     if (seq === requirementSeq) set({ requirements: Array.isArray(list) ? list : [] });
   },
-  openRequirementView: (id) => set({ sidebarView: 'requirements', requirementViewId: id, currentConv: null, currentConvId: null }),
+  openRequirementView: (id) => set({ requirementViewId: id, currentConv: null, currentConvId: null }),
 
   // 回到收件箱(不选中任何条目)。清空引擎/模型/推理强度暂存，下一个新会话从全局默认起。
   backToInbox: () => set({ currentConv: null, currentConvId: null, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined }),

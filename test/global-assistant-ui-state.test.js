@@ -3,9 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-test('普通收件箱排除全局助理和 selfDev 会话', async () => {
+test('普通收件箱包含需求会话，排除全局助理和 selfDev 会话', async () => {
   const { isInboxConversation } = await import('../app/renderer/src/utils/conversationListState.mjs');
   assert.equal(isInboxConversation({ id: 'project-1' }), true);
+  assert.equal(isInboxConversation({ id: 'requirement-conv', requirementId: 'req-1' }), true);
   assert.equal(isInboxConversation({ id: 'global-1', globalEntry: true }), false);
   assert.equal(isInboxConversation({ id: 'self-1', selfDev: true }), false);
 });
