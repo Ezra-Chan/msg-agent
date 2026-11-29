@@ -42,6 +42,7 @@ node watch.js --execute --concurrent 3 # 最多并行 3 个任务
 
 - Claude 与 Codex 都支持运行中补充消息；补充消息先显示为待发送气泡，真正注入当前任务前可取消。
 - Codex App Server 会把当前配置的任意 MCP server 工具动态桥接给模型，不依赖 Chrome、Deco 等服务的硬编码适配。
+- Deco MCP 默认不加载；任务提到 Deco/高保真/线上代码时，按当前引擎自己的 MCP 配置临时挂载 `deco-mcp-server-prod`，避免每轮都带一份工具定义。DSH 不支持 MCP，JoyCode 的 Deco 配置被禁用时也不会挂载。
 
 命令行之外，还打包了一个 macOS 桌面应用（对话界面 + 实时进度 + 会话树 + 开关配置）。
 
