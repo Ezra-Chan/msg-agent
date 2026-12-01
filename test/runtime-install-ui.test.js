@@ -10,7 +10,6 @@ async function runtimeUpdateHarness(update) {
   const source = fs.readFileSync('app/renderer/src/utils/runtimeInstall.jsx', 'utf8');
   const { code } = await transformWithOxc(source, 'runtimeInstall.jsx', { jsx: { runtime: 'classic' } });
   const notifications = [];
-  const prompts = [];
   let installedVersion = '1.0.10';
   let progressListener;
   let removed = false;
@@ -24,16 +23,8 @@ async function runtimeUpdateHarness(update) {
       return () => { removed = true; };
     },
   };
-  const modal = {
-    confirm: (options) => {
-      const prompt = { options, updates: [], update: (next) => prompt.updates.push(next) };
-      prompts.push(prompt);
-      return prompt;
-    },
-    error: (options) => notifications.push({ type: 'error', content: options.content }),
-  };
   const message = Object.fromEntries(['success', 'info', 'error'].map((type) => [type, (content) => notifications.push({ type, content })]));
-  const runtime = vm.runInNewContext(`${code.replace(/^import .*;$/gm, '').replace(/\bexport /g, '')}\n({ updateRuntime, refreshRuntimeStatus })`, {
+  const runtime = vm.runInNewContext(`${code.replace(/^import .*;$/gm, '').replace(/\bexport /g, '')}\n({ updateRuntime, refreshRuntimeStatus, getRuntimeUpdate, subscribeRuntimeUpdate, cancelRuntimeUpdate })`, {
     window: { agent },
     crypto: { randomUUID: () => 'update-1' },
     React: { createElement: () => ({}) },
@@ -41,9 +32,12 @@ async function runtimeUpdateHarness(update) {
     Typography: { Text: () => null },
   });
   await runtime.refreshRuntimeStatus(['joycode']);
+  const updates = [];
+  runtime.subscribeRuntimeUpdate((id, state) => updates.push({ id, state }));
   return {
-    start: () => runtime.updateRuntime('joycode', { modal, message }),
-    prompts,
+    start: () => runtime.updateRuntime('joycode', { message }),
+    runtime,
+    updates,
     notifications,
     agent,
     setVersion: (version) => { installedVersion = version; },
@@ -197,10 +191,15 @@ test('引擎版本行展示未安装、支持重新检测与更新', () => {
   assert.match(source, /load\(true\)/);
   assert.match(source, /'未安装'/);
   assert.match(source, /status\?\.supported === false/);
-  assert.match(source, /updateRuntime\(runtimeId, \{ modal, message \}\)/);
+  assert.match(source, /updateRuntime\(runtimeId, \{ message \}\)/);
+  assert.match(source, /getRuntimeUpdate\(runtimeId\)/);
+  assert.match(source, /subscribeRuntimeUpdate/);
+  assert.match(source, /cancelRuntimeUpdate\(runtimeId\)/);
+  assert.match(source, /installPercent\(update\.progress\)/);
+  assert.doesNotMatch(source, /modal/);
 });
 
-test('更新引擎使用可取消的独立任务通道并刷新版本缓存', () => {
+test('更新引擎在后台运行，使用可取消的独立任务通道并刷新版本缓存', () => {
   const runtimeInstall = fs.readFileSync('app/renderer/src/utils/runtimeInstall.jsx', 'utf8');
   const preload = fs.readFileSync('app/preload.js', 'utf8');
   const main = fs.readFileSync('app/main.js', 'utf8');
@@ -208,72 +207,80 @@ test('更新引擎使用可取消的独立任务通道并刷新版本缓存', ()
   assert.match(runtimeInstall, /await window\.agent\.updateRuntimes\(\[runtimeId\], operationId\);[\s\S]*?await refreshRuntimeStatus\(\[runtimeId\]\)/);
   assert.match(preload, /updateRuntimes: \(runtimeIds, operationId\) => ipcRenderer\.invoke\('runtime:update', runtimeIds, operationId\)/);
   assert.match(main, /runtimeSetup\.updateRuntimes\(runtimeIds,[\s\S]*?signal: controller\.signal/);
-  assert.match(runtimeInstall, /cancelButtonProps: \{ disabled: false \}/);
-  assert.match(runtimeInstall, /await window\.agent\.cancelRuntimeUpdate\(operationId\)/);
+  assert.match(runtimeInstall, /runningUpdates\.set\(runtimeId/);
+  assert.match(runtimeInstall, /await window\.agent\.cancelRuntimeUpdate\(running\.operationId\)/);
   assert.match(runtimeInstall, /progress\.operationId !== operationId/);
   assert.match(preload, /ipcRenderer\.invoke\('runtime:cancel-update', operationId\)/);
   assert.match(main, /runtimeUpdates\.get\(`\$\{event\.sender\.id\}:\$\{operationId\}`\)\?\.abort\(\)/);
   assert.match(main, /runtimeUpdates\.delete\(key\)/);
 });
 
-test('更新弹窗取消会调用后台取消且等待任务退出，不误报成功', async () => {
+test('更新引擎立即后台开始，进度只写入状态而不阻塞界面', async () => {
   let complete;
   const harness = await runtimeUpdateHarness(async (_ids, operationId) => {
     assert.equal(operationId, 'update-1');
     return new Promise((resolve) => { complete = resolve; });
   });
   const result = harness.start();
-  const prompt = harness.prompts[0];
-  const running = prompt.options.onOk();
-  assert.equal(prompt.updates[0].cancelButtonProps.disabled, false);
+  const running = harness.runtime.getRuntimeUpdate('joycode');
+  assert.equal(running.operationId, 'update-1');
+  assert.equal(running.action, '更新');
+  assert.equal(running.progress.step, '检测最新版本…');
+  assert.equal(harness.updates[0].state.operationId, 'update-1');
   harness.emitProgress({ id: 'joycode', operationId: 'other-task', percent: 50 });
-  assert.equal(prompt.updates.length, 1);
-  harness.emitProgress({ id: 'joycode', operationId: 'update-1', percent: 50 });
-  assert.equal(prompt.updates.length, 2);
+  assert.equal(harness.runtime.getRuntimeUpdate('joycode').progress.percent, 0);
+  harness.emitProgress({ id: 'joycode', operationId: 'update-1', percent: 50, step: '正在下载 Codex CLI…' });
+  assert.equal(harness.runtime.getRuntimeUpdate('joycode').progress.percent, 50);
+  assert.equal(harness.runtime.getRuntimeUpdate('joycode').progress.step, '正在下载 Codex CLI…');
+  assert.equal(harness.start(), result);
+  complete({ ok: true, runtimes: [{ id: 'joycode' }] });
+  await result;
+  assert.equal(harness.runtime.getRuntimeUpdate('joycode'), null);
+});
+
+test('后台更新取消会调用取消通道并等待任务退出，不误报成功', async () => {
+  let complete;
+  const harness = await runtimeUpdateHarness(async () => new Promise((resolve) => { complete = resolve; }));
+  const result = harness.start();
   let finished = false;
-  const cancellation = prompt.options.onCancel().then(() => { finished = true; });
+  const cancellation = harness.runtime.cancelRuntimeUpdate('joycode').then(() => { finished = true; });
   await Promise.resolve();
   assert.equal(harness.cancelId(), 'update-1');
   assert.equal(finished, false);
   complete({ ok: false, cancelled: true });
-  await Promise.all([running, cancellation]);
+  await Promise.all([result, cancellation]);
   assert.equal((await result).version, '1.0.10');
   assert.equal(harness.removed(), true);
   assert.deepEqual(harness.notifications.map((notice) => notice.type), ['info']);
   assert.match(harness.notifications[0].content, /已取消更新/);
 });
 
-test('没有新版本时弹窗提示暂无更新，不提示已更新', async () => {
+test('没有新版本时提示暂无更新，不提示已更新', async () => {
   const harness = await runtimeUpdateHarness(async () => ({ ok: true, runtimes: [{ id: 'joycode', upToDate: true }] }));
-  const result = harness.start();
-  await harness.prompts[0].options.onOk();
-  assert.equal((await result).version, '1.0.10');
+  const result = await harness.start();
+  assert.equal(result.version, '1.0.10');
   assert.equal(harness.notifications[0].type, 'info');
   assert.match(harness.notifications[0].content, /暂无更新/);
 });
 
-test('后台更新失败但旧版仍安装时弹窗报告失败', async () => {
+test('后台更新失败但旧版仍安装时报告失败', async () => {
   const harness = await runtimeUpdateHarness(async () => ({ ok: false, error: '下载失败' }));
-  const result = harness.start();
-  await harness.prompts[0].options.onOk();
-  assert.equal((await result).installed, true);
-  assert.deepEqual(harness.notifications, [{ type: 'error', content: '下载失败' }]);
+  const result = await harness.start();
+  assert.equal(result.installed, true);
+  assert.equal(harness.notifications[0].type, 'error');
+  assert.match(harness.notifications[0].content, /下载失败/);
 });
 
-test('更新成功后刷新版本，关闭未启动的弹窗不触发后台任务', async () => {
+test('更新成功后刷新版本并清理后台状态', async () => {
   let calls = 0;
   const harness = await runtimeUpdateHarness(async () => {
     calls += 1;
     harness.setVersion('1.0.11');
     return { ok: true, runtimes: [{ id: 'joycode' }] };
   });
-  const dismissed = harness.start();
-  await harness.prompts[0].options.onCancel();
-  assert.equal(await dismissed, null);
-  assert.equal(calls, 0);
-  const result = harness.start();
-  await harness.prompts[1].options.onOk();
-  assert.equal((await result).version, '1.0.11');
+  const result = await harness.start();
+  assert.equal(result.version, '1.0.11');
   assert.equal(calls, 1);
   assert.equal(harness.notifications[0].type, 'success');
+  assert.equal(harness.runtime.getRuntimeUpdate('joycode'), null);
 });

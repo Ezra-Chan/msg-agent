@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { App, Badge, Button, Flex, Typography } from 'antd';
 import { CloudDownloadOutlined, SyncOutlined } from '@ant-design/icons';
-import { readRuntimeStatus, updateRuntime } from '../utils/runtimeInstall.jsx';
+import { cancelRuntimeUpdate, getRuntimeUpdate, readRuntimeStatus, subscribeRuntimeUpdate, updateRuntime } from '../utils/runtimeInstall.jsx';
+import { installPercent } from '../utils/installProgress.js';
 
 const { Text } = Typography;
 
@@ -13,10 +14,10 @@ function statusBadge(status) {
 
 // 设置-执行：每个引擎一行版本状态，可重新检测，也可更新到最新版本。
 export default function EngineRuntimeStatus({ runtimeId, label }) {
-  const { modal, message } = App.useApp();
+  const { message } = App.useApp();
   const [status, setStatus] = useState(null);
   const [checking, setChecking] = useState(true);
-  const [updating, setUpdating] = useState(false);
+  const [update, setUpdate] = useState(() => getRuntimeUpdate(runtimeId));
 
   const load = useCallback(async (refresh) => {
     setChecking(true);
@@ -31,7 +32,14 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
 
   useEffect(() => { load(false); }, [load]);
 
+  useEffect(() => subscribeRuntimeUpdate((id, next) => {
+    if (id !== runtimeId) return;
+    setUpdate(next);
+    if (!next) load(false);
+  }), [runtimeId, load]);
+
   const name = label || status?.label || runtimeId;
+  const percent = update ? installPercent(update.progress) : 0;
   const version = checking && !status
     ? '检测中…'
     : !status
@@ -46,12 +54,14 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
     <Flex className="settings-engine-runtime" align="center" gap={8}>
       <Badge status={statusBadge(status)} />
       <Text>{name}</Text>
-      <Text type={status?.installed ? undefined : 'secondary'} className="settings-engine-runtime-version">{version}</Text>
+      <Text type={status?.installed ? undefined : 'secondary'} className="settings-engine-runtime-version" title={update?.progress?.step || undefined}>
+        {version}{update ? ` · ${update.action}中 ${percent}%` : ''}
+      </Text>
       <Button
         size="small"
         type="text"
         icon={<SyncOutlined spin={checking} />}
-        disabled={checking || updating}
+        disabled={checking || Boolean(update)}
         onClick={() => load(true)}
       >
         检测
@@ -60,20 +70,13 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
         size="small"
         type="text"
         icon={<CloudDownloadOutlined />}
-        disabled={checking || updating || status?.supported === false}
-        loading={updating}
-        onClick={async () => {
-          setUpdating(true);
-          try {
-            const updated = await updateRuntime(runtimeId, { modal, message });
-            if (updated) setStatus(updated);
-          } finally {
-            setUpdating(false);
-          }
-        }}
+        disabled={checking || status?.supported === false}
+        loading={Boolean(update)}
+        onClick={async () => { const updated = await updateRuntime(runtimeId, { message }); if (updated) setStatus(updated); }}
       >
         {status?.installed ? '更新' : '安装'}
       </Button>
+      {update ? <Button size="small" type="text" danger onClick={() => cancelRuntimeUpdate(runtimeId)}>取消</Button> : null}
     </Flex>
   );
 }
