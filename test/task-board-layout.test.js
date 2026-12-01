@@ -42,6 +42,47 @@ test('左右滚动同步避免小数偏差导致循环', async () => {
   assert.equal(destination.scrollTop, 400);
 });
 
+test('滚动同步跳过自己写入触发的回写，避免左右表格上下拉扯', async () => {
+  const { syncTaskBoardScroll } = await import('../app/renderer/src/utils/taskBoardLayout.mjs');
+  const left = { scrollTop: 0 };
+  const right = { scrollTop: 0 };
+  left.scrollTop = 120;
+  let pending = syncTaskBoardScroll(left, right);
+  assert.equal(right.scrollTop, 120);
+  assert.deepEqual(pending, { target: right, top: 120 });
+
+  left.scrollTop = 200;
+  pending = syncTaskBoardScroll(right, left, pending);
+  assert.equal(left.scrollTop, 200);
+  assert.equal(pending, null);
+});
+
+test('两侧可滚动高度不一致时以较小一侧为准收敛', async () => {
+  const { syncTaskBoardScroll } = await import('../app/renderer/src/utils/taskBoardLayout.mjs');
+  const scrollable = (max) => {
+    let top = 0;
+    return { get scrollTop() { return top; }, set scrollTop(value) { top = Math.min(value, max); } };
+  };
+  const left = scrollable(1000);
+  const right = scrollable(900);
+  left.scrollTop = 1000;
+  let pending = syncTaskBoardScroll(left, right);
+  assert.equal(right.scrollTop, 900);
+  pending = syncTaskBoardScroll(right, left, pending);
+  assert.equal(left.scrollTop, 900);
+  assert.equal(syncTaskBoardScroll(left, right, pending), null);
+});
+
+test('看板表格滚动条常驻占位，滚动时只切换颜色避免高度抖动', () => {
+  const css = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+  assert.match(css, /\.task-board-split \.ant-table-body,\n\.task-grid-gantt \.ant-table-body \{ scrollbar-width: thin; scrollbar-color: transparent transparent; \}/);
+  assert.match(css, /\.task-board-split \.ant-table-body\.is-scrolling,\n\.task-grid-gantt \.ant-table-body\.is-scrolling \{ scrollbar-color: var\(--ant-color-fill-secondary\) transparent; \}/);
+  assert.doesNotMatch(css, /\.task-board-split \.ant-table-body:not\(\.is-scrolling\)/);
+  assert.doesNotMatch(css, /\.task-grid-gantt \.ant-table-body:not\(\.is-scrolling\)/);
+  const grid = fs.readFileSync('app/renderer/src/components/TaskBoardGrid.jsx', 'utf8');
+  assert.match(grid, /syncTaskBoardScroll\(source, body, scrollSyncRef\.current\)/);
+});
+
 test('甘特图浅色与深色文字配色达到 WCAG AA 对比度', () => {
   const luminance = (hex) => {
     const channels = hex.match(/[\da-f]{2}/gi).map((channel) => parseInt(channel, 16) / 255).map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);

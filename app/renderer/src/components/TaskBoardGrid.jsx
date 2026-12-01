@@ -26,6 +26,7 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
   const leftRef = useRef(null);
   const rightRef = useRef(null);
   const centeredRangeRef = useRef('');
+  const scrollSyncRef = useRef(null);
   const [height, setHeight] = useState(480);
   const [gridHeight, setGridHeight] = useState(0);
   const [dividerHeight, setDividerHeight] = useState(0);
@@ -133,7 +134,7 @@ export default function TaskBoardGrid({ tasks, columns, dimension, range, groupB
   };
   const syncScroll = (source, destination) => {
     const body = destination.current?.querySelector('.ant-table-body');
-    syncTaskBoardScroll(source, body);
+    scrollSyncRef.current = syncTaskBoardScroll(source, body, scrollSyncRef.current);
   };
   const resize = (event) => {
     event.currentTarget.setPointerCapture(event.pointerId);

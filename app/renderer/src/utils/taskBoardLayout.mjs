@@ -55,8 +55,16 @@ export function taskBoardRows(tasks, { groupBy, statuses = [], compare, order } 
   }, ...items]);
 }
 
-export function syncTaskBoardScroll(source, destination) {
-  if (destination && Math.abs(destination.scrollTop - source.scrollTop) > 1) destination.scrollTop = source.scrollTop;
+export function syncTaskBoardScroll(source, destination, pending = null) {
+  if (!destination) return pending;
+  // 程序写入 scrollTop 也会触发 scroll 事件，回写时跳过自己造成的那次，避免左右互相拉回造成抖动。
+  if (pending && pending.target === source && Math.abs(source.scrollTop - pending.top) <= 1) return null;
+  const top = source.scrollTop;
+  if (Math.abs(destination.scrollTop - top) > 1) {
+    destination.scrollTop = top;
+    return { target: destination, top };
+  }
+  return pending;
 }
 
 export function taskBoardDateRange(tasks, dimension) {

@@ -90,11 +90,11 @@
 .task-board-split .ant-tag { font-size: 11px; margin: 0; }
 .task-grid-gantt .ant-table-thead > tr > th, .task-grid-gantt .ant-table-tbody > tr > td { padding: 0 !important; overflow: visible; }
 .task-grid-gantt .ant-table-body { overflow-x: auto !important; }
+.task-board-split .ant-table-body,
+.task-grid-gantt .ant-table-body { scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .task-board-split .ant-table-body.is-scrolling,
-.task-grid-gantt .ant-table-body.is-scrolling { scrollbar-width: thin; scrollbar-color: var(--ant-color-fill-secondary) transparent; }
+.task-grid-gantt .ant-table-body.is-scrolling { scrollbar-color: var(--ant-color-fill-secondary) transparent; }
 .task-cockpit__activity.is-scrolling { scrollbar-width: thin; scrollbar-color: var(--ant-color-fill-secondary) transparent; }
-.task-board-split .ant-table-body:not(.is-scrolling),
-.task-grid-gantt .ant-table-body:not(.is-scrolling),
 .task-cockpit__activity:not(.is-scrolling) { scrollbar-width: none; }
 .aligned-gantt-header { height: 47px; font-size: 11px; color: var(--ant-color-text-secondary); }
 .gantt-months, .gantt-days { display: flex; height: 24px; }
