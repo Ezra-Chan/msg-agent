@@ -845,6 +845,20 @@ test('需求可关联多个项目并跨项目创建、编辑开发仓库', async
   assert.deepEqual(requirements.updateProjects(project.id, record.id, [project.id]).projectIds, [project.id]);
 });
 
+test('多项目下每个项目只有一个仓库时只展示项目名', async (context) => {
+  const { root, origin, main, project, requirements } = setup(context);
+  const second = path.join(root, 'second');
+  git(root, 'clone', origin, second);
+  const primary = { ...project, name: '星乐保' };
+  const other = { id: 'project-b', name: '爱导购顾客服务', path: second };
+  const related = { ...primary, relatedProjects: [primary, other] };
+  const repositories = requirements.repositories(related);
+  assert.deepEqual(repositories.map((item) => item.name).sort(), ['星乐保', '爱导购顾客服务'].sort());
+  assert.deepEqual(repositories.map((item) => item.relativePath).sort(), ['星乐保', '爱导购顾客服务'].sort());
+  assert.equal(repositories.find((item) => item.path === main).name, '星乐保');
+  assert.equal(repositories.find((item) => item.path === second).name, '爱导购顾客服务');
+});
+
 test('新需求使用配置的工作区父目录，已有需求不随配置迁移', async (context) => {
   const { root, project, requirements, create, start, storage } = setup(context);
   const existing = await start(create('existing-path'));

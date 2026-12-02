@@ -2537,7 +2537,7 @@ function requirementUsage(record, includeWorkspace = true) {
 function requirementProject(id) {
   const project = require('../lib/router').loadProjects().find((item) => item.id === id && !item.selfDev);
   if (!project) throw new Error('项目不存在');
-  return project;
+  return { ...project, name: projectsStore.chineseName(project) };
 }
 
 function requirementProjectIds(projectId, projectIds) {

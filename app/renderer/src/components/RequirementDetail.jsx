@@ -292,17 +292,18 @@ export default function RequirementDetail({ id, onDeleted }) {
               <div className="requirement-repo-list">
                 {entries.map((entry) => {
                   const repository = repositories.find((repo) => repo.path === entry.repoPath);
+                  const label = repository?.name || entry.name || '仓库';
                   return (
                     <div key={entry.repoPath || entry.cwd} className="requirement-repo-card">
                       <Flex align="center" gap={8} wrap className="requirement-repo-card__head">
                         <FolderOutlined className="requirement-repo-card__icon" />
-                        <Typography.Text strong>{entry.name || repository?.name || '仓库'}</Typography.Text>
+                        <Typography.Text strong>{label}</Typography.Text>
                         <Tag icon={<BranchesOutlined />} className="requirement-repo-card__branch" title={entry.cwd}>{entry.branch}</Tag>
                         {entry.currentBranch && entry.currentBranch !== entry.branch ? <Tag color="warning" title="工作目录实际检出的分支与需求绑定不一致">当前 {entry.currentBranch}</Tag> : null}
                         {entry.setupError ? <Tag color="gold" title={entry.setupError}>依赖安装失败，不影响开发</Tag> : null}
                         <span className="requirement-repo-card__spacer" />
                         {entry.currentBranch && entry.currentBranch !== entry.branch ? <Popconfirm
-                          title={`将 ${entry.name} 的绑定改为 ${entry.currentBranch}？`}
+                          title={`将 ${label} 的绑定改为 ${entry.currentBranch}？`}
                           description="只更新此仓库的需求绑定，保留原会话和工作目录，不修改任何文件。"
                           okText="确认绑定" cancelText="取消"
                           onConfirm={() => run(async () => { await window.agent.bindRequirementCurrentBranch(record.projectId, record.id, entry.cwd, entry.currentBranch); await refresh(); message.success(`已绑定 ${entry.currentBranch}`); })}

@@ -200,6 +200,7 @@ test('创建和编辑需求支持多项目关联并读取跨项目仓库', () =>
   assert.match(detail, /aria-label="编辑需求关联项目"[\s\S]*?mode="multiple"[\s\S]*?updateRequirementProjects\(record\.projectId, record\.id, value\)/);
   assert.match(detail, /listRequirementRepositories\(projectKey\.split\(','\)\)/);
   assert.match(main, /function requirementProjectContext[\s\S]*?relatedProjects: projects/);
+  assert.match(main, /function requirementProject[\s\S]*?projectsStore\.chineseName\(project\)/);
   assert.match(main, /requirements\.start\(requirementProjectContext\(previous\)/);
   assert.match(preload, /updateRequirementProjects: \(\.\.\.args\) => ipcRenderer\.invoke\('requirements:updateProjects', \.\.\.args\)/);
 });

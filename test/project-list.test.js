@@ -31,9 +31,10 @@ test('项目管理列表展示本产品项目', (t) => {
     else process.env.MSG_AGENT_PROJECTS_FILE = previousProjectsFile;
   });
 
-  const { listProjects } = require('../lib/projects-store');
+  const { listProjects, chineseName } = require('../lib/projects-store');
   assert.deepEqual(listProjects().projects.map(({ id }) => id), ['msg-agent', 'other-project']);
   assert.equal(listProjects().projects[0].selfDev, true);
+  assert.equal(chineseName({ id: 'idoga', description: '【爱导购顾客服务】' }), '爱导购顾客服务');
 });
 
 test('业务项目入口过滤本产品项目但新建项目仍能识别重复 ID', () => {
