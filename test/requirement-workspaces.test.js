@@ -232,6 +232,37 @@ test('中断后只保留部分仓库时，再次开工可补齐其余关联仓�
   assert.ok(completed.workspaces.every((item) => fs.existsSync(item.cwd)));
 });
 
+test('后台安装依赖不阻塞开工，即使安装失败也能继续开发', async (context) => {
+  let finishInstall;
+  const events = [];
+  const fixture = setup(context, {
+    backgroundSetup: true,
+    setupWorktree: async (cwd, { onProgress }) => {
+      onProgress({ stage: SETUP_STAGE.INSTALL, status: SETUP_STATUS.RUNNING, progress: 15, message: '安装依赖' });
+      await new Promise((resolve) => { finishInstall = resolve; });
+      throw new Error('模拟安装失败');
+    },
+  });
+  const record = fixture.create('background');
+  const started = await fixture.requirements.start(fixture.project, record.id, 'feature/background', undefined, undefined, {
+    onProgress: (event) => events.push(event),
+  });
+  assert.equal(started.ready, true);
+  assert.equal(started.workspaces[0].setupComplete, false);
+  assert.equal(fs.existsSync(started.workspaces[0].cwd), true);
+  finishInstall();
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (fixture.requirements.get(fixture.project.id, record.id).workspaces[0].setupError) break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const updated = fixture.requirements.get(fixture.project.id, record.id);
+  assert.equal(updated.ready, true);
+  assert.equal(updated.workspaces[0].setupComplete, true);
+  assert.match(updated.workspaces[0].setupError, /模拟安装失败/);
+  assert.ok(events.some((event) => /不影响开发/.test(event.message)));
+  assert.equal((await fixture.requirements.start(fixture.project, record.id)).ready, true);
+});
+
 test('无会话也可打开指定需求，总览排除异常目录且空总览不打开主目录', async (context) => {
   const { project, requirements, create, start } = setup(context);
   const opened = [];

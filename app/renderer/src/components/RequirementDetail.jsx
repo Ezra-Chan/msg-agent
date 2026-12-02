@@ -254,7 +254,7 @@ export default function RequirementDetail({ id, onDeleted }) {
           {error ? <Alert type="error" title={error} closable onClose={() => setError('')} /> : null}
           {record.error ? <Alert type="warning" title={record.error} /> : null}
           {restoring ? <Typography.Text type="secondary">{record.archived ? '需求已归档，工作区已释放；恢复需求后可重新创建工作目录' : `已保留 ${entries.length} 个仓库，可补全其他关联仓库后继续开发`}</Typography.Text> : null}
-          {currentSetupProgress && (busy || !ready) ? <RequirementSetupProgress progress={currentSetupProgress} /> : null}
+          {currentSetupProgress && (busy || !ready || currentSetupProgress.status !== 'success') ? <RequirementSetupProgress progress={currentSetupProgress} /> : null}
           {configuring ? (
             <section className="requirement-detail__section">
               <Flex align="center" gap={8} wrap className="requirement-detail__section-head">
@@ -300,6 +300,7 @@ export default function RequirementDetail({ id, onDeleted }) {
                         <Typography.Text strong>{entry.name || repository?.name || '仓库'}</Typography.Text>
                         <Tag icon={<BranchesOutlined />} className="requirement-repo-card__branch" title={entry.cwd}>{entry.branch}</Tag>
                         {entry.currentBranch && entry.currentBranch !== entry.branch ? <Tag color="warning" title="工作目录实际检出的分支与需求绑定不一致">当前 {entry.currentBranch}</Tag> : null}
+                        {entry.setupError ? <Tag color="gold" title={entry.setupError}>依赖安装失败，不影响开发</Tag> : null}
                         <span className="requirement-repo-card__spacer" />
                         {entry.currentBranch && entry.currentBranch !== entry.branch ? <Popconfirm
                           title={`将 ${entry.name} 的绑定改为 ${entry.currentBranch}？`}

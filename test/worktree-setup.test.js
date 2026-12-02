@@ -46,6 +46,7 @@ for (const item of [
       ['git', 'hook', 'run', 'pre-commit'],
     ]);
     assert.ok(calls.every(({ options }) => options.cwd === cwd));
+    assert.ok(calls.every(({ options }) => !options.onOutput), '安装、构建和钩子阶段不向前端推送原始命令输出');
     assert.ok(events.some((event) => event.stage === SETUP_STAGE.INSTALL && event.status === SETUP_STATUS.RUNNING));
     assert.ok(events.some((event) => event.stage === SETUP_STAGE.BUILD && event.status === SETUP_STATUS.SUCCESS));
     assert.deepEqual(events.at(-1), { stage: SETUP_STAGE.COMPLETE, status: SETUP_STATUS.SUCCESS, progress: 100, message: '工作区初始化完成', detail: '' });
