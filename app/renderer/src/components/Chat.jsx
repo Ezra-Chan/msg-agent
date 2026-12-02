@@ -293,6 +293,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     mode: boardConversation.branchMode,
     ...boardConversation.repositorySettings[repoPath],
   }));
+  const boardRepositoryPickerVisible = Boolean(boardConversation)
+    && boardConversation.repositories.length !== boardConversation.projectIds.length;
   const boardDevelopmentValid = boardRepositoryConfigs.length > 0 && boardRepositoryConfigs.every((item) => item.branch?.trim());
 
   async function createBoardConversation(task, projectId, title, permissionMode, mode, configs, projectIds) {
@@ -421,7 +423,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     window.agent.listRequirementRepositories(projectIds).then((items) => {
       if (cancelled) return;
       setBoardConversation((current) => current?.projectIds?.join(',') === projectIds.join(',') ? {
-        ...current, repositories: items, repositoryPaths: items.length === 1 ? [items[0].path] : [], repositoryLoading: false,
+        ...current, repositories: items, repositoryPaths: items.map((item) => item.path), repositoryLoading: false,
       } : current);
     }).catch((failure) => {
       if (cancelled) return;
@@ -1637,7 +1639,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             {boardConversation.repositoryError && <Alert type="error" title={boardConversation.repositoryError} />}
             {!boardConversation.repositoryLoading && !boardConversation.repositoryError && boardConversation.repositories.length === 0
               ? <Alert type="warning" title="关联项目没有可用的 Git 仓库，无法开始开发" />
-              : <Select
+              : boardRepositoryPickerVisible ? <Select
                 aria-label="目标仓库"
                 mode="multiple"
                 loading={boardConversation.repositoryLoading}
@@ -1645,7 +1647,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                 onChange={changeBoardRepositories}
                 placeholder="选择一个或多个涉及仓库"
                 options={boardConversation.repositories.map((item) => ({ value: item.path, label: boardRepositoryLabel(item) }))}
-              />}
+              /> : null}
             {boardRepositoryConfigs.map((item) => {
               const repository = boardConversation.repositories.find((repo) => repo.path === item.repoPath);
               const label = repository ? boardRepositoryLabel(repository) : item.repoPath;

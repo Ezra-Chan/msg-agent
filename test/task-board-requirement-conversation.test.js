@@ -64,6 +64,8 @@ test('看板创建会话可直接讨论或配置多仓库分支后一次进入�
   assert.match(chat, /开始开发（配置仓库和分支）/);
   assert.match(chat, /aria-label="目标仓库"/);
   assert.match(chat, /mode="multiple"/);
+  assert.match(chat, /repositoryPaths: items\.map\(\(item\) => item\.path\)/);
+  assert.match(chat, /boardRepositoryPickerVisible/);
   assert.match(chat, /REQUIREMENT_BRANCH_MODE\.NEW, label: '新分支（基于 origin\/master）'/);
   assert.match(chat, /REQUIREMENT_BRANCH_MODE\.EXISTING, label: '已有本地分支'/);
   const flow = chat.match(/async function createBoardConversation[\s\S]*?\n  \}/)[0];

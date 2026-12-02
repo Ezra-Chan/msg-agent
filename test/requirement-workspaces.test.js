@@ -418,7 +418,7 @@ test('删除需求阻止使用中和脏目录，干净删除保留本地分支�
   const cwd = repositoryCwd(record);
   await assert.rejects(requirements.deleteRecord(project.id, record.id, () => true), /仍在使用/);
   fs.writeFileSync(path.join(cwd, 'untracked.txt'), 'keep\n');
-  await assert.rejects(requirements.deleteRecord(project.id, record.id), /未提交、未跟踪或被忽略/);
+  await assert.rejects(requirements.deleteRecord(project.id, record.id), /未提交或未跟踪/);
   assert.equal(requirements.get(project.id, record.id).id, record.id);
   assert.equal(fs.existsSync(cwd), true);
   fs.unlinkSync(path.join(cwd, 'untracked.txt'));
@@ -440,6 +440,36 @@ test('删除需求允许目录已手动移除并清理失效 worktree 元数据'
   await requirements.deleteRecord(project.id, record.id);
   assert.doesNotMatch(git(main, 'worktree', 'list', '--porcelain'), new RegExp(cwd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.deepEqual(requirements.list(project.id), []);
+});
+
+test('删除需求不会因 node_modules 等忽略目录阻塞', async (context) => {
+  const { main, requirements, project, create, start } = setup(context);
+  fs.appendFileSync(path.join(main, '.gitignore'), 'node_modules\n');
+  git(main, 'add', '.gitignore');
+  git(main, 'commit', '-m', 'ignore node_modules');
+  git(main, 'push', 'origin', 'master');
+  const record = await start(create('delete-ignored'));
+  const cwd = repositoryCwd(record);
+  fs.mkdirSync(path.join(cwd, 'node_modules', 'pkg'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1;\n');
+  await requirements.deleteRecord(project.id, record.id);
+  assert.equal(fs.existsSync(cwd), false);
+  assert.doesNotMatch(git(main, 'worktree', 'list', '--porcelain'), new RegExp(cwd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.deepEqual(requirements.list(project.id), []);
+});
+
+test('远端分支重命名造成远程跟踪引用冲突时，开工拉取会先清理', async (context) => {
+  const { seed, origin, main, requirements, project, create, start } = setup(context);
+  git(seed, 'push', origin, 'master:release');
+  git(main, 'fetch', 'origin');
+  assert.equal(git(main, 'rev-parse', '--verify', 'refs/remotes/origin/release'), git(seed, 'rev-parse', 'HEAD'));
+  git(seed, 'push', origin, ':release');
+  git(seed, 'push', origin, 'master:release/261208/main');
+  assert.throws(() => git(main, 'fetch', 'origin'));
+  const record = await start(create('fetch-conflict'));
+  assert.equal(record.ready, true);
+  assert.equal(git(main, 'rev-parse', '--verify', 'refs/remotes/origin/release/261208/main'), git(seed, 'rev-parse', 'HEAD'));
+  assert.throws(() => git(main, 'rev-parse', '--verify', 'refs/remotes/origin/release'));
 });
 
 test('删除需求 IPC 同步关联会话和项目总览', async (context) => {
