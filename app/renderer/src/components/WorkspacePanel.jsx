@@ -197,7 +197,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
   }, [targetKey]);
 
   useEffect(() => {
-    if (info?.repositories?.length) setExpanded(true);
+    if ((info?.repositories?.length || 0) > 1) setExpanded(true);
   }, [targetKey, info?.repositories?.length]);
 
   // 目标项目、会话数据、运行态或工作目录变化时重新加载
@@ -213,10 +213,10 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
 
   // 应用重新获得焦点时，刷新当前 Git 工作区状态
   useEffect(() => {
-    if (!info?.isRepo) return undefined;
+    if (!info?.isRepo && (info?.repositories?.length || 0) < 2) return undefined;
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [info?.isRepo, refresh]);
+  }, [info?.isRepo, info?.repositories?.length, refresh]);
 
   async function openWorkspace(openerId, event) {
     event?.stopPropagation?.();
@@ -284,8 +284,16 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
   const repositories = info?.repositories || [];
   const repositoryChangeCount = repositories.reduce((total, repository) => total + (repository.files?.length || 0), 0);
   const isRepo = info && info.isRepo;
-  const branches = (info && info.branches) || [];
-  const branchMenuItems = buildBranchMenuItems(info, branchSearch);
+  const singleRepository = repositories.length === 1 ? repositories[0] : null;
+  const branchSource = singleRepository || info;
+  const branchFiles = singleRepository ? singleRepository.files || [] : files;
+  const branches = (branchSource && branchSource.branches) || [];
+  const branchMenuItems = buildBranchMenuItems(branchSource, branchSearch);
+  const repoReady = !!isRepo || !!singleRepository?.isRepo;
+  const actionRepository = singleRepository || undefined;
+  const panelLoadDiff = singleRepository
+    ? (file, oldPath) => loadDiff(file, oldPath, singleRepository.cwd)
+    : loadDiff;
   const externalDefaultOpener = openers.find((opener) => opener.id === defaultWorkspaceOpener)
     || openers.find((opener) => opener.id === 'vscode')
     || openers[0];
@@ -307,16 +315,16 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
       {/* 折叠栏 */}
       <div
         className="workspace-panel__toolbar"
-        onClick={() => (repositories.length || isRepo && files.length) && setExpanded((v) => !v)}
-        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 16px', fontSize: 12, cursor: repositories.length || isRepo && files.length ? 'pointer' : 'default', color: 'var(--ant-color-text-secondary)' }}
+        onClick={() => (repositories.length > 1 || (isRepo || singleRepository) && branchFiles.length) && setExpanded((v) => !v)}
+        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 16px', fontSize: 12, cursor: repositories.length > 1 || (isRepo || singleRepository) && branchFiles.length ? 'pointer' : 'default', color: 'var(--ant-color-text-secondary)' }}
       >
-        {repositories.length ? <>
+        {repositories.length > 1 ? <>
           <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 10 }}>{expanded ? <DownOutlined /> : <RightOutlined />}</span>
           <span>{repositories.length} 个仓库</span>
           <span style={{ color: repositoryChangeCount ? 'var(--ant-color-warning)' : 'var(--ant-color-text-quaternary)' }}>{repositoryChangeCount ? `${repositoryChangeCount} 个改动` : '无改动'}</span>
-        </> : isRepo ? (
+        </> : (singleRepository || isRepo) ? (
           <>
-            <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 10 }}>{files.length ? (expanded ? <DownOutlined /> : <RightOutlined />) : <span style={{ display: 'inline-block', width: 10 }} />}</span>
+            <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 10 }}>{branchFiles.length ? (expanded ? <DownOutlined /> : <RightOutlined />) : <span style={{ display: 'inline-block', width: 10 }} />}</span>
             <BranchesOutlined style={{ color: 'var(--ant-color-primary)' }} />
             <Dropdown
               trigger={['click']}
@@ -346,7 +354,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
               )}
               menu={{
                 items: branchMenuItems,
-                selectedKeys: info.branch ? [info.branch] : [],
+                selectedKeys: branchSource?.branch ? [branchSource.branch] : [],
                 onClick: ({ key, domEvent }) => {
                   domEvent.stopPropagation();
                   switchBranch(key);
@@ -360,13 +368,13 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
                 onClick={(e) => e.stopPropagation()}
                 style={{ height: 24, paddingInline: 4, fontWeight: 600 }}
               >
-                {info.branch || '(游离)'} <DownOutlined />
+                {branchSource?.branch || '(游离)'} <DownOutlined />
               </Button>
             </Dropdown>
-            {info.ahead ? <Tooltip title="领先上游"><Tag color="green" style={{ marginInlineEnd: 0 }}>↑{info.ahead}</Tag></Tooltip> : null}
-            {info.behind ? <Tooltip title="落后上游"><Tag color="orange" style={{ marginInlineEnd: 0 }}>↓{info.behind}</Tag></Tooltip> : null}
-            <span style={{ color: files.length ? 'var(--ant-color-warning)' : 'var(--ant-color-text-quaternary)' }}>
-              {files.length ? `${files.length} 个改动` : '无改动'}
+            {branchSource?.ahead ? <Tooltip title="领先上游"><Tag color="green" style={{ marginInlineEnd: 0 }}>↑{branchSource.ahead}</Tag></Tooltip> : null}
+            {branchSource?.behind ? <Tooltip title="落后上游"><Tag color="orange" style={{ marginInlineEnd: 0 }}>↓{branchSource.behind}</Tag></Tooltip> : null}
+            <span style={{ color: branchFiles.length ? 'var(--ant-color-warning)' : 'var(--ant-color-text-quaternary)' }}>
+              {branchFiles.length ? `${branchFiles.length} 个改动` : '无改动'}
             </span>
           </>
         ) : (
@@ -395,19 +403,19 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
             </span>
           </Tooltip>
         </div>
-        {!repositories.length ? <>
-        <Tooltip title="抓取"><Button type="text" size="small" icon={<SyncOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.FETCH, '抓取完成'); }} aria-label="抓取远端仓库" /></Tooltip>
-        <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.PULL, '拉取完成'); }} aria-label="拉取仓库" /></Tooltip>
-        <Tooltip title="推送"><Button type="text" size="small" icon={<CloudUploadOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.PUSH, '推送完成'); }} aria-label="推送仓库" /></Tooltip>
+        {repositories.length <= 1 ? <>
+        <Tooltip title="抓取"><Button type="text" size="small" icon={<SyncOutlined />} disabled={!!running || loading || !repoReady} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.FETCH, '抓取完成', actionRepository); }} aria-label="抓取远端仓库" /></Tooltip>
+        <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={!!running || loading || !repoReady} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.PULL, '拉取完成', actionRepository); }} aria-label="拉取仓库" /></Tooltip>
+        <Tooltip title="推送"><Button type="text" size="small" icon={<CloudUploadOutlined />} disabled={!!running || loading || !repoReady} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.PUSH, '推送完成', actionRepository); }} aria-label="推送仓库" /></Tooltip>
         <Popconfirm
           title="丢弃当前所有改动？"
           description="将执行 git reset --hard 和 git clean -fd，此操作不可撤销。"
           okText="确认丢弃"
           cancelText="取消"
           okButtonProps={{ danger: true }}
-          onConfirm={() => runGitAction(GIT_ACTION.DISCARD_ALL, '已丢弃全部改动')}
+          onConfirm={() => runGitAction(GIT_ACTION.DISCARD_ALL, '已丢弃全部改动', actionRepository)}
         >
-          <Tooltip title="丢弃全部改动"><Button type="text" danger size="small" icon={<DeleteOutlined />} disabled={!!running || loading || !isRepo} onClick={(e) => e.stopPropagation()} aria-label="丢弃全部改动" /></Tooltip>
+          <Tooltip title="丢弃全部改动"><Button type="text" danger size="small" icon={<DeleteOutlined />} disabled={!!running || loading || !repoReady} onClick={(e) => e.stopPropagation()} aria-label="丢弃全部改动" /></Tooltip>
         </Popconfirm></> : null}
         <Tooltip title="刷新状态">
           <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={(e) => { e.stopPropagation(); refresh(); }} aria-label="刷新仓库状态" />
@@ -415,7 +423,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
       </div>
 
       {/* 展开：改动文件列表 */}
-      {expanded && repositories.length ? <div style={{ maxHeight: 380, overflowY: 'auto', padding: '0 16px 8px' }}>
+      {expanded && repositories.length > 1 ? <div style={{ maxHeight: 380, overflowY: 'auto', padding: '0 16px 8px' }}>
         {repositories.map((repository) => <RepositorySection
           key={repository.cwd}
           repository={repository}
@@ -425,9 +433,9 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
           gitActionBusy={gitActionBusy}
           onGitAction={(action, currentRepository) => runGitAction(action, GIT_ACTION_SUCCESS[action], currentRepository)}
         />)}
-      </div> : expanded && isRepo && files.length ? (
+      </div> : expanded && (singleRepository || isRepo) && branchFiles.length ? (
         <div style={{ maxHeight: 380, overflowY: 'auto', padding: '0 16px 8px' }}>
-          {files.map((f) => <FileRow key={`${targetKey}:${f.path}`} file={f} loadDiff={loadDiff} />)}
+          {branchFiles.map((f) => <FileRow key={`${targetKey}:${f.path}`} file={f} loadDiff={panelLoadDiff} />)}
         </div>
       ) : null}
     </div>

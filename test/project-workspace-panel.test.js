@@ -39,7 +39,7 @@ test('预会话项目面板不提供依赖会话的内置编辑器', () => {
   assert.match(panel, /infoState\.key === targetKey/);
   assert.match(panel, /refreshTargetKey === targetKeyRef\.current/);
   assert.match(panel, /key=\{`\$\{targetKey\}:\$\{f\.path\}`\}/);
-  assert.match(panel, /disabled=\{!!running \|\| loading \|\| !isRepo\}/);
+  assert.match(panel, /disabled=\{!!running \|\| loading \|\| !repoReady\}/);
 });
 
 test('旧目标操作完成后不会作废新目标的刷新请求', () => {
@@ -73,8 +73,11 @@ test('多仓库需求按仓库展示分支和改动，不再展示根目录非 G
   assert.match(panel, /aria-label=\{`推送\$\{repository\.name\}仓库`\}/);
   assert.match(panel, /title=\{`丢弃 \$\{repository\.name\} 当前所有改动？`\}/);
   assert.match(panel, /disabled=\{!!running \|\| loading \|\| !!gitActionBusy\}/);
-  assert.match(panel, /\{!repositories\.length \? <>[\s\S]*?aria-label="抓取远端仓库"/);
-  assert.match(panel, /repositories\.length \? <>[\s\S]*? : isRepo \?/);
+  assert.match(panel, /\{repositories\.length <= 1 \? <>[\s\S]*?aria-label="抓取远端仓库"/);
+  assert.match(panel, /runGitAction\(GIT_ACTION\.FETCH, '抓取完成', actionRepository\)/);
+  assert.match(panel, /repositories\.length > 1 \? <>[\s\S]*? : \(singleRepository \|\| isRepo\) \?/);
+  assert.match(panel, /const singleRepository = repositories\.length === 1 \? repositories\[0\] : null/);
+  assert.match(panel, /singleRepository\.files \|\| \[\] : files/);
   assert.match(main, /function resolveConvRepositories[\s\S]*?workspacesOf\(record\)\.map/);
   assert.match(main, /resolveConvRepositories,/);
 });
