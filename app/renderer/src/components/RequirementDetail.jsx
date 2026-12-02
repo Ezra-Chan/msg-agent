@@ -75,9 +75,9 @@ export default function RequirementDetail({ id, onDeleted }) {
   const restoring = !!record && !ready && entries.length > 0;
   const configuring = !!record && active && (adding || !ready && !entries.length);
   const availableToAdd = repositories.filter((item) => !entries.some((entry) => entry.repoPath === item.path));
+  const defaultBranch = `${record?.type || 'feature'}/${String(record?.title || '').replace(/[\s~^:?*[\\/]+/g, '-')}`;
   const configs = repositoryPaths.map((repoPath) => ({ repoPath, branch: defaultBranch, mode, ...repositorySettings[repoPath] }));
   const configValid = configs.length > 0 && configs.every((item) => item.branch?.trim());
-  const defaultBranch = `${record?.type || 'feature'}/${String(record?.title || '').replace(/[\s~^:?*[\\/]+/g, '-')}`;
   const conversations = convs.filter((conversation) => conversation.requirementId === id);
 
   async function startAdding() {
