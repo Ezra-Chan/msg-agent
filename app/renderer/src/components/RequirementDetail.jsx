@@ -10,7 +10,7 @@ import RequirementSetupProgress from './RequirementSetupProgress.jsx';
 
 const BRANCH = { NEW: 'new', EXISTING: 'existing' };
 const TYPE_LABEL = { feature: '需求', fix: '缺陷' };
-const repositoryLabel = (item) => item.relativePath === '.' ? item.name : item.relativePath;
+const repositoryLabel = (item) => String(item.relativePath || '').replace(/\/\.$/, '') || item.name;
 const XQ_URL = 'http://xq.5.jd.com/requirements?code=';
 
 // 需求详情页：标题区放高频动作，仓库卡展示分支与状态，会话区收拢该需求下的所有会话。

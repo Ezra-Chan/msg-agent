@@ -752,8 +752,10 @@ test('需求可关联多个项目并跨项目创建、编辑开发仓库', async
   git(root, 'clone', origin, second);
   const primary = { ...project, name: '门户' };
   const other = { id: 'project-b', name: '服务/后端', path: second };
+  const related = { ...primary, relatedProjects: [primary, other] };
+  assert.deepEqual(requirements.repositories(related).map((item) => item.relativePath).sort(), ['服务-后端', '门户'].sort());
   const record = requirements.create(project.id, '跨项目需求', TYPE.FEATURE, [project.id, other.id]);
-  const started = await requirements.start({ ...primary, relatedProjects: [primary, other] }, record.id, '', BRANCH_MODE.NEW, [
+  const started = await requirements.start(related, record.id, '', BRANCH_MODE.NEW, [
     { repoPath: main, branch: 'feature/cross-project', mode: BRANCH_MODE.NEW },
     { repoPath: second, branch: 'feature/cross-project', mode: BRANCH_MODE.NEW },
   ]);

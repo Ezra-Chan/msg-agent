@@ -43,7 +43,7 @@ const WORKSPACE_MODE = Object.freeze({ AUTO: 'auto', MAIN: 'main', BACKUP: 'back
 const BOARD_CONVERSATION_MODE = Object.freeze({ DISCUSSION: 'discussion', DEVELOPMENT: 'development' });
 const REQUIREMENT_BRANCH_MODE = Object.freeze({ NEW: 'new', EXISTING: 'existing' });
 const boardRequirementBranch = (title) => `feature/${String(title || '').trim().replace(/[\s~^:?*[\\/]+/g, '-')}`;
-const boardRepositoryLabel = (item) => item.relativePath === '.' ? item.name : item.relativePath;
+const boardRepositoryLabel = (item) => String(item.relativePath || '').replace(/\/\.$/, '') || item.name;
 const PERMISSION_OPTIONS = [
   { value: 'plan', label: '只读', menuLabel: '只读（仅分析）', icon: EyeOutlined },
   { value: 'acceptEdits', label: '工作区写入', menuLabel: '工作区写入', icon: EditOutlined },
