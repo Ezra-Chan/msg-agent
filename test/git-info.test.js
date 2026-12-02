@@ -288,6 +288,21 @@ test('工作区分支列表包含远端分支并可创建本地跟踪分支', as
   assert.equal(gitOutput(root, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feature/remote-only');
 });
 
+test('手动删除 worktree 目录后切分支会先清理失效元数据', async (context) => {
+  const root = createRepository();
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  git(root, 'branch', 'feature/stale');
+  const stale = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-stale-worktree-'));
+  fs.rmSync(stale, { recursive: true, force: true });
+  git(root, 'worktree', 'add', stale, 'feature/stale');
+  fs.rmSync(stale, { recursive: true, force: true });
+  const before = spawnSync('git', ['switch', 'feature/stale'], { cwd: root, encoding: 'utf8' });
+  assert.notEqual(before.status, 0);
+  const result = await switchBranch(root, 'feature/stale');
+  assert.equal(result.ok, true);
+  assert.equal(gitOutput(root, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/stale');
+});
+
 test('分支列表优先当前和最近切换的本地分支，忽略已删除分支', async (context) => {
   const root = createRepository();
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));

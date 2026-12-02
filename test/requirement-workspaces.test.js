@@ -578,6 +578,19 @@ test('需求迭代可直接切换并绑定分支，脏工作区或他需求分�
   assert.equal(requirements.get(project.id, record.id).branch, 'feature/local-iteration');
 });
 
+test('手动删除 worktree 目录后，切换分支前会清理失效元数据', async (context) => {
+  const { root, main, requirements, project, create, start } = setup(context);
+  const record = await start(create('stale-prune'));
+  const stale = path.join(root, 'stale-worktree');
+  git(main, 'branch', 'feature/stale');
+  git(main, 'worktree', 'add', stale, 'feature/stale');
+  fs.rmSync(stale, { recursive: true, force: true });
+  assert.throws(() => git(main, 'switch', 'feature/stale'), /already (checked out|used by worktree)/);
+  const switched = await requirements.switchBranch(project.id, record.id, record.workspaces[0].cwd, 'feature/stale');
+  assert.equal(switched.branch, 'feature/stale');
+  assert.equal(checkedOutBranch(switched.workspaces[0]), 'feature/stale');
+});
+
 test('归档自动释放干净工作区并保留分支，脏目录拒绝归档', async (context) => {
   const { project, requirements, create, start } = setup(context);
   const record = await start(create('archive'));
