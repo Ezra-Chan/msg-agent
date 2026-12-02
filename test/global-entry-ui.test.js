@@ -125,3 +125,23 @@ test('全局助理路由可停止，超时不会再次调用完整 AI', () => {
   assert.match(chat, /onStop=\{conv\?\.globalEntry && item\.sending/);
   assert.match(card, /window\.agent\.abort\(taskId\)/);
 });
+
+test('需求详情页双击 logo 进入 selfDev 时清空需求视图', async () => {
+  const previousWindow = global.window;
+  global.window = {
+    agent: {
+      openSelfDev: async () => ({ id: 'selfdev-conversation' }),
+      listConversations: async () => [],
+    },
+  };
+  try {
+    const { useStore } = await import('../app/renderer/src/store.js');
+    useStore.setState({ requirementViewId: 'requirement-a', currentConvId: null, currentConv: null });
+    await useStore.getState().openSelfDev();
+    assert.equal(useStore.getState().requirementViewId, null);
+    assert.equal(useStore.getState().currentConvId, 'selfdev-conversation');
+    assert.equal(useStore.getState().currentConv.id, 'selfdev-conversation');
+  } finally {
+    global.window = previousWindow;
+  }
+});

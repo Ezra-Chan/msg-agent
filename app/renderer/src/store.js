@@ -149,7 +149,7 @@ export const useStore = create((set, get) => ({
     if (!window.agent) return null;
     const conv = await window.agent.openGlobalConversation();
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
     get().requestFocus('composer');
     return conv;
   },
@@ -166,7 +166,7 @@ export const useStore = create((set, get) => ({
     if (!window.agent) return;
     const conv = await window.agent.createConversation();
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
   },
 
   branchConv: async (id, throughMessageId) => {
@@ -174,7 +174,7 @@ export const useStore = create((set, get) => ({
     const conv = await window.agent.branchConversation(id, throughMessageId);
     if (!conv) return null;
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
     get().requestFocus('composer');
     return conv;
   },
@@ -183,7 +183,7 @@ export const useStore = create((set, get) => ({
     if (!window.agent) return;
     const conv = await window.agent.openSelfDev();
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
   },
 
   deleteConv: async (id) => {

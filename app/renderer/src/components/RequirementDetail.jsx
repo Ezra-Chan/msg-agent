@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, App, Button, Dropdown, Flex, Input, Modal, Popconfirm, Radio, Select, Spin, Tag, Typography } from 'antd';
-import { ArrowLeftOutlined, BranchesOutlined, DownOutlined, ExportOutlined, FolderOutlined, MoreOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, BranchesOutlined, DownOutlined, ExportOutlined, FolderOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, StatusBadge } from '../utils/convStatus.jsx';
@@ -297,6 +297,7 @@ export default function RequirementDetail({ id, onDeleted }) {
             <section className="requirement-detail__section">
               <Flex justify="space-between" align="center" gap={8} className="requirement-detail__section-head">
                 <Typography.Text strong>会话 <Typography.Text type="secondary">{conversations.length}</Typography.Text></Typography.Text>
+                {active ? <Button size="small" icon={<PlusOutlined />} disabled={!!record.error || busy} onClick={() => run(newConversation)}>新建会话</Button> : null}
               </Flex>
               {conversations.length ? <div className="requirement-conversation-list">{conversations.map(renderConversation)}</div>
                 : <Typography.Text type="secondary">{ready ? '还没有开发会话，新建一个开始开发' : '还没有讨论会话，新建一个先讨论方案'}</Typography.Text>}
