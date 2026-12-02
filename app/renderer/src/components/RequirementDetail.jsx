@@ -240,7 +240,6 @@ export default function RequirementDetail({ id, onDeleted }) {
         </div>
         <Flex gap={8} wrap className="requirement-detail__actions">
           {active && ready && !adding ? <Button type="primary" title="填写新分支名，一次切换该需求下所有仓库" disabled={record.branchBusy || busy} onClick={() => setIterationInput({ value: `${record.type}/`, loading: false, error: '' })}>一键切换所有仓库</Button> : null}
-          {active && ready && !adding ? <Button disabled={!!record.error || busy} onClick={() => run(newConversation)}>新建开发会话</Button> : null}
           {active && !ready && !adding ? <Button disabled={!!record.error || busy} onClick={() => run(newConversation)}>仅讨论方案</Button> : null}
           {active && ready && !adding ? <Button icon={<ExportOutlined />} title="在 VS Code 独立窗口中打开此需求" disabled={!!record.error || busy} onClick={() => run(async () => {
             const result = await window.agent.openRequirement(record.projectId, record.id);
