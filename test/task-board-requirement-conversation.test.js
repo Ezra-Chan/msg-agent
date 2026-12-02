@@ -45,9 +45,12 @@ test('看板需求右键创建会话可修改名称并确认关联项目', () =>
   assert.match(grid, /onCreateConversation\(contextMenu\.task\)/);
   assert.match(board, /onCreateConversation=\{onCreateConversation\}/);
   assert.match(app, /task-board:create-conversation/);
-  assert.match(chat, /createRequirementFromTask\(projectId, task, title\)/);
+  assert.match(chat, /createRequirementFromTask\(projectId, task, title, undefined, projectIds\)/);
   assert.match(chat, /createConversation\(projectId, undefined, permissionMode, record\.id\)/);
-  assert.match(chat, /aria-label="需求会话所属项目"/);
+  assert.match(chat, /aria-label="需求会话关联项目"/);
+  assert.match(chat, /mode="multiple"[\s\S]*?projectIds[\s\S]*?projectId: projectIds\[0\]/);
+  assert.match(chat, /projectIds: primaryProjectId \? \[primaryProjectId\] : \[\]/);
+  assert.match(chat, /listRequirementRepositories\(projectIds\)/);
   assert.match(chat, /aria-label="需求会话名称"/);
   assert.match(chat, /aria-label="需求会话权限"/);
   assert.match(chat, /title: task\.requirementName/);

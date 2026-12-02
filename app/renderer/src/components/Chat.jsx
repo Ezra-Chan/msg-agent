@@ -295,13 +295,13 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   }));
   const boardDevelopmentValid = boardRepositoryConfigs.length > 0 && boardRepositoryConfigs.every((item) => item.branch?.trim());
 
-  async function createBoardConversation(task, projectId, title, permissionMode, mode, configs) {
-    if (!projectId || !String(title || '').trim() || boardConversationBusy) return;
+  async function createBoardConversation(task, projectId, title, permissionMode, mode, configs, projectIds) {
+    if (!projectId || !projectIds?.length || !String(title || '').trim() || boardConversationBusy) return;
     if (mode === BOARD_CONVERSATION_MODE.DEVELOPMENT && (!configs.length || configs.some((item) => !item.branch?.trim()))) return;
     setBoardConversationBusy(true);
     setBoardSetupProgress(null);
     try {
-      let record = await window.agent.createRequirementFromTask(projectId, task, title);
+      let record = await window.agent.createRequirementFromTask(projectId, task, title, undefined, projectIds);
       if (mode === BOARD_CONVERSATION_MODE.DEVELOPMENT) {
         setBoardConversation((current) => ({ ...current, requirementId: record.id }));
         record = await window.agent.startRequirement(projectId, record.id, undefined, undefined, configs);
@@ -386,6 +386,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         });
         const currentProjectId = selectedProjectId || useStore.getState().currentConv?.initialProjectId;
         setBoardSetupProgress(null);
+        const primaryProjectId = matches[0]?.id || (list.some((project) => project.id === currentProjectId) ? currentProjectId : list[0]?.id);
         setBoardConversation({
           task,
           title: task.requirementName,
@@ -398,7 +399,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           repositorySettings: {},
           repositoryLoading: true,
           repositoryError: '',
-          projectId: matches[0]?.id || (list.some((project) => project.id === currentProjectId) ? currentProjectId : list[0]?.id),
+          projectId: primaryProjectId,
+          projectIds: primaryProjectId ? [primaryProjectId] : [],
           projects: list,
         });
       } catch (failure) {
@@ -410,23 +412,23 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   }, [message, selectedProjectId, boardConversationBusy]);
 
   useEffect(() => {
-    const projectId = boardConversation?.projectId;
-    if (!projectId) return undefined;
+    const projectIds = boardConversation?.projectIds || [];
+    if (!projectIds.length) return undefined;
     let cancelled = false;
-    setBoardConversation((current) => current?.projectId === projectId ? {
+    setBoardConversation((current) => current?.projectIds?.join(',') === projectIds.join(',') ? {
       ...current, repositories: [], repositoryPaths: [], repositorySettings: {}, repositoryLoading: true, repositoryError: '',
     } : current);
-    window.agent.listRequirementRepositories(projectId).then((items) => {
+    window.agent.listRequirementRepositories(projectIds).then((items) => {
       if (cancelled) return;
-      setBoardConversation((current) => current?.projectId === projectId ? {
+      setBoardConversation((current) => current?.projectIds?.join(',') === projectIds.join(',') ? {
         ...current, repositories: items, repositoryPaths: items.length === 1 ? [items[0].path] : [], repositoryLoading: false,
       } : current);
     }).catch((failure) => {
       if (cancelled) return;
-      setBoardConversation((current) => current?.projectId === projectId ? { ...current, repositoryLoading: false, repositoryError: failure.message } : current);
+      setBoardConversation((current) => current?.projectIds?.join(',') === projectIds.join(',') ? { ...current, repositoryLoading: false, repositoryError: failure.message } : current);
     });
     return () => { cancelled = true; };
-  }, [boardConversation?.projectId]);
+  }, [boardConversation?.projectIds?.join(',')]);
 
   function changeBoardTitle(title) {
     setBoardConversation((current) => {
@@ -1591,9 +1593,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         okText={boardConversation.mode === BOARD_CONVERSATION_MODE.DEVELOPMENT ? '开始开发' : '创建讨论会话'}
         cancelText="取消"
         confirmLoading={boardConversationBusy}
-        okButtonProps={{ disabled: !boardConversation.projectId || !boardConversation.title.trim() || (boardConversation.mode === BOARD_CONVERSATION_MODE.DEVELOPMENT && (!boardDevelopmentValid || boardConversation.repositoryLoading)) }}
+        okButtonProps={{ disabled: !boardConversation.projectIds?.length || !boardConversation.title.trim() || (boardConversation.mode === BOARD_CONVERSATION_MODE.DEVELOPMENT && (!boardDevelopmentValid || boardConversation.repositoryLoading)) }}
         onCancel={() => { if (!boardConversationBusy) setBoardConversation(null); }}
-        onOk={() => createBoardConversation(boardConversation.task, boardConversation.projectId, boardConversation.title, boardConversation.permissionMode, boardConversation.mode, boardRepositoryConfigs)}
+        onOk={() => createBoardConversation(boardConversation.task, boardConversation.projectId, boardConversation.title, boardConversation.permissionMode, boardConversation.mode, boardRepositoryConfigs, boardConversation.projectIds)}
         width={640}
       >
         <Flex vertical gap={12}>
@@ -1605,11 +1607,14 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             placeholder="需求名称"
           />
           <Select
-            aria-label="需求会话所属项目"
-            value={boardConversation.projectId}
-            onChange={(projectId) => setBoardConversation((current) => ({ ...current, projectId }))}
+            aria-label="需求会话关联项目"
+            mode="multiple"
+            showSearch
+            optionFilterProp="label"
+            value={boardConversation.projectIds}
+            onChange={(projectIds) => setBoardConversation((current) => ({ ...current, projectIds, projectId: projectIds[0] }))}
             options={boardConversation.projects.map((project) => ({ value: project.id, label: project.name || project.id }))}
-            placeholder="选择所属项目"
+            placeholder="选择一个或多个关联项目"
           />
           <Select
             aria-label="需求会话权限"
