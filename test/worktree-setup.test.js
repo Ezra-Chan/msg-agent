@@ -52,14 +52,33 @@ for (const item of [
   });
 }
 
-test('有 package.json 但缺少锁文件时直接报告，不执行安装', async (context) => {
+test('有 package.json 但缺少锁文件时默认用 npm install 安装依赖', async (context) => {
   const cwd = fixture(context, { name: 'missing-lock' }, null);
   const calls = [];
   const events = [];
-  await assert.rejects(setupWorktree(cwd, { execute: execution(calls), onProgress: (event) => events.push(event) }), /缺少依赖锁文件/);
-  assert.equal(calls.length, 0);
-  assert.equal(events.at(-1).status, SETUP_STATUS.ERROR);
+  await setupWorktree(cwd, { execute: execution(calls), onProgress: (event) => events.push(event) });
+  assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
+    ['npm', 'install'],
+    ['npm', 'ls', '--depth=0'],
+    ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
+  ]);
+  const installEvent = events.find((event) => event.stage === SETUP_STAGE.INSTALL && event.status === SETUP_STATUS.RUNNING);
+  assert.match(installEvent.message, /未找到锁文件/);
+  assert.equal(events.at(-1).status, SETUP_STATUS.SUCCESS);
 });
+
+for (const item of [
+  { name: 'pnpm', declared: 'pnpm@9.12.0', install: ['install'] },
+  { name: 'yarn', declared: 'yarn@4.5.0', install: ['install'] },
+]) {
+  test(`缺少锁文件时按 package.json 的 packageManager 使用 ${item.name} 安装依赖`, async (context) => {
+    const cwd = fixture(context, { name: `${item.name}-fallback`, packageManager: item.declared }, null);
+    const calls = [];
+    await setupWorktree(cwd, { execute: execution(calls) });
+    assert.deepEqual(calls[0].args, item.install);
+    assert.equal(calls[0].command, item.name);
+  });
+}
 
 test('安装失败立即报告并停止后续依赖、构建和钩子检查', async (context) => {
   const cwd = fixture(context);
