@@ -339,7 +339,8 @@ test('需求在会话侧栏独立入口管理，会话内不重复展示项目�
   assert.match(listState, /export function isInboxConversation\(conversation\) \{[\s\S]*?return isListedConversation\(conversation\);/);
   assert.doesNotMatch(listState, /!conversation\.requirementId/);
   assert.match(detail, /window\.agent\.deleteRequirement\(record\.projectId, record\.id\)/);
-  assert.match(detail, /会话 <Typography\.Text type="secondary">\{conversations\.length\}[\s\S]*?newConversation[\s\S]*?新建会话/);
+  assert.match(detail, /会话 <Typography\.Text type="secondary">\{conversations\.length\}[\s\S]*?newDevConversation[\s\S]*?新建开发会话/);
+  assert.match(detail, /if \(ready\) return run\(newConversation\)[\s\S]*?setConfiguringDev\(true\)[\s\S]*?run\(start\)/);
   assert.match(detail, /关联会话将一并删除；干净的工作目录会释放，本地分支和提交保留/);
   assert.match(detail, /result\.deletedConversationIds\?\.includes[\s\S]*?backToInbox\(\)[\s\S]*?refreshConvs\(\)/);
   assert.match(detail, /onDeleted\?\.\(\)/);

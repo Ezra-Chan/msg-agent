@@ -30,13 +30,14 @@ export default function RequirementDetail({ id, onDeleted }) {
   const [iteration, setIteration] = useState(null);
   const [iterationInput, setIterationInput] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [configuringDev, setConfiguringDev] = useState(false);
   const [repositoryPaths, setRepositoryPaths] = useState([]);
   const [repositorySettings, setRepositorySettings] = useState({});
   const [mode, setMode] = useState(BRANCH.NEW);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => { useStore.getState().refreshRequirements().finally(() => setRecordsLoaded(true)); }, []);
-  useEffect(() => { setAdding(false); setError(''); setIteration(null); setIterationInput(null); }, [id]);
+  useEffect(() => { setAdding(false); setConfiguringDev(false); setError(''); setIteration(null); setIterationInput(null); }, [id]);
   useEffect(() => {
     if (!window.agent.onRequirementSetupProgress) return undefined;
     return window.agent.onRequirementSetupProgress((progress) => {
@@ -73,7 +74,7 @@ export default function RequirementDetail({ id, onDeleted }) {
   const active = !record?.archived;
   const ready = !!record?.ready;
   const restoring = !!record && !ready && entries.length > 0;
-  const configuring = !!record && active && (adding || !ready && !entries.length);
+  const configuring = !!record && active && (adding || configuringDev || !ready && !entries.length);
   const availableToAdd = repositories.filter((item) => !entries.some((entry) => entry.repoPath === item.path));
   const defaultBranch = `${record?.type || 'feature'}/${String(record?.title || '').replace(/[\s~^:?*[\\/]+/g, '-')}`;
   const configs = repositoryPaths.map((repoPath) => ({ repoPath, branch: defaultBranch, mode, ...repositorySettings[repoPath] }));
@@ -94,6 +95,7 @@ export default function RequirementDetail({ id, onDeleted }) {
   async function start() {
     const item = await window.agent.startRequirement(record.projectId, record.id, defaultBranch, mode, restoring ? undefined : configs);
     await refresh();
+    setConfiguringDev(false);
     if (adding) setAdding(false);
     else if (item.activatedConversationIds?.length) {
       const conversationId = item.activatedConversationIds.includes(currentConvId) ? currentConvId : item.activatedConversationIds[0];
@@ -105,6 +107,15 @@ export default function RequirementDetail({ id, onDeleted }) {
     const conversation = await window.agent.createConversation(record.projectId, undefined, undefined, record.id);
     await useStore.getState().refreshConvs();
     await useStore.getState().openConv(conversation.id);
+  }
+  async function newDevConversation() {
+    if (ready) return run(newConversation);
+    if (!restoring && !configValid) {
+      setConfiguringDev(true);
+      message.info('请选择要开发的仓库和分支，然后点「开始开发」');
+      return;
+    }
+    return run(start);
   }
   async function openIteration(entry) {
     setIteration({ cwd: entry.cwd, current: '', branches: [], remoteBranches: [], clean: null, loading: true, error: '' });
@@ -297,7 +308,7 @@ export default function RequirementDetail({ id, onDeleted }) {
             <section className="requirement-detail__section">
               <Flex justify="space-between" align="center" gap={8} className="requirement-detail__section-head">
                 <Typography.Text strong>会话 <Typography.Text type="secondary">{conversations.length}</Typography.Text></Typography.Text>
-                {active ? <Button size="small" icon={<PlusOutlined />} disabled={!!record.error || busy} onClick={() => run(newConversation)}>新建会话</Button> : null}
+                {active ? <Button size="small" type="primary" icon={<PlusOutlined />} disabled={!!record.error || busy} onClick={newDevConversation}>新建开发会话</Button> : null}
               </Flex>
               {conversations.length ? <div className="requirement-conversation-list">{conversations.map(renderConversation)}</div>
                 : <Typography.Text type="secondary">{ready ? '还没有开发会话，新建一个开始开发' : '还没有讨论会话，新建一个先讨论方案'}</Typography.Text>}
