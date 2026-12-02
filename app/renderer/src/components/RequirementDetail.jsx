@@ -85,6 +85,17 @@ export default function RequirementDetail({ id, onDeleted }) {
     setRepositoryPaths(availableToAdd.length === 1 ? [availableToAdd[0].path] : []);
     setRepositorySettings({}); setError(''); setAdding(true);
   }
+  function startConfiguring() {
+    const selected = entries.length
+      ? repositories.filter((item) => entries.some((entry) => entry.repoPath === item.path)).map((item) => item.path)
+      : repositories.length === 1 ? [repositories[0].path] : [];
+    setRepositoryPaths(selected);
+    setRepositorySettings(Object.fromEntries(entries.map((entry) => [entry.repoPath, {
+      branch: entry.branch || defaultBranch,
+      mode: entry.branchMode || BRANCH.EXISTING,
+    }])));
+    setError(''); setConfiguringDev(true);
+  }
   function changeRepositories(paths) {
     setRepositoryPaths(paths);
     setRepositorySettings((current) => Object.fromEntries(paths.map((repoPath) => [repoPath, current[repoPath] || { branch: defaultBranch, mode }])));
@@ -93,7 +104,8 @@ export default function RequirementDetail({ id, onDeleted }) {
     setRepositorySettings((current) => ({ ...current, [repoPath]: { branch: defaultBranch, mode, ...current[repoPath], ...patch } }));
   }
   async function start() {
-    const item = await window.agent.startRequirement(record.projectId, record.id, defaultBranch, mode, restoring ? undefined : configs);
+    const requestConfigs = restoring && !configuringDev && !adding ? undefined : configs;
+    const item = await window.agent.startRequirement(record.projectId, record.id, defaultBranch, mode, requestConfigs);
     await refresh();
     setConfiguringDev(false);
     if (adding) setAdding(false);
@@ -110,9 +122,13 @@ export default function RequirementDetail({ id, onDeleted }) {
   }
   async function newDevConversation() {
     if (ready) return run(newConversation);
-    if (!restoring && !configValid) {
-      setConfiguringDev(true);
-      message.info('请选择要开发的仓库和分支，然后点「开始开发」');
+    if (!configuringDev) {
+      startConfiguring();
+      message.info(restoring ? '请确认要补全的仓库和分支，然后点「恢复开发」' : '请选择要开发的仓库和分支，然后点「开始开发」');
+      return;
+    }
+    if (!configValid) {
+      message.info('请选择要开发的仓库和分支，然后点「恢复开发」');
       return;
     }
     return run(start);
@@ -177,7 +193,9 @@ export default function RequirementDetail({ id, onDeleted }) {
   const currentSetupProgress = setupProgress[id];
   const menuItems = [
     { key: 'archive', label: record.archived ? '恢复需求' : '归档需求', disabled: busy, onClick: () => run(async () => {
-      return await window.agent.archiveRequirement(record.projectId, record.id, !record.archived);
+      const item = await window.agent.archiveRequirement(record.projectId, record.id, !record.archived);
+      message.success(item.archived ? '需求已归档，工作区已释放' : '需求已恢复');
+      return item;
     }) },
     { key: 'delete', label: '删除需求', danger: true, disabled: busy, onClick: () => setDeleting(true) },
   ];
@@ -235,12 +253,12 @@ export default function RequirementDetail({ id, onDeleted }) {
         <Flex vertical gap={16} className="requirement-detail__body">
           {error ? <Alert type="error" title={error} closable onClose={() => setError('')} /> : null}
           {record.error ? <Alert type="warning" title={record.error} /> : null}
-          {restoring ? <Typography.Text type="secondary">从保留的各仓库分支恢复工作目录</Typography.Text> : null}
+          {restoring ? <Typography.Text type="secondary">{record.archived ? '需求已归档，工作区已释放；恢复需求后可重新创建工作目录' : `已保留 ${entries.length} 个仓库，可补全其他关联仓库后继续开发`}</Typography.Text> : null}
           {currentSetupProgress && (busy || !ready) ? <RequirementSetupProgress progress={currentSetupProgress} /> : null}
           {configuring ? (
             <section className="requirement-detail__section">
               <Flex align="center" gap={8} wrap className="requirement-detail__section-head">
-                <Typography.Text strong>{adding ? '添加仓库' : '配置开发工作区'}</Typography.Text>
+                <Typography.Text strong>{adding ? '添加仓库' : restoring ? '恢复并补全开发工作区' : '配置开发工作区'}</Typography.Text>
                 {repositories.length === 0 ? <Alert type="error" title="项目目录不是 Git 仓库，也没有找到可用的子仓库，无法创建开发工作区" /> : null}
               </Flex>
               {(adding ? availableToAdd.length > 1 : repositories.length > 1) ? <Flex gap={8} align="center">
@@ -258,7 +276,7 @@ export default function RequirementDetail({ id, onDeleted }) {
                 </Flex>;
               })}
               <Flex gap={8}>
-                {!record.archived && (!ready || adding) ? <Button type="primary" disabled={restoring ? false : !configValid} onClick={() => run(start)}>{adding ? '添加仓库' : restoring ? '恢复开发' : '开始开发'}</Button> : null}
+                {!record.archived && (!ready || adding) ? <Button type="primary" disabled={!configValid} onClick={() => run(start)}>{adding ? '添加仓库' : restoring ? '恢复开发' : '开始开发'}</Button> : null}
                 {adding ? <Button onClick={() => { setAdding(false); setRepositoryPaths([]); setError(''); }}>取消添加</Button> : null}
               </Flex>
             </section>
@@ -267,7 +285,10 @@ export default function RequirementDetail({ id, onDeleted }) {
             <section className="requirement-detail__section">
               <Flex justify="space-between" align="center" gap={8} className="requirement-detail__section-head">
                 <Typography.Text strong>仓库与分支</Typography.Text>
-                {active && ready ? <Button size="small" disabled={!!record.error || availableToAdd.length === 0} onClick={startAdding}>添加仓库</Button> : null}
+                <Flex align="center" gap={8}>
+                  {active && !ready && availableToAdd.length ? <Typography.Text type="secondary">还有 {availableToAdd.length} 个关联仓库未加入</Typography.Text> : null}
+                  {active ? <Button size="small" disabled={!!record.error || (ready && availableToAdd.length === 0)} onClick={ready ? startAdding : startConfiguring}>{ready ? '添加仓库' : '补全仓库'}</Button> : null}
+                </Flex>
               </Flex>
               <div className="requirement-repo-list">
                 {entries.map((entry) => {

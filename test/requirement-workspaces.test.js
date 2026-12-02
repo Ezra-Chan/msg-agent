@@ -107,7 +107,7 @@ test('总览维护保留额外设置且内容不变时不重写，无效文件�
   fs.utimesSync(overview.path, new Date(1000), new Date(1000));
   requirements.overview(project.id);
   assert.equal(fs.statSync(overview.path).mtimeMs, 1000);
-  requirements.archive(project.id, first.id, true);
+  await requirements.archive(project.id, first.id, true);
   requirements.overview(project.id);
   assert.deepEqual(JSON.parse(fs.readFileSync(overview.path, 'utf8')), { folders: [], settings, tasks });
   const invalid = '{"folders":[], "settings":';
@@ -133,9 +133,13 @@ test('产品开工、归档、恢复、释放时自动同步总览，不启动�
   assert.equal(folders().length, 1);
   await handlers.get('requirements:archive')(null, project.id, record.id, true);
   assert.equal(folders().length, 0);
+  assert.equal(fs.existsSync(started.cwd), false);
   await handlers.get('requirements:archive')(null, project.id, record.id, false);
+  assert.equal(folders().length, 0);
+  await handlers.get('requirements:start')(null, project.id, record.id, 'feature/lifecycle');
   assert.equal(folders().length, 1);
   await handlers.get('requirements:archive')(null, project.id, record.id, true);
+  assert.equal(folders().length, 0);
   await handlers.get('requirements:release')(null, project.id, record.id);
   await handlers.get('requirements:archive')(null, project.id, record.id, false);
   assert.equal(folders().length, 0);
@@ -170,9 +174,9 @@ test('worktree 初始化失败保留现场，重试成功后不重复执行，�
   assert.equal(events.at(-1).requirementId, record.id);
   await fixture.requirements.start(fixture.project, record.id, 'feature/setup-retry');
   assert.equal(attempts, 2);
-  fixture.requirements.archive(fixture.project.id, record.id, true);
+  await fixture.requirements.archive(fixture.project.id, record.id, true);
   await fixture.requirements.release(fixture.project.id, record.id);
-  fixture.requirements.archive(fixture.project.id, record.id, false);
+  await fixture.requirements.archive(fixture.project.id, record.id, false);
   await start();
   assert.equal(attempts, 3);
 });
@@ -201,6 +205,33 @@ test('多仓库初始化聚合并发进度，已完成仓库也会上报完成�
   assert.equal(completed.at(-1).progress, 100);
 });
 
+test('中断后只保留部分仓库时，再次开工可补齐其余关联仓库', async (context) => {
+  const fixture = setup(context, { setupWorktree: async (cwd, { onProgress }) => {
+    onProgress({ stage: SETUP_STAGE.COMPLETE, status: SETUP_STATUS.SUCCESS, progress: 100, message: '工作区初始化完成' });
+  } });
+  const second = path.join(fixture.root, 'second');
+  git(fixture.root, 'clone', fixture.origin, second);
+  const project = { ...fixture.project, relatedProjects: [fixture.project, { id: 'project-b', path: second }] };
+  const record = fixture.create('partial');
+  const first = await fixture.requirements.start(project, record.id, '', BRANCH_MODE.NEW, [
+    { repoPath: fixture.main, branch: 'feature/partial', mode: BRANCH_MODE.NEW },
+  ]);
+  const file = path.join(fixture.storage, 'requirements.json');
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+  stored[0].ready = false;
+  stored[0].workspaces[0].setupComplete = false;
+  fs.writeFileSync(file, JSON.stringify(stored, null, 2));
+  const completed = await fixture.requirements.start(project, record.id, '', BRANCH_MODE.NEW, [
+    { repoPath: fixture.main, branch: 'feature/partial', mode: BRANCH_MODE.NEW },
+    { repoPath: second, branch: 'feature/partial-service', mode: BRANCH_MODE.NEW },
+  ]);
+  assert.equal(completed.ready, true);
+  assert.equal(completed.workspaces.length, 2);
+  assert.equal(completed.workspaces[0].branch, first.workspaces[0].branch);
+  assert.equal(completed.workspaces[1].branch, 'feature/partial-service');
+  assert.ok(completed.workspaces.every((item) => fs.existsSync(item.cwd)));
+});
+
 test('无会话也可打开指定需求，总览排除异常目录且空总览不打开主目录', async (context) => {
   const { project, requirements, create, start } = setup(context);
   const opened = [];
@@ -218,7 +249,7 @@ test('无会话也可打开指定需求，总览排除异常目录且空总览�
   assert.equal(result.unavailable[0].id, second.id);
   const document = JSON.parse(fs.readFileSync(opened[1], 'utf8'));
   assert.deepEqual(document.folders.map((folder) => folder.path), [repositoryCwd(first)]);
-  requirements.archive(project.id, first.id, true);
+  await requirements.archive(project.id, first.id, true);
   assert.throws(() => handlers.get('requirements:open')(null, project.id, first.id), /已归档/);
   assert.equal((await handlers.get('requirements:openOverview')(null, project.id)).ok, false);
   assert.equal(opened.length, 2);
@@ -287,7 +318,7 @@ test('旧版单仓库需求无需重建即可继续、归档和释放', async (c
   assert.equal(migrated.workspaces.length, 1);
   assert.equal(verifyWorkspace(migrated, migrated.cwd).id, started.id);
   assert.equal((await restored.start(project, started.id)).cwd, migrated.cwd);
-  restored.archive(project.id, started.id, true);
+  await restored.archive(project.id, started.id, true);
   await restored.release(project.id, started.id);
   assert.equal(fs.existsSync(migrated.cwd), false);
 });
@@ -298,12 +329,12 @@ test('需求会话创建入口使用需求名称作为默认别名', () => {
   assert.match(handler, /if \(requirementId\)[\s\S]*?alias: record\.title/);
 });
 
-test('看板需求按来源复用记录并更新资料，创建会话时恢复归档需求', (context) => {
+test('看板需求按来源复用记录并更新资料，创建会话时恢复归档需求', async (context) => {
   const { requirements, project } = setup(context);
   const boardTask = { key: 'platform:requirement-1', requirementName: '看板需求', context: '【个人任务看板需求资料】\n需求名称：看板需求' };
   const created = requirements.upsertFromBoard(project.id, boardTask, '编辑后的需求名称');
   assert.equal(created.title, '编辑后的需求名称');
-  requirements.archive(project.id, created.id, true);
+  await requirements.archive(project.id, created.id, true);
   const updated = requirements.upsertFromBoard(project.id, { ...boardTask, remark: '补充备注' });
   assert.equal(updated.id, created.id);
   assert.equal(updated.title, '编辑后的需求名称');
@@ -340,7 +371,9 @@ test('需求在会话侧栏独立入口管理，会话内不重复展示项目�
   assert.doesNotMatch(listState, /!conversation\.requirementId/);
   assert.match(detail, /window\.agent\.deleteRequirement\(record\.projectId, record\.id\)/);
   assert.match(detail, /会话 <Typography\.Text type="secondary">\{conversations\.length\}[\s\S]*?newDevConversation[\s\S]*?新建开发会话/);
-  assert.match(detail, /if \(ready\) return run\(newConversation\)[\s\S]*?setConfiguringDev\(true\)[\s\S]*?run\(start\)/);
+  assert.match(detail, /if \(ready\) return run\(newConversation\)[\s\S]*?startConfiguring\(\)[\s\S]*?run\(start\)/);
+  assert.match(detail, /个关联仓库未加入/);
+  assert.match(detail, /补全仓库/);
   assert.match(detail, /关联会话将一并删除；干净的工作目录会释放，本地分支和提交保留/);
   assert.match(detail, /result\.deletedConversationIds\?\.includes[\s\S]*?backToInbox\(\)[\s\S]*?refreshConvs\(\)/);
   assert.match(detail, /onDeleted\?\.\(\)/);
@@ -460,7 +493,7 @@ test('主动确认外部切换的本地分支后原需求与会话可继续，�
 test('拒绝绑定其他需求保留的分支、游离 HEAD 或身份不匹配的工作目录', async (context) => {
   const { project, requirements, create, start } = setup(context);
   const reserved = await start(create('预留'));
-  requirements.archive(project.id, reserved.id, true);
+  await requirements.archive(project.id, reserved.id, true);
   await requirements.release(project.id, reserved.id);
   const record = await start(create('进行中'));
   const [item] = record.workspaces;
@@ -514,24 +547,22 @@ test('需求迭代可直接切换并绑定分支，脏工作区或他需求分�
   assert.equal(requirements.get(project.id, record.id).branch, 'feature/local-iteration');
 });
 
-test('归档保留代码，占用或忽略文件阻止释放，释放后可从原分支恢复', async (context) => {
+test('归档自动释放干净工作区并保留分支，脏目录拒绝归档', async (context) => {
   const { project, requirements, create, start } = setup(context);
   const record = await start(create('archive'));
   assert.throws(() => requirements.archive(project.id, record.id, true, () => true), /正在使用/);
-  requirements.archive(project.id, record.id, true);
-  assert.equal(fs.existsSync(record.cwd), true);
-  assert.throws(() => verifyWorkspace(requirements.get(project.id, record.id), record.cwd), /已归档/);
-  await assert.rejects(requirements.release(project.id, record.id, () => true), /仍在使用/);
   fs.writeFileSync(path.join(repositoryCwd(record), '.env'), 'local settings');
-  await assert.rejects(requirements.release(project.id, record.id), /被忽略/);
-  fs.unlinkSync(path.join(repositoryCwd(record), '.env'));
-  fs.writeFileSync(path.join(repositoryCwd(record), 'sample.txt'), 'dirty');
-  await assert.rejects(requirements.release(project.id, record.id), /未提交/);
-  fs.writeFileSync(path.join(repositoryCwd(record), 'sample.txt'), 'initial\n');
-  await requirements.release(project.id, record.id);
+  fs.writeFileSync(path.join(repositoryCwd(record), 'dirty.txt'), 'dirty');
+  await assert.rejects(requirements.archive(project.id, record.id, true), /未提交或未跟踪/);
+  assert.equal(requirements.get(project.id, record.id).archived, false);
+  fs.unlinkSync(path.join(repositoryCwd(record), 'dirty.txt'));
+  const archived = await requirements.archive(project.id, record.id, true);
+  assert.equal(archived.archived, true);
+  assert.equal(archived.ready, false);
   assert.equal(fs.existsSync(record.cwd), false);
-  assert.equal(requirements.get(project.id, record.id).ready, false);
-  requirements.archive(project.id, record.id, false);
+  assert.throws(() => verifyWorkspace(requirements.get(project.id, record.id), record.cwd), /已归档/);
+  await requirements.release(project.id, record.id);
+  await requirements.archive(project.id, record.id, false);
   const restored = await start(record);
   assert.equal(restored.cwd, record.cwd);
   assert.equal(restored.branch, record.branch);
