@@ -140,7 +140,7 @@ test('编排 worker 的内嵌事件参与步骤条与执行明细', () => {
   assert.match(source, /for \(const \{ stage, detail = \{\} \} of \[\.\.\.events, \.\.\.innerEvents\]\)/);
 });
 
-test('等待心跳不计入操作数，会话过程展示实际执行明细', () => {
+test('等待心跳不计入执行明细，会话过程不再重复操作记录', () => {
   const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
   const view = reviewView([
     { stage: 'subagent_start' },
@@ -151,9 +151,23 @@ test('等待心跳不计入操作数，会话过程展示实际执行明细', ()
   ]);
 
   assert.deepEqual(Array.from(view.activity, (item) => item.label), ['执行 npm test']);
-  assert.match(source, /const conversationActivityCount = activity\.length/);
-  assert.match(source, /<ActivityList items=\{activity\} className="task-cockpit__activity--conversation" \/>/);
-  assert.doesNotMatch(source, /conversationActivityCount = source\.filter/);
+  assert.doesNotMatch(source, /task-cockpit__activity--conversation/);
+  assert.doesNotMatch(source, /conversationActivityCount/);
+  assert.match(source, /count=\{`\$\{conversationParagraphCount\} 段`\}/);
+});
+
+test('多次重试在执行明细只保留一条并更新尝试次数', () => {
+  const view = reviewView([
+    { stage: 'subagent_start' },
+    { stage: 'activity', detail: { label: 'Codex 正在分析任务' } },
+    { stage: 'activity', detail: { label: 'Codex 遇到临时请求错误（HTTP 500），5 秒后自动继续（第 1/5 次重试）', retry: true } },
+    { stage: 'activity', detail: { label: 'Codex 正在分析任务' } },
+    { stage: 'activity', detail: { label: 'Codex 遇到临时请求错误（HTTP 500），5 秒后自动继续（第 2/5 次重试）', retry: true } },
+  ]);
+
+  const retries = view.activity.filter((item) => item.retry);
+  assert.equal(retries.length, 1);
+  assert.match(retries[0].label, /第 2\/5 次重试/);
 });
 
 test('待办清单在浅色模式使用可读的正文颜色', () => {

@@ -2386,24 +2386,6 @@ textarea {
   margin-bottom: 0;
 }
 
-.task-cockpit__conversation-activity {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--ant-color-border-secondary);
-}
-
-.task-cockpit__conversation-activity-title {
-  margin-bottom: 4px;
-  color: var(--ant-color-text-tertiary);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.task-cockpit__activity--conversation {
-  max-height: none;
-  padding: 0;
-}
-
 .task-cockpit__conversation-body code {
   padding: 2px 6px;
   color: var(--ant-color-text);
@@ -2586,6 +2568,11 @@ textarea {
 .task-activity__kind--memory {
   color: var(--ant-color-purple);
   background: var(--ant-color-purple-bg);
+}
+
+.task-activity__kind--retry {
+  color: var(--ant-color-warning);
+  background: var(--ant-color-warning-bg);
 }
 
 .task-activity__label {

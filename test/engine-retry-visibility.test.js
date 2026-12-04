@@ -232,6 +232,59 @@ test('JoyCode 网关包装后的 429 仍被判定为可重试并给出重试提�
   assert.match(events.find((event) => event.retry)?.label || '', /限流或并发限制/);
 });
 
+test('重试提示带上具体错误原因，不再只报临时请求错误', async () => {
+  let calls = 0;
+  const { callEngine } = loadDispatcher(ENGINE.CODEX, async () => {
+    calls += 1;
+    if (calls === 1) {
+      throw Object.assign(new Error('unexpected status 500 Internal Server Error: upstream overloaded'), {
+        statusCode: 500, retryAfterMs: 1,
+      });
+    }
+    return { result: '完成', isError: false };
+  });
+  const events = [];
+  await callEngine(ENGINE.CODEX, '查一下版本', { onEvent: (event) => events.push(event) });
+
+  const label = events.find((event) => event.retry)?.label || '';
+  assert.match(label, /unexpected status 500/);
+});
+
+test('网关 5xx 时显示网关状态，本地网络错误保留原始报错', () => {
+  delete require.cache[require.resolve('../lib/dispatcher')];
+  const { retryErrorReason } = require('../lib/dispatcher');
+  const gatewayError = { statusCode: 500, message: 'JoyCode 网关 HTTP 500' };
+
+  assert.equal(
+    retryErrorReason(new Error("stream disconnected before completion: We're currently experiencing high demand"), gatewayError),
+    'JoyCode 网关 HTTP 500',
+  );
+  assert.match(retryErrorReason(new Error('request failed: ETIMEDOUT'), null), /ETIMEDOUT/);
+  assert.match(
+    retryErrorReason(new Error('request failed: ETIMEDOUT'), gatewayError),
+    /ETIMEDOUT/,
+    '上一次网关 500 不能把后续本地网络错误误标成网关错误',
+  );
+  assert.match(retryErrorReason(new Error('API Error: 429 too many requests'), gatewayError), /429/);
+});
+
+test('重试耗尽后的最终报错保留具体原因', async () => {
+  let calls = 0;
+  const { callEngine } = loadDispatcher(ENGINE.CODEX, async () => {
+    calls += 1;
+    throw Object.assign(new Error('unexpected status 503 Service Unavailable'), { statusCode: 503, retryAfterMs: 1 });
+  });
+
+  await assert.rejects(
+    callEngine(ENGINE.CODEX, '查一下版本', {}),
+    (error) => {
+      assert.equal(calls, 6);
+      assert.match(error.message, /unexpected status 503/);
+      return true;
+    },
+  );
+});
+
 test('临时请求错误的默认重试间隔固定为 5 秒，不随次数递增', () => {
   delete require.cache[require.resolve('../lib/dispatcher')];
   const { codexRetryDelay } = require('../lib/dispatcher');

@@ -115,6 +115,7 @@ function reduceEvents(events) {
     }
   };
   const markPrevDone = (exceptKey) => stages.forEach((r) => { if (r.key !== exceptKey && r.state !== 'err') r.state = 'done'; });
+  let retryActivityIndex = -1;
 
   for (const { stage, detail = {} } of [...events, ...innerEvents]) {
     if (stage === 'usage') {
@@ -138,6 +139,14 @@ function reduceEvents(events) {
       const label = detail.label || '';
       // 「正在处理…」只是等待心跳，不是实际操作；既不进执行明细，也不计入操作数。
       if (!label || detail.transient) continue;
+      // 重试提示只保留一条，后续重试原地更新原因和次数，避免同一任务刷出一串重复记录。
+      if (detail.retry) {
+        const item = { kind: 'retry', label, files: [], changeId: null, retry: true };
+        if (retryActivityIndex >= 0) activity.splice(retryActivityIndex, 1);
+        retryActivityIndex = activity.length;
+        activity.push(item);
+        continue;
+      }
       if (detail.kind !== 'file_change' && activity.length && activity[activity.length - 1].label === label) continue;
       activity.push({
         kind: detail.kind || 'tool',
@@ -749,7 +758,7 @@ function ActivityList({ items, listRef, className = '' }) {
       ) : (
         <div className="task-activity" key={`${item.label}-${index}`}>
           <span className={`task-activity__kind task-activity__kind--${item.kind || 'tool'}`}>
-            {item.kind === 'thinking' ? '思' : item.kind === 'command' ? '令' : item.kind === 'memory' ? '忆' : '执'}
+            {item.kind === 'thinking' ? '思' : item.kind === 'command' ? '令' : item.kind === 'memory' ? '忆' : item.kind === 'retry' ? '重' : '执'}
           </span>
           <span className="task-activity__label" title={item.memoryItems?.map((memory) => memory.line).join('\n') || item.label}>{item.label}</span>
         </div>
@@ -821,7 +830,7 @@ function TaskCard({ live, msg, taskId }) {
   useEffect(() => {
     if (!conversationExpanded || !conversationRef.current) return;
     conversationRef.current.scrollTop = conversationRef.current.scrollHeight;
-  }, [live && live.liveText, activity.length, conversationExpanded]);
+  }, [live && live.liveText, conversationExpanded]);
 
   const elapsed = live && live.startedAt
     ? Math.max(0, nowTick - live.startedAt)
@@ -902,7 +911,6 @@ function TaskCard({ live, msg, taskId }) {
   const showConversation = (Boolean(live) && !done)
     || (msg?.status === 'aborted' && hasConversationProcess);
   const conversationParagraphCount = liveConversation.split(/\n\s*\n/).filter((part) => part.trim()).length;
-  const conversationActivityCount = activity.length;
   const reviewLocked = visibleStages.some((stage) => stage.key === 'reviewing' || stage.key === 'reviewed');
   const reviewProjectId = msg?.decision?.projectId || msg?.projectId;
   const reviewStatus = getReviewStatus(msg?.review);
@@ -1088,7 +1096,7 @@ function TaskCard({ live, msg, taskId }) {
             <TaskCollapsibleSection
               className="task-cockpit__conversation"
               title="会话过程"
-            count={`${conversationParagraphCount} 段 · ${conversationActivityCount} 项操作`}
+            count={`${conversationParagraphCount} 段`}
             expanded={conversationExpanded}
             onToggle={() => setConversationExpanded((expanded) => !expanded)}
             >
@@ -1102,14 +1110,7 @@ function TaskCard({ live, msg, taskId }) {
                     className="markdown-body"
                     dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
                   />
-                ) : null}
-                {activity.length ? (
-                  <div className={liveConversation ? 'task-cockpit__conversation-activity' : ''}>
-                    {liveConversation ? <div className="task-cockpit__conversation-activity-title">操作记录</div> : null}
-                    <ActivityList items={activity} className="task-cockpit__activity--conversation" />
-                  </div>
-                ) : null}
-                {!liveConversation && !activity.length ? <div>等待 Agent 返回会话内容…</div> : null}
+                ) : <div>等待 Agent 返回会话内容…</div>}
               </div>
             </TaskCollapsibleSection>
           ) : null}
