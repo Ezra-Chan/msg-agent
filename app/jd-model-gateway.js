@@ -14,6 +14,9 @@ const JD_GATEWAY_OPENAI_BASE_URL = 'http://llm-gw.jd.local/v1';
 const JD_GATEWAY_ANTHROPIC_BASE_URL = 'http://llm-gw.jd.local/anthropic/v1';
 const GATEWAY_SUCCESS_CODE = 200;
 const API_KEY_STATE = Object.freeze({ DISABLED: 0, ENABLED: 1 });
+const API_KEY_SCENE = Object.freeze({
+  PERSONAL_OFFICE: Object.freeze({ sceneType: 1, subSceneType: 1 }),
+});
 const MODEL_STATE = Object.freeze({ ENABLED: 1 });
 const MODEL_CHARGE_TYPE = Object.freeze({ CHARGED: 1 });
 
@@ -91,11 +94,17 @@ async function fetchAuthorizedModels(fetchJd) {
     pageNum: 1,
     pageSize: 100,
     states: Object.values(API_KEY_STATE),
+    ...API_KEY_SCENE.PERSONAL_OFFICE,
     sortField: 'create_time',
     sortMethod: 'desc',
   });
   const apiKeys = Array.isArray(keyPage?.datas)
-    ? keyPage.datas.filter((item) => Number(item?.state) === API_KEY_STATE.ENABLED && cleanText(item?.key))
+    ? keyPage.datas.filter((item) => (
+      Number(item?.state) === API_KEY_STATE.ENABLED
+      && Number(item?.sceneType) === API_KEY_SCENE.PERSONAL_OFFICE.sceneType
+      && Number(item?.subSceneType) === API_KEY_SCENE.PERSONAL_OFFICE.subSceneType
+      && cleanText(item?.key)
+    ))
     : [];
   const entries = await Promise.all(apiKeys.map(async (apiKey) => ({
     apiKey,
@@ -231,6 +240,7 @@ function mergeManagedCatalog(config, managed, syncedAt = Date.now()) {
 }
 
 module.exports = {
+  API_KEY_SCENE,
   API_TYPE_RUNTIME,
   JD_GATEWAY_SOURCE,
   buildManagedCatalog,

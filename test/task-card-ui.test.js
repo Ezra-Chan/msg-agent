@@ -140,6 +140,22 @@ test('编排 worker 的内嵌事件参与步骤条与执行明细', () => {
   assert.match(source, /for \(const \{ stage, detail = \{\} \} of \[\.\.\.events, \.\.\.innerEvents\]\)/);
 });
 
+test('等待心跳不计入操作数，会话过程展示实际执行明细', () => {
+  const source = fs.readFileSync('app/renderer/src/components/TaskCard.jsx', 'utf8');
+  const view = reviewView([
+    { stage: 'subagent_start' },
+    { stage: 'activity', detail: { label: 'Codex 正在处理…', transient: true } },
+    { stage: 'activity', detail: { label: '执行 npm test', kind: 'command' } },
+    { stage: 'activity', detail: { label: '执行 npm test', kind: 'command' } },
+    { stage: 'activity', detail: { label: 'Codex 正在处理…', transient: true } },
+  ]);
+
+  assert.deepEqual(Array.from(view.activity, (item) => item.label), ['执行 npm test']);
+  assert.match(source, /const conversationActivityCount = activity\.length/);
+  assert.match(source, /<ActivityList items=\{activity\} className="task-cockpit__activity--conversation" \/>/);
+  assert.doesNotMatch(source, /conversationActivityCount = source\.filter/);
+});
+
 test('待办清单在浅色模式使用可读的正文颜色', () => {
   const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
 

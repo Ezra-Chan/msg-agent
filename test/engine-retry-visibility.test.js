@@ -231,3 +231,12 @@ test('JoyCode 网关包装后的 429 仍被判定为可重试并给出重试提�
   assert.equal(calls, 2);
   assert.match(events.find((event) => event.retry)?.label || '', /限流或并发限制/);
 });
+
+test('临时请求错误的默认重试间隔固定为 5 秒，不随次数递增', () => {
+  delete require.cache[require.resolve('../lib/dispatcher')];
+  const { codexRetryDelay } = require('../lib/dispatcher');
+
+  for (const attempt of [1, 2, 3, 4, 5]) {
+    assert.equal(codexRetryDelay(new Error('request failed: ETIMEDOUT'), attempt), 5000);
+  }
+});

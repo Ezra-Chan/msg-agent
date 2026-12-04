@@ -4,8 +4,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {
+  API_KEY_SCENE,
   JD_GATEWAY_SOURCE,
   buildManagedCatalog,
+  fetchAuthorizedModels,
   mergeManagedCatalog,
   resolveApiRuntime,
 } = require('../app/jd-model-gateway');
@@ -45,6 +47,38 @@ test('同一模型聚合多个已授权 API Key', () => {
   assert.equal(model.protocol, 'anthropic');
   assert.equal(Object.keys(managed.secrets).length, 2);
   assert.ok(Object.values(managed.secrets).every((secret) => secret.startsWith('secret-')));
+});
+
+test('同步授权模型时只获取个人办公用途的 API Key', async () => {
+  const calls = [];
+  const fetchJd = async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({ url, body });
+    if (url.endsWith('/apiKey/list')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          code: 200,
+          data: {
+            datas: [
+              { id: 1, key: 'personal-secret', keyId: 'oxygen-personal', state: 1, ...API_KEY_SCENE.PERSONAL_OFFICE },
+              { id: 2, key: 'prod-secret', keyId: 'oxygen-prod', state: 1, sceneType: 0, subSceneType: 0 },
+              { id: 3, key: 'tool-secret', keyId: 'oxygen-tool', state: 1, sceneType: 1, subSceneType: 2 },
+            ],
+          },
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ code: 200, data: [] }) };
+  };
+
+  const entries = await fetchAuthorizedModels(fetchJd);
+
+  assert.equal(calls[0].body.sceneType, API_KEY_SCENE.PERSONAL_OFFICE.sceneType);
+  assert.equal(calls[0].body.subSceneType, API_KEY_SCENE.PERSONAL_OFFICE.subSceneType);
+  assert.deepEqual(entries.map((entry) => entry.apiKey.id), [1]);
+  assert.equal(calls.filter((call) => call.url.endsWith('/apiKey/authorize/list')).length, 1);
 });
 
 test('同步授权模型时替换旧托管项并保留自定义配置', () => {

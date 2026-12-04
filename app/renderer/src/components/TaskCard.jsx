@@ -136,6 +136,8 @@ function reduceEvents(events) {
         upsert('subagent_start', STAGE_LABEL.subagent_start, '', 'active');
       }
       const label = detail.label || '';
+      // 「正在处理…」只是等待心跳，不是实际操作；既不进执行明细，也不计入操作数。
+      if (!label || detail.transient) continue;
       if (detail.kind !== 'file_change' && activity.length && activity[activity.length - 1].label === label) continue;
       activity.push({
         kind: detail.kind || 'tool',
@@ -723,6 +725,39 @@ function TaskCollapsibleSection({ className = '', title, count, expanded, onTogg
   );
 }
 
+function ActivityList({ items, listRef, className = '' }) {
+  return (
+    <div className={`task-cockpit__activity ${className}`.trim()} ref={listRef}>
+      {items.map((item, index) => item.kind === 'file_change' ? (
+        <div className="task-file-change" key={item.changeId || `${item.label}-${index}`}>
+          <span className="task-file-change__icon">✎</span>
+          <div className="task-file-change__content">
+            <span className="task-file-change__label">{item.files.length > 1 ? `已编辑 ${item.files.length} 个文件` : '已编辑'}</span>
+            {item.files.length ? item.files.map((file) => (
+              <span className="task-file-change__file" key={file.path} title={file.path}>
+                <span className="task-file-change__name">{file.name}</span>
+                {file.additions || file.deletions ? (
+                  <span className="task-file-change__stats">
+                    {file.additions ? <span className="task-file-change__add">+{file.additions}</span> : null}
+                    {file.deletions ? <span className="task-file-change__del">-{file.deletions}</span> : null}
+                  </span>
+                ) : null}
+              </span>
+            )) : <span className="task-file-change__file">文件</span>}
+          </div>
+        </div>
+      ) : (
+        <div className="task-activity" key={`${item.label}-${index}`}>
+          <span className={`task-activity__kind task-activity__kind--${item.kind || 'tool'}`}>
+            {item.kind === 'thinking' ? '思' : item.kind === 'command' ? '令' : item.kind === 'memory' ? '忆' : '执'}
+          </span>
+          <span className="task-activity__label" title={item.memoryItems?.map((memory) => memory.line).join('\n') || item.label}>{item.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function TaskCard({ live, msg, taskId }) {
   const currentConvId = useStore((s) => s.currentConvId);
   const reloadCurrent = useStore((s) => s.reloadCurrent);
@@ -786,7 +821,7 @@ function TaskCard({ live, msg, taskId }) {
   useEffect(() => {
     if (!conversationExpanded || !conversationRef.current) return;
     conversationRef.current.scrollTop = conversationRef.current.scrollHeight;
-  }, [live && live.liveText, conversationExpanded]);
+  }, [live && live.liveText, activity.length, conversationExpanded]);
 
   const elapsed = live && live.startedAt
     ? Math.max(0, nowTick - live.startedAt)
@@ -867,7 +902,7 @@ function TaskCard({ live, msg, taskId }) {
   const showConversation = (Boolean(live) && !done)
     || (msg?.status === 'aborted' && hasConversationProcess);
   const conversationParagraphCount = liveConversation.split(/\n\s*\n/).filter((part) => part.trim()).length;
-  const conversationActivityCount = source.filter(({ stage }) => stage === 'activity').length;
+  const conversationActivityCount = activity.length;
   const reviewLocked = visibleStages.some((stage) => stage.key === 'reviewing' || stage.key === 'reviewed');
   const reviewProjectId = msg?.decision?.projectId || msg?.projectId;
   const reviewStatus = getReviewStatus(msg?.review);
@@ -1043,34 +1078,7 @@ function TaskCard({ live, msg, taskId }) {
             expanded={activityExpanded}
             onToggle={() => setActivityExpanded((expanded) => !expanded)}
           >
-                <div className="task-cockpit__activity" ref={activityRef}>
-                  {activity.map((item, index) => item.kind === 'file_change' ? (
-                    <div className="task-file-change" key={item.changeId || `${item.label}-${index}`}>
-                      <span className="task-file-change__icon">✎</span>
-                      <div className="task-file-change__content">
-                        <span className="task-file-change__label">{item.files.length > 1 ? `已编辑 ${item.files.length} 个文件` : '已编辑'}</span>
-                        {item.files.length ? item.files.map((file) => (
-                          <span className="task-file-change__file" key={file.path} title={file.path}>
-                            <span className="task-file-change__name">{file.name}</span>
-                            {file.additions || file.deletions ? (
-                              <span className="task-file-change__stats">
-                                {file.additions ? <span className="task-file-change__add">+{file.additions}</span> : null}
-                                {file.deletions ? <span className="task-file-change__del">-{file.deletions}</span> : null}
-                              </span>
-                            ) : null}
-                          </span>
-                        )) : <span className="task-file-change__file">文件</span>}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="task-activity" key={`${item.label}-${index}`}>
-                      <span className={`task-activity__kind task-activity__kind--${item.kind || 'tool'}`}>
-                        {item.kind === 'thinking' ? '思' : item.kind === 'command' ? '令' : item.kind === 'memory' ? '忆' : '执'}
-                      </span>
-                      <span className="task-activity__label" title={item.memoryItems?.map((memory) => memory.line).join('\n') || item.label}>{item.label}</span>
-                    </div>
-                ))}
-              </div>
+                <ActivityList items={activity} listRef={activityRef} />
           </TaskCollapsibleSection>
         ) : null}
         </div>
@@ -1084,14 +1092,25 @@ function TaskCard({ live, msg, taskId }) {
             expanded={conversationExpanded}
             onToggle={() => setConversationExpanded((expanded) => !expanded)}
             >
-              {liveConversation ? (
-                <div
-                  ref={conversationRef}
-                  className="task-cockpit__conversation-body markdown-body"
-                  dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
+              <div
+                ref={conversationRef}
+                className="task-cockpit__conversation-body"
                 onClick={(event) => onMdClick(event, taskWorkdir, currentConvId)}
-                />
-              ) : <div className="task-cockpit__conversation-body">等待 Agent 返回会话内容…</div>}
+              >
+                {liveConversation ? (
+                  <div
+                    className="markdown-body"
+                    dangerouslySetInnerHTML={{ __html: mdBlock(liveConversation) }}
+                  />
+                ) : null}
+                {activity.length ? (
+                  <div className={liveConversation ? 'task-cockpit__conversation-activity' : ''}>
+                    {liveConversation ? <div className="task-cockpit__conversation-activity-title">操作记录</div> : null}
+                    <ActivityList items={activity} className="task-cockpit__activity--conversation" />
+                  </div>
+                ) : null}
+                {!liveConversation && !activity.length ? <div>等待 Agent 返回会话内容…</div> : null}
+              </div>
             </TaskCollapsibleSection>
           ) : null}
 
