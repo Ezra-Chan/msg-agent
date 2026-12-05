@@ -4,8 +4,10 @@ import { ClearOutlined, CloseOutlined, PlusOutlined, ReloadOutlined } from '@ant
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
+import { useResizable } from '../utils/useResizable.js';
 
 const TERMINAL_FONT = "'MesloLGS NF', 'JetBrainsMono Nerd Font', 'SFMono-Regular', Menlo, Monaco, Consolas, monospace";
+const TERMINAL_TABS_WIDTH = 112;
 
 function terminalTheme(element) {
   const styles = getComputedStyle(element);
@@ -39,6 +41,7 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
   const [terminals, setTerminals] = useState([]);
   const [activeTerminalId, setActiveTerminalId] = useState(convId);
   const [initialized, setInitialized] = useState(false);
+  const tabs = useResizable({ storageKey: 'codeTerminalTabsW', defaultWidth: TERMINAL_TABS_WIDTH, min: 0, max: 360, dir: -1 });
   openRef.current = open;
 
   const updateTerminals = useCallback((items) => {
@@ -256,32 +259,55 @@ export default function TerminalPanel({ convId, open, onClose, panelRef, height 
       </header>
       <div className="code-terminal-body">
         <div ref={terminalHostRef} className="code-terminal-output" />
-        <div className="code-terminal-tabs" role="tablist" aria-label="终端列表">
-          {terminals.map((item, index) => {
-            const name = terminalName(item, index);
-            return <div
-              key={item.id}
-              className={`code-terminal-tab${item.id === activeTerminalId ? ' is-active' : ''}`}
-              role="tab"
-              aria-selected={item.id === activeTerminalId}
-              aria-label={`切换到 ${name}`}
-              tabIndex={0}
-              title={item.cwd || name}
-              onClick={() => selectTerminal(item.id)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                event.preventDefault();
-                selectTerminal(item.id);
-              }}
-            >
-              <span className="code-terminal-tab-label">{name}</span>
-              <Button type="text" size="small" aria-label={`关闭 ${name}`} icon={<CloseOutlined />} onClick={(event) => {
-                event.stopPropagation();
-                closeTerminal(item.id);
-              }} />
-            </div>;
-          })}
-        </div>
+        {terminals.length ? <>
+          <div
+            className={`code-terminal-tabs-resize${tabs.dragging ? ' is-dragging' : ''}`}
+            role="separator"
+            aria-label="调整终端列表宽度"
+            aria-orientation="vertical"
+            title="拖动调整宽度，双击收起/展开"
+            tabIndex={0}
+            onMouseDown={tabs.handleProps.onMouseDown}
+            onDoubleClick={() => tabs.setWidth(tabs.width > 0 ? 0 : TERMINAL_TABS_WIDTH)}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+              event.preventDefault();
+              tabs.setWidth(tabs.width + (event.key === 'ArrowLeft' ? 16 : -16));
+            }}
+          />
+          <div
+            ref={tabs.panelRef}
+            className={`code-terminal-tabs${tabs.width === 0 ? ' is-collapsed' : ''}`}
+            style={{ width: tabs.width, minWidth: tabs.width, maxWidth: tabs.width, flex: `0 0 ${tabs.width}px` }}
+            role="tablist"
+            aria-label="终端列表"
+          >
+            {terminals.map((item, index) => {
+              const name = terminalName(item, index);
+              return <div
+                key={item.id}
+                className={`code-terminal-tab${item.id === activeTerminalId ? ' is-active' : ''}`}
+                role="tab"
+                aria-selected={item.id === activeTerminalId}
+                aria-label={`切换到 ${name}`}
+                tabIndex={0}
+                title={item.cwd || name}
+                onClick={() => selectTerminal(item.id)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  selectTerminal(item.id);
+                }}
+              >
+                <span className="code-terminal-tab-label">{name}</span>
+                <Button type="text" size="small" aria-label={`关闭 ${name}`} icon={<CloseOutlined />} onClick={(event) => {
+                  event.stopPropagation();
+                  closeTerminal(item.id);
+                }} />
+              </div>;
+            })}
+          </div>
+        </> : null}
       </div>
     </section>
   );

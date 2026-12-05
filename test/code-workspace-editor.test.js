@@ -178,7 +178,8 @@ test('终端面板支持新建、切换和独立关闭多个终端', () => {
   assert.match(terminal, /<Tooltip title="新建终端">[\s\S]*?<PlusOutlined \/>/);
   assert.match(terminal, /const createTerminal = useCallback\(\(\) => \{[\s\S]*?window\.crypto\.randomUUID\(\)[\s\S]*?selectTerminal\(terminalId\)/);
   assert.match(terminal, /workspaceTerminalStart\(convId,[\s\S]*?\}, terminalId\)/);
-  assert.match(terminal, /role="tablist" aria-label="终端列表"/);
+  assert.match(terminal, /role="tablist"[\s\S]*?aria-label="终端列表"/);
+  assert.match(terminal, /code-terminal-tabs-resize[\s\S]*?onDoubleClick=\{\(\) => tabs\.setWidth\(tabs\.width > 0 \? 0 : TERMINAL_TABS_WIDTH\)\}/);
   assert.match(terminal, /role="tab"[\s\S]*?aria-selected=\{item\.id === activeTerminalId\}/);
   assert.match(terminal, /onClick=\{\(\) => selectTerminal\(item\.id\)\}/);
   assert.match(terminal, /closeTerminal\(item\.id\)/);

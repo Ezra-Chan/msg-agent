@@ -39,7 +39,7 @@ test('预会话项目面板不提供依赖会话的内置编辑器', () => {
   assert.match(panel, /infoState\.key === targetKey/);
   assert.match(panel, /refreshTargetKey === targetKeyRef\.current/);
   assert.match(panel, /key=\{`\$\{targetKey\}:\$\{f\.path\}`\}/);
-  assert.match(panel, /disabled=\{!!running \|\| loading \|\| !repoReady\}/);
+  assert.match(panel, /disabled=\{loading \|\| !repoReady\}/);
 });
 
 test('旧目标操作完成后不会作废新目标的刷新请求', () => {
@@ -48,13 +48,14 @@ test('旧目标操作完成后不会作废新目标的刷新请求', () => {
   assert.match(panel, /const refresh = useCallback\(async \(\) => \{\s*if \(targetKey !== targetKeyRef\.current\) return;\s*const refreshSeq = \+\+refreshSeqRef\.current;/);
 });
 
-test('项目预会话在同项目后台任务运行时禁用 Git 操作', () => {
+test('项目预会话在同项目后台任务运行时仍允许 Git 操作', () => {
   const panel = fs.readFileSync('app/renderer/src/components/WorkspacePanel.jsx', 'utf8');
 
   assert.match(panel, /const runningTaskIds = new Set\(Object\.values\(s\.runningByConv\)\.filter\(Boolean\)\)/);
   assert.match(panel, /runningTaskIds\.has\(taskId\)[\s\S]*?task\.orchestration\?\.projectId === projectId/);
   assert.match(panel, /event\.stage === 'routed'[\s\S]*?event\.detail\?\.projectId === projectId/);
   assert.match(panel, /event\.stage === 'worker'[\s\S]*?event\.detail\?\.inner\?\.stage === 'routed'[\s\S]*?event\.detail\.inner\.detail\?\.projectId === projectId/);
+  assert.doesNotMatch(panel, /disabled=\{[^}]*running[^}]*\}/);
 });
 
 test('多仓库需求按仓库展示分支和改动，不再展示根目录非 Git 状态', () => {
@@ -72,7 +73,7 @@ test('多仓库需求按仓库展示分支和改动，不再展示根目录非 G
   assert.match(panel, /aria-label=\{`拉取\$\{repository\.name\}仓库`\}/);
   assert.match(panel, /aria-label=\{`推送\$\{repository\.name\}仓库`\}/);
   assert.match(panel, /title=\{`丢弃 \$\{repository\.name\} 当前所有改动？`\}/);
-  assert.match(panel, /disabled=\{!!running \|\| loading \|\| !!gitActionBusy\}/);
+  assert.match(panel, /disabled=\{loading \|\| !!gitActionBusy\}/);
   assert.match(panel, /\{repositories\.length <= 1 \? <>[\s\S]*?aria-label="抓取远端仓库"/);
   assert.match(panel, /runGitAction\(GIT_ACTION\.FETCH, '抓取完成', actionRepository\)/);
   assert.match(panel, /repositories\.length > 1 \? <>[\s\S]*? : \(singleRepository \|\| isRepo\) \?/);

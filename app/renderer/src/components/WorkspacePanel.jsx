@@ -328,7 +328,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
             <BranchesOutlined style={{ color: 'var(--ant-color-primary)' }} />
             <Dropdown
               trigger={['click']}
-              disabled={!!info.requirementId || !!running || loading || switchingBranch || !branches.length}
+              disabled={!!info.requirementId || loading || switchingBranch || !branches.length}
               onOpenChange={(open) => {
                 if (!open) setBranchSearch('');
               }}
@@ -404,9 +404,9 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
           </Tooltip>
         </div>
         {repositories.length <= 1 ? <>
-        <Tooltip title="抓取"><Button type="text" size="small" icon={<SyncOutlined />} disabled={!!running || loading || !repoReady} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.FETCH, '抓取完成', actionRepository); }} aria-label="抓取远端仓库" /></Tooltip>
-        <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={!!running || loading || !repoReady} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.PULL, '拉取完成', actionRepository); }} aria-label="拉取仓库" /></Tooltip>
-        <Tooltip title="推送"><Button type="text" size="small" icon={<CloudUploadOutlined />} disabled={!!running || loading || !repoReady} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.PUSH, '推送完成', actionRepository); }} aria-label="推送仓库" /></Tooltip>
+        <Tooltip title="抓取"><Button type="text" size="small" icon={<SyncOutlined />} disabled={loading || !repoReady} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.FETCH, '抓取完成', actionRepository); }} aria-label="抓取远端仓库" /></Tooltip>
+        <Tooltip title="拉取"><Button type="text" size="small" icon={<CloudDownloadOutlined />} disabled={loading || !repoReady} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.PULL, '拉取完成', actionRepository); }} aria-label="拉取仓库" /></Tooltip>
+        <Tooltip title="推送"><Button type="text" size="small" icon={<CloudUploadOutlined />} disabled={loading || !repoReady} onClick={(e) => { e.stopPropagation(); runGitAction(GIT_ACTION.PUSH, '推送完成', actionRepository); }} aria-label="推送仓库" /></Tooltip>
         <Popconfirm
           title="丢弃当前所有改动？"
           description="将执行 git reset --hard 和 git clean -fd，此操作不可撤销。"
@@ -415,7 +415,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
           okButtonProps={{ danger: true }}
           onConfirm={() => runGitAction(GIT_ACTION.DISCARD_ALL, '已丢弃全部改动', actionRepository)}
         >
-          <Tooltip title="丢弃全部改动"><Button type="text" danger size="small" icon={<DeleteOutlined />} disabled={!!running || loading || !repoReady} onClick={(e) => e.stopPropagation()} aria-label="丢弃全部改动" /></Tooltip>
+          <Tooltip title="丢弃全部改动"><Button type="text" danger size="small" icon={<DeleteOutlined />} disabled={loading || !repoReady} onClick={(e) => e.stopPropagation()} aria-label="丢弃全部改动" /></Tooltip>
         </Popconfirm></> : null}
         <Tooltip title="刷新状态">
           <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={(e) => { e.stopPropagation(); refresh(); }} aria-label="刷新仓库状态" />
@@ -429,7 +429,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
           repository={repository}
           targetKey={targetKey}
           loadDiff={loadDiff}
-          disabled={!!running || loading || !!gitActionBusy}
+          disabled={loading || !!gitActionBusy}
           gitActionBusy={gitActionBusy}
           onGitAction={(action, currentRepository) => runGitAction(action, GIT_ACTION_SUCCESS[action], currentRepository)}
         />)}

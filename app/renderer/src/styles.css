@@ -4783,16 +4783,38 @@ textarea {
   scrollbar-color: var(--ant-color-fill-secondary) transparent;
 }
 
+.code-terminal-tabs-resize {
+  z-index: 2;
+  flex: 0 0 4px;
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  border-left: 1px solid var(--ant-color-border-secondary);
+  transition: background .15s;
+  outline: none;
+}
+
+.code-terminal-tabs-resize:hover,
+.code-terminal-tabs-resize:focus-visible,
+.code-terminal-tabs-resize.is-dragging {
+  background: var(--ant-color-primary-border);
+}
+
 .code-terminal-tabs {
   display: flex;
-  flex: 0 0 152px;
+  flex: 0 0 112px;
   flex-direction: column;
   gap: 2px;
   min-height: 0;
   padding: 5px 4px;
+  overflow-x: hidden;
   overflow-y: auto;
   background: var(--ant-color-fill-quaternary);
-  border-left: 1px solid var(--ant-color-border-secondary);
+}
+
+.code-terminal-tabs.is-collapsed {
+  padding: 0;
+  border: 0;
 }
 
 .code-terminal-tab {

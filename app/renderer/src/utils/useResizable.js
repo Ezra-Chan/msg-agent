@@ -57,7 +57,14 @@ export function useResizable({ storageKey, defaultWidth, min, max, maxRatio, loc
     document.addEventListener('mouseup', onUp);
   }, [dir, lockWidth, max, maxRatio, min, storageKey, width]);
 
-  return { width, dragging, handleProps: { onMouseDown }, panelRef };
+  const setWidthValue = useCallback((next) => {
+    const bounded = Math.round(Math.max(min, Math.min(max ?? Number.POSITIVE_INFINITY, next)));
+    stateRef.current.lastW = bounded;
+    localStorage.setItem(storageKey, String(bounded));
+    setWidth(bounded);
+  }, [max, min, storageKey]);
+
+  return { width, dragging, handleProps: { onMouseDown }, panelRef, setWidth: setWidthValue };
 }
 
 export function useResizableHeight({ storageKey, defaultHeight, min, max, maxRatio, dir = -1 }) {

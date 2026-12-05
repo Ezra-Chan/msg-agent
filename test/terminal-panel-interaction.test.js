@@ -39,6 +39,12 @@ async function loadTerminalPanel() {
   `);
   source = source.replace("import { FitAddon } from '@xterm/addon-fit';", 'class FitAddon { fit() {} }');
   source = source.replace("import '@xterm/xterm/css/xterm.css';", '');
+  source = source.replace("import { useResizable } from '../utils/useResizable.js';", `
+    const useResizable = ({ defaultWidth }) => {
+      const [width, setWidth] = React.useState(defaultWidth);
+      return { width, dragging: false, handleProps: { onMouseDown() {} }, panelRef: React.useRef(null), setWidth };
+    };
+  `);
   const transformed = await transformWithOxc(source, filename, { lang: 'jsx', format: 'esm' });
   const jsxRuntimeUrl = pathToFileURL(require.resolve('react/jsx-runtime')).href;
   const code = transformed.code.replaceAll('from "react/jsx-runtime"', `from "${jsxRuntimeUrl}"`);
