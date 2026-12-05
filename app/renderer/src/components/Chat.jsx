@@ -13,6 +13,7 @@ import ExternalSessionImportModal from './ExternalSessionImportModal.jsx';
 import { ENGINE_CAPABILITIES_PENDING, ENGINE_LABEL, MULTI_AGENT_MODE, MULTI_AGENT_MODE_LABEL, REASONING_EFFORT_LABEL, effortForEngine, effortsForEngine, engineModelCatalog, isEngineAvailable, modelChoicesForEngine, modelLabel, modelForEngine, multiAgentModeForEngine, multiAgentModesForEngine, normalizeEngine } from '../constants/engines.js';
 import { DELIVERY_MODE, deliveryModeForTaskStage } from '../constants/deliveryModes.js';
 import { ensureRuntime } from '../utils/runtimeInstall.jsx';
+import { quickMessageLabel } from '../utils/quickMessage.mjs';
 import { hasPendingQueueItemDeliveryStarted } from '../utils/pendingQueue.mjs';
 import { SLASH_COMMAND, SLASH_COMMANDS, matchingSlashCommands, parseSlashCommand } from '../utils/slashCommands.mjs';
 import { navigateMessageHistory, sentMessageHistory } from '../utils/composerHistory.mjs';
@@ -1539,7 +1540,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                       ...(running && quickMessages.length ? [{ type: 'divider' }] : []),
                       ...quickMessages.map((quickMessage, index) => ({
                         key: `quick:${index}`,
-                        label: quickMessage,
+                      label: quickMessageLabel(quickMessage),
                       })),
                     ],
                     onClick: ({ key }) => {
