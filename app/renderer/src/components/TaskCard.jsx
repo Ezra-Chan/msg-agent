@@ -553,6 +553,9 @@ function OrchestrationPanel({ msg, orch, liveWorkers, live }) {
                     <span>{alertText}</span>
                   </div>
                 ) : null}
+                {worker && Array.isArray(worker.answeredQuestions) && worker.answeredQuestions.length ? (
+                  <NeedsInputSummary questions={worker.answeredQuestions} />
+                ) : null}
               </div>
             </div>
           );

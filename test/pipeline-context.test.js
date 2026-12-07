@@ -538,6 +538,10 @@ test('编排 worker 拍板后续接原 session 并只把答案作为本轮消息
   assert.equal(calls[0].options.ensureBuiltInBrowser, ensureBuiltInBrowser);
   assert.match(calls[0].decision.taskDescription, /【回答】\n方案 A/);
   assert.doesNotMatch(calls[0].decision.taskDescription, /【整体背景】/);
+  const resumePatch = workerPatches.find(({ patch }) => patch.status === 'running' && Array.isArray(patch.answeredQuestions));
+  assert.ok(resumePatch, '恢复执行时应持久化已答复的拍板问题');
+  assert.deepEqual(resumePatch.patch.questions, []);
+  assert.deepEqual(resumePatch.patch.answeredQuestions, orchestration.workers[0].questions);
   assert.ok(workerPatches.some(({ patch }) => patch.status === 'done'));
 });
 
