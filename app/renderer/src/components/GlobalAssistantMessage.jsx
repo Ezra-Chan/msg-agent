@@ -6,6 +6,7 @@ import { enhanceMarkdownLocalPaths, mdBlock } from '../utils/markdown.js';
 import { stripMarkers } from '../utils/markers.js';
 import { openLink } from '../utils/openLink.js';
 import NeedsInput from './NeedsInput.jsx';
+import NeedsInputSummary from './NeedsInputSummary.jsx';
 
 const KIND_LABEL = Object.freeze({
   reply: '助理回复',
@@ -61,6 +62,9 @@ export default function GlobalAssistantMessage({ msg, live, taskId }) {
   const resolvedQuestionIds = new Set(Array.isArray(msg?.resolvedQuestionIds) ? msg.resolvedQuestionIds : []);
   const questions = !processing && msg?.status === 'needs_input' && !msg?.questionResolvedAt && Array.isArray(msg?.questions)
     ? msg.questions.filter((question) => typeof question === 'string' || !resolvedQuestionIds.has(question.id))
+    : null;
+  const resolvedQuestions = !processing && msg?.status === 'needs_input' && msg?.questionResolvedAt && Array.isArray(msg?.questions) && msg.questions.length
+    ? msg.questions
     : null;
   // 电脑操作等结果会带 [[SCREENSHOT:...]] 标记，剥掉标记的同时要给出打开入口，不能让截图信息消失。
   const screenshots = useMemo(() => [...new Set([...String(text || '').matchAll(/\[\[SCREENSHOT:\s*([^\]]+)\]\]/g)].map((match) => match[1].trim()))], [text]);
@@ -174,6 +178,7 @@ export default function GlobalAssistantMessage({ msg, live, taskId }) {
         {screenshots.map((file, index) => <Button key={file} size="small" onClick={() => window.agent.openFile(file)}>查看本地截图 {index + 1}</Button>)}
       </div> : null}
       {questions?.length ? <NeedsInput questions={questions} convId={currentConvId} messageId={msg.id} /> : null}
+      {resolvedQuestions?.length ? <NeedsInputSummary questions={resolvedQuestions} /> : null}
       {kind === 'dispatch' && data.resultSummary ? <p className="global-assistant-message__summary">{data.resultSummary}</p> : null}
       <footer className="global-assistant-message__actions">
         {live && taskId ? <Button size="small" danger icon={<CloseCircleOutlined />} loading={stopping} onClick={async () => {

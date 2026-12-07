@@ -17,6 +17,7 @@ import { stripMarkers } from '../utils/markers.js';
 import { normalizeTodoItems } from '../utils/taskTodos.mjs';
 import { useStore } from '../store.js';
 import NeedsInput from './NeedsInput.jsx';
+import NeedsInputSummary from './NeedsInputSummary.jsx';
 
 const STAGE_LABEL = {
   planning: '正在拆分子任务', routing: '路由中：判断该交给哪个项目', routed: '已路由', queued: '排队等待工作区',
@@ -387,6 +388,9 @@ function ResultBody({ msg, convId, onFixReview }) {
   const questions = status === 'needs_input' && !msg.questionResolvedAt && Array.isArray(msg.questions)
     ? msg.questions.filter((question) => typeof question === 'string' || !resolvedQuestionIds.has(question.id))
     : null;
+  const resolvedQuestions = status === 'needs_input' && msg.questionResolvedAt && Array.isArray(msg.questions) && msg.questions.length
+    ? msg.questions
+    : null;
 
   return (
     <div style={{ marginTop: 10 }}>
@@ -411,6 +415,7 @@ function ResultBody({ msg, convId, onFixReview }) {
       ) : (result ? renderResult(result) : null)}
       {msg.reason && (status === 'route_error' || status === 'dispatch_error' || status === 'aborted') ? <div style={{ color: 'var(--ant-color-warning)', marginTop: 6 }} dangerouslySetInnerHTML={{ __html: mdInline(msg.reason) }} /> : null}
       {questions ? <NeedsInput questions={questions} convId={convId} messageId={msg.id} /> : null}
+      {resolvedQuestions ? <NeedsInputSummary questions={resolvedQuestions} /> : null}
     </div>
   );
 }
