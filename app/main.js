@@ -1815,7 +1815,7 @@ function resolveConvWorkdir(id) {
   if (conv?.requirementId) {
     if (conv.discussionOnly) throw new Error('需求讨论会话没有开发工作区');
     const record = verifyWorkspace(requirements.get(conv.initialProjectId, conv.requirementId), conv.initialWorkdir);
-    return { cwd: record.cwd, projectId: record.projectId, requirementId: record.id, label: `${projectLabel(record.projectId)} / ${record.title}`, sessionId: store.getProjectSession(id, record.projectId)?.sessionId || null };
+    return { cwd: record.cwd, projectId: record.projectId, requirementId: record.id, label: record.title, sessionId: store.getProjectSession(id, record.projectId)?.sessionId || null };
   }
   if (!conv) return { cwd: CODE_ROOT, projectId: null, label: '', sessionId: null };
   if (conv.selfDev) {
