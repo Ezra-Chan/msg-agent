@@ -10,7 +10,7 @@ import RequirementSetupProgress from './RequirementSetupProgress.jsx';
 
 const BRANCH = { NEW: 'new', EXISTING: 'existing' };
 const TYPE_LABEL = { feature: '需求', fix: '缺陷' };
-const repositoryLabel = (item) => String(item.relativePath || '').replace(/\/\.$/, '') || item.name;
+const repositoryLabel = (item) => (item ? String(item.relativePath || '').replace(/\/\.$/, '') || item.name || '' : '');
 const XQ_URL = 'http://xq.5.jd.com/requirements?code=';
 
 // 需求详情页：标题区放高频动作，仓库卡展示分支与状态，会话区收拢该需求下的所有会话。
@@ -76,6 +76,7 @@ export default function RequirementDetail({ id, onDeleted }) {
   const restoring = !!record && !ready && entries.length > 0;
   const configuring = !!record && active && (adding || configuringDev || !ready && !entries.length);
   const availableToAdd = repositories.filter((item) => !entries.some((entry) => entry.repoPath === item.path));
+  const selectableRepositories = adding ? availableToAdd : repositories;
   const defaultBranch = `${record?.type || 'feature'}/${String(record?.title || '').replace(/[\s~^:?*[\\/]+/g, '-')}`;
   const configs = repositoryPaths.map((repoPath) => ({ repoPath, branch: defaultBranch, mode, ...repositorySettings[repoPath] }));
   const configValid = configs.length > 0 && configs.every((item) => item.branch?.trim());
@@ -260,11 +261,11 @@ export default function RequirementDetail({ id, onDeleted }) {
                 <Typography.Text strong>{adding ? '添加仓库' : restoring ? '恢复并补全开发工作区' : '配置开发工作区'}</Typography.Text>
                 {repositories.length === 0 ? <Alert type="error" title="项目目录不是 Git 仓库，也没有找到可用的子仓库，无法创建开发工作区" /> : null}
               </Flex>
-              {(adding ? availableToAdd.length > 1 : repositories.length > 1) ? <Flex gap={8} align="center">
+              {selectableRepositories.length > 1 ? <Flex gap={8} align="center">
                 <Typography.Text>目标仓库</Typography.Text>
                 <Select aria-label="目标仓库" mode="multiple" style={{ flex: 1 }} value={repositoryPaths} onChange={changeRepositories} placeholder="可选择一个或多个仓库"
-                  options={(adding ? availableToAdd : repositories).map((item) => ({ value: item.path, label: repositoryLabel(item) }))} />
-              </Flex> : repositories.length ? <Typography.Text type="secondary">目标仓库：{repositoryLabel((adding ? availableToAdd : repositories)[0])}</Typography.Text> : null}
+                  options={selectableRepositories.map((item) => ({ value: item.path, label: repositoryLabel(item) }))} />
+              </Flex> : selectableRepositories.length ? <Typography.Text type="secondary">目标仓库：{repositoryLabel(selectableRepositories[0])}</Typography.Text> : null}
               {configs.map((item) => {
                 const repository = repositories.find((repo) => repo.path === item.repoPath);
                 return <Flex key={item.repoPath} vertical gap={6} className="requirement-repo-config">
