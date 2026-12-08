@@ -196,10 +196,6 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
     setBranchSearch('');
   }, [targetKey]);
 
-  useEffect(() => {
-    if ((info?.repositories?.length || 0) > 1) setExpanded(true);
-  }, [targetKey, info?.repositories?.length]);
-
   // 目标项目、会话数据、运行态或工作目录变化时重新加载
   useEffect(() => { refresh(); }, [refresh, currentConv, running, liveWorkspaceKey]);
 
