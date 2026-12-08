@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dropdown, App as AntApp, Button, Checkbox, Empty, Input, Tag } from 'antd';
-import { CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
+import { BranchesOutlined, CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, isActiveState, StatusBadge } from '../utils/convStatus.jsx';
@@ -28,6 +28,7 @@ function conversationTitle(conversation) {
 export default function ConvList() {
   const { modal, message } = AntApp.useApp();
   const convs = useStore((state) => state.convs);
+  const requirements = useStore((state) => state.requirements);
   const currentConvId = useStore((state) => state.currentConvId);
   const runningByConv = useStore((state) => state.runningByConv);
   const taskStageById = useStore((state) => state.taskStageById);
@@ -110,19 +111,27 @@ export default function ConvList() {
     setSelectedIds((current) => new Set([...current].filter((id) => available.has(id))));
   }, [convs, runningByConv]);
 
+  const requirementTitles = useMemo(
+    () => new Map((requirements || []).map((item) => [item.id, item.title])),
+    [requirements],
+  );
   const groups = [];
   const groupById = new Map();
   for (const conversation of projectConversations) {
     const projects = conversationProjects(conversation);
-    const groupId = projects[0] || GENERAL_GROUP;
+    const requirementTitle = conversation.requirementId ? requirementTitles.get(conversation.requirementId) : null;
+    const groupId = requirementTitle ? `requirement:${conversation.requirementId}` : (projects[0] || GENERAL_GROUP);
     let group = groupById.get(groupId);
     if (!group) {
-        group = { id: groupId, name: projectName(groupId), folder: projectFolder(groupId), conversations: [] };
+      group = requirementTitle
+        ? { id: groupId, name: requirementTitle, folder: '需求', kind: 'requirement', conversations: [] }
+        : { id: groupId, name: projectName(groupId), folder: projectFolder(groupId), conversations: [] };
       groupById.set(groupId, group);
       groups.push(group);
     }
     group.conversations.push(conversation);
   }
+  groups.sort((a, b) => Number(b.kind === 'requirement') - Number(a.kind === 'requirement'));
 
   const copyToClipboard = async (text, successText) => {
     let copied = false;
@@ -551,7 +560,9 @@ export default function ConvList() {
               onClick={() => setCollapsedGroups((current) => ({ ...current, [group.id]: !current[group.id] }))}
             >
               <span className="conversation-group__chevron">{collapsed ? <RightOutlined /> : <DownOutlined />}</span>
-              <FolderOutlined className="conversation-group__folder" />
+              {group.kind === 'requirement'
+                ? <BranchesOutlined className="conversation-group__folder" />
+                : <FolderOutlined className="conversation-group__folder" />}
               <span className="conversation-group__name" title={group.name}>{group.name}</span>
               {group.id !== GENERAL_GROUP ? (
                 <span className="conversation-group__id" title={group.folder}>{group.folder}</span>

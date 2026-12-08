@@ -2954,11 +2954,19 @@ ipcMain.handle('conv:appendSlashCommand', (e, id, payload) => {
 // 取 session 规则同 compact：selfDev 用条目自身 session；普通条目用最近路由项目的 session。
 ipcMain.handle('conv:resumeCmd', (e, id) => {
   const conv = store.getConversation(id);
-  if (conv?.requirementId) return { ok: false, error: '请在应用内继续需求会话，以免绕过工作区占用检查' };
   if (!conv) return { ok: false, error: '会话不存在' };
   let sess = null, cwd = conv.workdir || CODE_ROOT, model = conv.model || null, sessEngine = 'claude';
   if (conv.selfDev && conv.sessionId) {
     sess = conv.sessionId; sessEngine = conv.sessionEngine || 'claude';
+  } else if (conv.requirementId) {
+    let resolved;
+    try { resolved = resolveConvWorkdir(id); } catch (error) {
+      return { ok: false, error: error?.message || '需求工作区不可用' };
+    }
+    const ps = resolved.projectId ? store.getProjectSession(id, resolved.projectId) : null;
+    sess = ps?.sessionId || resolved.sessionId || null;
+    cwd = ps?.workdir || resolved.cwd || cwd;
+    sessEngine = ps?.engine || conv.engine || 'claude';
   } else {
     const proj = lastRoutedOf(conv);
     const ps = proj ? store.getProjectSession(id, proj) : null;
