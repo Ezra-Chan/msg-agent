@@ -289,6 +289,42 @@ test('Responses 并行工具调用按序列完整转换为 Chat 消息', () => {
   ]);
 });
 
+test('Responses 并行工具结果中的图片统一排在全部 tool 消息之后', () => {
+  const imageOutput = (url) => [
+    { type: 'input_text', text: '图片已读取' },
+    { type: 'input_image', image_url: url },
+  ];
+  const request = responsesToChat({
+    input: [
+      { role: 'user', content: 'hello' },
+      { type: 'function_call', call_id: 'call_0', name: 'view_image', arguments: '{"path":"a.png"}' },
+      { type: 'function_call', call_id: 'call_1', name: 'read_file', arguments: '{"path":"b"}' },
+      { type: 'function_call', call_id: 'call_2', name: 'view_image', arguments: '{"path":"c.png"}' },
+      { type: 'function_call_output', call_id: 'call_0', output: imageOutput('data:image/png;base64,AAA') },
+      { type: 'function_call_output', call_id: 'call_1', output: 'content 1' },
+      { type: 'function_call_output', call_id: 'call_2', output: imageOutput('data:image/png;base64,BBB') },
+    ],
+  });
+
+  assert.deepEqual(request.messages.map((message) => message.role), [
+    'user',
+    'assistant',
+    'tool',
+    'tool',
+    'tool',
+    'user',
+  ]);
+  assert.deepEqual(request.messages.slice(2, 5).map((message) => message.tool_call_id), [
+    'call_0',
+    'call_1',
+    'call_2',
+  ]);
+  assert.deepEqual(request.messages[5].content.slice(1), [
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,AAA' } },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,BBB' } },
+  ]);
+});
+
 test('Responses 缺失工具输出时补齐对应 Chat tool 消息', () => {
   const request = responsesToChat({
     input: [
