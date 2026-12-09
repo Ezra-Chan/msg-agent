@@ -131,7 +131,8 @@ export default function ConvList() {
     }
     group.conversations.push(conversation);
   }
-  groups.sort((a, b) => Number(b.kind === 'requirement') - Number(a.kind === 'requirement'));
+  const latestTime = (group) => group.conversations.reduce((max, conversation) => Math.max(max, Number(conversation.updatedAt) || 0), 0);
+  groups.sort((a, b) => latestTime(b) - latestTime(a));
   const collapseAllGroups = () => setCollapsedGroups(Object.fromEntries(groups.map((group) => [group.id, true])));
   const expandAllGroups = () => setCollapsedGroups({});
 
