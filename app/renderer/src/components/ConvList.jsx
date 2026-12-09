@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dropdown, App as AntApp, Button, Checkbox, Empty, Input, Tag } from 'antd';
-import { BranchesOutlined, CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
+import { ArrowsAltOutlined, BranchesOutlined, CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined, ShrinkOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, isActiveState, StatusBadge } from '../utils/convStatus.jsx';
@@ -132,6 +132,8 @@ export default function ConvList() {
     group.conversations.push(conversation);
   }
   groups.sort((a, b) => Number(b.kind === 'requirement') - Number(a.kind === 'requirement'));
+  const collapseAllGroups = () => setCollapsedGroups(Object.fromEntries(groups.map((group) => [group.id, true])));
+  const expandAllGroups = () => setCollapsedGroups({});
 
   const copyToClipboard = async (text, successText) => {
     let copied = false;
@@ -517,7 +519,7 @@ export default function ConvList() {
           ))}
         </div>
       ) : null}
-      {batchMode || showCount ? <div className="conversation-list__toolbar">
+      {batchMode || showCount || groups.length ? <div className="conversation-list__toolbar">
         {batchMode ? (
           <>
             <Checkbox
@@ -531,8 +533,14 @@ export default function ConvList() {
             <Button size="small" danger type="primary" icon={<DeleteOutlined />} disabled={!selectedCount} onClick={confirmBatchDelete}>删除</Button>
           </>
         ) : (
-          <span className="conversation-list__count">{countLabel}</span>
+          <span className="conversation-list__count">{showCount ? countLabel : ''}</span>
         )}
+        {!batchMode && groups.length ? (
+          <span className="conversation-list__group-actions">
+            <Button size="small" type="text" icon={<ShrinkOutlined />} title="收起全部分组" aria-label="收起全部分组" onClick={collapseAllGroups} />
+            <Button size="small" type="text" icon={<ArrowsAltOutlined />} title="展开全部分组" aria-label="展开全部分组" onClick={expandAllGroups} />
+          </span>
+        ) : null}
       </div> : null}
       {pinnedConversations.length ? (
         <section className="conversation-group conversation-group--pinned">

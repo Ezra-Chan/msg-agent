@@ -599,6 +599,12 @@ textarea {
   margin-right: auto;
 }
 
+.conversation-list__group-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .conversation-list__toolbar .ant-btn {
   padding-inline: 6px;
   font-size: 11px;
