@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Flex, Button, Dropdown, Input, Segmented } from 'antd';
 import {
-  DownOutlined, EditOutlined, ImportOutlined, PlusOutlined, ProjectOutlined,
-  RightOutlined, RobotOutlined, SearchOutlined,
+  ArrowsAltOutlined, DownOutlined, EditOutlined, ImportOutlined, MoreOutlined, PlusOutlined,
+  ProjectOutlined, RightOutlined, RobotOutlined, SearchOutlined, ShrinkOutlined,
 } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { isGlobalAssistantProcessing, isInboxConversation } from '../utils/conversationListState.mjs';
@@ -41,6 +41,7 @@ export default function Sidebar() {
   const requirements = useStore((s) => s.requirements);
   const requirementViewId = useStore((s) => s.requirementViewId);
   const refreshRequirements = useStore((s) => s.refreshRequirements);
+  const setGroupViewCommand = useStore((s) => s.setGroupViewCommand);
   const searchRef = useRef(null);
   const [creatingRequirement, setCreatingRequirement] = useState(false);
   const [requirementsOpen, setRequirementsOpen] = useState(true);
@@ -130,12 +131,26 @@ export default function Sidebar() {
         <span>全局助理</span>
         {globalAssistantProcessing ? <span className="global-assistant-entry__status" role="status"><i />处理中</span> : null}
       </Button>
-      <Input
-        ref={searchRef}
-        className="conversation-search" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
-        placeholder="搜索会话全文、项目" value={searchText}
-        onChange={(e) => setSearchText(e.target.value)}
-      />
+      <div className="conversation-search-row">
+        <Input
+          ref={searchRef}
+          className="conversation-search" allowClear prefix={<SearchOutlined style={{ color: 'var(--ant-color-text-quaternary)' }} />}
+          placeholder="搜索会话全文、项目" value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+        />
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            items: [
+              { key: 'collapse', label: '收起全部分组', icon: <ShrinkOutlined /> },
+              { key: 'expand', label: '展开全部分组', icon: <ArrowsAltOutlined /> },
+            ],
+            onClick: ({ key }) => setGroupViewCommand(key),
+          }}
+        >
+          <Button type="text" className="conversation-search__more" icon={<MoreOutlined />} aria-label="更多操作" title="更多" />
+        </Dropdown>
+      </div>
 
       <section className={`sidebar-requirements${requirementsOpen ? ' is-open' : ''}`}>
         <div className="sidebar-requirements__header">

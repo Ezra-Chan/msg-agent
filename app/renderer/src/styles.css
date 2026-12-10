@@ -514,6 +514,24 @@ textarea {
   box-shadow: none !important;
 }
 
+.conversation-search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.conversation-search-row .conversation-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.conversation-search__more {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  color: var(--ant-color-text-secondary);
+}
+
 .inbox-filter {
   padding: 3px !important;
   border-radius: 10px !important;
@@ -597,12 +615,6 @@ textarea {
 
 .conversation-list__toolbar > :first-child {
   margin-right: auto;
-}
-
-.conversation-list__group-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
 }
 
 .conversation-list__toolbar .ant-btn {

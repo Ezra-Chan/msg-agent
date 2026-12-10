@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dropdown, App as AntApp, Button, Checkbox, Empty, Input, Tag } from 'antd';
-import { ArrowsAltOutlined, BranchesOutlined, CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined, ShrinkOutlined } from '@ant-design/icons';
+import { BranchesOutlined, CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, isActiveState, StatusBadge } from '../utils/convStatus.jsx';
@@ -40,6 +40,7 @@ export default function ConvList() {
   const deleteConv = useStore((state) => state.deleteConv);
   const deleteConvs = useStore((state) => state.deleteConvs);
   const refreshConvs = useStore((state) => state.refreshConvs);
+  const groupViewCommand = useStore((state) => state.groupViewCommand);
   const [projectMeta, setProjectMeta] = useState({});
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const [visibleByGroup, setVisibleByGroup] = useState({});
@@ -133,8 +134,13 @@ export default function ConvList() {
   }
   const latestTime = (group) => group.conversations.reduce((max, conversation) => Math.max(max, Number(conversation.updatedAt) || 0), 0);
   groups.sort((a, b) => latestTime(b) - latestTime(a));
-  const collapseAllGroups = () => setCollapsedGroups(Object.fromEntries(groups.map((group) => [group.id, true])));
-  const expandAllGroups = () => setCollapsedGroups({});
+
+  useEffect(() => {
+    if (!groupViewCommand) return;
+    setCollapsedGroups(groupViewCommand.action === 'collapse'
+      ? Object.fromEntries(groups.map((group) => [group.id, true]))
+      : {});
+  }, [groupViewCommand]);
 
   const copyToClipboard = async (text, successText) => {
     let copied = false;
@@ -520,7 +526,7 @@ export default function ConvList() {
           ))}
         </div>
       ) : null}
-      {batchMode || showCount || groups.length ? <div className="conversation-list__toolbar">
+      {batchMode || showCount ? <div className="conversation-list__toolbar">
         {batchMode ? (
           <>
             <Checkbox
@@ -534,14 +540,8 @@ export default function ConvList() {
             <Button size="small" danger type="primary" icon={<DeleteOutlined />} disabled={!selectedCount} onClick={confirmBatchDelete}>删除</Button>
           </>
         ) : (
-          <span className="conversation-list__count">{showCount ? countLabel : ''}</span>
+          <span className="conversation-list__count">{countLabel}</span>
         )}
-        {!batchMode && groups.length ? (
-          <span className="conversation-list__group-actions">
-            <Button size="small" type="text" icon={<ShrinkOutlined />} title="收起全部分组" aria-label="收起全部分组" onClick={collapseAllGroups} />
-            <Button size="small" type="text" icon={<ArrowsAltOutlined />} title="展开全部分组" aria-label="展开全部分组" onClick={expandAllGroups} />
-          </span>
-        ) : null}
       </div> : null}
       {pinnedConversations.length ? (
         <section className="conversation-group conversation-group--pinned">
