@@ -66,6 +66,19 @@ test('更改和暂存的更改支持平铺与树形展示', async () => {
   assert.equal(tree[1].path, 'README.md');
 });
 
+test('单文件改动的连续父目录合并为一层展示', async () => {
+  const { buildChangeFileTree } = await import('../app/renderer/src/utils/changeFileTree.mjs');
+  const tree = buildChangeFileTree([
+    { path: 'Itms-front/src/pages/changeRequest/components/ChangeRequestSearch/index.js', status: 'M' },
+  ]);
+
+  assert.equal(tree.length, 1);
+  assert.equal(tree[0].name, 'Itms-front/src/pages/changeRequest/components/ChangeRequestSearch');
+  assert.equal(tree[0].isLeaf, false);
+  assert.equal(tree[0].children.length, 1);
+  assert.equal(tree[0].children[0].path, 'Itms-front/src/pages/changeRequest/components/ChangeRequestSearch/index.js');
+});
+
 test('更改文件树复用文件树的层级布局，树形视图文件名不换行并省略溢出', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   const changeList = fs.readFileSync('app/renderer/src/components/ChangeFileList.jsx', 'utf8');

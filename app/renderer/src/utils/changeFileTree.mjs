@@ -1,3 +1,22 @@
+// 参考 VS Code：只有单个子目录时把连续路径合并成一个文件夹节点，
+// 避免单文件改动出现多层只有一个子节点的树。
+function compactDirectories(nodes) {
+  return nodes.map((node) => {
+    if (node.isLeaf) return node;
+    let current = { ...node, children: compactDirectories(node.children) };
+    while (current.children.length === 1 && !current.children[0].isLeaf) {
+      const [child] = current.children;
+      current = {
+        ...current,
+        name: `${current.name}/${child.name}`,
+        path: child.path,
+        children: child.children,
+      };
+    }
+    return current;
+  });
+}
+
 export function buildChangeFileTree(files = []) {
   const roots = [];
   const directories = new Map();
@@ -24,5 +43,5 @@ export function buildChangeFileTree(files = []) {
     });
   }
 
-  return roots;
+  return compactDirectories(roots);
 }
