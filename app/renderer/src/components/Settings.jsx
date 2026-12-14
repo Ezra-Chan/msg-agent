@@ -1590,6 +1590,11 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
                     </Button>
                   ) : null}
                 </Flex>
+                {headroomStatus?.needsUpgrade ? (
+                  <Text type="warning" style={{ fontSize: 12 }}>
+                    当前版本 {headroomStatus.version} 低于最低要求 {headroomStatus.minimumVersion}，请点击「更新」完成升级；升级前不会启用压缩。
+                  </Text>
+                ) : null}
                 <Segmented
                   block
                   disabled={headroomBusy}
