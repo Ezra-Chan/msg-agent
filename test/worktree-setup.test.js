@@ -6,7 +6,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { SETUP_STAGE, SETUP_STATUS, runCommand, setupWorktree } = require('../lib/worktree-setup');
+const { PNPM_OPTIONS, SETUP_STAGE, SETUP_STATUS, defaultStoreDir, runCommand, setupWorktree } = require('../lib/worktree-setup');
+
+const STORE = path.join(os.tmpdir(), 'msg-agent-pnpm-store');
 
 function fixture(context, manifest = { name: 'worktree-setup-test' }, lock = 'package-lock.json') {
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-worktree-setup-')));
@@ -19,92 +21,128 @@ function fixture(context, manifest = { name: 'worktree-setup-test' }, lock = 'pa
 function execution(calls, overrides = {}) {
   return async (command, args, options) => {
     calls.push({ command, args, options });
+    // pnpm 导入和安装会写出 pnpm-lock.yaml，用来验证安装后不把未跟踪锁文件留在工作树
+    const pnpm = command === 'pnpm' || (command === 'npx' && args.some((arg) => /pnpm@\d/.test(arg)));
+    const lock = path.join(options.cwd, 'pnpm-lock.yaml');
+    if (pnpm && (args.includes('import') || args.includes('install')) && !fs.existsSync(lock)) fs.writeFileSync(lock, 'lockfileVersion: 9.0\n');
     if (overrides.fail?.(command, args)) throw new Error('模拟命令失败');
     if (command === 'git' && args[0] === 'rev-parse') return { stdout: '.git/hooks/pre-commit\n', output: '.git/hooks/pre-commit\n' };
     return { stdout: '', output: '' };
   };
 }
 
-for (const item of [
-  { name: 'npm', lock: 'package-lock.json', install: ['ci'], verify: ['ls', '--depth=0'] },
-  { name: 'pnpm', lock: 'pnpm-lock.yaml', install: ['install', '--frozen-lockfile'], verify: ['ls', '--depth=0'] },
-  { name: 'yarn', lock: 'yarn.lock', install: ['install', '--frozen-lockfile'], verify: ['check', '--integrity'] },
-]) {
-  test(`${item.name} 按锁文件安装、验证依赖、构建和提交钩子并上报进度`, async (context) => {
-    const cwd = fixture(context, { name: item.name, scripts: { build: 'node build.js' } }, item.lock);
-    const hook = path.join(cwd, '.git/hooks/pre-commit');
-    fs.mkdirSync(path.dirname(hook), { recursive: true });
-    fs.writeFileSync(hook, '#!/bin/sh\n');
-    const calls = [];
-    const events = [];
-    await setupWorktree(cwd, { execute: execution(calls), onProgress: (event) => events.push(event) });
-    assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
-      [item.name, ...item.install],
-      [item.name, ...item.verify],
-      [item.name, 'run', 'build'],
-      ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
-      ['git', 'hook', 'run', 'pre-commit'],
-    ]);
-    assert.ok(calls.every(({ options }) => options.cwd === cwd));
-    assert.ok(calls.every(({ options }) => !options.onOutput), '安装、构建和钩子阶段不向前端推送原始命令输出');
-    assert.ok(events.some((event) => event.stage === SETUP_STAGE.INSTALL && event.status === SETUP_STATUS.RUNNING));
-    assert.ok(events.some((event) => event.stage === SETUP_STAGE.BUILD && event.status === SETUP_STATUS.SUCCESS));
-    assert.deepEqual(events.at(-1), { stage: SETUP_STAGE.COMPLETE, status: SETUP_STATUS.SUCCESS, progress: 100, message: '工作区初始化完成', detail: '' });
-  });
+function withHook(cwd) {
+  const hook = path.join(cwd, '.git/hooks/pre-commit');
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, '#!/bin/sh\n');
 }
 
-test('有 package.json 但缺少锁文件时默认用 npm install 安装依赖', async (context) => {
+test('npm 锁项目先导入锁文件，再用 pnpm 共享 store 安装并验证依赖、构建和提交钩子', async (context) => {
+  const cwd = fixture(context, { name: 'npm-lock', scripts: { build: 'node build.js' } }, 'package-lock.json');
+  withHook(cwd);
+  const calls = [];
+  const events = [];
+  await setupWorktree(cwd, { execute: execution(calls), storeDir: STORE, onProgress: (event) => events.push(event) });
+  assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
+    ['pnpm', 'import'],
+    ['pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS],
+    ['pnpm', 'ls', '--depth=0'],
+    ['pnpm', 'run', 'build'],
+    ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
+    ['git', 'hook', 'run', 'pre-commit'],
+  ]);
+  assert.ok(calls.every(({ options }) => options.cwd === cwd));
+  assert.ok(calls.every(({ options }) => !options.onOutput), '安装、构建和钩子阶段不向前端推送原始命令输出');
+  assert.equal(fs.existsSync(path.join(cwd, 'pnpm-lock.yaml')), false, '本次生成的 pnpm-lock.yaml 不留在工作树');
+  assert.ok(events.some((event) => event.stage === SETUP_STAGE.INSTALL && event.status === SETUP_STATUS.RUNNING));
+  assert.ok(events.some((event) => event.stage === SETUP_STAGE.BUILD && event.status === SETUP_STATUS.SUCCESS));
+  assert.deepEqual(events.at(-1), { stage: SETUP_STAGE.COMPLETE, status: SETUP_STATUS.SUCCESS, progress: 100, message: '工作区初始化完成', detail: '' });
+});
+
+test('已有 pnpm 锁文件时按锁定版本安装，锁文件保持不变', async (context) => {
+  const cwd = fixture(context, { name: 'pnpm-lock' }, 'pnpm-lock.yaml');
+  const calls = [];
+  await setupWorktree(cwd, { execute: execution(calls), storeDir: STORE });
+  assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
+    ['pnpm', 'install', '--frozen-lockfile', '--store-dir', STORE, ...PNPM_OPTIONS],
+    ['pnpm', 'ls', '--depth=0'],
+    ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
+  ]);
+  assert.equal(fs.readFileSync(path.join(cwd, 'pnpm-lock.yaml'), 'utf8'), '{}\n');
+});
+
+test('没有锁文件时直接用 pnpm 安装，未指定 store 目录时使用默认共享 store', async (context) => {
   const cwd = fixture(context, { name: 'missing-lock' }, null);
   const calls = [];
   const events = [];
   await setupWorktree(cwd, { execute: execution(calls), onProgress: (event) => events.push(event) });
   assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
-    ['npm', 'install'],
-    ['npm', 'ls', '--depth=0'],
+    ['pnpm', 'install', '--store-dir', defaultStoreDir(), ...PNPM_OPTIONS],
+    ['pnpm', 'ls', '--depth=0'],
     ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
   ]);
-  const installEvent = events.find((event) => event.stage === SETUP_STAGE.INSTALL && event.status === SETUP_STATUS.RUNNING);
-  assert.match(installEvent.message, /未找到锁文件/);
+  assert.equal(fs.existsSync(path.join(cwd, 'pnpm-lock.yaml')), false);
   assert.equal(events.at(-1).status, SETUP_STATUS.SUCCESS);
 });
 
 for (const item of [
-  { name: 'pnpm', declared: 'pnpm@9.12.0', install: ['install'] },
-  { name: 'yarn', declared: 'yarn@4.5.0', install: ['install'] },
+  { name: 'node14 项目使用 pnpm 7', manifest: { name: 'node14', engines: { node: '>=14.19.0' } }, expected: 'pnpm@7' },
+  { name: 'node16 项目使用 pnpm 8', manifest: { name: 'node16', volta: { node: '16.20.2' } }, expected: 'pnpm@8' },
+  { name: '声明 pnpm 9 时使用 pnpm 9', manifest: { name: 'declared', packageManager: 'pnpm@9.12.0' }, expected: 'pnpm@9' },
+  { name: 'node14 项目声明 pnpm 9 时降到 pnpm 7', manifest: { name: 'declared-node14', packageManager: 'pnpm@9.12.0', engines: { node: '^14.19.0' } }, expected: 'pnpm@7' },
 ]) {
-  test(`缺少锁文件时按 package.json 的 packageManager 使用 ${item.name} 安装依赖`, async (context) => {
-    const cwd = fixture(context, { name: `${item.name}-fallback`, packageManager: item.declared }, null);
+  test(item.name, async (context) => {
+    const cwd = fixture(context, item.manifest, null);
     const calls = [];
-    await setupWorktree(cwd, { execute: execution(calls) });
-    assert.deepEqual(calls[0].args, item.install);
-    assert.equal(calls[0].command, item.name);
+    await setupWorktree(cwd, { execute: execution(calls), storeDir: STORE });
+    assert.equal(calls[0].command, 'npx');
+    assert.deepEqual(calls[0].args, ['--yes', `--package=${item.expected}`, 'pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS]);
   });
 }
 
-test('安装失败立即报告并停止后续依赖、构建和钩子检查', async (context) => {
+test('pnpm 安装失败时回退原包管理器并继续验证', async (context) => {
+  const cwd = fixture(context, { name: 'fallback', scripts: { build: 'node build.js' } }, 'package-lock.json');
+  withHook(cwd);
+  const calls = [];
+  const events = [];
+  const execute = execution(calls, { fail: (command, args) => command === 'pnpm' && args[0] === 'install' });
+  await setupWorktree(cwd, { execute, storeDir: STORE, onProgress: (event) => events.push(event) });
+  assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
+    ['pnpm', 'import'],
+    ['pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS],
+    ['npm', 'ci'],
+    ['npm', 'ls', '--depth=0'],
+    ['npm', 'run', 'build'],
+    ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
+    ['git', 'hook', 'run', 'pre-commit'],
+  ]);
+  assert.ok(events.some((event) => event.stage === SETUP_STAGE.INSTALL && /pnpm 安装失败，回退 npm/.test(event.message)));
+  assert.equal(fs.existsSync(path.join(cwd, 'pnpm-lock.yaml')), false);
+  assert.equal(events.at(-1).status, SETUP_STATUS.SUCCESS);
+});
+
+test('pnpm 和回退安装都失败时立即报告并停止后续检查', async (context) => {
   const cwd = fixture(context);
   const calls = [];
   const events = [];
-  const execute = execution(calls, { fail: (command, args) => command === 'npm' && args[0] === 'ci' });
-  await assert.rejects(setupWorktree(cwd, { execute, onProgress: (event) => events.push(event) }), /安装依赖（npm）失败：模拟命令失败/);
-  assert.equal(calls.length, 1);
+  const execute = execution(calls, { fail: (command, args) => args.includes('install') || (command === 'npm' && args[0] === 'ci') });
+  await assert.rejects(setupWorktree(cwd, { execute, storeDir: STORE, onProgress: (event) => events.push(event) }), /安装依赖（npm）失败：模拟命令失败/);
+  assert.equal(calls.length, 3);
   assert.equal(events.at(-1).stage, SETUP_STAGE.INSTALL);
   assert.equal(events.at(-1).status, SETUP_STATUS.ERROR);
 });
 
 test('构建和提交钩子失败均直接报告', async (context) => {
-  const cwd = fixture(context, { name: 'checks', scripts: { build: 'node build.js' } });
-  const hook = path.join(cwd, '.git/hooks/pre-commit');
-  fs.mkdirSync(path.dirname(hook), { recursive: true });
-  fs.writeFileSync(hook, '#!/bin/sh\n');
+  const cwd = fixture(context, { name: 'checks', scripts: { build: 'node build.js' } }, null);
+  withHook(cwd);
   const buildCalls = [];
   await assert.rejects(setupWorktree(cwd, {
-    execute: execution(buildCalls, { fail: (command, args) => command === 'npm' && args[0] === 'run' }),
+    execute: execution(buildCalls, { fail: (command, args) => command === 'pnpm' && args[0] === 'run' }), storeDir: STORE,
   }), /验证构建失败：模拟命令失败/);
-  assert.equal(buildCalls.at(-1).args[0], 'run');
+  assert.deepEqual(buildCalls.at(-1).args, ['run', 'build']);
   const hookCalls = [];
   await assert.rejects(setupWorktree(cwd, {
-    execute: execution(hookCalls, { fail: (command, args) => command === 'git' && args[0] === 'hook' }),
+    execute: execution(hookCalls, { fail: (command, args) => command === 'git' && args[0] === 'hook' }), storeDir: STORE,
   }), /Git 提交钩子验证失败：模拟命令失败/);
   assert.deepEqual(hookCalls.at(-1).args, ['hook', 'run', 'pre-commit']);
 });
@@ -116,21 +154,23 @@ test('命令结果分离标准输出和错误输出，避免污染钩子路径',
   assert.doesNotMatch(result.stdout, /warning/);
 });
 
-test('真实 npm 工作区可完成依赖、构建和 pre-commit 完整检查', { timeout: 120000 }, async (context) => {
+test('真实 pnpm 工作区可完成依赖、构建和 pre-commit 完整检查', { timeout: 180000 }, async (context) => {
   const cwd = fixture(context, {
     name: 'real-worktree-setup', version: '1.0.0', private: true, scripts: { build: 'node build.js' },
-  });
+  }, null);
+  const storeDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-pnpm-store-')));
+  context.after(() => fs.rmSync(storeDir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(cwd, 'package-lock.json'), JSON.stringify({
     name: 'real-worktree-setup', version: '1.0.0', lockfileVersion: 3, requires: true,
     packages: { '': { name: 'real-worktree-setup', version: '1.0.0' } },
   }));
   fs.writeFileSync(path.join(cwd, 'build.js'), "require('fs').writeFileSync('build-output.txt', 'ok');\n");
   execFileSync('git', ['init'], { cwd, stdio: 'ignore' });
-  const hook = path.join(cwd, '.git/hooks/pre-commit');
-  fs.writeFileSync(hook, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(cwd, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   const events = [];
-  await setupWorktree(cwd, { onProgress: (event) => events.push(event) });
+  await setupWorktree(cwd, { storeDir, onProgress: (event) => events.push(event) });
   assert.equal(fs.readFileSync(path.join(cwd, 'build-output.txt'), 'utf8'), 'ok');
+  assert.equal(fs.existsSync(path.join(cwd, 'pnpm-lock.yaml')), false);
   assert.equal(events.at(-1).stage, SETUP_STAGE.COMPLETE);
   assert.equal(events.at(-1).status, SETUP_STATUS.SUCCESS);
 });

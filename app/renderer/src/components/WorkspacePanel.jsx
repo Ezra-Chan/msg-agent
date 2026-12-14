@@ -261,6 +261,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
         return;
       }
       message.success(repository ? `${repository.name}${successText}` : successText);
+      if (result?.warning) message.warning(result.warning);
       await refresh();
       window.dispatchEvent(new CustomEvent('workspace-files-changed', { detail: { convId, projectId } }));
     } finally {

@@ -195,7 +195,9 @@ export default function RequirementDetail({ id, onDeleted }) {
   const menuItems = [
     { key: 'archive', label: record.archived ? '恢复需求' : '归档需求', disabled: busy, onClick: () => run(async () => {
       const item = await window.agent.archiveRequirement(record.projectId, record.id, !record.archived);
-      message.success(item.archived ? '需求已归档，工作区已释放' : '需求已恢复');
+      if (!item.archived) message.success('需求已恢复');
+      else if (item.keptWorkspaceDir) message.warning(`需求已归档，工作区已释放；该目录是 Git 仓库，未删除：${item.keptWorkspaceDir}`);
+      else message.success('需求已归档，工作区已释放');
       return item;
     }) },
     { key: 'delete', label: '删除需求', danger: true, disabled: busy, onClick: () => setDeleting(true) },

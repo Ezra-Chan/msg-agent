@@ -7,10 +7,11 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
-const { checkedOutBranch, createRequirementStore, verifyWorkspace, TYPE, BRANCH_MODE } = require('../lib/requirement-workspaces');
+const { checkedOutBranch, clearWorkspaceRoot, createRequirementStore, verifyWorkspace, TYPE, BRANCH_MODE } = require('../lib/requirement-workspaces');
 const { createScheduler } = require('../lib/scheduler');
 const { WORKSPACE_MODE } = require('../lib/conversation-project-binding');
 const { SETUP_STAGE, SETUP_STATUS } = require('../lib/worktree-setup');
+const { shadowBranch } = require('../lib/shadow-branch');
 
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
@@ -20,9 +21,15 @@ function repositoryCwd(record) {
   return record.workspaces?.[0]?.cwd || record.cwd;
 }
 
+// 后台 git 工具（如 git-ai）可能在清理时仍向 .git 写入：重试后仍失败就放弃，避免清理动作让用例误报
+function removeTree(directory) {
+  try { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  catch (error) { if (error.code !== 'ENOTEMPTY' && error.code !== 'EBUSY') throw error; }
+}
+
 function setup(context, storeOptions = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-requirements-')));
-  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  context.after(() => removeTree(root));
   const seed = path.join(root, 'seed');
   const origin = path.join(root, 'origin.git');
   const main = path.join(root, 'main');
@@ -428,7 +435,7 @@ test('删除需求阻止使用中和脏目录，干净删除保留本地分支�
   const commit = git(cwd, 'rev-parse', 'HEAD');
   await requirements.deleteRecord(project.id, record.id);
   assert.equal(fs.existsSync(record.cwd), false);
-  assert.equal(git(main, 'rev-parse', `refs/heads/${record.branch}`), commit);
+  assert.equal(git(main, 'rev-parse', `refs/heads/${shadowBranch(record.branch)}`), commit);
   assert.throws(() => requirements.get(project.id, record.id), /找不到该需求/);
 });
 
@@ -501,15 +508,57 @@ test('讨论需求不创建分支，错误类型、分支名和缺失基线不�
   assert.equal(git(main, 'branch', '--show-current'), 'master');
 });
 
-test('已有分支保留 upstream，检出中的分支不强制抢占', async (context) => {
+test('已有分支即使被主仓库检出也能开工，真实分支不被工作树占用', async (context) => {
   const { main, create, start } = setup(context);
-  await assert.rejects(start(create('occupied'), 'master', BRANCH_MODE.EXISTING), /already.*(?:checked out|used by worktree)/);
+  const occupied = await start(create('occupied'), 'master', BRANCH_MODE.EXISTING);
+  assert.equal(git(main, 'branch', '--show-current'), 'master');
+  assert.equal(git(repositoryCwd(occupied), 'rev-parse', '--abbrev-ref', 'HEAD'), 'msg-agent/master');
   git(main, 'fetch', 'origin');
   git(main, 'checkout', '--no-track', '-b', 'feature/existing', 'origin/master');
   git(main, 'branch', '--set-upstream-to=origin/master');
   git(main, 'checkout', 'master');
   const record = await start(create('existing'), 'feature/existing', BRANCH_MODE.EXISTING);
-  assert.equal(git(repositoryCwd(record), 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/master');
+  assert.equal(git(repositoryCwd(record), 'rev-parse', '--abbrev-ref', 'HEAD'), 'msg-agent/feature/existing');
+  assert.equal(git(main, 'rev-parse', '--abbrev-ref', 'feature/existing@{upstream}'), 'origin/master');
+});
+
+test('新建需求工作树检出影子分支，真实分支可同时被主仓库检出，恢复后保持不变', async (context) => {
+  const { main, project, requirements, create, start } = setup(context);
+  const record = await start(create('影子分支'));
+  const [item] = record.workspaces;
+  const shadow = shadowBranch(record.branch);
+  assert.equal(git(item.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), shadow);
+  assert.equal(checkedOutBranch(item), record.branch);
+  const branches = await requirements.listBranches(project.id, record.id, item.cwd);
+  assert.equal(branches.current, record.branch);
+  assert.equal(branches.branches.includes(shadow), false);
+  assert.equal(branches.remoteBranches.some((name) => name.endsWith(`/${shadow}`)), false);
+
+  git(main, 'branch', record.branch, item.baseCommit);
+  git(main, 'switch', record.branch);
+  assert.equal(git(main, 'branch', '--show-current'), record.branch);
+  git(main, 'switch', 'master');
+
+  await requirements.archive(project.id, record.id, true);
+  await requirements.archive(project.id, record.id, false);
+  const restored = await start(record);
+  assert.equal(git(repositoryCwd(restored), 'rev-parse', '--abbrev-ref', 'HEAD'), shadow);
+  assert.equal(checkedOutBranch(restored.workspaces[0]), record.branch);
+});
+
+test('切换到已有分支后工作树检出影子分支，主仓库可同时检出真实分支', async (context) => {
+  const { main, project, requirements, create, start } = setup(context);
+  const record = await start(create('切换影子'));
+  const [item] = record.workspaces;
+  git(main, 'checkout', '--no-track', '-b', 'feature/target', 'origin/master');
+  git(main, 'checkout', 'master');
+  const switched = await requirements.switchBranch(project.id, record.id, item.cwd, 'feature/target');
+  assert.equal(switched.branch, 'feature/target');
+  assert.equal(git(item.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), shadowBranch('feature/target'));
+  assert.equal(checkedOutBranch(switched.workspaces[0]), 'feature/target');
+  git(main, 'switch', 'feature/target');
+  assert.equal(git(main, 'branch', '--show-current'), 'feature/target');
+  assert.equal(git(main, 'rev-parse', 'HEAD'), git(item.cwd, 'rev-parse', 'HEAD'));
 });
 
 test('目录异常或外部切换 HEAD 后校验拒绝继续，不占用主目录', async (context) => {
@@ -559,12 +608,12 @@ test('拒绝绑定其他需求保留的分支、游离 HEAD 或身份不匹配�
   const record = await start(create('进行中'));
   const [item] = record.workspaces;
   const adopt = branch => requirements.bindCurrentBranch(project.id, record.id, item.cwd, branch);
-  git(item.cwd, 'switch', reserved.branch);
+  git(item.cwd, 'switch', shadowBranch(reserved.branch));
   await assert.rejects(adopt(reserved.branch), /已绑定其他需求/);
   git(item.cwd, 'checkout', '--detach');
   assert.equal(checkedOutBranch(item), null);
   await assert.rejects(adopt(record.branch), /实际检出的本地分支/);
-  git(item.cwd, 'switch', record.branch);
+  git(item.cwd, 'switch', shadowBranch(record.branch));
   const pointer = path.join(item.cwd, '.git');
   fs.renameSync(pointer, `${pointer}.bak`);
   assert.equal(checkedOutBranch(item), null);
@@ -642,6 +691,26 @@ test('归档自动释放干净工作区并保留分支，脏目录拒绝归档',
   assert.equal(restored.branch, record.branch);
 });
 
+test('归档连同需求根目录一起删除，根目录是 Git 仓库时保留', async (context) => {
+  const { project, requirements, create, start } = setup(context);
+  const cleaned = await start(create('residue-clean'));
+  const document = path.join(cleaned.cwd, '.joycode', 'requirements');
+  fs.mkdirSync(document, { recursive: true });
+  fs.writeFileSync(path.join(document, 'note.md'), 'drop me');
+  fs.writeFileSync(path.join(cleaned.cwd, '.DS_Store'), 'finder');
+  const archived = await requirements.archive(project.id, cleaned.id, true);
+  assert.equal(archived.archived, true);
+  assert.equal(archived.keptWorkspaceDir, undefined);
+  assert.equal(fs.existsSync(cleaned.cwd), false);
+
+  const repository = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-root-')));
+  context.after(() => removeTree(repository));
+  fs.mkdirSync(path.join(repository, '.git'));
+  fs.writeFileSync(path.join(repository, 'note.md'), 'keep me');
+  assert.equal(clearWorkspaceRoot(repository), repository);
+  assert.equal(fs.readFileSync(path.join(repository, 'note.md'), 'utf8'), 'keep me');
+});
+
 test('中断的 detached 工作区只在干净且身份匹配时恢复', async (context) => {
   const { storage, main, requirements, project, create, start } = setup(context);
   const record = create('interrupted');
@@ -668,7 +737,7 @@ test('手动删除旧 worktree 后重新使用其分支会先清理失效元数�
   git(main, 'worktree', 'add', stale, 'feature/recreated');
   fs.rmSync(stale, { recursive: true, force: true });
   const record = await start(create('recreated'), 'feature/recreated', BRANCH_MODE.EXISTING);
-  assert.equal(git(record.workspaces[0].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/recreated');
+  assert.equal(git(record.workspaces[0].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'msg-agent/feature/recreated');
   assert.doesNotMatch(git(main, 'worktree', 'list', '--porcelain'), /manually-deleted-worktree/);
 });
 
@@ -743,8 +812,8 @@ test('一个需求可选择多个仓库、分别设置分支并添加或移除�
   assert.equal(started.ready, true);
   assert.equal(started.workspaces.length, 2);
   assert.equal(started.cwd, path.join(requirements.overview(project.id, true).path, '..', '..', 'worktrees', record.title));
-  assert.equal(git(started.workspaces[0].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-web');
-  assert.equal(git(started.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-service');
+  assert.equal(git(started.workspaces[0].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'msg-agent/feature/warmap-web');
+  assert.equal(git(started.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'msg-agent/feature/warmap-service');
   assert.equal(requirements.overview(project.id, true).folders.length, 2);
   assert.match(requirements.vscode(project.id, record.id), /\.code-workspace$/);
   assert.match(git(alpha, 'worktree', 'list', '--porcelain'), new RegExp(started.workspaces[0].cwd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
@@ -761,7 +830,7 @@ test('一个需求可选择多个仓库、分别设置分支并添加或移除�
   assert.equal(fs.existsSync(started.workspaces[1].cwd), false);
   const added = await requirements.start(project, record.id, '', BRANCH_MODE.NEW, [{ repoPath: beta, branch: 'feature/warmap-service', mode: BRANCH_MODE.EXISTING }]);
   assert.equal(added.workspaces.length, 2);
-  assert.equal(git(added.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/warmap-service');
+  assert.equal(git(added.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'msg-agent/feature/warmap-service');
 });
 
 test('需求可填写新分支名，一键在所有仓库创建迭代分支并汇总跳过的仓库', async (context) => {

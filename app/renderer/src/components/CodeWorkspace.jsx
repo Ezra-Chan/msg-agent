@@ -973,6 +973,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       const nextHistory = await window.agent.workspaceGitHistory(convId, 80, activeRepository?.cwd);
       setHistory(Array.isArray(nextHistory) ? nextHistory : []);
       message.success('提交成功');
+      if (result?.warning) message.warning(result.warning);
     } finally {
       setCommitting(false);
     }
