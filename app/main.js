@@ -172,7 +172,6 @@ const store = require('../lib/store');
 const { checkedOutBranch, createRequirementStore, verifyWorkspace, workspacesOf } = require('../lib/requirement-workspaces');
 const requirements = createRequirementStore(path.join(app.getPath('userData'), 'requirement-workspaces'), {
   worktreeRoot: () => loadConfig().requirementWorkspaceDir,
-  pnpmStoreDir: path.join(app.getPath('userData'), 'pnpm-store'),
   backgroundSetup: true,
 });
 const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));

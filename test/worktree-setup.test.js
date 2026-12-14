@@ -6,9 +6,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { PNPM_OPTIONS, SETUP_STAGE, SETUP_STATUS, defaultStoreDir, runCommand, setupWorktree } = require('../lib/worktree-setup');
+const { PNPM_OPTIONS, SETUP_STAGE, SETUP_STATUS, runCommand, setupWorktree } = require('../lib/worktree-setup');
 
 const STORE = path.join(os.tmpdir(), 'msg-agent-pnpm-store');
+delete process.env.MSG_AGENT_PNPM_STORE;
 
 function fixture(context, manifest = { name: 'worktree-setup-test' }, lock = 'package-lock.json') {
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-worktree-setup-')));
@@ -74,19 +75,33 @@ test('已有 pnpm 锁文件时按锁定版本安装，锁文件保持不变', as
   assert.equal(fs.readFileSync(path.join(cwd, 'pnpm-lock.yaml'), 'utf8'), '{}\n');
 });
 
-test('没有锁文件时直接用 pnpm 安装，未指定 store 目录时使用默认共享 store', async (context) => {
+test('没有锁文件时直接用 pnpm 安装，未指定 store 目录时用 pnpm 自己的 store', async (context) => {
   const cwd = fixture(context, { name: 'missing-lock' }, null);
   const calls = [];
   const events = [];
   await setupWorktree(cwd, { execute: execution(calls), onProgress: (event) => events.push(event) });
   assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
     ['node', '--version'],
-    ['pnpm', 'install', '--store-dir', defaultStoreDir(), ...PNPM_OPTIONS],
+    ['pnpm', 'install', ...PNPM_OPTIONS],
     ['pnpm', 'ls', '--depth=0'],
     ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
   ]);
   assert.equal(fs.existsSync(path.join(cwd, 'pnpm-lock.yaml')), false);
   assert.equal(events.at(-1).status, SETUP_STATUS.SUCCESS);
+});
+
+test('设置 MSG_AGENT_PNPM_STORE 时改用指定的 store 目录', async (context) => {
+  const cwd = fixture(context, { name: 'env-store' }, null);
+  const calls = [];
+  process.env.MSG_AGENT_PNPM_STORE = STORE;
+  context.after(() => { delete process.env.MSG_AGENT_PNPM_STORE; });
+  await setupWorktree(cwd, { execute: execution(calls) });
+  assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
+    ['node', '--version'],
+    ['pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS],
+    ['pnpm', 'ls', '--depth=0'],
+    ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
+  ]);
 });
 
 for (const item of [
