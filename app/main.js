@@ -3712,7 +3712,15 @@ app.whenReady().then(async () => {
   } catch (error) {
     console.warn(`[codex-provider] 全局配置同步失败：${error.message}`);
   }
- withCacheOperation(() => headroom.ensureDefault(loadConfig().headroom)).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
+ withCacheOperation(async () => {
+   const headroomConfig = loadConfig().headroom;
+   await headroom.upgradeIfNeeded(headroomConfig, (progress) => {
+     for (const win of BrowserWindow.getAllWindows()) {
+       if (!win.isDestroyed()) win.webContents.send('headroom:progress', progress);
+     }
+   });
+   await headroom.ensureDefault(headroomConfig);
+ }).catch((error) => console.warn(`[headroom] 启动失败：${error.message}`));
  getJoyAnywhereBridge().start().catch((error) => console.warn(`[joyanywhere] 启动失败：${error.message}`));
   await browserController.start().catch((error) => console.warn(`[browser] Agent 桥接启动失败：${error.message}`));
   await computerUseService.start().catch((error) => console.warn(`[computer-use] 初始化失败：${error.message}`));

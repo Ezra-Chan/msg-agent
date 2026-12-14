@@ -1176,10 +1176,10 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   }, []);
 
   useEffect(() => {
-    if (!headroomStatus?.starting) return undefined;
+    if (!headroomStatus?.starting && !headroomStatus?.installing) return undefined;
     const timer = setInterval(refreshHeadroomStatus, HEADROOM_STATUS_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [headroomStatus?.starting]);
+  }, [headroomStatus?.starting, headroomStatus?.installing]);
 
   async function patchCfg(patch) {
     const next = await window.agent.setConfig(patch);
