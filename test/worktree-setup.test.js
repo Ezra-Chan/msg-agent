@@ -26,6 +26,7 @@ function execution(calls, overrides = {}) {
     const lock = path.join(options.cwd, 'pnpm-lock.yaml');
     if (pnpm && (args.includes('import') || args.includes('install')) && !fs.existsSync(lock)) fs.writeFileSync(lock, 'lockfileVersion: 9.0\n');
     if (overrides.fail?.(command, args)) throw new Error('模拟命令失败');
+    if (command === 'node') return { stdout: `${overrides.node || 'v22.0.0'}\n`, output: `${overrides.node || 'v22.0.0'}\n` };
     if (command === 'git' && args[0] === 'rev-parse') return { stdout: '.git/hooks/pre-commit\n', output: '.git/hooks/pre-commit\n' };
     return { stdout: '', output: '' };
   };
@@ -44,6 +45,7 @@ test('npm 锁项目先导入锁文件，再用 pnpm 共享 store 安装并验证
   const events = [];
   await setupWorktree(cwd, { execute: execution(calls), storeDir: STORE, onProgress: (event) => events.push(event) });
   assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
+    ['node', '--version'],
     ['pnpm', 'import'],
     ['pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS],
     ['pnpm', 'ls', '--depth=0'],
@@ -64,6 +66,7 @@ test('已有 pnpm 锁文件时按锁定版本安装，锁文件保持不变', as
   const calls = [];
   await setupWorktree(cwd, { execute: execution(calls), storeDir: STORE });
   assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
+    ['node', '--version'],
     ['pnpm', 'install', '--frozen-lockfile', '--store-dir', STORE, ...PNPM_OPTIONS],
     ['pnpm', 'ls', '--depth=0'],
     ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
@@ -77,6 +80,7 @@ test('没有锁文件时直接用 pnpm 安装，未指定 store 目录时使用�
   const events = [];
   await setupWorktree(cwd, { execute: execution(calls), onProgress: (event) => events.push(event) });
   assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
+    ['node', '--version'],
     ['pnpm', 'install', '--store-dir', defaultStoreDir(), ...PNPM_OPTIONS],
     ['pnpm', 'ls', '--depth=0'],
     ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
@@ -95,10 +99,38 @@ for (const item of [
     const cwd = fixture(context, item.manifest, null);
     const calls = [];
     await setupWorktree(cwd, { execute: execution(calls), storeDir: STORE });
-    assert.equal(calls[0].command, 'npx');
-    assert.deepEqual(calls[0].args, ['--yes', `--package=${item.expected}`, 'pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS]);
+    const install = calls.find(({ command }) => command === 'npx');
+    assert.deepEqual(install.args, ['--yes', `--package=${item.expected}`, 'pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS]);
   });
 }
+
+test('项目未声明 node 版本但实际运行环境是 node 14 时使用 pnpm 7', async (context) => {
+  const cwd = fixture(context, { name: 'runtime-node14' }, null);
+  const calls = [];
+  await setupWorktree(cwd, { execute: execution(calls, { node: 'v14.19.0' }), storeDir: STORE });
+  const install = calls.find(({ command }) => command === 'npx');
+  assert.deepEqual(install.args, ['--yes', '--package=pnpm@7', 'pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS]);
+});
+
+test('声明的 node 版本高于实际运行环境时按实际环境降档', async (context) => {
+  const cwd = fixture(context, { name: 'declared-node20', engines: { node: '>=20.0.0' } }, null);
+  const calls = [];
+  await setupWorktree(cwd, { execute: execution(calls, { node: 'v14.19.0' }), storeDir: STORE });
+  const install = calls.find(({ command }) => command === 'npx');
+  assert.deepEqual(install.args, ['--yes', '--package=pnpm@7', 'pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS]);
+});
+
+test('探测不到实际 node 版本时按项目声明选择，不影响安装', async (context) => {
+  const cwd = fixture(context, { name: 'no-node' }, null);
+  const calls = [];
+  await setupWorktree(cwd, { execute: execution(calls, { fail: (command) => command === 'node' }), storeDir: STORE });
+  assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
+    ['node', '--version'],
+    ['pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS],
+    ['pnpm', 'ls', '--depth=0'],
+    ['git', 'rev-parse', '--git-path', 'hooks/pre-commit'],
+  ]);
+});
 
 test('pnpm 安装失败时回退原包管理器并继续验证', async (context) => {
   const cwd = fixture(context, { name: 'fallback', scripts: { build: 'node build.js' } }, 'package-lock.json');
@@ -108,6 +140,7 @@ test('pnpm 安装失败时回退原包管理器并继续验证', async (context)
   const execute = execution(calls, { fail: (command, args) => command === 'pnpm' && args[0] === 'install' });
   await setupWorktree(cwd, { execute, storeDir: STORE, onProgress: (event) => events.push(event) });
   assert.deepEqual(calls.map(({ command, args }) => [command, ...args]), [
+    ['node', '--version'],
     ['pnpm', 'import'],
     ['pnpm', 'install', '--store-dir', STORE, ...PNPM_OPTIONS],
     ['npm', 'ci'],
@@ -127,7 +160,7 @@ test('pnpm 和回退安装都失败时立即报告并停止后续检查', async 
   const events = [];
   const execute = execution(calls, { fail: (command, args) => args.includes('install') || (command === 'npm' && args[0] === 'ci') });
   await assert.rejects(setupWorktree(cwd, { execute, storeDir: STORE, onProgress: (event) => events.push(event) }), /安装依赖（npm）失败：模拟命令失败/);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assert.equal(events.at(-1).stage, SETUP_STAGE.INSTALL);
   assert.equal(events.at(-1).status, SETUP_STATUS.ERROR);
 });
