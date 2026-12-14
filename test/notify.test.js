@@ -94,6 +94,30 @@ test('编排仅在全部子任务完成后按配置发送完成通知', () => {
   assert.match(main, /if \(finalStatus === ORCHESTRATION_DONE_STATUS\) \{[\s\S]*?notifyTaskResult\(\{\s*status: TASK_RESULT_STATUS\.EXECUTED,[\s\S]*?\}, taskMessage, loadConfig\(\)\)/);
 });
 
+test('待拍板通知展示问题文本而不是 [object Object]', () => {
+  const notification = buildTaskNotification({
+    status: 'needs_input',
+    questions: [{ text: '要不要开启 volta 的 pnpm 实验特性？', options: [{ label: '先不动' }, { label: '帮我开启' }] }],
+    result: '已输出问题',
+    decision: { projectId: 'msg-agent' },
+  }, '帮我开启');
+
+  assert.equal(notification.title, 'msg-agent · 🙋 需要你拍板');
+  assert.equal(notification.message, '任务：帮我开启\n结果：要不要开启 volta 的 pnpm 实验特性？');
+  assert.doesNotMatch(notification.message, /object Object/);
+});
+
+test('结果或原因为对象时退化为 JSON 文本，不出现 [object Object]', () => {
+  const notification = buildTaskNotification({
+    status: 'dispatch_error',
+    reason: { message: '执行失败' },
+    decision: { projectId: 'msg-agent' },
+  }, '任务');
+
+  assert.doesNotMatch(notification.message, /object Object/);
+  assert.match(notification.message, /执行失败/);
+});
+
 test('可单独关闭完成提示音，需拍板通知始终静音', async () => {
   const shown = [];
   class FakeNotification {

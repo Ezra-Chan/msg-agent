@@ -145,7 +145,8 @@ async function main() {
       break;
     case 'needs_input':
       console.log('🙋 subAgent 需要你拍板才能继续：');
-      (r.questions || []).forEach((q, i) => console.log(`  ${i + 1}. ${q}`));
+      // 待拍板问题是 {text, options} 对象，直接拼进模板会打印成 [object Object]
+      (r.questions || []).forEach((q, i) => console.log(`  ${i + 1}. ${typeof q === 'string' ? q : q?.text || ''}`));
       console.log('\n补充上面的信息后重新发一次即可。');
       break;
     case 'executed':
