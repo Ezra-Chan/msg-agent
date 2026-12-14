@@ -833,6 +833,31 @@ test('一个需求可选择多个仓库、分别设置分支并添加或移除�
   assert.equal(git(added.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'msg-agent/feature/warmap-service');
 });
 
+test('仓库工作目录被外部删除后仍可移除并重新添加', async (context) => {
+  const { root, origin, requirements } = setup(context);
+  const umbrella = path.join(root, 'umbrella');
+  const alpha = path.join(umbrella, 'alpha');
+  const beta = path.join(umbrella, 'beta');
+  fs.mkdirSync(umbrella);
+  git(root, 'clone', origin, alpha);
+  git(root, 'clone', origin, beta);
+  const project = { id: 'multi-repo-missing', path: umbrella };
+  const record = requirements.create(project.id, '目录丢失');
+  const started = await requirements.start(project, record.id, '', BRANCH_MODE.NEW, [
+    { repoPath: alpha, branch: 'feature/missing-web', mode: BRANCH_MODE.NEW },
+    { repoPath: beta, branch: 'feature/missing-service', mode: BRANCH_MODE.NEW },
+  ]);
+  fs.rmSync(started.workspaces[1].cwd, { recursive: true, force: true });
+  assert.throws(() => verifyWorkspace(requirements.get(project.id, record.id), started.cwd));
+
+  const removed = await requirements.removeRepository(project.id, record.id, beta);
+  assert.deepEqual(removed.workspaces.map((item) => item.repoPath), [fs.realpathSync(alpha)]);
+  assert.equal(verifyWorkspace(removed, started.cwd).workspaces.length, 1);
+  const added = await requirements.start(project, record.id, '', BRANCH_MODE.NEW, [{ repoPath: beta, branch: 'feature/missing-service', mode: BRANCH_MODE.EXISTING }]);
+  assert.equal(added.workspaces.length, 2);
+  assert.equal(git(added.workspaces[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), 'msg-agent/feature/missing-service');
+});
+
 test('需求可填写新分支名，一键在所有仓库创建迭代分支并汇总跳过的仓库', async (context) => {
   const { root, origin, requirements } = setup(context);
   const umbrella = path.join(root, 'umbrella-all');
