@@ -1553,17 +1553,21 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
             {headroomConfig.enabled ? (
               <>
                 <Flex align="center" gap={8} wrap>
-                  <Tag color={headroomStatus?.running ? 'green' : headroomStatus?.starting ? 'processing' : headroomStatus?.installed ? 'gold' : 'default'}>
+                  <Tag color={headroomStatus?.running ? 'green' : headroomStatus?.starting ? 'processing' : headroomStatus?.needsUpgrade ? 'red' : headroomStatus?.installed ? 'gold' : 'default'}>
                     {headroomStatus?.running
                       ? `运行中 · ${headroomStatus.version}`
                       : headroomStatus?.starting
                         ? `启动中 · ${headroomStatus.version}`
-                        : headroomStatus?.installed
-                          ? `已安装 · ${headroomStatus.version}`
-                          : '未安装'}
+                        : headroomStatus?.needsUpgrade
+                          ? `需升级 · ${headroomStatus.version}`
+                          : headroomStatus?.installed
+                            ? `已安装 · ${headroomStatus.version}`
+                            : '未安装'}
                   </Tag>
                   {!headroomStatus?.running && !headroomStatus?.starting && !headroomBusy ? (
-                    <Button size="small" onClick={installHeadroom}>{headroomStatus?.installed ? '重新启动' : '安装并启动'}</Button>
+                    <Button size="small" onClick={headroomStatus?.needsUpgrade ? updateHeadroom : installHeadroom}>
+                      {headroomStatus?.needsUpgrade ? '升级并启动' : headroomStatus?.installed ? '重新启动' : '安装并启动'}
+                    </Button>
                   ) : null}
                   <Button
                     size="small"
