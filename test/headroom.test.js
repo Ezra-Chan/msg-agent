@@ -29,7 +29,7 @@ test('Headroom 代理参数固定本机监听并支持上游串联', () => {
     openaiUrl: 'https://example.com/v1',
   });
 
-  assert.equal(HEADROOM_VERSION, '0.36.5');
+  assert.equal(HEADROOM_VERSION, '0.46.0');
   assert.deepEqual(args.slice(0, 9), [
     'proxy', '--host', '127.0.0.1', '--port', '9001', '--workers', '1', '--mode', 'token',
   ]);
