@@ -1,6 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Alert, Segmented, Typography, Flex, Switch, Button, InputNumber, Tag, App, Input, Tooltip, Select, Progress, Modal, Tabs } from 'antd';
-import { BarChartOutlined, BulbOutlined, CloseOutlined, FolderOpenOutlined, HolderOutlined, InfoCircleOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
+import { BarChartOutlined, BulbOutlined, CloudDownloadOutlined, CloseOutlined, FolderOpenOutlined, HolderOutlined, InfoCircleOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { openLink } from '../utils/openLink.js';
 import ProjectSettings from './ProjectSettings.jsx';
@@ -1135,6 +1135,8 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
   const [authState, setAuthState] = useState({ loading: true, loggedIn: false, userInfo: null });
   const [authBusy, setAuthBusy] = useState(false);
   const [headroomProgress, setHeadroomProgress] = useState(null);
+  const [headroomUpdate, setHeadroomUpdate] = useState(null);
+  const [headroomUpdateChecking, setHeadroomUpdateChecking] = useState(false);
   const [workspaceOpeners, setWorkspaceOpeners] = useState([]);
 
   useEffect(() => {
@@ -1208,6 +1210,39 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
       const result = await window.agent.installHeadroom();
       if (result?.status) setHeadroomStatus(result.status);
       if (!result?.ok) message.error(`Headroom 安装失败：${result?.error || '未知错误'}`);
+    } finally {
+      setHeadroomBusy(false);
+      setHeadroomProgress(null);
+    }
+  }
+  async function checkHeadroomUpdate() {
+    setHeadroomUpdateChecking(true);
+    try {
+      const result = await window.agent.checkHeadroomUpdate();
+      if (!result?.ok) {
+        message.error(`Headroom 版本检测失败：${result?.error || '未知错误'}`);
+        return;
+      }
+      setHeadroomUpdate(result);
+      message.info(result.upToDate
+        ? `Headroom 已是最新版本 ${result.latest}`
+        : `发现 Headroom 新版本 ${result.latest}（当前 ${result.current || '未安装'}）`);
+    } finally {
+      setHeadroomUpdateChecking(false);
+    }
+  }
+  async function updateHeadroom() {
+    setHeadroomBusy(true);
+    setHeadroomProgress({ step: '检测最新版本…', percent: 0 });
+    try {
+      const result = await window.agent.updateHeadroom();
+      if (result?.status) setHeadroomStatus(result.status);
+      if (!result?.ok) {
+        message.error(`Headroom 更新失败：${result?.error || '未知错误'}`);
+        return;
+      }
+      setHeadroomUpdate(null);
+      message.success(`Headroom 已更新至 ${result.status?.version || result.version || '最新版本'}`);
     } finally {
       setHeadroomBusy(false);
       setHeadroomProgress(null);
@@ -1529,6 +1564,26 @@ function GeneralSettings({ themeMode, onThemeChange, activeSection }) {
                   </Tag>
                   {!headroomStatus?.running && !headroomStatus?.starting && !headroomBusy ? (
                     <Button size="small" onClick={installHeadroom}>{headroomStatus?.installed ? '重新启动' : '安装并启动'}</Button>
+                  ) : null}
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<SyncOutlined spin={headroomUpdateChecking} />}
+                    disabled={headroomBusy || headroomUpdateChecking}
+                    onClick={checkHeadroomUpdate}
+                  >
+                    检测更新
+                  </Button>
+                  {headroomUpdate && !headroomUpdate.upToDate ? (
+                    <Button
+                      size="small"
+                      icon={<CloudDownloadOutlined />}
+                      loading={headroomBusy}
+                      disabled={headroomBusy}
+                      onClick={updateHeadroom}
+                    >
+                      更新至 {headroomUpdate.latest}
+                    </Button>
                   ) : null}
                 </Flex>
                 <Segmented

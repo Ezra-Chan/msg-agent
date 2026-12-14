@@ -2194,6 +2194,23 @@ ipcMain.handle('headroom:install', async (event) => {
     return { ok: false, error: error.message, status: await headroom.getStatus(loadConfig().headroom) };
   }
 });
+ipcMain.handle('headroom:checkUpdate', async () => {
+  try {
+    return { ok: true, ...(await headroom.checkUpdate()) };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+ipcMain.handle('headroom:update', async (event) => {
+  try {
+    const latest = await headroom.latestVersion();
+    await withCacheOperation(() => headroom.update(loadConfig().headroom, (progress) => event.sender.send('headroom:progress', progress), { version: latest }));
+    if (loadConfig().headroom.enabled) await headroom.configure(loadConfig().headroom);
+    return { ok: true, version: latest, status: await headroom.getStatus(loadConfig().headroom) };
+  } catch (error) {
+    return { ok: false, error: error.message, status: await headroom.getStatus(loadConfig().headroom) };
+  }
+});
 ipcMain.handle('headroom:setEnabled', async (event, enabled) => {
   const current = loadConfig();
   const cfg = saveConfig({ ...current, headroom: { ...current.headroom, enabled: !!enabled } });

@@ -114,6 +114,8 @@ contextBridge.exposeInMainWorld('agent', {
   },
   headroomStatus: () => ipcRenderer.invoke('headroom:status'),
   installHeadroom: () => ipcRenderer.invoke('headroom:install'),
+  checkHeadroomUpdate: () => ipcRenderer.invoke('headroom:checkUpdate'),
+  updateHeadroom: () => ipcRenderer.invoke('headroom:update'),
   setHeadroomEnabled: (enabled) => ipcRenderer.invoke('headroom:setEnabled', enabled),
   onHeadroomProgress: (callback) => {
     const listener = (event, progress) => callback(progress);
