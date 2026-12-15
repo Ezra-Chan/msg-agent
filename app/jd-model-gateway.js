@@ -166,6 +166,8 @@ function buildManagedCatalog(entries) {
         manufacturer: cleanText(model.manufacturer, 100),
         gatewayProvider: cleanText(model.provider, 100),
         capacities: cleanText(model.capacities, 300),
+        inputTokenLimit: cleanText(model.inTokenLimit, 40),
+        outputTokenLimit: cleanText(model.outTokenLimit, 40),
         charged: Number(model.charged) === MODEL_CHARGE_TYPE.CHARGED,
         dataCrossDomainType: Number.isFinite(Number(model.dataCrossDomainType))
           ? Number(model.dataCrossDomainType)
