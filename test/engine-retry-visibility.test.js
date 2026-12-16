@@ -122,6 +122,58 @@ test('Codex 持续断流最多重试五次，保留最后一次错误', async ()
   assert.equal(events.filter((event) => event.retry).length, 5);
 });
 
+test('429 恢复后下一次执行重新计算重试次数', async () => {
+  let calls = 0;
+  const error = Object.assign(new Error('API Error: 429 too many requests'), { retryAfterMs: 1 });
+  const { callEngine } = loadDispatcher(ENGINE.CODEX, async () => {
+    calls += 1;
+    if (calls % 2) throw error;
+    return { result: '完成', isError: false };
+  });
+  const events = [];
+
+  await callEngine(ENGINE.CODEX, '第一次执行', { onEvent: (event) => events.push(event) });
+  assert.match(
+    (events.findLast((event) => event.retry)?.label || ''),
+    /第 1\/5 次重试/,
+    '第一次执行结束时仍在重试',
+  );
+
+  await callEngine(ENGINE.CODEX, '正常完成后的下一次执行', { onEvent: (event) => events.push(event) });
+  assert.match(
+    (events.findLast((event) => event.retry)?.label || ''),
+    /第 1\/5 次重试/,
+    '正常完成后的下一次执行应重新计数',
+  );
+});
+
+test('429 重试恢复干活后，后续限流重新从 1 计数', async () => {
+  let calls = 0;
+  const throttleError = (sessionId) => Object.assign(
+    new Error('API Error: 429 too many requests'),
+    { retryAfterMs: 1, sessionId },
+  );
+  const { callEngine } = loadDispatcher(ENGINE.CODEX, async (prompt, options) => {
+    calls += 1;
+    if (calls === 2) {
+      options.onEvent({ type: 'assistant', message: { content: [{ type: 'text', text: '继续执行' }] } });
+      throw throttleError('thread-activity');
+    }
+    throw throttleError(calls === 1 ? null : 'thread-activity');
+  });
+  const events = [];
+  await assert.rejects(
+    callEngine(ENGINE.CODEX, '检查项目', { onEvent: (event) => events.push(event) }),
+    /429/,
+  );
+
+  const labels = events.filter((event) => event.retry).map((event) => event.label);
+  assert.equal(labels.length, 6, '恢复干活后的限流应重新计数，再连续耗尽 5 次');
+  assert.deepEqual(labels.map((label) => label.match(/第 (\d)\/5 次重试/)?.[1]), [
+    '1', '1', '2', '3', '4', '5',
+  ]);
+});
+
 test('Codex 重试等待期间用户停止，不再执行下一次请求', async () => {
   let calls = 0;
   const controller = new AbortController();
