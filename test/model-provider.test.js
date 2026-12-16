@@ -163,6 +163,26 @@ test('Responses 图片输入转换为 Chat image_url，工具读图结果补成�
   assert.deepEqual(request.messages[3].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,BBB' } });
 });
 
+test('Responses 图片 original detail 转换为 Chat 支持的 high', () => {
+  const request = responsesToChat({
+    model: 'DeepSeek-V4.1-Flash-1214-Local-joybuilder',
+    input: [
+      { role: 'user', content: [
+        { type: 'input_text', text: '看图' },
+        { type: 'input_image', image_url: 'data:image/png;base64,AAA', detail: 'original' },
+      ] },
+      { type: 'function_call', call_id: 'call_1', name: 'view_image', arguments: '{"path":"a.png"}' },
+      { type: 'function_call_output', call_id: 'call_1', output: [
+        { type: 'input_text', text: '图片已读取' },
+        { type: 'input_image', image_url: 'data:image/png;base64,BBB', detail: 'original' },
+      ] },
+    ],
+  });
+
+  assert.deepEqual(request.messages[0].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,AAA', detail: 'high' } });
+  assert.deepEqual(request.messages[3].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,BBB', detail: 'high' } });
+});
+
 test('Responses 兼容代理遇到图片请求改走 Chat Completions', async () => {
   let upstreamUrl = '';
   let forwardedBody = null;
