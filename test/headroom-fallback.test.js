@@ -57,6 +57,52 @@ test('Headroom 请求失败且尚未执行任务时自动直连重试', async ()
   assert.equal(discarded, 1);
 });
 
+test('Codex Headroom 降级直连时临时本地代理凭证使用进程环境认证', async () => {
+  const configModule = require('../app/config');
+  const codexModule = require('../lib/codex');
+  const headroomModule = require('../lib/headroom');
+  const config = {
+    defaultEngine: 'codex',
+    defaultModel: 'chat-model',
+    modelProviders: [
+      { id: 'chat-provider', label: 'Chat', baseUrl: 'https://example.com/v1', protocol: 'openai-chat' },
+    ],
+    modelCatalog: {
+      codex: { replaceDefaults: true, models: [
+        { value: 'chat-model', target: 'chat-model', provider: 'chat-provider', protocol: 'openai-chat' },
+      ] },
+    },
+    headroom: { enabled: true },
+  };
+  const providers = [];
+  let calls = 0;
+  const run = async (_prompt, options) => {
+    providers.push(options.provider);
+    calls += 1;
+    if (calls === 1) throw new Error('headroom unavailable');
+    return { result: 'direct ok', isError: false, usage: null };
+  };
+
+  mock.method(configModule, 'loadConfig', () => config);
+  mock.method(codexModule, 'callCodex', run);
+  mock.method(codexModule, 'callCodexSteerable', run);
+  mock.method(headroomModule, 'acquire', async () => ({
+    baseUrl: 'http://127.0.0.1:8787/v1',
+    close: async () => {},
+    discard: async () => {},
+  }));
+  delete require.cache[require.resolve('../lib/dispatcher')];
+  const { callEngine } = require('../lib/dispatcher');
+
+  const result = await callEngine('codex', 'hello');
+
+  assert.equal(result.result, 'direct ok');
+  assert.equal(providers.length, 2);
+  assert.equal(providers[0].baseUrl, 'http://127.0.0.1:8787/v1');
+  assert.match(providers[1].baseUrl, /^http:\/\/127\.0\.0\.1:/);
+  assert.equal(providers[1].ephemeralAuth, true);
+});
+
 test('Headroom 已产生工具调用时不直连重试，避免重复执行', async () => {
   let calls = 0;
   let discarded = 0;

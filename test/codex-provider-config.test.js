@@ -74,6 +74,44 @@ test('同步 Provider 到用户 config.toml 并为历史会话补别名', () => 
   assert.ok(savedTokens.every(([, token]) => token === 'secret-key'));
 });
 
+test('同步 Provider 不覆盖其他已登记 Provider 的钥匙串', () => {
+  const root = temporaryCodexHome();
+  const sessionDir = path.join(root, 'sessions', '2026', '12', '16');
+  const existingName = 'msg_agent_61f8da6c52e0';
+  fs.mkdirSync(sessionDir, { recursive: true });
+  fs.writeFileSync(path.join(sessionDir, 'rollout.jsonl'), `${JSON.stringify({
+    type: 'session_meta',
+    payload: { model_provider: existingName },
+  })}\n`);
+  fs.writeFileSync(path.join(root, 'msg-agent-model-providers.json'), `${JSON.stringify({
+    providers: {
+      [existingName]: {
+        name: existingName,
+        label: 'Headroom · 观星台',
+        baseUrl: 'http://127.0.0.1:8790/v1',
+        auth: 'keychain',
+      },
+    },
+  })}\n`);
+  const savedTokens = [];
+
+  const result = syncCodexProviderConfig({
+    id: 'provider_mxpkmf7f',
+    label: '观星台',
+    baseUrl: 'http://127.0.0.1:61149/v1',
+  }, 'ephemeral-proxy-token', {
+    codexHome: root,
+    saveKeychainToken: (name, token) => {
+      savedTokens.push([name, token]);
+      return true;
+    },
+  });
+
+  assert.deepEqual(savedTokens, [[result.name, 'ephemeral-proxy-token']]);
+  const state = JSON.parse(fs.readFileSync(path.join(root, 'msg-agent-model-providers.json'), 'utf8'));
+  assert.equal(state.providers[existingName].baseUrl, 'http://127.0.0.1:8790/v1');
+});
+
 test('重复同步只更新受管区块，不重复写入 Provider', () => {
   const root = temporaryCodexHome();
   const options = { codexHome: root, saveKeychainToken: () => false };
