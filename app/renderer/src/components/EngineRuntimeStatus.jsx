@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { App, Badge, Button, Flex, Typography } from 'antd';
 import { CloudDownloadOutlined, SyncOutlined } from '@ant-design/icons';
-import { cancelRuntimeUpdate, getRuntimeUpdate, readRuntimeStatus, subscribeRuntimeUpdate, updateRuntime } from '../utils/runtimeInstall.jsx';
+import { cancelRuntimeUpdate, checkRuntimeUpdate, getRuntimeUpdate, readRuntimeStatus, subscribeRuntimeUpdate, updateRuntime } from '../utils/runtimeInstall.jsx';
 import { installPercent } from '../utils/installProgress.js';
 
 const { Text } = Typography;
@@ -19,10 +19,10 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
   const [checking, setChecking] = useState(true);
   const [update, setUpdate] = useState(() => getRuntimeUpdate(runtimeId));
 
-  const load = useCallback(async (refresh) => {
+  const load = useCallback(async () => {
     setChecking(true);
     try {
-      setStatus(await readRuntimeStatus(runtimeId, { refresh }));
+      setStatus(await readRuntimeStatus(runtimeId));
     } catch (_error) {
       setStatus(null);
     } finally {
@@ -30,16 +30,38 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
     }
   }, [runtimeId]);
 
-  useEffect(() => { load(false); }, [load]);
+  const detectUpdate = useCallback(async () => {
+    setChecking(true);
+    try {
+      const next = await checkRuntimeUpdate(runtimeId);
+      const name = label || next?.label || runtimeId;
+      setStatus(next);
+      if (!next) message.error(`${name} 检测失败：未返回运行时信息`);
+      else if (next.supported === false) message.warning(next.error || `${name} 当前平台不支持`);
+      else if (!next.installed) message.warning(`未检测到 ${name}`);
+      else if (next.updateCheckError) message.error(`${name} 检查最新版本失败：${next.updateCheckError}`);
+      else if (next.hasUpdate) message.info(`${name} 发现新版本 ${next.latestVersion}（当前 ${next.version || '未知'}）`);
+      else message.success(`${name} 当前版本 ${next.version || '未知'}，已是最新版本`);
+    } catch (error) {
+      setStatus(null);
+      message.error(`${label || runtimeId} 检测更新失败：${error?.message || '未知错误'}`);
+    } finally {
+      setChecking(false);
+    }
+  }, [runtimeId, label, message]);
+
+  useEffect(() => { load(); }, [load]);
 
   useEffect(() => subscribeRuntimeUpdate((id, next) => {
     if (id !== runtimeId) return;
     setUpdate(next);
-    if (!next) load(false);
+    if (!next) load();
   }), [runtimeId, load]);
 
   const name = label || status?.label || runtimeId;
   const percent = update ? installPercent(update.progress) : 0;
+  const canUpdate = status?.installed && status?.hasUpdate === true;
+  const canInstall = status && status.supported !== false && !status.installed;
   const version = checking && !status
     ? '检测中…'
     : !status
@@ -47,7 +69,7 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
       : status.supported === false
         ? '当前平台不支持'
         : status.installed
-          ? (status.version || '已安装')
+          ? `${status.version || '已安装'}${status.latestVersion ? (status.hasUpdate ? ` → ${status.latestVersion}` : ' · 已是最新') : ''}`
           : '未安装';
 
   return (
@@ -62,20 +84,29 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
         type="text"
         icon={<SyncOutlined spin={checking} />}
         disabled={checking || Boolean(update)}
-        onClick={() => load(true)}
+        onClick={detectUpdate}
       >
-        检测
+        检测更新
       </Button>
-      <Button
-        size="small"
-        type="text"
-        icon={<CloudDownloadOutlined />}
-        disabled={checking || status?.supported === false}
-        loading={Boolean(update)}
-        onClick={async () => { const updated = await updateRuntime(runtimeId, { message }); if (updated) setStatus(updated); }}
-      >
-        {status?.installed ? '更新' : '安装'}
-      </Button>
+      {canUpdate || canInstall ? (
+        <Button
+          size="small"
+          type="text"
+          icon={<CloudDownloadOutlined />}
+          disabled={checking || Boolean(update)}
+          loading={Boolean(update)}
+          onClick={async () => {
+            const previous = status;
+            const updated = await updateRuntime(runtimeId, { message });
+            if (!updated) return;
+            setStatus(previous?.hasUpdate && updated.version === previous.version
+              ? { ...updated, latestVersion: previous.latestVersion, hasUpdate: true, upToDate: false }
+              : updated);
+          }}
+        >
+          {canUpdate ? '更新' : '安装'}
+        </Button>
+      ) : null}
       {update ? <Button size="small" type="text" danger onClick={() => cancelRuntimeUpdate(runtimeId)}>取消</Button> : null}
     </Flex>
   );

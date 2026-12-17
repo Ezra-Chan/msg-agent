@@ -22,6 +22,13 @@ export async function refreshRuntimeStatus(runtimeIds) {
   return status;
 }
 
+export async function checkRuntimeUpdate(runtimeId) {
+  const status = await window.agent.checkRuntimeUpdates([runtimeId]);
+  if (status?.ok === false) throw new Error(status.error || '检查最新版本失败');
+  cacheRuntimeStatus(status);
+  return runtimeState.get(runtimeId) || null;
+}
+
 export function initializeRuntimeStatus() {
   if (initializationPromise) return initializationPromise;
   initializationPromise = window.agent.runtimeStatus(RUNTIME_IDS)

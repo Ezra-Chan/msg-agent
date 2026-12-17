@@ -184,13 +184,19 @@ test('设置-执行的每个引擎都展示版本状态行', () => {
   }
 });
 
-test('引擎版本行展示未安装、支持重新检测与更新', () => {
+test('引擎版本行支持检测远端更新，仅在发现新版本时展示更新按钮', () => {
   const source = fs.readFileSync('app/renderer/src/components/EngineRuntimeStatus.jsx', 'utf8');
 
-  assert.match(source, /readRuntimeStatus\(runtimeId, \{ refresh \}\)/);
-  assert.match(source, /load\(true\)/);
+  assert.match(source, /checkRuntimeUpdate\(runtimeId\)/);
+  assert.match(source, /检测更新/);
+  assert.match(source, /status\?\.installed && status\?\.hasUpdate === true/);
+  assert.match(source, /canUpdate \|\| canInstall/);
+  assert.match(source, /canUpdate \? '更新' : '安装'/);
+  assert.match(source, /message\.info\(`\$\{name\} 发现新版本/);
+  assert.match(source, /message\.success\(`\$\{name\} 当前版本/);
+  assert.match(source, /message\.error\(`\$\{name\} 检查最新版本失败/);
   assert.match(source, /'未安装'/);
-  assert.match(source, /status\?\.supported === false/);
+  assert.match(source, /next\.supported === false/);
   assert.match(source, /updateRuntime\(runtimeId, \{ message \}\)/);
   assert.match(source, /getRuntimeUpdate\(runtimeId\)/);
   assert.match(source, /subscribeRuntimeUpdate/);
@@ -205,7 +211,10 @@ test('更新引擎在后台运行，使用可取消的独立任务通道并刷�
   const main = fs.readFileSync('app/main.js', 'utf8');
 
   assert.match(runtimeInstall, /await window\.agent\.updateRuntimes\(\[runtimeId\], operationId\);[\s\S]*?await refreshRuntimeStatus\(\[runtimeId\]\)/);
+  assert.match(runtimeInstall, /window\.agent\.checkRuntimeUpdates\(\[runtimeId\]\)/);
+  assert.match(preload, /checkRuntimeUpdates: \(runtimeIds\) => ipcRenderer\.invoke\('runtime:checkUpdates', runtimeIds\)/);
   assert.match(preload, /updateRuntimes: \(runtimeIds, operationId\) => ipcRenderer\.invoke\('runtime:update', runtimeIds, operationId\)/);
+  assert.match(main, /ipcMain\.handle\('runtime:checkUpdates'[\s\S]*?checkRuntimeUpdates\(runtimeIds, runtimeSetupOptions\)/);
   assert.match(main, /runtimeSetup\.updateRuntimes\(runtimeIds,[\s\S]*?signal: controller\.signal/);
   assert.match(runtimeInstall, /runningUpdates\.set\(runtimeId/);
   assert.match(runtimeInstall, /await window\.agent\.cancelRuntimeUpdate\(running\.operationId\)/);

@@ -2160,6 +2160,7 @@ ipcMain.handle('joycodeGateway:terminalAction', async (event, action) => {
   }
 });
 ipcMain.handle('runtime:status', (event, runtimeIds) => runtimeSetup.checkRuntimes(runtimeIds, runtimeSetupOptions));
+ipcMain.handle('runtime:checkUpdates', (event, runtimeIds) => runtimeSetup.checkRuntimeUpdates(runtimeIds, runtimeSetupOptions));
 ipcMain.handle('runtime:install', (event, runtimeIds) => withCacheOperation(() => runtimeSetup.installRuntimes(runtimeIds, (progress) => {
   event.sender.send('runtime:install-progress', progress);
 }, runtimeSetupOptions)));

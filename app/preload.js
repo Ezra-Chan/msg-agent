@@ -104,6 +104,7 @@ contextBridge.exposeInMainWorld('agent', {
   // 配置
   getConfig: () => ipcRenderer.invoke('config:get'),
   runtimeStatus: (runtimeIds) => ipcRenderer.invoke('runtime:status', runtimeIds),
+  checkRuntimeUpdates: (runtimeIds) => ipcRenderer.invoke('runtime:checkUpdates', runtimeIds),
   installRuntimes: (runtimeIds) => ipcRenderer.invoke('runtime:install', runtimeIds),
   updateRuntimes: (runtimeIds, operationId) => ipcRenderer.invoke('runtime:update', runtimeIds, operationId),
   cancelRuntimeUpdate: (operationId) => ipcRenderer.invoke('runtime:cancel-update', operationId),

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   codexInstallCommand,
   joycodeInstallCommand,
+  checkRuntimeUpdates,
   checkRuntimes,
   installRuntimes,
   parseVersion,
@@ -39,6 +40,46 @@ test('JoyCode 运行时检测只保存应用专属启动器路径', async (t) =>
 
 test('未指定引擎时不主动检查或提示安装运行时', async () => {
   assert.deepEqual(await checkRuntimes(), { ok: true, runtimes: [], missing: [] });
+});
+
+test('检测引擎更新时返回最新版本且只在有新版本时标记 hasUpdate', async () => {
+  let installs = 0;
+  const result = await checkRuntimeUpdates(['claude', 'codex'], {
+    runtimes: {
+      claude: { id: 'claude', label: 'Claude Code', resolve: () => '/tmp/claude', install: async () => { installs += 1; } },
+      codex: { id: 'codex', label: 'Codex CLI', resolve: () => '/tmp/codex' },
+    },
+    latestVersion: async (runtime) => runtime.id === 'claude' ? '2.1.296' : '0.162.0',
+    run: async (command) => command === '/tmp/claude'
+      ? { ok: true, stdout: '2.1.295 (Claude Code)' }
+      : { ok: true, stdout: 'codex-cli 0.162.1' },
+  });
+
+  assert.equal(installs, 0);
+  assert.deepEqual(result.runtimes[0], {
+    id: 'claude',
+    label: 'Claude Code',
+    installed: true,
+    version: '2.1.295',
+    latestVersion: '2.1.296',
+    hasUpdate: true,
+    upToDate: false,
+  });
+  assert.equal(result.runtimes[1].latestVersion, '0.162.0');
+  assert.equal(result.runtimes[1].hasUpdate, false);
+  assert.equal(result.runtimes[1].upToDate, true);
+});
+
+test('最新版本查询失败时保留本机版本并返回具体原因', async () => {
+  const result = await checkRuntimeUpdates(['claude'], {
+    runtimes: { claude: { id: 'claude', label: 'Claude Code', resolve: () => '/tmp/claude' } },
+    latestVersion: async () => { throw new Error('版本查询失败（HTTP 503）'); },
+    run: async () => ({ ok: true, stdout: '2.1.295' }),
+  });
+
+  assert.equal(result.runtimes[0].installed, true);
+  assert.equal(result.runtimes[0].hasUpdate, false);
+  assert.match(result.runtimes[0].updateCheckError, /HTTP 503/);
 });
 
 test('macOS 使用 Codex 官方安装脚本', () => {
