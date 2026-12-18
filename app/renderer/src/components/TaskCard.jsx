@@ -658,7 +658,26 @@ async function onMdClick(e, workdir, convId) {
   const a = e.target.closest('a.md-link');
   if (a && a.dataset.href) {
     e.preventDefault();
-    openLink(a.dataset.href);
+    const href = a.dataset.href;
+    if (!isLocalPath(href)) {
+      openLink(href);
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && convId) {
+      const target = splitPathLocation(href);
+      const editorPath = toWorkspaceFilePath(target.path, workdir);
+      let pathInfo = null;
+      if (editorPath) {
+        try { pathInfo = await window.agent?.pathExists?.(target.path, workdir || ''); } catch (_) {}
+      }
+      if (editorPath && pathInfo?.editorOpenable === true) {
+        window.dispatchEvent(new CustomEvent('code-workspace:reveal-file', {
+          detail: { convId, filePath: editorPath, location: target.location },
+        }));
+        return;
+      }
+    }
+    await window.agent?.revealPath?.(href, workdir || '');
     return;
   }
   const code = e.target.closest('code.inline-code.local-path, span.inline-code.local-path, span.plain-local-path.local-path');

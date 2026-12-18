@@ -23,6 +23,8 @@ test('会话过程和执行结果中的文件路径可定位到系统文件夹',
   assert.match(styles, /\.local-path:hover/);
   assert.doesNotMatch(styles, /\.inline-code:hover/);
   assert.match(taskCard, /window\.agent\.revealPath\(filePath, workdir/);
+  assert.match(taskCard, /const href = a\.dataset\.href;[\s\S]*?isLocalPath\(href\)[\s\S]*?pathExists\?\.\(target\.path, workdir/);
+  assert.match(taskCard, /const href = a\.dataset\.href;[\s\S]*?window\.agent\?\.revealPath\?\.\(href, workdir/);
   assert.match(taskCard, /workspaceInfo\(currentConvId\)/);
   assert.match(taskCard, /if \(\(e\.metaKey \|\| e\.ctrlKey\) && convId\) \{[\s\S]*?code-workspace:reveal-file/);
   assert.match(taskCard, /code-workspace:reveal-file/);
@@ -65,8 +67,13 @@ test('无扩展名相对目录按工作目录确认后才显示点击态', async
   assert.equal(markdown.isLocalPath('/Users/example/msg-agent/app/renderer/src/components/TaskCard.jsx:759'), true);
   assert.equal(markdown.isLocalPath('lib/joyanywhere/worker.js:117'), true);
   assert.equal(markdown.isLocalPath('dist-app/release/msg-agent-1.2.0-mac-arm64.zip'), true);
+  assert.equal(markdown.isLocalPath('/Users/example/msg-agent/README.md:1'), true);
   assert.equal(markdown.isLocalPath('accepted / duplicate / rejected'), false);
   assert.equal(markdown.isLocalPath('272/272'), false);
+  assert.match(
+    markdown.mdBlock('[README](/Users/example/msg-agent/README.md:1)'),
+    /<a href="\/Users\/example\/msg-agent\/README\.md:1" class="md-link" data-href="\/Users\/example\/msg-agent\/README\.md:1">README<\/a>/,
+  );
   assert.match(
     markdown.mdBlock(markdown.enhanceMarkdownLocalPaths('文件：/Users/example/msg-agent/app/renderer/src/components/TaskCard.jsx:759')),
     /inline-code local-path-candidate/,
