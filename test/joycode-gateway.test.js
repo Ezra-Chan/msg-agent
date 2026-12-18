@@ -453,10 +453,20 @@ test('inferProtocol Kimi/DeepSeek/GLM 等走 Chat Completions 协议', () => {
   const { inferProtocol } = require('../lib/joycode-gateway-config');
   assert.strictEqual(inferProtocol('Kimi-K3-jcloud'), 'openai-chat');
   assert.strictEqual(inferProtocol('DeepSeek-V4.1-Flash'), 'openai-chat');
+  assert.strictEqual(inferProtocol('JD-DeepSeek-V4.1-Flash-1214'), 'openai-chat');
+  assert.strictEqual(inferProtocol('JD-DeepSeek-V4.1-Flash-1017'), 'openai-chat');
+  assert.strictEqual(inferProtocol('DeepSeek-V4-Pro'), 'openai-chat');
   assert.strictEqual(inferProtocol('GLM-5.2-jcloud'), 'openai-chat');
   assert.strictEqual(inferProtocol('MiniMax-M3'), 'openai-chat');
   assert.strictEqual(inferProtocol('Doubao-Seed-2.0-pro'), 'openai-chat');
   assert.strictEqual(inferProtocol('JoyAI-Code-1.5'), 'openai-chat');
+});
+
+test('createGatewayError 保留上游业务错误码和状态码', () => {
+  const { createGatewayError } = require('../lib/joycode-gateway-proxy');
+  const error = createGatewayError({ error: { code: '1032', message: 'HTTP调用异常' } }, 200, 'JoyCode 网关 HTTP 200');
+  assert.strictEqual(error.statusCode, 502);
+  assert.match(error.publicMessage, /JoyCode 网关 HTTP 200 1032：HTTP调用异常/);
 });
 
 test('fetchJoyCodeCliModels 异步执行候选 CLI，不阻塞当前事件循环', async () => {
