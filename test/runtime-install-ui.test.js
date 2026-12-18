@@ -135,7 +135,19 @@ test('JoyCode 终端续接使用已解析的 ARM64 原生二进制', () => {
   assert.doesNotMatch(resumeEntry, /\? `\$\{protocolCommand\} exec resume \$\{q\(sess\)\}\$\{model \? ` -m/);
 });
 
-test('压缩入口在调用 JoyCode 前执行平台能力校验', () => {
+test('Codex 终端续接注入模型目录，避免按默认窗口误触发压缩', () => {
+  const source = fs.readFileSync('app/main.js', 'utf8');
+  const resumeEntry = source.slice(
+    source.indexOf("ipcMain.handle('conv:resumeCmd'"),
+    source.indexOf("ipcMain.handle('conv:markDone'"),
+  );
+
+  assert.match(resumeEntry, /ensureCodexModelCatalog\(protocolBin,/);
+  assert.match(resumeEntry, /model_catalog_json=/);
+  assert.match(resumeEntry, /resolveModelRuntime\(config, sessEngine, conv\.model \|\| model\)/);
+});
+
+test('压缩入口在进入统一代理链路前执行平台能力校验', () => {
   const source = fs.readFileSync('app/main.js', 'utf8');
   const compactEntry = source.slice(
     source.indexOf("ipcMain.handle('conv:compact'"),
@@ -143,7 +155,8 @@ test('压缩入口在调用 JoyCode 前执行平台能力校验', () => {
   );
 
   assert.match(compactEntry, /requireEngineAvailable\(sessEngine\)/);
-  assert.ok(compactEntry.indexOf('requireEngineAvailable(sessEngine)') < compactEntry.indexOf('compactJoycode'));
+  assert.match(compactEntry, /callEngine\(sessEngine, '', \{ \.\.\.compactOptions, compact: true \}\)/);
+  assert.ok(compactEntry.indexOf('requireEngineAvailable(sessEngine)') < compactEntry.indexOf('compact: true'));
 });
 
 test('Codex 持续遇到 429 时达到总重试上限后退出', async () => {

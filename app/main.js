@@ -87,7 +87,8 @@ const { createJoyAnywhereBridge } = require('../lib/joyanywhere/bridge');
 const { installJoyAnywherePackages } = require('../lib/joyanywhere/installer');
 const { inspectDeliveryRecovery } = require('../lib/joyanywhere/recovery');
 const { audit } = require('../lib/logger');
-const { CODEX_MCP_BRIDGE_VERSION } = require('../lib/codex');
+const { CODEX_MCP_BRIDGE_VERSION, resolveCodex } = require('../lib/codex');
+const { ensureCodexModelCatalog } = require('../lib/codex-model-catalog');
 const { ENGINE, isCodexProtocolEngine } = require('../lib/engines');
 const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
 const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
@@ -3007,7 +3008,8 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
     return { ok: false, error: 'DSH 会话暂不支持终端续接，请在应用内发送消息继续任务' };
   }
   requireEngineAvailable(sessEngine);
-  model = resolveConfiguredModel(loadConfig(), sessEngine, model);
+  const config = loadConfig();
+  model = resolveConfiguredModel(config, sessEngine, model);
   const effort = normalizeReasoningEffort(sessEngine, conv.effort);
   const multiAgentMode = normalizeMultiAgentMode(sessEngine, conv.multiAgentMode);
   const cliEffort = codexReasoningEffort(effort, multiAgentMode);
@@ -3021,11 +3023,26 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
     return { ok: false, error: '未找到 JoyCode ARM64 原生运行时，请先在设置中完成安装' };
   }
   const protocolCommand = sessEngine === 'joycode' ? q(joycodeBin || 'joycode-cli') : 'codex';
+  const protocolBin = isCodexProtocolEngine(sessEngine)
+    ? (sessEngine === 'joycode' ? joycodeBin : resolveCodex())
+    : null;
+  const modelRuntime = isCodexProtocolEngine(sessEngine)
+    ? resolveModelRuntime(config, sessEngine, conv.model || model)
+    : null;
+  const modelCatalogPath = isCodexProtocolEngine(sessEngine)
+    ? ensureCodexModelCatalog(protocolBin, {
+        model,
+        inputTokenLimit: modelRuntime?.profile?.inputTokenLimit || null,
+      })
+    : null;
+  const modelCatalogArg = modelCatalogPath
+    ? ` -c ${q(`model_catalog_json=${JSON.stringify(modelCatalogPath)}`)}`
+    : '';
   const protocolModelArg = model
     ? (sessEngine === 'joycode' ? ` -c model=${q(model)}` : ` -m ${q(model)}`)
     : '';
   const resumePart = isCodexProtocolEngine(sessEngine)
-    ? `${protocolCommand} exec resume ${q(sess)}${protocolModelArg}${cliEffort ? ` -c model_reasoning_effort="${cliEffort}"` : ''}${multiAgentArgs ? ` ${multiAgentArgs}` : ''}`
+    ? `${protocolCommand} exec resume ${q(sess)}${protocolModelArg}${modelCatalogArg}${cliEffort ? ` -c model_reasoning_effort="${cliEffort}"` : ''}${multiAgentArgs ? ` ${multiAgentArgs}` : ''}`
     : `claude --resume ${sess}${model ? ` --model ${model}` : ''}${effort ? ` --effort ${effort}` : ''}`;
   const cmd = `cd ${q(cwd)} && ${resumePart}`;
   return { ok: true, cmd, cwd, sessionId: sess };
@@ -3201,20 +3218,19 @@ ipcMain.handle('conv:compact', async (e, id) => {
       : null;
     const compactOptions = {
       cwd,
-      model: compactRuntime ? compactRuntime.model : (conv.model || null),
+      model: conv.model || compactRuntime?.model || null,
       provider: compactRuntime?.provider
         ? { ...compactRuntime.provider, apiKey: getProviderApiKey(compactRuntime.provider.id, safeStorage) }
         : null,
+      inputTokenLimit: compactRuntime?.profile?.inputTokenLimit || null,
       jsonOutput: true,
       permissionMode: compactPermissionMode,
       resumeSessionId: sess,
       timeoutMs: 180000,
     };
-    const res = sessEngine === 'joycode'
-      ? await require('../lib/joycode').compactJoycode(sess, compactOptions)
-      : sessEngine === 'codex'
-        ? await require('../lib/codex').compactCodex(sess, compactOptions)
-        : await callEngine(sessEngine, '/compact', compactOptions);
+    const res = isCodexProtocolEngine(sessEngine)
+      ? await callEngine(sessEngine, '', { ...compactOptions, compact: true })
+      : await callEngine(sessEngine, '/compact', compactOptions);
     // 压缩会新起一段被压缩后的上下文，session_id 可能变化——续接到最新的
     const compactedSess = res.sessionId || sess;
     if (conv.selfDev) {
