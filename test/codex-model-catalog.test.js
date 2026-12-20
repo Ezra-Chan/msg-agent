@@ -6,7 +6,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { ensureCodexModelCatalog, resolveContextWindow } = require('../lib/codex-model-catalog');
+const {
+  PRODUCT_MODEL_AUTO_COMPACT_TOKENS,
+  ensureCodexModelCatalog,
+  resolveContextWindow,
+} = require('../lib/codex-model-catalog');
 
 function makeFakeCodex(counterPath, { fail = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-catalog-bin-'));
@@ -76,6 +80,7 @@ test('Codex 目录里没有的模型补一条 1M 条目', () => {
   assert.equal(added.context_window, 1000000);
   assert.equal(added.max_context_window, 1000000);
   assert.equal(added.effective_context_window_percent, 95);
+  assert.equal(added.auto_compact_token_limit, PRODUCT_MODEL_AUTO_COMPACT_TOKENS);
   assert.ok(catalog.models.some((model) => model.slug === 'fake-model'));
 });
 
@@ -117,6 +122,25 @@ test('网关给的输入窗口优先于默认 1M', () => {
   assert.equal(result, productCatalogPath);
   assert.equal(added.context_window, 1048576);
   assert.equal(added.max_context_window, 1048576);
+  assert.equal(added.auto_compact_token_limit, PRODUCT_MODEL_AUTO_COMPACT_TOKENS);
+});
+
+test('小窗口模型按窗口的 80% 设置自动压缩阈值', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-catalog-'));
+  const bin = makeFakeCodex(path.join(dir, 'runs.txt'));
+  const productCatalogPath = path.join(dir, 'catalog.product.json');
+
+  ensureCodexModelCatalog(bin, {
+    catalogPath: path.join(dir, 'catalog.json'),
+    metaPath: path.join(dir, 'catalog.meta.json'),
+    productCatalogPath,
+    model: 'Small-Window-Model',
+    inputTokenLimit: '128',
+  });
+  const catalog = JSON.parse(fs.readFileSync(productCatalogPath, 'utf8'));
+  const added = catalog.models.find((model) => model.slug === 'Small-Window-Model');
+  assert.equal(added.context_window, 131072);
+  assert.equal(added.auto_compact_token_limit, Math.floor(131072 * 0.8));
 });
 
 test('网关上下文窗口按单位换算', () => {
