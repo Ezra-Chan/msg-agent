@@ -92,6 +92,14 @@ test('没有配置默认映射时才展示 CLI 模型，CLI 别名按映射解�
   assert.equal(modelLabel('codex', '', undefined), '跟随 Codex 配置');
 });
 
+test('CodeBuddy 模型菜单展示模型显示名而不是内部模型 ID', async () => {
+  const { modelLabel } = await enginesPromise;
+
+  assert.equal(modelLabel('codebuddy', 'fast-model', undefined), 'Fast');
+  assert.equal(modelLabel('codebuddy', '', undefined, 'deepseek-v4.1-flash'), 'DeepSeek-V4.1-Flash');
+  assert.equal(modelLabel('codebuddy', '', undefined), '跟随 CodeBuddy 配置');
+});
+
 test('不同 Provider 的相同模型不会被误合并', async () => {
   const { modelChoicesForEngine } = await enginesPromise;
   const catalog = {

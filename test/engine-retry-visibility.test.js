@@ -7,12 +7,13 @@ const vm = require('node:vm');
 const { mock } = require('node:test');
 const { ENGINE, ENGINE_LABELS } = require('../lib/engines');
 
-// 每个引擎 → [被 mock 的模块, 导出名]。覆盖全部四个引擎，确保没有引擎漏掉重试与重试提示。
+// 每个引擎 → [被 mock 的模块, 导出名]。覆盖全部引擎，确保没有引擎漏掉重试与重试提示。
 const ENGINE_ENTRY = {
   [ENGINE.CLAUDE]: ['../lib/claude', 'callClaude'],
   [ENGINE.CODEX]: ['../lib/codex', 'callCodex'],
   [ENGINE.JOYCODE]: ['../lib/joycode', 'callJoycode'],
   [ENGINE.DEEPSEEK]: ['../lib/deepseek', 'callDeepSeek'],
+  [ENGINE.CODEBUDDY]: ['../lib/codebuddy', 'callCodebuddy'],
 };
 
 function loadDispatcher(engine, impl) {

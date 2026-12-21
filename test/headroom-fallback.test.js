@@ -7,7 +7,7 @@ const fs = require('node:fs');
 
 test('JoyCode 本地鉴权代理不经过 Headroom 二次转发', () => {
   const dispatcher = fs.readFileSync('lib/dispatcher.js', 'utf8');
-  assert.match(dispatcher, /config\.headroom\?\.enabled && normalizedEngine !== ENGINE\.DEEPSEEK && provider\?\.source !== MODEL_SOURCE\.JOYCODE_GATEWAY/);
+  assert.match(dispatcher, /config\.headroom\?\.enabled[\s\S]*?normalizedEngine !== ENGINE\.DEEPSEEK[\s\S]*?normalizedEngine !== ENGINE\.CODEBUDDY[\s\S]*?provider\?\.source !== MODEL_SOURCE\.JOYCODE_GATEWAY/);
 });
 
 function loadDispatcher({ callClaude, callCodex, acquire }) {

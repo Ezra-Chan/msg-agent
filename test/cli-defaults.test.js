@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   parseClaudeDefaults,
+  parseCodebuddyDefaults,
   parseCodexDefaults,
   parseRootTomlString,
 } = require('../lib/cli-defaults');
@@ -50,5 +51,20 @@ test('Claude 自动强度映射为 CLI 的实际默认值', () => {
   assert.deepEqual(parseClaudeDefaults('{"effortLevel":"auto"}', {}), {
     model: '',
     effort: 'high',
+  });
+});
+
+test('读取 CodeBuddy 模型与推理强度并兼容 minimal 旧值', () => {
+  assert.deepEqual(parseCodebuddyDefaults(JSON.stringify({ model: 'deepseek-v4.1-flash', effort: 'high' })), {
+    model: 'deepseek-v4.1-flash',
+    effort: 'high',
+  });
+  assert.deepEqual(parseCodebuddyDefaults('{"model":"fast-model"}'), {
+    model: 'fast-model',
+    effort: 'medium',
+  });
+  assert.deepEqual(parseCodebuddyDefaults('{"model":"fast-model","effortLevel":"minimal"}'), {
+    model: 'fast-model',
+    effort: 'none',
   });
 });

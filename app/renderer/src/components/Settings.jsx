@@ -467,6 +467,21 @@ function JoycodeModelPicker({ cfg, onChange, onManageSources }) {
   );
 }
 
+function CodebuddyModelPicker({ cfg, onChange }) {
+  const models = cfg.modelCatalog?.codebuddy?.models || [];
+
+  return (
+    <Select
+      showSearch
+      style={{ width: '100%' }}
+      value={cfg.defaultModel || ''}
+      optionFilterProp="label"
+      options={models.map((model) => ({ value: model.value, label: model.label }))}
+      onChange={(defaultModel) => onChange({ defaultModel })}
+    />
+  );
+}
+
 function ExecutionModelPicker({ cfg, onChange, onManageModels }) {
   const { message } = App.useApp();
   const setCfg = useStore((state) => state.setCfg);
@@ -927,6 +942,10 @@ function EngineModelConfiguration({ cfg, onChange, view }) {
         <EngineRuntimeStatus runtimeId="joycode" label={ENGINE_LABEL.joycode} />
       </Field>
 
+      <Field label="CodeBuddy 引擎" info="CodeBuddy 引擎使用本机 codebuddy CLI 的登录态和内置模型，这里只检测已安装版本；如需更新，请在终端使用 codebuddy install <版本> 安装指定版本。">
+        <EngineRuntimeStatus runtimeId="codebuddy" label={ENGINE_LABEL.codebuddy} />
+      </Field>
+
         </>
       )}
     </>
@@ -1068,7 +1087,7 @@ function DefaultExecutionConfiguration({ cfg, onChange, capabilities, onManageMo
               await onChange({ defaultEngine: engine, defaultModel: profile?.value ?? firstReference });
               await ensureRuntime(engine, { modal, message });
             }}
-            options={['claude', 'codex', 'deepseek', 'joycode'].map((engine) => ({
+            options={['claude', 'codex', 'deepseek', 'joycode', 'codebuddy'].map((engine) => ({
               label: engine === 'joycode' && !isEngineAvailable(capabilities, engine)
                 ? 'JoyCode（Intel Mac 暂不可用）'
                 : ENGINE_LABEL[engine],
@@ -1083,6 +1102,10 @@ function DefaultExecutionConfiguration({ cfg, onChange, capabilities, onManageMo
         {defaultEngine === 'joycode' && isEngineAvailable(capabilities, 'joycode') ? (
           <Field label="默认模型" info="使用 JoyCode 官方模型，或跟随 CLI 当前配置。">
             <JoycodeModelPicker cfg={cfg} onChange={onChange} onManageSources={onManageSources} />
+          </Field>
+        ) : defaultEngine === 'codebuddy' ? (
+          <Field label="默认模型" info="使用 CodeBuddy CLI 内置模型，或跟随 CLI 当前配置。">
+            <CodebuddyModelPicker cfg={cfg} onChange={onChange} />
           </Field>
         ) : <ExecutionModelPicker cfg={cfg} onChange={onChange} onManageModels={onManageModels} />}
       </div>
@@ -1106,7 +1129,7 @@ function DefaultExecutionConfiguration({ cfg, onChange, capabilities, onManageMo
         </Field>
       </div>
       <QuickProfileSettings cfg={cfg} onChange={onChange} capabilities={capabilities} />
-      {defaultEngine !== 'joycode' ? (
+      {defaultEngine !== 'joycode' && defaultEngine !== 'codebuddy' ? (
         <div className="settings-execution-notice">
           <Text type="secondary">想使用其他模型？先在「模型来源」添加，再到「引擎模型」分配。</Text>
           <Button size="small" type="link" onClick={onManageSources}>查看模型来源</Button>

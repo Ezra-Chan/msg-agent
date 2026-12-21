@@ -1,6 +1,6 @@
 // 引擎 / 模型预设（renderer 侧单一数据源，供 Chat/Settings 共享）。
 // 后端分流只依赖 lib/engines.js 的 normalizeEngine；模型目录与联动是纯 UI 逻辑，放这里。
-export const ENGINE_LABEL = { '': '跟随默认', claude: 'Claude', codex: 'Codex', deepseek: 'DSH', joycode: 'JoyCode' };
+export const ENGINE_LABEL = { '': '跟随默认', claude: 'Claude', codex: 'Codex', deepseek: 'DSH', joycode: 'JoyCode', codebuddy: 'CodeBuddy' };
 
 export const ENGINE_MODELS = {
   claude: [
@@ -20,9 +20,38 @@ export const ENGINE_MODELS = {
   joycode: [
     { value: '', label: '跟随 JoyCode 配置', target: '' },
   ],
+  codebuddy: [
+    { value: '', label: '跟随 CodeBuddy 配置', target: '' },
+    { value: 'default-model', label: 'Auto', target: 'default-model' },
+    { value: 'fast-model', label: 'Fast', target: 'fast-model' },
+    { value: 'balanced-model', label: 'Balanced', target: 'balanced-model' },
+    { value: 'primary-model', label: 'Primary', target: 'primary-model' },
+    { value: 'hy4-preview', label: 'Hy4 Preview', target: 'hy4-preview' },
+    { value: 'hy3', label: 'Hy3', target: 'hy3' },
+    { value: 'deepseek-v4.1-flash', label: 'DeepSeek-V4.1-Flash', target: 'deepseek-v4.1-flash' },
+    { value: 'deepseek-v4.1-flash-sg', label: 'DeepSeek-V4.1-Flash-SG', target: 'deepseek-v4.1-flash-sg' },
+    { value: 'gpt-6-astra', label: 'GPT-6-Astra', target: 'gpt-6-astra' },
+    { value: 'gpt-6.1-sol', label: 'GPT-6.1-Sol', target: 'gpt-6.1-sol' },
+    { value: 'gpt-6-sol', label: 'GPT-6-Sol', target: 'gpt-6-sol' },
+    { value: 'gpt-6-luna', label: 'GPT-6-Luna', target: 'gpt-6-luna' },
+    { value: 'gpt-5.6-sol', label: 'GPT-5.6-Sol', target: 'gpt-5.6-sol' },
+    { value: 'gpt-5.6-terra', label: 'GPT-5.6-Terra', target: 'gpt-5.6-terra' },
+    { value: 'gpt-5.6-luna', label: 'GPT-5.6-Luna', target: 'gpt-5.6-luna' },
+    { value: 'gpt-5.5', label: 'GPT-5.5', target: 'gpt-5.5' },
+    { value: 'gpt-5.4', label: 'GPT-5.4', target: 'gpt-5.4' },
+    { value: 'grok-4.7', label: 'Grok-4.7', target: 'grok-4.7' },
+    { value: 'gemini-3.8-flash', label: 'Gemini-3.8-Flash', target: 'gemini-3.8-flash' },
+    { value: 'glm-5.3-flash', label: 'GLM-5.3-Flash', target: 'glm-5.3-flash' },
+    { value: 'glm-5.3', label: 'GLM-5.3', target: 'glm-5.3' },
+    { value: 'glm-5.2', label: 'GLM-5.2', target: 'glm-5.2' },
+    { value: 'minimax-m3.1-flash', label: 'MiniMax-M3.1-Flash', target: 'minimax-m3.1-flash' },
+    { value: 'kimi-k3.1-pro', label: 'Kimi-K3.1-Pro', target: 'kimi-k3.1-pro' },
+    { value: 'kimi-k3.1-pro-highspeed', label: 'Kimi-K3.1-Pro-Highspeed', target: 'kimi-k3.1-pro-highspeed' },
+    { value: 'kimi-k3', label: 'Kimi-K3', target: 'kimi-k3' },
+  ],
 };
 
-export const ENGINE_DEFAULT_MODEL = { claude: '', codex: '', deepseek: 'deepseek-v4-flash', joycode: '' };
+export const ENGINE_DEFAULT_MODEL = { claude: '', codex: '', deepseek: 'deepseek-v4-flash', joycode: '', codebuddy: '' };
 export const ENGINE_CAPABILITIES_PENDING = Object.freeze({
   engines: Object.freeze({ joycode: false }),
 });
@@ -48,6 +77,7 @@ export const ENGINE_REASONING_EFFORTS = {
   codex: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
   deepseek: [],
   joycode: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+  codebuddy: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
 };
 
 // joycode-cli 是 codex 分支，同样支持 --enable multi_agent
@@ -74,7 +104,7 @@ export function multiAgentModeForEngine(engine, mode) {
 
 export function normalizeEngine(v) {
   const s = String(v || '').toLowerCase().trim();
-  return (s === 'claude' || s === 'codex' || s === 'deepseek' || s === 'joycode') ? s : 'claude';
+  return (s === 'claude' || s === 'codex' || s === 'deepseek' || s === 'joycode' || s === 'codebuddy') ? s : 'claude';
 }
 
 export function modelsForEngine(engine, modelCatalog) {
@@ -106,11 +136,15 @@ export function modelForEngine(engine, model, modelCatalog) {
 }
 
 export function modelLabel(engine, model, modelCatalog, cliModel = '') {
-  const models = modelsForEngine(engine, modelCatalog);
+  const normalizedEngine = normalizeEngine(engine);
+  const models = modelsForEngine(normalizedEngine, modelCatalog);
   const hit = models.find((item) => item.value === (model || ''));
-  if (hit?.target) return hit.target;
+  if (hit?.target) return normalizedEngine === 'codebuddy' ? (hit.label || hit.target) : hit.target;
   if (!model && cliModel) {
-    return models.find((item) => item.value === cliModel)?.target || cliModel;
+    const cliHit = models.find((item) => item.value === cliModel);
+    return normalizedEngine === 'codebuddy'
+      ? (cliHit?.label || cliModel)
+      : (cliHit?.target || cliModel);
   }
   return hit?.label || model || '跟随默认';
 }

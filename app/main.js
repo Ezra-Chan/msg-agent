@@ -90,6 +90,7 @@ const { audit } = require('../lib/logger');
 const { CODEX_MCP_BRIDGE_VERSION, resolveCodex } = require('../lib/codex');
 const { ensureCodexModelCatalog } = require('../lib/codex-model-catalog');
 const { ENGINE, isCodexProtocolEngine } = require('../lib/engines');
+const { codebuddyEffort, resolveCodebuddy } = require('../lib/codebuddy');
 const { PERMISSION_MODE, DEFAULT_PERMISSION_MODE, LEGACY_PERMISSION_MODE, normalizePermissionMode, codexPermissionOptions } = require('../lib/permissions');
 const { normalizeReasoningEffort } = require('../lib/reasoning-effort');
 const { normalizeMultiAgentMode, codexReasoningEffort, codexMultiAgentArgs } = require('../lib/multi-agent-mode');
@@ -3019,6 +3020,7 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
   const joycodeBin = sessEngine === 'joycode'
     ? require('../lib/joycode').resolveJoycodeCandidates()[0]
     : null;
+  const codebuddyBin = sessEngine === ENGINE.CODEBUDDY ? resolveCodebuddy() : null;
   if (!joycodeBin && process.platform === 'darwin' && capabilities.arch === 'arm64' && sessEngine === 'joycode') {
     return { ok: false, error: '未找到 JoyCode ARM64 原生运行时，请先在设置中完成安装' };
   }
@@ -3043,7 +3045,9 @@ ipcMain.handle('conv:resumeCmd', (e, id) => {
     : '';
   const resumePart = isCodexProtocolEngine(sessEngine)
     ? `${protocolCommand} exec resume ${q(sess)}${protocolModelArg}${modelCatalogArg}${cliEffort ? ` -c model_reasoning_effort="${cliEffort}"` : ''}${multiAgentArgs ? ` ${multiAgentArgs}` : ''}`
-    : `claude --resume ${sess}${model ? ` --model ${model}` : ''}${effort ? ` --effort ${effort}` : ''}`;
+    : sessEngine === ENGINE.CODEBUDDY
+      ? `${q(codebuddyBin || 'codebuddy')} --resume ${q(sess)}${model ? ` --model ${q(model)}` : ''}${codebuddyEffort(effort) ? ` --effort ${q(codebuddyEffort(effort))}` : ''}`
+      : `claude --resume ${sess}${model ? ` --model ${model}` : ''}${effort ? ` --effort ${effort}` : ''}`;
   const cmd = `cd ${q(cwd)} && ${resumePart}`;
   return { ok: true, cmd, cwd, sessionId: sess };
 });

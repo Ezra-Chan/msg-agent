@@ -61,7 +61,8 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
   const name = label || status?.label || runtimeId;
   const percent = update ? installPercent(update.progress) : 0;
   const canUpdate = status?.installed && status?.hasUpdate === true;
-  const canInstall = status && status.supported !== false && !status.installed;
+  const canCheckUpdates = status?.supportsUpdateCheck !== false;
+  const canInstall = status && status.supported !== false && status.supportsInstall !== false && !status.installed;
   const version = checking && !status
     ? '检测中…'
     : !status
@@ -79,15 +80,17 @@ export default function EngineRuntimeStatus({ runtimeId, label }) {
       <Text type={status?.installed ? undefined : 'secondary'} className="settings-engine-runtime-version" title={update?.progress?.step || undefined}>
         {version}{update ? ` · ${update.action}中 ${percent}%` : ''}
       </Text>
-      <Button
-        size="small"
-        type="text"
-        icon={<SyncOutlined spin={checking} />}
-        disabled={checking || Boolean(update)}
-        onClick={detectUpdate}
-      >
-        检测更新
-      </Button>
+      {canCheckUpdates ? (
+        <Button
+          size="small"
+          type="text"
+          icon={<SyncOutlined spin={checking} />}
+          disabled={checking || Boolean(update)}
+          onClick={detectUpdate}
+        >
+          检测更新
+        </Button>
+      ) : null}
       {canUpdate || canInstall ? (
         <Button
           size="small"

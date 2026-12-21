@@ -12,6 +12,7 @@ const {
   updateRuntimes,
   compareVersions,
   latestRuntimeVersion,
+  RUNTIMES,
 } = require('../lib/runtime-setup');
 const { createCapabilities, engineAvailabilityError, isEngineAvailable } = require('../app/capabilities');
 
@@ -40,6 +41,36 @@ test('JoyCode 运行时检测只保存应用专属启动器路径', async (t) =>
 
 test('未指定引擎时不主动检查或提示安装运行时', async () => {
   assert.deepEqual(await checkRuntimes(), { ok: true, runtimes: [], missing: [] });
+});
+
+test('CodeBuddy 运行时检测返回不可自动安装和更新标记', async (t) => {
+  const previous = process.env.CODEBUDDY_BIN;
+  t.after(() => {
+    if (previous == null) delete process.env.CODEBUDDY_BIN;
+    else process.env.CODEBUDDY_BIN = previous;
+  });
+  const runtime = { ...RUNTIMES.codebuddy, resolveCandidates: () => ['/tmp/codebuddy'] };
+  const run = async () => ({ ok: true, stdout: '2.191.3', stderr: '' });
+  const result = await checkRuntimes(['codebuddy'], { runtimes: { codebuddy: runtime }, run });
+  assert.equal(result.runtimes[0].installed, true);
+  assert.equal(result.runtimes[0].version, '2.191.3');
+  assert.equal(result.runtimes[0].supportsInstall, false);
+  assert.equal(result.runtimes[0].supportsUpdateCheck, false);
+
+  const update = await checkRuntimeUpdates(['codebuddy'], { runtimes: { codebuddy: runtime }, run });
+  assert.equal(update.runtimes[0].updateUnsupported, true);
+  assert.equal(update.runtimes[0].hasUpdate, false);
+});
+
+test('CodeBuddy 未安装时明确提示在终端安装而不是自动下载', async () => {
+  const runtime = { ...RUNTIMES.codebuddy, resolveCandidates: () => ['/tmp/codebuddy'] };
+  const result = await installRuntimes(['codebuddy'], null, {
+    runtimes: { codebuddy: runtime },
+    run: async () => ({ ok: false, stdout: '', stderr: 'not found' }),
+  });
+
+  assert.equal(result.ok, false);
+  assert.match(result.error, /暂不支持应用内安装/);
 });
 
 test('检测引擎更新时返回最新版本且只在有新版本时标记 hasUpdate', async () => {

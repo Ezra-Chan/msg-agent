@@ -399,6 +399,7 @@ for (const engine of Object.values(ENGINE)) {
       [ENGINE.CODEX]: ['codex', ['callCodex', 'callCodexSteerable']],
       [ENGINE.JOYCODE]: ['joycode', ['callJoycode', 'callJoycodeSteerable']],
       [ENGINE.DEEPSEEK]: ['deepseek', ['callDeepSeek']],
+      [ENGINE.CODEBUDDY]: ['codebuddy', ['callCodebuddy']],
     };
     const [moduleName, names] = entries[engine];
     for (const name of names) test.mock.method(require(`../lib/${moduleName}`), name, capture);

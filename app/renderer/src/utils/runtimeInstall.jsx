@@ -3,7 +3,7 @@ import { Progress, Typography } from 'antd';
 import { downloadDetail, installPercent } from './installProgress.js';
 
 const { Text } = Typography;
-const RUNTIME_IDS = Object.freeze(['claude', 'codex', 'deepseek', 'joycode']);
+const RUNTIME_IDS = Object.freeze(['claude', 'codex', 'deepseek', 'joycode', 'codebuddy']);
 const runtimeState = new Map();
 const runningUpdates = new Map();
 const updateListeners = new Set();
@@ -92,6 +92,12 @@ export function updateRuntime(runtimeId, { message }) {
     message.error(cached.error || `${label} 当前平台暂不支持`);
     return Promise.resolve(null);
   }
+  if (cached?.supportsInstall === false) {
+    message.error(cached.installed
+      ? `${label} 暂不支持应用内更新，请在终端使用 codebuddy install <版本> 安装指定版本`
+      : `${label} 暂不支持应用内安装，请先在终端安装 codebuddy`);
+    return Promise.resolve(null);
+  }
   const operationId = crypto.randomUUID();
   const action = cached?.installed ? '更新' : '安装';
   let removeProgress = null;
@@ -150,12 +156,20 @@ export async function ensureRuntime(runtimeId, { modal, message }) {
     message.error(cached.error || `${cached.label || runtimeId} 当前平台暂不支持`);
     return false;
   }
+  if (cached?.supportsInstall === false) {
+    message.error(`${cached.label || runtimeId} 未安装，请先在本机安装后再使用`);
+    return false;
+  }
   try {
     await refreshRuntimeStatus([runtimeId]);
     cached = runtimeState.get(runtimeId);
     if (cached?.installed) return true;
     if (cached?.supported === false) {
       message.error(cached.error || `${cached.label || runtimeId} 当前平台暂不支持`);
+      return false;
+    }
+    if (cached?.supportsInstall === false) {
+      message.error(`${cached.label || runtimeId} 未安装，请先在本机安装后再使用`);
       return false;
     }
   } catch (error) {

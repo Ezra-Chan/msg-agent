@@ -68,6 +68,22 @@ test('未登记的模型仍按原始模型 ID 透传', () => {
   assert.equal(resolveConfiguredModel({ defaultEngine: 'claude', defaultModel: 'sonnet' }, 'codex', null), null);
 });
 
+test('CodeBuddy 内置模型目录可直接选择且不进入自定义模型池', () => {
+  const normalized = normalizeModelConfiguration({
+    modelConfigVersion: MODEL_CONFIG_VERSION,
+    defaultEngine: 'codebuddy',
+    defaultModel: '',
+  });
+  const models = normalized.modelCatalog.codebuddy.models;
+
+  assert.equal(models.length, 27);
+  assert.deepEqual(models.slice(0, 3).map((model) => model.value), ['', 'default-model', 'fast-model']);
+  assert.equal(models.find((model) => model.value === 'fast-model').label, 'Fast');
+  assert.equal(normalized.customModels.length, 0);
+  assert.equal(resolveModelRuntime(normalized, 'codebuddy', 'fast-model').model, 'fast-model');
+  assert.equal(resolveModelRuntime(normalized, 'codebuddy', '').model, null);
+});
+
 test('DeepSeek 内置模型可绑定 OpenAI Chat Provider', () => {
   const config = {
     defaultEngine: 'deepseek',

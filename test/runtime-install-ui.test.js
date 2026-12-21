@@ -147,6 +147,19 @@ test('Codex 终端续接注入模型目录，避免按默认窗口误触发压�
   assert.match(resumeEntry, /resolveModelRuntime\(config, sessEngine, conv\.model \|\| model\)/);
 });
 
+test('CodeBuddy 终端续接使用已解析 CLI、模型和推理强度', () => {
+  const source = fs.readFileSync('app/main.js', 'utf8');
+  const resumeEntry = source.slice(
+    source.indexOf("ipcMain.handle('conv:resumeCmd'"),
+    source.indexOf("ipcMain.handle('conv:markDone'"),
+  );
+
+  assert.match(resumeEntry, /resolveCodebuddy\(\)/);
+  assert.match(resumeEntry, /sessEngine === ENGINE\.CODEBUDDY/);
+  assert.match(resumeEntry, /--resume/);
+  assert.match(resumeEntry, /codebuddyEffort\(effort\)/);
+});
+
 test('压缩入口在进入统一代理链路前执行平台能力校验', () => {
   const source = fs.readFileSync('app/main.js', 'utf8');
   const compactEntry = source.slice(
@@ -192,7 +205,7 @@ test('Codex 持续遇到 429 时达到总重试上限后退出', async () => {
 test('设置-执行的每个引擎都展示版本状态行', () => {
   const settings = fs.readFileSync('app/renderer/src/components/Settings.jsx', 'utf8');
 
-  for (const runtimeId of ['claude', 'codex', 'deepseek', 'joycode']) {
+  for (const runtimeId of ['claude', 'codex', 'deepseek', 'joycode', 'codebuddy']) {
     assert.match(settings, new RegExp(`<EngineRuntimeStatus runtimeId="${runtimeId}"`));
   }
 });
