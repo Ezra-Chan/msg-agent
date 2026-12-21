@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Button, Flex, Tag, Dropdown, Tooltip, Popconfirm, App, Image, Select, Segmented, Modal, Alert } from 'antd';
-import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined, DesktopOutlined } from '@ant-design/icons';
+import { PaperClipOutlined, SendOutlined, CloseCircleOutlined, PlusOutlined, FolderOpenOutlined, CodeOutlined, CopyOutlined, RedoOutlined, BranchesOutlined, ThunderboltFilled, ArrowRightOutlined, ArrowUpOutlined, ArrowDownOutlined, SafetyCertificateOutlined, CheckOutlined, DownOutlined, ApartmentOutlined, EyeOutlined, EditOutlined, AimOutlined, SearchOutlined, CompressOutlined, DesktopOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import TaskCard from './TaskCard.jsx';
 import GlobalAssistantMessage from './GlobalAssistantMessage.jsx';
@@ -22,6 +22,8 @@ const DEFAULT_MODEL_OPTION = '__default_model__';
 const QUICK_PROFILE_KEY_PREFIX = 'quick-profile:';
 const EMPTY_QUEUE = Object.freeze([]);
 const EMPTY_ATTACHMENTS = Object.freeze([]);
+const SCROLL_TOP_THRESHOLD = 24;
+const SCROLL_BOTTOM_THRESHOLD = 60;
 
 function queueDeliveryLabel(item, globalEntry = false) {
   if (item.sendError) return `⚠️ ${item.sendError}`;
@@ -240,6 +242,10 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const slashMenuRef = useRef(null);
   const [fileDragging, setFileDragging] = useState(false);
   const [conversationSearchOpen, setConversationSearchOpen] = useState(false);
+  const [conversationSearchQuery, setConversationSearchQuery] = useState('');
+  const [conversationSearchSeq, setConversationSearchSeq] = useState(0);
+  const pendingConversationSearch = useStore((s) => s.pendingConversationSearch);
+  const [scrollButtons, setScrollButtons] = useState({ atTop: true, atBottom: true, scrollable: false });
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [engineModelOpen, setEngineModelOpen] = useState(false);
   const [slashCommandIndex, setSlashCommandIndex] = useState(0);
@@ -266,6 +272,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   useEffect(() => {
     const openConversationSearch = () => {
       if (!useStore.getState().currentConvId) return;
+      setConversationSearchQuery('');
       setConversationSearchOpen(true);
     };
     window.addEventListener('conversation:search', openConversationSearch);
@@ -273,7 +280,20 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   }, []);
   useEffect(() => {
     setConversationSearchOpen(false);
+    setConversationSearchQuery('');
+    setConversationSearchSeq(0);
   }, [currentConvId]);
+  // 从收件箱搜索结果点进会话：等新会话内容渲染后再打开会话内搜索并定位到关键词。
+  useEffect(() => {
+    if (!pendingConversationSearch || pendingConversationSearch.convId !== currentConvId) return undefined;
+    const timer = requestAnimationFrame(() => {
+      setConversationSearchQuery(pendingConversationSearch.query);
+      setConversationSearchSeq(pendingConversationSearch.seq);
+      setConversationSearchOpen(true);
+      useStore.getState().clearPendingConversationSearch();
+    });
+    return () => cancelAnimationFrame(timer);
+  }, [currentConvId, pendingConversationSearch]);
   useEffect(() => {
     composerHistoryIndexRef.current = -1;
     composerHistoryDraftRef.current = '';
@@ -724,36 +744,66 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const messageHistory = useMemo(() => sentMessageHistory(messages), [messages]);
   const quickMessages = Array.isArray(cfg?.quickMessages) ? cfg.quickMessages.filter(Boolean) : [];
 
+  const syncScrollState = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickRef.current = distanceToBottom < SCROLL_BOTTOM_THRESHOLD;
+    const next = {
+      atTop: el.scrollTop <= SCROLL_TOP_THRESHOLD,
+      atBottom: distanceToBottom <= SCROLL_BOTTOM_THRESHOLD,
+      scrollable: el.scrollHeight - el.clientHeight > SCROLL_BOTTOM_THRESHOLD,
+    };
+    setScrollButtons((prev) => (prev.atTop === next.atTop && prev.atBottom === next.atBottom && prev.scrollable === next.scrollable ? prev : next));
+  }, []);
+
+  const scrollToEdge = useCallback((edge) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = edge === 'bottom';
+    el.scrollTo({ top: edge === 'bottom' ? el.scrollHeight : 0, behavior: 'smooth' });
+  }, []);
+
   const scrollToBottom = useCallback(() => {
     stickRef.current = true;
     requestAnimationFrame(() => {
       const el = scrollRef.current;
       if (el) el.scrollTop = el.scrollHeight;
+      syncScrollState();
     });
-  }, []);
+  }, [syncScrollState]);
 
   // 内容更新(新消息/进度流/排队)：只有用户当前贴在底部才自动跟随滚动；
   // 往上翻看历史时(stickRef=false)不打扰——即便别的会话在跑刷新了 liveProgress 也不强拉到底。
   useEffect(() => {
     const el = scrollRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [conv, liveProgress, queue.length]);
+    syncScrollState();
+  }, [conv, liveProgress, queue.length, syncScrollState]);
 
   // 切换会话：强制跳到最新并重置为贴底跟随。
   useEffect(() => {
     stickRef.current = true;
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [currentConvId]);
+    syncScrollState();
+  }, [currentConvId, syncScrollState]);
+
+  // 消息区尺寸变化(窗口缩放/分栏切换)后，滚动按钮的显示条件要跟着更新。
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => syncScrollState());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [syncScrollState]);
 
   // 挂载时读取 Claude/Codex CLI 当前模型和推理强度，供选择器展示。
   useEffect(() => { refreshCodexCurrentModel(); }, []);
 
-  // 监听用户滚动，实时更新"是否贴底"。阈值 60px，容忍一点误差。
+  // 监听用户滚动，实时更新"是否贴底"以及顶部/底部快捷按钮的显示。
   function onScroll() {
-    const el = scrollRef.current;
-    if (!el) return;
-    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    syncScrollState();
   }
 
   // 所有斜杠命令都在消息流里留下带命令标识的记录；/computer 的记录由真实任务消息承载。
@@ -1173,11 +1223,13 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       )}
       {conversationSearchOpen ? (
         <ConversationSearch
-          key={currentConvId || 'empty'}
+          key={`${currentConvId || 'empty'}:${conversationSearchSeq}:${conversationSearchQuery}`}
           containerRef={scrollRef}
+          initialQuery={conversationSearchQuery}
           onClose={() => setConversationSearchOpen(false)}
         />
       ) : null}
+      <div className="chat-scroll-shell">
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', padding: '18px 16px' }}>
         {conv?.selfDev ? (
           <Banner
@@ -1268,6 +1320,31 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             onOpenAttachment={openAttachment}
           />
         ))}
+      </div>
+      {scrollButtons.scrollable && !scrollButtons.atBottom ? (
+        <Tooltip title="回到底部">
+          <button
+            type="button"
+            className="chat-scroll-fab chat-scroll-fab--bottom"
+            aria-label="回到底部"
+            onClick={() => scrollToEdge('bottom')}
+          >
+            <ArrowDownOutlined />
+          </button>
+        </Tooltip>
+      ) : null}
+      {scrollButtons.scrollable && !scrollButtons.atTop ? (
+        <Tooltip title="回到顶部">
+          <button
+            type="button"
+            className="chat-scroll-fab chat-scroll-fab--top"
+            aria-label="回到顶部"
+            onClick={() => scrollToEdge('top')}
+          >
+            <ArrowUpOutlined />
+          </button>
+        </Tooltip>
+      ) : null}
       </div>
 
       {pendingAttachments.length ? (

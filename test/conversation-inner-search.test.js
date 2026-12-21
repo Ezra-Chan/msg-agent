@@ -87,3 +87,18 @@ test('会话内搜索接入：App 触发事件、Chat 打开搜索条、消息�
   assert.match(styles, /::highlight\(msg-agent-conversation-search-active\)/);
   assert.match(settings, /patchShortcut\('searchConversation'/);
 });
+
+test('从收件箱搜索结果点进会话时带上关键词，打开会话内搜索并定位命中', () => {
+  const list = fs.readFileSync('app/renderer/src/components/ConvList.jsx', 'utf8');
+  const store = fs.readFileSync('app/renderer/src/store.js', 'utf8');
+  const chat = fs.readFileSync('app/renderer/src/components/Chat.jsx', 'utf8');
+  const component = fs.readFileSync('app/renderer/src/components/ConversationSearch.jsx', 'utf8');
+
+  assert.match(list, /openConv\(conversation\.id, searchQuery \? \{ searchQuery \} : undefined\)/);
+  assert.match(store, /openConv: async \(id, options = \{\}\)/);
+  assert.match(store, /pendingConversationSearch:/);
+  assert.match(chat, /pendingConversationSearch\.convId !== currentConvId/);
+  assert.match(chat, /initialQuery=\{conversationSearchQuery\}/);
+  assert.match(component, /useState\(\(\) => normalizeSearchQuery\(initialQuery\)\)/);
+  assert.match(component, /scrollRangeIntoView\(containerRef\.current, ranges\[next\]\)/);
+});

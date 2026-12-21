@@ -203,6 +203,35 @@ test('模型返回空内容时不标记完成或发起轻量验收', async () =>
   assert.ok(!stages.includes('executed'));
 });
 
+test('不同引擎进入同一目录不排队，pipeline 按引擎申请工作区锁', { timeout: 5000 }, async () => {
+  const directory = temporaryDirectory();
+  const project = { id: 'project-a', path: directory };
+  const scheduler = createScheduler({ maxConcurrent: 2 });
+  const claude = await scheduler.acquire(project, { exactDir: directory, engine: 'claude' });
+  let dispatchedEngine = null;
+  const { processMessage } = loadPipeline(async (decision, options) => {
+    dispatchedEngine = options.engine;
+    return successfulDispatch(directory);
+  });
+  const stages = [];
+  const result = await processMessage('用另一个引擎执行', {
+    execute: true,
+    allowWrite: true,
+    directDispatch: { project, projectId: project.id, taskType: TASK_TYPE.QUERY, isWrite: false },
+    fixedWorkdir: directory,
+    scheduler,
+    engine: 'codex',
+    onStage: (stage) => stages.push(stage),
+  });
+  assert.equal(result.status, 'executed');
+  assert.equal(dispatchedEngine, 'codex');
+  assert.equal(scheduler.status().running, 1);
+  assert.equal(scheduler.status().waiting, 0);
+  assert.ok(!stages.includes('aborted'));
+  claude.release();
+  assert.equal(scheduler.status().running, 0);
+});
+
 test('同项目第二个任务排队时停止立即返回 aborted，不启动引擎也不释放第一个任务的锁', { timeout: 2000 }, async (context) => {
   const directory = temporaryDirectory();
   const project = { id: 'project-a', path: directory };

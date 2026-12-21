@@ -19,6 +19,8 @@ let reloadSeq = 0;
 let convListSeq = 0;
 // 需求列表轮询序号：只让最后一次请求生效，避免慢响应覆盖刷新后的状态。
 let requirementSeq = 0;
+// 收件箱搜索结果点击序号：同一会话重复点击也要重新触发会话内搜索定位。
+let conversationSearchJumpSeq = 0;
 const STEER_SEND_DELAY_MS = 500;
 const steerTimers = new Map();
 
@@ -116,6 +118,9 @@ export const useStore = create((set, get) => ({
   setGroupViewCommand: (action) => set({ groupViewCommand: { action, at: Date.now() } }),
   searchText: '',            // 收件箱搜索：按标题/描述/项目筛选
   setSearchText: (v) => set({ searchText: v }),
+  // 从收件箱搜索结果点进会话时，待打开的会话内搜索关键词（Chat 消费后清空）
+  pendingConversationSearch: null,
+  clearPendingConversationSearch: () => set({ pendingConversationSearch: null }),
   focusRequest: { target: null, seq: 0 },
   requestFocus: (target) => set((state) => ({ focusRequest: { target, seq: state.focusRequest.seq + 1 } })),
 
@@ -128,11 +133,24 @@ export const useStore = create((set, get) => ({
     set({ convs: Array.isArray(list) ? list : [] });
   },
 
-  openConv: async (id) => {
+  openConv: async (id, options = {}) => {
     if (!window.agent) return;
     const conv = await window.agent.getConversation(id);
     if (!conv) return;
-    set({ currentConv: conv, currentConvId: conv.id, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    const searchQuery = String(options.searchQuery || '').trim();
+    set({
+      currentConv: conv,
+      currentConvId: conv.id,
+      requirementViewId: null,
+      pendingEngine: undefined,
+      pendingModel: undefined,
+      pendingEffort: undefined,
+      pendingMultiAgentMode: undefined,
+      pendingPermissionMode: undefined,
+      pendingConversationSearch: searchQuery
+        ? { convId: conv.id, query: searchQuery, seq: ++conversationSearchJumpSeq }
+        : null,
+    });
     get().requestFocus('composer');
   },
 

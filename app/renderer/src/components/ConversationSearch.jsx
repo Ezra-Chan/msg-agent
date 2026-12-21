@@ -81,8 +81,8 @@ function scrollRangeIntoView(container, range) {
   container.scrollTo({ top: Math.max(0, container.scrollTop + delta), behavior: 'smooth' });
 }
 
-export default function ConversationSearch({ containerRef, onClose }) {
-  const [query, setQuery] = useState('');
+export default function ConversationSearch({ containerRef, initialQuery = '', onClose }) {
+  const [query, setQuery] = useState(() => normalizeSearchQuery(initialQuery));
   const [total, setTotal] = useState(0);
   const [current, setCurrent] = useState(0);
   const inputRef = useRef(null);

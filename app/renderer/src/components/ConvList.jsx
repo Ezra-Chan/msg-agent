@@ -87,7 +87,8 @@ export default function ConvList() {
       ...conversation,
       _state: deriveState(!!runningByConv[conversation.id], conversation.lastStatus, conversation.manuallyDone, taskStageById[runningByConv[conversation.id]]),
     }));
-  const keyword = (searchText || '').trim().toLowerCase();
+  const searchQuery = (searchText || '').trim();
+  const keyword = searchQuery.toLowerCase();
   const tagById = useMemo(() => new Map(conversationTags.map((tag) => [tag.id, tag])), [conversationTags]);
   const usedTagIds = useMemo(() => new Set(items.flatMap((conversation) => conversation.tags || [])), [items]);
   const filterableTags = conversationTags.filter((tag) => usedTagIds.has(tag.id));
@@ -441,7 +442,7 @@ export default function ConvList() {
       <Dropdown key={conversation.id} menu={menuFor(conversation)} trigger={batchMode ? [] : ['contextMenu']} disabled={batchMode}>
         <div
           className={`conversation-row${isActiveState(conversation._state) ? ' conv-row-running' : ''}${currentConvId === conversation.id ? ' is-selected' : ''}${checked ? ' is-batch-selected' : ''}${batchMode ? ' is-batch-mode' : ''}`}
-          onClick={() => batchMode ? toggleSelected(conversation) : openConv(conversation.id)}
+          onClick={() => batchMode ? toggleSelected(conversation) : openConv(conversation.id, searchQuery ? { searchQuery } : undefined)}
           aria-disabled={batchMode && selectionDisabled}
         >
           {batchMode ? (

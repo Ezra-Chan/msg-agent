@@ -932,6 +932,66 @@ textarea {
   scrollbar-gutter: stable;
 }
 
+.chat-scroll-shell {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.chat-scroll-shell > .chat-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+/* 消息区快捷滚动按钮：回到底部居中悬浮，回到顶部靠右不挡正文与输入区 */
+.chat-scroll-fab {
+  position: absolute;
+  bottom: 14px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--ant-color-border);
+  border-radius: 50%;
+  background: var(--ant-color-bg-container);
+  color: var(--ant-color-text-secondary);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 14%);
+  cursor: pointer;
+  transition: transform .16s ease, color .16s ease, border-color .16s ease;
+}
+
+.chat-scroll-fab:hover {
+  color: var(--ant-color-primary);
+  border-color: var(--ant-color-primary-border);
+}
+
+.chat-scroll-fab:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+
+.chat-scroll-fab--bottom {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.chat-scroll-fab--bottom:hover {
+  transform: translate(-50%, -1px);
+}
+
+.chat-scroll-fab--top {
+  right: 20px;
+}
+
+.chat-scroll-fab--top:hover {
+  transform: translateY(-1px);
+}
+
 /* 会话内搜索条：固定在消息区上方，只扫当前会话正文 */
 .conversation-search-bar {
   display: flex;
