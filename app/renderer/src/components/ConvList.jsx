@@ -126,8 +126,8 @@ export default function ConvList() {
     let group = groupById.get(groupId);
     if (!group) {
       group = requirementTitle
-        ? { id: groupId, name: requirementTitle, folder: '需求', kind: 'requirement', conversations: [] }
-        : { id: groupId, name: projectName(groupId), folder: projectFolder(groupId), conversations: [] };
+        ? { id: groupId, requirementId: conversation.requirementId, name: requirementTitle, folder: '需求', kind: 'requirement', conversations: [] }
+        : { id: groupId, projectId: groupId === GENERAL_GROUP ? null : groupId, name: projectName(groupId), folder: projectFolder(groupId), conversations: [] };
       groupById.set(groupId, group);
       groups.push(group);
     }
@@ -271,6 +271,36 @@ export default function ConvList() {
       onOk: () => {},
     });
   };
+
+  const startNewConversationInGroup = async (group) => {
+    if (group.kind === 'requirement') {
+      const requirement = (requirements || []).find((item) => item.id === group.requirementId);
+      if (!requirement?.projectId) {
+        message.error('需求不存在或缺少主项目');
+        return;
+      }
+      try {
+        const conversation = await window.agent.createConversation(requirement.projectId, undefined, undefined, requirement.id);
+        await refreshConvs();
+        await openConv(conversation.id);
+      } catch (error) {
+        message.error(error?.message || '新建会话失败');
+      }
+      return;
+    }
+    const state = useStore.getState();
+    state.backToInbox();
+    if (group.projectId) state.setPendingProjectId(group.projectId);
+    state.requestFocus('composer');
+  };
+
+  const groupMenuFor = (group) => ({
+    items: [{ key: 'new', label: '新建会话', icon: <PlusOutlined /> }],
+    onClick: ({ key, domEvent }) => {
+      domEvent.stopPropagation();
+      if (key === 'new') startNewConversationInGroup(group);
+    },
+  });
 
   const menuFor = (conversation) => {
     const canMarkDone = !isActiveState(conversation._state) && conversation._state !== 'done';
@@ -563,22 +593,24 @@ export default function ConvList() {
         const remaining = Math.max(0, group.conversations.length - visibleConversations.length);
         return (
           <section className="conversation-group" key={group.id}>
-            <button
-              type="button"
-              className="conversation-group__header"
-              aria-expanded={!collapsed}
-              onClick={() => setCollapsedGroups((current) => ({ ...current, [group.id]: !current[group.id] }))}
-            >
-              <span className="conversation-group__chevron">{collapsed ? <RightOutlined /> : <DownOutlined />}</span>
-              {group.kind === 'requirement'
-                ? <BranchesOutlined className="conversation-group__folder" />
-                : <FolderOutlined className="conversation-group__folder" />}
-              <span className="conversation-group__name" title={group.name}>{group.name}</span>
-              {group.id !== GENERAL_GROUP ? (
-                <span className="conversation-group__id" title={group.folder}>{group.folder}</span>
-              ) : null}
-              <span className="conversation-group__count">{group.conversations.length}</span>
-            </button>
+            <Dropdown menu={groupMenuFor(group)} trigger={['contextMenu']}>
+              <button
+                type="button"
+                className="conversation-group__header"
+                aria-expanded={!collapsed}
+                onClick={() => setCollapsedGroups((current) => ({ ...current, [group.id]: !current[group.id] }))}
+              >
+                <span className="conversation-group__chevron">{collapsed ? <RightOutlined /> : <DownOutlined />}</span>
+                {group.kind === 'requirement'
+                  ? <BranchesOutlined className="conversation-group__folder" />
+                  : <FolderOutlined className="conversation-group__folder" />}
+                <span className="conversation-group__name" title={group.name}>{group.name}</span>
+                {group.id !== GENERAL_GROUP ? (
+                  <span className="conversation-group__id" title={group.folder}>{group.folder}</span>
+                ) : null}
+                <span className="conversation-group__count">{group.conversations.length}</span>
+              </button>
+            </Dropdown>
             {!collapsed ? (
               <div className="conversation-group__items">
                 {visibleConversations.map(renderConversation)}

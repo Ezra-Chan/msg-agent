@@ -226,6 +226,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const pendingEffort = useStore((s) => s.pendingEffort);
   const pendingMultiAgentMode = useStore((s) => s.pendingMultiAgentMode);
   const pendingPermissionMode = useStore((s) => s.pendingPermissionMode);
+  const pendingProjectId = useStore((s) => s.pendingProjectId);
   const setPendingEngine = useStore((s) => s.setPendingEngine);
   const setPendingModel = useStore((s) => s.setPendingModel);
   const setPendingEffort = useStore((s) => s.setPendingEffort);
@@ -378,6 +379,13 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     window.addEventListener('code-workspace:editor-context', handleEditorContext);
     return () => window.removeEventListener('code-workspace:editor-context', handleEditorContext);
   }, [currentConvId, setPendingEditorContext]);
+
+  useEffect(() => {
+    if (!pendingProjectId || currentConvId) return;
+    setSelectedProjectId(pendingProjectId);
+    setSelectedWorkspace(WORKSPACE_MODE.AUTO);
+    useStore.getState().setPendingProjectId(undefined);
+  }, [pendingProjectId, currentConvId]);
 
   useEffect(() => {
     if (currentConvId || !window.agent) return;
