@@ -56,7 +56,7 @@ test('同一引擎进入同一目录仍需排队等待释放', { timeout: 2000 }
   second.release();
 });
 
-test('需求工作区仍按目录独占，不同引擎也不能并发进入', { timeout: 2000 }, async (context) => {
+test('需求工作区也按引擎隔离，不同引擎可并发进入同一目录', { timeout: 2000 }, async (context) => {
   const { scheduler, directory } = setup(context);
   const requirementProject = { id: 'project-a', path: directory, requirement: { id: 'requirement-a' } };
   const claude = await scheduler.acquire(requirementProject, { exactDir: directory, engine: 'claude' });
@@ -68,10 +68,58 @@ test('需求工作区仍按目录独占，不同引擎也不能并发进入', { 
     return lease;
   });
   await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(codexGranted, false);
+  assert.equal(codexGranted, true);
+  const codex = await codexPromise;
+  context.after(codex.release);
+  assert.deepEqual(scheduler.status(), { running: 2, maxConcurrent: 2, busyDirs: [directory], waiting: 0 });
+
+  let secondCodexGranted = false;
+  const secondCodexPromise = scheduler.acquire(requirementProject, { exactDir: directory, engine: 'codex' }).then((lease) => {
+    secondCodexGranted = true;
+    return lease;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(secondCodexGranted, false);
   assert.equal(scheduler.status().waiting, 1);
 
-  claude.release();
-  const codex = await codexPromise;
   codex.release();
+  const secondCodex = await secondCodexPromise;
+  secondCodex.release();
+});
+
+test('目录级独占操作等待所有引擎结束，独占期间也阻止新引擎进入', { timeout: 2000 }, async (context) => {
+  const { scheduler, project, directory } = setup(context);
+  const claude = await scheduler.acquire(project, { exactDir: directory, engine: 'claude' });
+  const codex = await scheduler.acquire(project, { exactDir: directory, engine: 'codex' });
+  context.after(claude.release);
+  context.after(codex.release);
+
+  let exclusiveGranted = false;
+  const exclusivePromise = scheduler.acquire(project, { exactDir: directory, exclusive: true }).then((lease) => {
+    exclusiveGranted = true;
+    return lease;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(exclusiveGranted, false);
+
+  claude.release();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(exclusiveGranted, false);
+
+  codex.release();
+  const exclusive = await exclusivePromise;
+  assert.equal(exclusiveGranted, true);
+  context.after(exclusive.release);
+
+  let anotherClaudeGranted = false;
+  const anotherClaudePromise = scheduler.acquire(project, { exactDir: directory, engine: 'claude' }).then((lease) => {
+    anotherClaudeGranted = true;
+    return lease;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(anotherClaudeGranted, false);
+
+  exclusive.release();
+  const anotherClaude = await anotherClaudePromise;
+  anotherClaude.release();
 });

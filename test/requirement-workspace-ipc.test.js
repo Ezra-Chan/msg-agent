@@ -75,7 +75,7 @@ test('多仓库需求分别展示真实分支和改动，并按仓库读取 diff
 
 test('需求编辑器写入等待 Agent 目录锁，等待期间仍标记资源占用', { timeout: 5000 }, async (context) => {
   const { directory, handlers, scheduler, workspace } = setup(context);
-  const lease = await scheduler.acquire({ path: directory, requirement: { id: 'requirement-a' } });
+  const lease = await scheduler.acquire({ path: directory, requirement: { id: 'requirement-a' } }, { engine: 'codex' });
   context.after(lease.release);
   const target = path.join(directory, 'sample.txt');
   fs.writeFileSync(target, 'initial');
@@ -91,7 +91,7 @@ test('需求编辑器写入等待 Agent 目录锁，等待期间仍标记资源�
 
 test('拿到目录锁后再次校验分支，拒绝过期写入并释放资源', { timeout: 5000 }, async (context) => {
   const { directory, handlers, scheduler, workspace, invalidate } = setup(context);
-  const lease = await scheduler.acquire({ path: directory, requirement: { id: 'requirement-a' } });
+  const lease = await scheduler.acquire({ path: directory, requirement: { id: 'requirement-a' } }, { engine: 'codex' });
   context.after(lease.release);
   const pending = handlers.get('workspace:writeFile')({}, 'conv-a', 'sample.txt', 'invalid');
   const rejected = assert.rejects(pending, /分支已变化/);

@@ -223,7 +223,10 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveConvR
     mutations.add(operation);
     let lease;
     try {
-      lease = await getScheduler().acquire({ path: workspace.cwd, requirement: { id: workspace.requirementId } }, { exactDir: workspace.cwd });
+      lease = await getScheduler().acquire(
+        { path: workspace.cwd, requirement: { id: workspace.requirementId } },
+        { exactDir: workspace.cwd, exclusive: true },
+      );
       const current = resolveConvWorkdir(id);
       if (current.cwd !== workspace.cwd || current.requirementId !== workspace.requirementId) throw new Error('需求工作目录已变化');
       return await action(current.cwd);
