@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dropdown, App as AntApp, Button, Checkbox, Empty, Input, Tag } from 'antd';
-import { BranchesOutlined, CheckSquareOutlined, DeleteOutlined, DownOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
+import { BranchesOutlined, CheckSquareOutlined, DeleteOutlined, DownOutlined, FileTextOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, isActiveState, StatusBadge } from '../utils/convStatus.jsx';
@@ -40,6 +40,7 @@ export default function ConvList() {
   const deleteConv = useStore((state) => state.deleteConv);
   const deleteConvs = useStore((state) => state.deleteConvs);
   const refreshConvs = useStore((state) => state.refreshConvs);
+  const openRequirementView = useStore((state) => state.openRequirementView);
   const groupViewCommand = useStore((state) => state.groupViewCommand);
   const [projectMeta, setProjectMeta] = useState({});
   const [collapsedGroups, setCollapsedGroups] = useState({});
@@ -295,10 +296,16 @@ export default function ConvList() {
   };
 
   const groupMenuFor = (group) => ({
-    items: [{ key: 'new', label: '新建会话', icon: <PlusOutlined /> }],
+    items: [
+      { key: 'new', label: '新建会话', icon: <PlusOutlined /> },
+      ...(group.kind === 'requirement'
+        ? [{ key: 'viewRequirement', label: '查看需求', icon: <FileTextOutlined /> }]
+        : []),
+    ],
     onClick: ({ key, domEvent }) => {
       domEvent.stopPropagation();
       if (key === 'new') startNewConversationInGroup(group);
+      else if (key === 'viewRequirement') openRequirementView(group.requirementId);
     },
   });
 
