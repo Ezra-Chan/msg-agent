@@ -170,6 +170,7 @@ const joycodeTerminal = require('../scripts/joycode-gateway-term');
 const { JOYCODE_TERMINAL_ACTION } = require('../lib/joycode-terminal-constants');
 const { dataPath, ensureDir } = require('../lib/paths');
 const { PendingMessageQueue, reconcileQueue } = require('./pending-message-queue');
+const { ComposerDrafts } = require('./composer-drafts');
 const store = require('../lib/store');
 const { checkedOutBranch, createRequirementStore, verifyWorkspace, workspacesOf } = require('../lib/requirement-workspaces');
 const requirements = createRequirementStore(path.join(app.getPath('userData'), 'requirement-workspaces'), {
@@ -177,6 +178,7 @@ const requirements = createRequirementStore(path.join(app.getPath('userData'), '
   backgroundSetup: true,
 });
 const pendingMessageQueue = new PendingMessageQueue(dataPath('pending-message-queue.json'));
+const composerDrafts = new ComposerDrafts(dataPath('composer-drafts.json'));
 setJoyCodeAuthPath(loadConfig().joycodeAuthPath);
 const { buildConversationContext } = require('../lib/conversation-context');
 const {
@@ -2047,6 +2049,25 @@ ipcMain.on('queue:save', (event, queue) => {
   }
   try {
     pendingMessageQueue.save(queue);
+    event.returnValue = { ok: true };
+  } catch (error) {
+    event.returnValue = { ok: false, error: error.message };
+  }
+});
+ipcMain.on('composerDrafts:load', (event) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    event.returnValue = { ok: false, data: {}, error: '无效的输入草稿读取请求' };
+    return;
+  }
+  event.returnValue = { ok: true, data: composerDrafts.load() };
+});
+ipcMain.on('composerDrafts:save', (event, drafts) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    event.returnValue = { ok: false, error: '无效的输入草稿保存请求' };
+    return;
+  }
+  try {
+    composerDrafts.save(drafts);
     event.returnValue = { ok: true };
   } catch (error) {
     event.returnValue = { ok: false, error: error.message };

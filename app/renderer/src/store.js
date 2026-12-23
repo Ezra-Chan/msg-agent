@@ -22,7 +22,10 @@ let requirementSeq = 0;
 // 收件箱搜索结果点击序号：同一会话重复点击也要重新触发会话内搜索定位。
 let conversationSearchJumpSeq = 0;
 const STEER_SEND_DELAY_MS = 500;
+const DRAFT_SAVE_DELAY_MS = 150;
 const steerTimers = new Map();
+let draftSaveTimer = null;
+let pendingDrafts = null;
 
 function loadPendingQueue() {
   try {
@@ -31,6 +34,40 @@ function loadPendingQueue() {
   } catch (_) {
     return {};
   }
+}
+
+function loadComposerDrafts() {
+  try {
+    const result = window.agent?.loadComposerDrafts?.();
+    return result?.ok && result.data && typeof result.data === 'object' && !Array.isArray(result.data)
+      ? result.data
+      : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function flushComposerDrafts() {
+  if (draftSaveTimer) {
+    clearTimeout(draftSaveTimer);
+    draftSaveTimer = null;
+  }
+  if (!pendingDrafts || typeof window === 'undefined' || !window.agent?.saveComposerDrafts) return;
+  const drafts = pendingDrafts;
+  pendingDrafts = null;
+  try {
+    const result = window.agent.saveComposerDrafts(drafts);
+    if (result && !result.ok) console.error(`保存输入草稿失败：${result.error || '未知错误'}`);
+  } catch (error) {
+    console.error(`保存输入草稿失败：${error?.message || '未知错误'}`);
+  }
+}
+
+function scheduleComposerDrafts(drafts) {
+  if (typeof window === 'undefined' || !window.agent?.saveComposerDrafts) return;
+  pendingDrafts = drafts;
+  if (draftSaveTimer) clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(flushComposerDrafts, DRAFT_SAVE_DELAY_MS);
 }
 
 // 全局 UI 状态（收件箱模型）。
@@ -103,7 +140,7 @@ export const useStore = create((set, get) => ({
   setPendingMultiAgentMode: (v) => set({ pendingMultiAgentMode: v }),
   setPendingPermissionMode: (v) => set({ pendingPermissionMode: v }),
   setPendingProjectId: (projectId) => set({ pendingProjectId: projectId || undefined }),
-  draftByConv: {},           // convId -> 输入框草稿（按会话隔离；未选中会话用 '' 作 key）
+  draftByConv: loadComposerDrafts(), // convId -> 输入框草稿（落盘；未选中会话用 '' 作 key）
   sendTick: 0,
   // 写当前会话的输入草稿。send=true 时同时 +1 sendTick 触发 Chat 发送。
   setInputValue: (v, send = false) => set((s) => {
@@ -543,10 +580,15 @@ export const useStore = create((set, get) => ({
 }));
 
 useStore.subscribe((state, previous) => {
+  if (state.draftByConv !== previous.draftByConv) scheduleComposerDrafts(state.draftByConv);
   if (state.queueByConv === previous.queueByConv || !window.agent?.savePendingQueue) return;
   const result = window.agent.savePendingQueue(state.queueByConv);
   if (result && !result.ok) console.error(`保存待执行消息队列失败：${result.error || '未知错误'}`);
 });
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('beforeunload', flushComposerDrafts);
+}
 
 // 开发期暴露 store 给 CDP 验证用；打包(生产)不挂，避免污染 window。
 if (import.meta.env && import.meta.env.DEV) {

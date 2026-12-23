@@ -159,6 +159,8 @@ contextBridge.exposeInMainWorld('agent', {
   confirmGlobalDispatch: (payload) => ipcRenderer.invoke('global:confirmDispatch', payload),
   loadPendingQueue: () => ipcRenderer.sendSync('queue:load'),
   savePendingQueue: (queue) => ipcRenderer.sendSync('queue:save', queue),
+  loadComposerDrafts: () => ipcRenderer.sendSync('composerDrafts:load'),
+  saveComposerDrafts: (drafts) => ipcRenderer.sendSync('composerDrafts:save', drafts),
   confirmRoute: (payload) => ipcRenderer.invoke('route:confirm', payload),
   steerMessage: (payload) => ipcRenderer.invoke('msg:steer', payload),
   // 编排：确认 plan 后开始执行 / 从中断子任务续跑
