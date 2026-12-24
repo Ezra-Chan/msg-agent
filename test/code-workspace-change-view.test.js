@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-test('更改列表在平铺和树形视图中均支持右键查看源文件，左键仍打开对比', () => {
+test('更改列表在平铺和树形视图中均支持右键查看源文件和放弃更改，左键仍打开对比', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   const changeList = fs.readFileSync('app/renderer/src/components/ChangeFileList.jsx', 'utf8');
 
@@ -14,29 +14,89 @@ test('更改列表在平铺和树形视图中均支持右键查看源文件，�
   assert.equal((changeList.match(/getFileMenu=\{getFileMenu\}/g) || []).length, 2);
   assert.match(changeList, /onClick=\{\(\) => onOpen\(file\)\}/);
   assert.match(changeList, /onClick=\{\(\) => onStage\(action, file\)\}/);
+  assert.match(workspace, /label: '放弃更改'[\s\S]*?danger: true/);
 });
 
-test('查看源文件复用正常文件打开流程，使用当前路径并禁用已删除文件', () => {
+test('更改文件右键菜单复用打开流程并触发放弃更改，已删除文件禁用查看', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   const statusSource = workspace.match(/const FILE_STATUS = Object\.freeze\([\s\S]*?\);/)[0];
+  const menuActionSource = workspace.match(/const CHANGE_FILE_MENU_ACTION = Object\.freeze\([\s\S]*?\);/)[0];
   const menuSource = workspace.match(/const changeFileMenu = \(file\) => \(\{[\s\S]*?\n  \}\);/)[0];
   const opened = [];
-  const { changeFileMenu, FILE_STATUS } = vm.runInNewContext(
-    `${statusSource}\n${menuSource.replace('<FileOutlined />', 'null')}\n({ changeFileMenu, FILE_STATUS });`,
-    { openFile: (filePath) => opened.push(filePath), workspaceFilePath: (filePath) => filePath },
+  const discarded = [];
+  const { changeFileMenu, FILE_STATUS, CHANGE_FILE_MENU_ACTION: MENU_ACTION } = vm.runInNewContext(
+    `${statusSource}\n${menuActionSource}\n${menuSource
+      .replace('<FileOutlined />', 'null')
+      .replace('<UndoOutlined />', 'null')}\n({ changeFileMenu, FILE_STATUS, CHANGE_FILE_MENU_ACTION });`,
+    {
+      openFile: (filePath) => opened.push(filePath),
+      workspaceFilePath: (filePath) => filePath,
+      requestDiscardChange: (file) => discarded.push(file),
+      stageBusy: '',
+    },
   );
 
   for (const status of [FILE_STATUS.MODIFIED, FILE_STATUS.ADDED, FILE_STATUS.RENAMED]) {
-    const file = { path: 'src/新的文件.js', oldPath: 'src/old.js', status };
+    const file = { path: 'src/新的文件.js', oldPath: 'src/old.js', status, staged: false };
     const menu = changeFileMenu(file);
-    assert.equal(menu.items[0].label, '查看源文件');
-    assert.equal(menu.items[0].disabled, false);
-    menu.onClick();
+    const viewItem = menu.items.find((item) => item.key === MENU_ACTION.VIEW_SOURCE);
+    const discardItem = menu.items.find((item) => item.key === MENU_ACTION.DISCARD_CHANGES);
+    assert.equal(viewItem.label, '查看源文件');
+    assert.equal(viewItem.disabled, false);
+    assert.equal(discardItem.label, '放弃更改');
+    assert.equal(discardItem.danger, true);
+    menu.onClick({ key: MENU_ACTION.VIEW_SOURCE });
     assert.equal(opened.at(-1), file.path);
+    menu.onClick({ key: MENU_ACTION.DISCARD_CHANGES });
+    assert.equal(discarded.at(-1), file);
   }
   const deletedMenu = changeFileMenu({ path: 'src/deleted.js', status: FILE_STATUS.DELETED });
-  assert.equal(deletedMenu.items[0].disabled, true);
+  assert.equal(deletedMenu.items.find((item) => item.key === MENU_ACTION.VIEW_SOURCE).disabled, true);
   assert.equal(opened.length, 3);
+});
+
+test('放弃更改按暂存状态执行对应恢复动作，并在执行前二次确认', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+
+  assert.match(workspace, /if \(file\.staged\) content = `“\$\{file\.path\}”的暂存更改和工作区更改都会恢复到上次提交。`/);
+  assert.match(workspace, /const action = file\.staged\s*\? GIT_STAGE_ACTION\.DISCARD_STAGED_FILE\s*: GIT_STAGE_ACTION\.DISCARD_UNSTAGED_FILE/);
+  assert.match(workspace, /modal\.confirm\(\{\s*title: '放弃更改？'[\s\S]*?okText: '放弃更改'[\s\S]*?okType: 'danger'[\s\S]*?onOk: \(\) => changeStage\(action, file\)/);
+});
+
+test('放弃其他文件时不强制重载当前 diff，放弃当前 diff 文件时才强制刷新', async () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+  const actionSource = workspace.match(/const GIT_STAGE_ACTION = Object\.freeze\([\s\S]*?\);/)[0];
+  const changeStageSource = workspace.match(/const changeStage = useCallback\([\s\S]*?\n  \}, \[[^\n]+\]\);/)[0];
+  const reloaded = [];
+  const { changeStage, GIT_STAGE_ACTION: ACTION } = vm.runInNewContext(
+    `${actionSource}\n${changeStageSource}\n({ changeStage, GIT_STAGE_ACTION });`,
+    {
+      useCallback: (fn) => fn,
+      convId: 'conv-a',
+      stageBusy: '',
+      activeRepository: { cwd: '/repo' },
+      diffFile: 'current.js',
+      setStageBusy: () => {},
+      setWorkspace: () => {},
+      message: { error: () => {} },
+      openDiff: (...args) => reloaded.push(args),
+      window: {
+        agent: {
+          workspaceGitStage: async () => ({ ok: true }),
+          workspaceInfo: async () => ({}),
+        },
+      },
+    },
+  );
+
+  await changeStage(ACTION.DISCARD_UNSTAGED_FILE, { path: 'other.js' });
+  assert.deepEqual(reloaded, []);
+
+  await changeStage(ACTION.DISCARD_UNSTAGED_FILE, { path: 'current.js' });
+  assert.deepEqual(reloaded, [['current.js', true]]);
+
+  await changeStage(ACTION.STAGE_FILE, { path: 'other.js' });
+  assert.deepEqual(reloaded.at(-1), ['current.js', false]);
 });
 
 test('更改和暂存的更改支持平铺与树形展示', async () => {

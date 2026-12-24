@@ -142,6 +142,36 @@ test('改动文件区分暂存和未暂存并支持单个及批量切换', async
   assert.equal(info.unstagedFiles.length, 2);
 });
 
+test('放弃更改按分组恢复：未暂存保留暂存内容，暂存则恢复到 HEAD', async (t) => {
+  const root = createRepository();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'first staged\nsecond\n');
+  git(root, 'add', 'sample.txt');
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'first staged\nsecond working\n');
+
+  assert.equal((await gitStage(root, GIT_STAGE_ACTION.DISCARD_UNSTAGED_FILE, 'sample.txt')).ok, true);
+  assert.equal(fs.readFileSync(path.join(root, 'sample.txt'), 'utf8'), 'first staged\nsecond\n');
+  let info = await gitInfo(root);
+  assert.deepEqual(info.stagedFiles.map((file) => file.path), ['sample.txt']);
+  assert.deepEqual(info.unstagedFiles, []);
+
+  assert.equal((await gitStage(root, GIT_STAGE_ACTION.DISCARD_STAGED_FILE, 'sample.txt')).ok, true);
+  assert.equal(fs.readFileSync(path.join(root, 'sample.txt'), 'utf8'), 'first\nsecond\n');
+  info = await gitInfo(root);
+  assert.deepEqual(info.stagedFiles, []);
+  assert.deepEqual(info.unstagedFiles, []);
+
+  fs.writeFileSync(path.join(root, 'untracked.txt'), 'remove me\n');
+  assert.equal((await gitStage(root, GIT_STAGE_ACTION.DISCARD_UNSTAGED_FILE, 'untracked.txt')).ok, true);
+  assert.equal(fs.existsSync(path.join(root, 'untracked.txt')), false);
+
+  git(root, 'mv', 'sample.txt', 'renamed.txt');
+  assert.equal((await gitStage(root, GIT_STAGE_ACTION.DISCARD_STAGED_FILE, 'renamed.txt', 'sample.txt')).ok, true);
+  assert.equal(fs.existsSync(path.join(root, 'renamed.txt')), false);
+  assert.equal(fs.readFileSync(path.join(root, 'sample.txt'), 'utf8'), 'first\nsecond\n');
+});
+
 test('读取历史提交记录', async (t) => {
   const root = createRepository();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -156,18 +186,35 @@ test('读取历史提交记录', async (t) => {
   assert.match(history[0].shortHash, /^[a-f\d]+$/);
 });
 
-test('提交动作会暂存全部改动并创建提交', async (t) => {
+test('提交动作只提交暂存改动，保留未暂存和未跟踪文件', async (t) => {
   const root = createRepository();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(root, 'sample.txt'), 'committed change\n');
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'first staged\nsecond\n');
+  git(root, 'add', 'sample.txt');
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'first staged\nsecond working\n');
   fs.writeFileSync(path.join(root, 'new.txt'), 'new file\n');
 
-  const result = await gitAction(root, GIT_ACTION.COMMIT, { message: 'test: commit all changes' });
+  const result = await gitAction(root, GIT_ACTION.COMMIT, { message: 'test: commit staged changes' });
 
   assert.equal(result.ok, true);
-  assert.equal(gitOutput(root, 'log', '-1', '--pretty=%s'), 'test: commit all changes');
-  assert.equal(gitOutput(root, 'status', '--porcelain'), '');
+  assert.equal(gitOutput(root, 'log', '-1', '--pretty=%s'), 'test: commit staged changes');
+  assert.equal(gitOutput(root, 'show', 'HEAD:sample.txt'), 'first staged\nsecond');
+  assert.equal(fs.readFileSync(path.join(root, 'sample.txt'), 'utf8'), 'first staged\nsecond working\n');
   assert.equal(fs.readFileSync(path.join(root, 'new.txt'), 'utf8'), 'new file\n');
+  assert.equal(gitOutput(root, 'status', '--porcelain'), 'M sample.txt\n?? new.txt');
+});
+
+test('没有暂存改动时拒绝提交', async (t) => {
+  const root = createRepository();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'sample.txt'), 'unstaged change\n');
+
+  const result = await gitAction(root, GIT_ACTION.COMMIT, { message: 'test: should not commit' });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error, '请先暂存需要提交的改动');
+  assert.equal(gitOutput(root, 'log', '-1', '--pretty=%s'), 'initial');
+  assert.equal(gitOutput(root, 'status', '--porcelain'), 'M sample.txt');
 });
 
 test('lint-staged 临时 Git 错误会自动重试一次', async (t) => {
@@ -186,6 +233,7 @@ exit 0
 `);
   fs.chmodSync(hook, 0o755);
   fs.writeFileSync(path.join(root, 'sample.txt'), 'retry commit\n');
+  git(root, 'add', 'sample.txt');
 
   const result = await gitAction(root, GIT_ACTION.COMMIT, { message: 'test: retry transient hook failure' });
 

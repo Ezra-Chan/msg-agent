@@ -117,8 +117,10 @@ test('改动区提供 AI 提交信息生成入口', () => {
   assert.match(workspace, /<textarea[\s\S]*?className="code-commit-input"/);
   assert.match(workspace, /placeholder=\{commitPlaceholder\}/);
   assert.match(workspace, /消息（按 \$\{COMMIT_SHORTCUT\}/);
+  assert.match(workspace, /if \(!gitWorkspace\?\.stagedFiles\?\.length\) \{\s*message\.warning\('请先暂存需要提交的改动'\);/);
   assert.match(workspace, /workspaceGitAction\(convId, GIT_ACTION\.COMMIT, \{ message: value \}, activeRepository\?\.cwd\)/);
   assert.match(workspace, /className="code-commit-button"[\s\S]*?icon=\{<CheckOutlined \/>\}/);
+  assert.match(workspace, /disabled=\{!commitMessage\.trim\(\) \|\| !stagedFiles\.length\}/);
 });
 
 test('多仓库工作区按当前仓库展示状态并隔离 Git 操作和文件路径', () => {

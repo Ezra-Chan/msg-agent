@@ -44,6 +44,7 @@ function createRepository(t) {
 
 function commit(cwd, file, content, message) {
   fs.writeFileSync(path.join(cwd, file), content);
+  git(cwd, 'add', '--', file);
   return gitAction(cwd, GIT_ACTION.COMMIT, { message });
 }
 

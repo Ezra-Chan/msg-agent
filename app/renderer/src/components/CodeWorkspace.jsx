@@ -58,10 +58,17 @@ const GIT_STAGE_ACTION = Object.freeze({
   UNSTAGE_FILE: 'unstage-file',
   STAGE_ALL: 'stage-all',
   UNSTAGE_ALL: 'unstage-all',
+  DISCARD_STAGED_FILE: 'discard-staged-file',
+  DISCARD_UNSTAGED_FILE: 'discard-unstaged-file',
 });
 
 const GIT_ACTION = Object.freeze({
   COMMIT: 'commit',
+});
+
+const CHANGE_FILE_MENU_ACTION = Object.freeze({
+  VIEW_SOURCE: 'view-source',
+  DISCARD_CHANGES: 'discard-changes',
 });
 
 const FILE_SEARCH_VIEW = Object.freeze({
@@ -718,11 +725,11 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   }, [activeRepository, workspace?.cwd]);
   const activeWorkspaceFile = diffFile ? workspaceFilePath(diffFile) : selectedFile;
 
-  const openDiff = useCallback(async (file) => {
+  const openDiff = useCallback(async (file, force = false) => {
     const filePath = typeof file === 'string' ? file : file?.path;
     if (!filePath || !window.agent) return;
-    if (filePath === diffFile && dirty) return;
-    if (!(await confirmDiscard())) return;
+    if (filePath === diffFile && dirty && !force) return;
+    if (!force && !(await confirmDiscard())) return;
     if (!diffFile && selectedFile && content !== savedContent) {
       setContent(savedContent);
       undoStackRef.current = [];
@@ -765,16 +772,19 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const changeStage = useCallback(async (action, file = null) => {
     if (!convId || stageBusy) return;
     const busyKey = file ? `${action}:${file.path}` : action;
+    const discard = action === GIT_STAGE_ACTION.DISCARD_STAGED_FILE || action === GIT_STAGE_ACTION.DISCARD_UNSTAGED_FILE;
     setStageBusy(busyKey);
     try {
       const result = await window.agent.workspaceGitStage(convId, action, file?.path, file?.oldPath, activeRepository?.cwd);
       if (!result?.ok) {
-        message.error(result?.error || '暂存操作失败');
+        message.error(result?.error || (discard ? '放弃更改失败' : '暂存操作失败'));
         return;
       }
       const nextWorkspace = await window.agent.workspaceInfo(convId);
       setWorkspace(nextWorkspace);
-      if (diffFile) openDiff(diffFile);
+      if (diffFile && (!discard || file?.path === diffFile)) openDiff(diffFile, discard);
+    } catch (error) {
+      message.error(error?.message || (discard ? '放弃更改失败' : '暂存操作失败'));
     } finally {
       setStageBusy('');
     }
@@ -961,6 +971,10 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const handleCommit = useCallback(async () => {
     const value = commitMessage.trim();
     if (!convId || !value || committing) return;
+    if (!gitWorkspace?.stagedFiles?.length) {
+      message.warning('请先暂存需要提交的改动');
+      return;
+    }
     setCommitting(true);
     try {
       const result = await window.agent.workspaceGitAction(convId, GIT_ACTION.COMMIT, { message: value }, activeRepository?.cwd);
@@ -977,7 +991,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     } finally {
       setCommitting(false);
     }
-  }, [activeRepository, commitMessage, committing, convId, message]);
+  }, [activeRepository, commitMessage, committing, convId, gitWorkspace?.stagedFiles?.length, message]);
 
   const syncSelectedFile = useCallback(async ({ force = false } = {}) => {
     if (!active || !convId || !selectedFile || (dirty && !force)) return;
@@ -1329,16 +1343,6 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
     return { items, onClick: onMenuClick };
   };
 
-  const changeFileMenu = (file) => ({
-    items: [{
-      key: file.path,
-      icon: <FileOutlined />,
-      label: '查看源文件',
-      disabled: file.status === FILE_STATUS.DELETED,
-    }],
-    onClick: () => openFile(workspaceFilePath(file.path)),
-  });
-
   const renderFileTitle = (node) => (
     <Dropdown menu={entryMenu(node)} trigger={['contextMenu']}>
       {node.title}
@@ -1351,6 +1355,47 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const stagedFiles = gitWorkspace?.stagedFiles || [];
   const unstagedFiles = gitWorkspace?.unstagedFiles || gitWorkspace?.files || [];
   const changeCount = stagedFiles.length + unstagedFiles.length;
+  const requestDiscardChange = useCallback((file) => {
+    if (!file || stageBusy) return;
+    const hasStagedCopy = stagedFiles.some((item) => item.path === file.path);
+    let content = `“${file.path}”尚未暂存的更改会被丢弃。`;
+    if (file.staged) content = `“${file.path}”的暂存更改和工作区更改都会恢复到上次提交。`;
+    else if (file.status === FILE_STATUS.ADDED) content = `未跟踪文件“${file.path}”将从磁盘删除。`;
+    else if (hasStagedCopy) content = `“${file.path}”尚未暂存的更改会被丢弃，已暂存的内容会保留。`;
+    const action = file.staged
+      ? GIT_STAGE_ACTION.DISCARD_STAGED_FILE
+      : GIT_STAGE_ACTION.DISCARD_UNSTAGED_FILE;
+    modal.confirm({
+      title: '放弃更改？',
+      content,
+      okText: '放弃更改',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: () => changeStage(action, file),
+    });
+  }, [changeStage, modal, stageBusy, stagedFiles]);
+  const changeFileMenu = (file) => ({
+    items: [
+      {
+        key: CHANGE_FILE_MENU_ACTION.VIEW_SOURCE,
+        icon: <FileOutlined />,
+        label: '查看源文件',
+        disabled: file.status === FILE_STATUS.DELETED,
+      },
+      { type: 'divider' },
+      {
+        key: CHANGE_FILE_MENU_ACTION.DISCARD_CHANGES,
+        icon: <UndoOutlined />,
+        label: '放弃更改',
+        danger: true,
+        disabled: !!stageBusy,
+      },
+    ],
+    onClick: ({ key }) => {
+      if (key === CHANGE_FILE_MENU_ACTION.DISCARD_CHANGES) requestDiscardChange(file);
+      else if (key === CHANGE_FILE_MENU_ACTION.VIEW_SOURCE) openFile(workspaceFilePath(file.path));
+    },
+  });
   const changeFingerprint = [
     ...stagedFiles.map((file) => `staged:${file.status}:${file.path}:${file.added}:${file.deleted}`),
     ...unstagedFiles.map((file) => `unstaged:${file.status}:${file.path}:${file.added}:${file.deleted}`),
@@ -1472,7 +1517,7 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
               className="code-commit-button"
               type="primary"
               icon={<CheckOutlined />}
-              disabled={!commitMessage.trim()}
+              disabled={!commitMessage.trim() || !stagedFiles.length}
               loading={committing}
               onClick={handleCommit}
             >提交</Button>
