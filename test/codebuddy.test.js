@@ -7,6 +7,20 @@ const os = require('node:os');
 const path = require('node:path');
 const { mock } = require('node:test');
 
+test('CodeBuddy 可选模型为 WorkBuddy 与 CodeBuddy 的去重并集', () => {
+  const { CODEBUDDY_MODELS, codebuddyModelCatalog } = require('../lib/codebuddy-config');
+  const values = CODEBUDDY_MODELS.map((model) => model.model);
+
+  assert.equal(CODEBUDDY_MODELS.length, 48);
+  assert.equal(new Set(values).size, 48);
+  assert.ok(values.includes('kimi-k3.2-flash'));
+  assert.ok(values.includes('qwen4-max'));
+  assert.ok(values.includes('gpt-6.3-astra'));
+  assert.ok(values.includes('fast-model'));
+  assert.ok(values.includes('gpt-5.6-sol'));
+  assert.equal(codebuddyModelCatalog().length, 49);
+});
+
 test('CodeBuddy 路径解析优先使用显式路径并支持 ~/.local/bin', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-codebuddy-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

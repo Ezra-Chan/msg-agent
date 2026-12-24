@@ -93,11 +93,20 @@ test('没有配置默认映射时才展示 CLI 模型，CLI 别名按映射解�
 });
 
 test('CodeBuddy 模型菜单展示模型显示名而不是内部模型 ID', async () => {
-  const { modelLabel } = await enginesPromise;
+  const { modelLabel, modelsForEngine } = await enginesPromise;
+  const models = modelsForEngine('codebuddy');
+  const values = models.map((model) => model.value);
 
   assert.equal(modelLabel('codebuddy', 'fast-model', undefined), 'Fast');
+  assert.equal(modelLabel('codebuddy', 'kimi-k3.2-flash', undefined), 'Kimi-K3.2-Flash');
   assert.equal(modelLabel('codebuddy', '', undefined, 'deepseek-v4.1-flash'), 'DeepSeek-V4.1-Flash');
   assert.equal(modelLabel('codebuddy', '', undefined), '跟随 CodeBuddy 配置');
+  assert.equal(models.length, 49);
+  assert.equal(new Set(values).size, 49);
+  assert.ok(values.includes('kimi-k3.2-flash'));
+  assert.ok(values.includes('qwen4-max'));
+  assert.ok(values.includes('gpt-6.3-astra'));
+  assert.ok(values.includes('gpt-5.6-sol'));
 });
 
 test('不同 Provider 的相同模型不会被误合并', async () => {
