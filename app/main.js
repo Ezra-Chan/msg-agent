@@ -2845,7 +2845,7 @@ ipcMain.handle('externalSessions:import', (e, payload) => {
   );
   return { ok: true, conversation: store.getConversation(conversation.id), reused: false };
 });
-ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode, requirementId) => {
+ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode, requirementId, projectIds) => {
   const cfg = loadConfig();
   const defaults = {
     engine: cfg.defaultEngine,
@@ -2853,23 +2853,44 @@ ipcMain.handle('conv:create', (e, projectId, workspaceMode, permissionMode, requ
     effort: normalizeReasoningEffort(cfg.defaultEngine, cfg.defaultEffort),
     permissionMode: normalizePermissionMode(permissionMode, normalizePermissionMode(cfg.defaultPermissionMode)),
   };
-  if (!projectId) return store.createConversation(null, defaults);
+  const requestedProjectIds = [...new Set([projectId, ...(Array.isArray(projectIds) ? projectIds : [])]
+    .map((id) => String(id || '').trim())
+    .filter(Boolean))];
+  if (!requestedProjectIds.length) return store.createConversation(null, defaults);
   const { loadProjects, loadRegistry } = require('../lib/router');
-  const project = loadProjects().find((item) => item.id === projectId && !item.selfDev);
-  if (!project) throw new Error(`项目不存在：${projectId}`);
+  const availableProjects = loadProjects();
+  const selectedProjects = requestedProjectIds.map((id) => availableProjects.find((item) => item.id === id && !item.selfDev));
+  const missingProjectId = requestedProjectIds.find((id, index) => !selectedProjects[index]);
+  if (missingProjectId) throw new Error(`项目不存在：${missingProjectId}`);
+  const project = selectedProjects[0];
   if (requirementId) {
-    const record = requirements.get(projectId, requirementId);
+    const record = requirements.get(project.id, requirementId);
     if (record.archived) throw new Error('请先恢复该需求');
     const discussionOnly = !record.ready;
     const initialWorkdir = discussionOnly ? project.path : verifyWorkspace(record, record.cwd).cwd;
-    return store.createConversation(null, { ...defaults, requirementId, discussionOnly, initialProjectId: projectId, initialWorkdir, alias: record.title, requirementContext: record.boardTask?.context || null });
+    return store.createConversation(null, {
+      ...defaults,
+      requirementId,
+      discussionOnly,
+      initialProjectId: project.id,
+      initialProjectIds: requestedProjectIds,
+      initialWorkdir,
+      alias: record.title,
+      requirementContext: record.boardTask?.context || null,
+    });
   }
   const initialWorkspace = normalizeWorkspaceMode(workspaceMode);
   const registry = loadRegistry();
   const backupPath = registry.backupWorkspaces && registry.backupWorkspaces[project.id];
-  if (initialWorkspace === WORKSPACE_MODE.BACKUP && !backupPath) throw new Error(`项目未配置副本：${projectId}`);
+  if (initialWorkspace === WORKSPACE_MODE.BACKUP && !backupPath) throw new Error(`项目未配置副本：${project.id}`);
   const initialWorkdir = resolveProjectWorkdir(project.id, pinnedWorkspaceMode({ initialWorkspace })).cwd;
-  return store.createConversation(null, { ...defaults, initialProjectId: project.id, initialWorkspace, initialWorkdir });
+  return store.createConversation(null, {
+    ...defaults,
+    initialProjectId: project.id,
+    initialProjectIds: requestedProjectIds,
+    initialWorkspace,
+    initialWorkdir,
+  });
 });
 ipcMain.handle('conv:global', async () => {
   const conversation = getGlobalConversation();
@@ -2912,6 +2933,14 @@ ipcMain.handle('conv:deleteMany', async (e, ids) => {
 ipcMain.handle('conv:setAlias', (e, id, alias) => {
   const savedAlias = store.setAlias(id, alias);
   return savedAlias === null ? { ok: false, error: '会话不存在' } : { ok: true, alias: savedAlias };
+});
+ipcMain.handle('convGroups:list', () => store.listConversationGroupNames());
+ipcMain.handle('convGroups:setName', (e, groupId, name) => {
+  try {
+    return { ok: true, name: store.setConversationGroupName(groupId, name) };
+  } catch (error) {
+    return { ok: false, error: error.message || '保存分组名失败' };
+  }
 });
 ipcMain.handle('conv:setPinned', (e, id, pinned) => ({ ok: store.setPinned(id, pinned !== false) }));
 ipcMain.handle('convTags:list', () => store.listConversationTags());

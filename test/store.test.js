@@ -318,6 +318,7 @@ test('新会话保存默认引擎和自定义模型', () => {
 test('分支会话继承用户选定的项目和固定目录', () => {
   const conversation = store.createConversation('固定项目测试', {
     initialProjectId: 'project-a',
+    initialProjectIds: ['project-a', 'project-b'],
     initialWorkspace: 'backup',
     initialWorkdir: '/tmp/project-a-backup',
   });
@@ -325,8 +326,31 @@ test('分支会话继承用户选定的项目和固定目录', () => {
   const branch = store.branchConversation(conversation.id);
 
   assert.equal(branch.initialProjectId, 'project-a');
+  assert.deepEqual(branch.initialProjectIds, ['project-a', 'project-b']);
   assert.equal(branch.initialWorkspace, 'backup');
   assert.equal(branch.initialWorkdir, '/tmp/project-a-backup');
+});
+
+test('多选项目的会话摘要和分叉保留完整项目集合', () => {
+  const conversation = store.createConversation('多项目测试', {
+    initialProjectId: 'project-a',
+    initialProjectIds: ['project-a', 'project-b', 'project-c'],
+  });
+  const summary = store.listConversations().find((item) => item.id === conversation.id);
+
+  assert.deepEqual(summary.initialProjectIds, ['project-a', 'project-b', 'project-c']);
+  assert.deepEqual(summary.projects, ['project-a', 'project-b', 'project-c']);
+  assert.deepEqual(store.branchConversation(conversation.id).initialProjectIds, ['project-a', 'project-b', 'project-c']);
+});
+
+test('会话分组自定义名持久化，空值恢复默认', () => {
+  const groupId = 'projects:["project-a","project-b"]';
+  assert.equal(store.setConversationGroupName(groupId, '  联合排查  '), '联合排查');
+  assert.equal(store.listConversationGroupNames()[groupId], '联合排查');
+
+  assert.equal(store.setConversationGroupName(groupId, '   '), '');
+  assert.equal(store.listConversationGroupNames()[groupId], undefined);
+  assert.throws(() => store.setConversationGroupName('', '无效'), /分组不存在/);
 });
 
 test('导入的外部 Session 元数据随会话持久化', () => {

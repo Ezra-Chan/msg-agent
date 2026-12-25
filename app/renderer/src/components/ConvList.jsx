@@ -1,22 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dropdown, App as AntApp, Button, Checkbox, Empty, Input, Tag } from 'antd';
-import { BranchesOutlined, CheckSquareOutlined, DeleteOutlined, DownOutlined, FileTextOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
+import { BranchesOutlined, CheckSquareOutlined, DeleteOutlined, DownOutlined, EditOutlined, FileTextOutlined, FolderOutlined, PlusOutlined, PushpinFilled, RightOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
 import { fmtTime } from '../utils/format.js';
 import { deriveState, isActiveState, StatusBadge } from '../utils/convStatus.jsx';
+import { buildConversationGroup, conversationProjects, GENERAL_CONVERSATION_GROUP } from '../utils/conversationGroups.mjs';
 import { isInboxConversation } from '../utils/conversationListState.mjs';
 import { splitByKeyword } from '../utils/searchSnippet.mjs';
 
 const INITIAL_VISIBLE = 5;
 const LOAD_MORE_STEP = 5;
-const GENERAL_GROUP = '__general__';
 const MAX_ALIAS_LENGTH = 80;
+const MAX_GROUP_NAME_LENGTH = 80;
 const MAX_TAG_NAME_LENGTH = 20;
-
-function conversationProjects(conversation) {
-  if (Array.isArray(conversation.projects) && conversation.projects.length) return conversation.projects;
-  return conversation.lastProject ? [conversation.lastProject] : [];
-}
 
 function conversationTitle(conversation) {
   const rawTitle = typeof conversation.title === 'string'
@@ -48,6 +44,7 @@ export default function ConvList() {
   const [batchMode, setBatchMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [conversationTags, setConversationTags] = useState([]);
+  const [groupNames, setGroupNames] = useState({});
 
   const refreshTags = async () => {
     if (!window.agent) return [];
@@ -58,6 +55,12 @@ export default function ConvList() {
   };
 
   useEffect(() => { refreshTags().catch(() => {}); }, []);
+
+  useEffect(() => {
+    window.agent?.listConversationGroups?.()
+      .then((names) => setGroupNames(names && typeof names === 'object' && !Array.isArray(names) ? names : {}))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!window.agent) return;
@@ -76,7 +79,7 @@ export default function ConvList() {
   }, []);
 
   const projectName = (projectId) => {
-    if (projectId === GENERAL_GROUP) return '通用会话';
+    if (projectId === GENERAL_CONVERSATION_GROUP) return '通用会话';
     return projectMeta[projectId]?.name || projectId;
   };
 
@@ -121,14 +124,17 @@ export default function ConvList() {
   const groups = [];
   const groupById = new Map();
   for (const conversation of projectConversations) {
-    const projects = conversationProjects(conversation);
     const requirementTitle = conversation.requirementId ? requirementTitles.get(conversation.requirementId) : null;
-    const groupId = requirementTitle ? `requirement:${conversation.requirementId}` : (projects[0] || GENERAL_GROUP);
+    const builtGroup = buildConversationGroup(conversation, {
+      requirementTitle,
+      projectName,
+      projectFolder,
+      groupNames,
+    });
+    const groupId = builtGroup.id;
     let group = groupById.get(groupId);
     if (!group) {
-      group = requirementTitle
-        ? { id: groupId, requirementId: conversation.requirementId, name: requirementTitle, folder: '需求', kind: 'requirement', conversations: [] }
-        : { id: groupId, projectId: groupId === GENERAL_GROUP ? null : groupId, name: projectName(groupId), folder: projectFolder(groupId), conversations: [] };
+      group = builtGroup;
       groupById.set(groupId, group);
       groups.push(group);
     }
@@ -291,13 +297,62 @@ export default function ConvList() {
     }
     const state = useStore.getState();
     state.backToInbox();
-    if (group.projectId) state.setPendingProjectId(group.projectId);
+    if (group.projectIds?.length > 1) state.setPendingProjectIds(group.projectIds);
+    else if (group.projectId) state.setPendingProjectId(group.projectId);
     state.requestFocus('composer');
+  };
+
+  const renameGroup = (group) => {
+    let name = group.name || '';
+    const inputRef = React.createRef();
+    const saveName = async () => {
+      const result = await window.agent.setConversationGroupName(group.id, name);
+      if (!result?.ok) {
+        message.error(result?.error || '保存分组名失败');
+        throw new Error(result?.error || '保存分组名失败');
+      }
+      setGroupNames((current) => {
+        const next = { ...current };
+        if (result.name) next[group.id] = result.name;
+        else delete next[group.id];
+        return next;
+      });
+      message.success(result.name ? '分组名已保存' : '已恢复默认分组名');
+    };
+    let renameModal;
+    renameModal = modal.confirm({
+      title: '修改分组名',
+      afterOpenChange: (open) => { if (open) inputRef.current?.focus({ cursor: 'all' }); },
+      content: (
+        <Input
+          ref={inputRef}
+          allowClear
+          defaultValue={name}
+          maxLength={MAX_GROUP_NAME_LENGTH}
+          placeholder="留空恢复默认分组名"
+          onChange={(event) => { name = event.target.value; }}
+          onPressEnter={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            renameModal?.update({ okButtonProps: { loading: true } });
+            saveName()
+              .then(() => renameModal?.destroy())
+              .catch(() => renameModal?.update({ okButtonProps: { loading: false } }));
+          }}
+        />
+      ),
+      okText: '保存',
+      cancelText: '取消',
+      onOk: saveName,
+    });
   };
 
   const groupMenuFor = (group) => ({
     items: [
       { key: 'new', label: '新建会话', icon: <PlusOutlined /> },
+      ...(group.kind !== 'requirement'
+        ? [{ key: 'rename', label: '修改分组名', icon: <EditOutlined /> }]
+        : []),
       ...(group.kind === 'requirement'
         ? [{ key: 'viewRequirement', label: '查看需求', icon: <FileTextOutlined /> }]
         : []),
@@ -305,6 +360,7 @@ export default function ConvList() {
     onClick: ({ key, domEvent }) => {
       domEvent.stopPropagation();
       if (key === 'new') startNewConversationInGroup(group);
+      else if (key === 'rename') renameGroup(group);
       else if (key === 'viewRequirement') openRequirementView(group.requirementId);
     },
   });
@@ -612,7 +668,7 @@ export default function ConvList() {
                   ? <BranchesOutlined className="conversation-group__folder" />
                   : <FolderOutlined className="conversation-group__folder" />}
                 <span className="conversation-group__name" title={group.name}>{group.name}</span>
-                {group.id !== GENERAL_GROUP ? (
+                {group.id !== GENERAL_CONVERSATION_GROUP ? (
                   <span className="conversation-group__id" title={group.folder}>{group.folder}</span>
                 ) : null}
                 <span className="conversation-group__count">{group.conversations.length}</span>

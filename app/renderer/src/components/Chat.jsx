@@ -227,6 +227,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   const pendingMultiAgentMode = useStore((s) => s.pendingMultiAgentMode);
   const pendingPermissionMode = useStore((s) => s.pendingPermissionMode);
   const pendingProjectId = useStore((s) => s.pendingProjectId);
+  const pendingProjectIds = useStore((s) => s.pendingProjectIds);
   const setPendingEngine = useStore((s) => s.setPendingEngine);
   const setPendingModel = useStore((s) => s.setPendingModel);
   const setPendingEffort = useStore((s) => s.setPendingEffort);
@@ -303,7 +304,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
 
   const [projects, setProjects] = useState([]);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const [selectedProjectId, setSelectedProjectId] = useState();
+  const [selectedProjectIds, setSelectedProjectIds] = useState([]);
+  const selectedProjectId = selectedProjectIds[0];
   const [selectedWorkspace, setSelectedWorkspace] = useState(WORKSPACE_MODE.AUTO);
   const [boardConversation, setBoardConversation] = useState(null);
   const [boardConversationBusy, setBoardConversationBusy] = useState(false);
@@ -336,7 +338,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       await useStore.getState().openConv(conversationId);
       await useStore.getState().refreshConvs();
       setBoardConversation(null);
-      setSelectedProjectId(undefined);
+      setSelectedProjectIds([]);
       setSelectedWorkspace(WORKSPACE_MODE.AUTO);
       message.success(record.ready ? '已创建开发会话并带入看板资料' : '已创建需求讨论会话并带入看板资料，可在需求管理中开始开发');
     } catch (failure) {
@@ -352,7 +354,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     const existing = projects.find((project) => project.path === folder);
     if (existing) {
       if (existing.selfDev) return message.warning('不能将本产品目录作为业务项目');
-      setSelectedProjectId(existing.id);
+      setSelectedProjectIds((current) => current.includes(existing.id) ? current : [...current, existing.id]);
     } else {
       const base = folder.split(/[\\/]+/).filter(Boolean).pop() || 'project';
       const prefix = base.replace(/[^a-zA-Z0-9_-]/g, '') || 'project';
@@ -362,7 +364,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       const result = await window.agent.addProject({ id, path: folder, name: base });
       if (!result?.ok) return message.error(result?.error || '添加目录失败');
       setProjects(result.projects);
-      setSelectedProjectId(id);
+      setSelectedProjectIds((current) => current.includes(id) ? current : [...current, id]);
       onProjectsChange?.();
     }
     setSelectedWorkspace(WORKSPACE_MODE.AUTO);
@@ -381,11 +383,16 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
   }, [currentConvId, setPendingEditorContext]);
 
   useEffect(() => {
-    if (!pendingProjectId || currentConvId) return;
-    setSelectedProjectId(pendingProjectId);
+    if (currentConvId) return;
+    const nextProjectIds = pendingProjectIds?.length
+      ? pendingProjectIds
+      : (pendingProjectId ? [pendingProjectId] : []);
+    if (!nextProjectIds.length) return;
+    setSelectedProjectIds(nextProjectIds);
     setSelectedWorkspace(WORKSPACE_MODE.AUTO);
-    useStore.getState().setPendingProjectId(undefined);
-  }, [pendingProjectId, currentConvId]);
+    if (pendingProjectIds?.length) useStore.getState().setPendingProjectIds(undefined);
+    if (pendingProjectId) useStore.getState().setPendingProjectId(undefined);
+  }, [pendingProjectId, pendingProjectIds, currentConvId]);
 
   useEffect(() => {
     if (currentConvId || !window.agent) return;
@@ -840,7 +847,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
           : '电脑操作未开启；输入任务后会先确认开启');
         return;
       }
-      if (!currentConvId && !selectedProjectId) {
+      if (!currentConvId && !selectedProjectIds.length) {
         message.warning('请先选择项目，再发起新任务');
         return;
       }
@@ -945,7 +952,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       await executeSlashCommand(slashCommand);
       return;
     }
-    if (!currentConvId && !selectedProjectId) {
+    if (!currentConvId && !selectedProjectIds.length) {
       message.warning('请先选择项目，再发起新任务');
       return;
     }
@@ -954,10 +961,16 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
     setInputValue('');   // 先清空来源会话的草稿（未选中会话时清 '' key），避免下面切到新会话后误清新会话草稿
     let cid = currentConvId;
     if (!cid) {
-      const c = await window.agent.createConversation(selectedProjectId, selectedWorkspace, currentPermissionMode);
+      const c = await window.agent.createConversation(
+        selectedProjectIds[0],
+        selectedWorkspace,
+        currentPermissionMode,
+        undefined,
+        selectedProjectIds,
+      );
       cid = c.id;
       // 项目/工作区只是新任务草稿，已用于建会话后复位，下次新任务重新选择。
-      setSelectedProjectId(undefined);
+      setSelectedProjectIds([]);
       setSelectedWorkspace(WORKSPACE_MODE.AUTO);
       // 应用空会话期间暂存的引擎/模型/推理强度(必须在 openConv 前写盘，openConv 读回的 conv 才带上；
       // 且 openConv 会清 pending)。undefined=未暂存则不动，沿用全局默认。
@@ -1390,13 +1403,15 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
             <FolderOpenOutlined style={{ color: 'var(--ant-color-text-tertiary)', marginLeft: 2 }} />
             <Select
               allowClear
+              mode="multiple"
               showSearch
               variant="borderless"
               optionFilterProp="label"
-              placeholder="请选择项目"
-              value={selectedProjectId}
-              onChange={(projectId) => {
-                setSelectedProjectId(projectId);
+              placeholder="请选择项目（可多选）"
+              value={selectedProjectIds}
+              maxTagCount="responsive"
+              onChange={(projectIds) => {
+                setSelectedProjectIds(projectIds);
                 setSelectedWorkspace(WORKSPACE_MODE.AUTO);
               }}
               options={selectableProjects.map((project) => ({
@@ -1431,7 +1446,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
               )}
               style={{ flex: 1, minWidth: 160 }}
             />
-            {selectedProjectId && projects.find((project) => project.id === selectedProjectId)?.backupPath ? (
+            {selectedProjectId ? (
               <Segmented
                 size="small"
                 value={selectedWorkspace}
@@ -1446,9 +1461,9 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
                   },
                 ]}
               />
-              ) : (
-                <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 12, paddingRight: 4 }}>发送前必须选择项目</span>
-              )}
+            ) : (
+              <span style={{ color: 'var(--ant-color-text-quaternary)', fontSize: 12, paddingRight: 4 }}>发送前必须选择项目</span>
+            )}
             </div>
       ) : null}
       <div className="composer-card">
@@ -1670,7 +1685,7 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
         onClose={() => setNewProjectOpen(false)}
         onCreated={(list, projectId) => {
           setProjects(list);
-          setSelectedProjectId(projectId);
+          setSelectedProjectIds((current) => current.includes(projectId) ? current : [...current, projectId]);
           setSelectedWorkspace(WORKSPACE_MODE.AUTO);
           onProjectsChange?.();
         }}

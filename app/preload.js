@@ -193,7 +193,7 @@ contextBridge.exposeInMainWorld('agent', {
   // 会话管理
   listConversations: (query) => ipcRenderer.invoke('conv:list', query),
   getConversation: (id) => ipcRenderer.invoke('conv:get', id),
-  createConversation: (projectId, workspaceMode, permissionMode, requirementId) => ipcRenderer.invoke('conv:create', projectId, workspaceMode, permissionMode, requirementId),
+  createConversation: (projectId, workspaceMode, permissionMode, requirementId, projectIds) => ipcRenderer.invoke('conv:create', projectId, workspaceMode, permissionMode, requirementId, projectIds),
   listRequirements: (projectId) => ipcRenderer.invoke('requirements:list', projectId),
   createRequirement: (...args) => ipcRenderer.invoke('requirements:create', ...args),
   createRequirementFromTask: (...args) => ipcRenderer.invoke('requirements:createFromTask', ...args),
@@ -223,6 +223,8 @@ contextBridge.exposeInMainWorld('agent', {
   deleteConversation: (id) => ipcRenderer.invoke('conv:delete', id),
   deleteConversations: (ids) => ipcRenderer.invoke('conv:deleteMany', ids),
   setConversationAlias: (id, alias) => ipcRenderer.invoke('conv:setAlias', id, alias),
+  listConversationGroups: () => ipcRenderer.invoke('convGroups:list'),
+  setConversationGroupName: (groupId, name) => ipcRenderer.invoke('convGroups:setName', groupId, name),
   setConversationPinned: (id, pinned) => ipcRenderer.invoke('conv:setPinned', id, pinned),
   listConversationTags: () => ipcRenderer.invoke('convTags:list'),
   saveConversationTag: (tag) => ipcRenderer.invoke('convTags:save', tag),

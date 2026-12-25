@@ -133,6 +133,7 @@ export const useStore = create((set, get) => ({
   pendingMultiAgentMode: undefined,
   pendingPermissionMode: undefined,
   pendingProjectId: undefined, // 从分组右键「新建会话」带入的项目，Chat 消费后清空
+  pendingProjectIds: undefined, // 多项目分组右键新建会话时带入的完整项目集合
   steeringByConv: {},
   setPendingEngine: (v) => set({ pendingEngine: v }),
   setPendingModel: (v) => set({ pendingModel: v }),
@@ -140,6 +141,11 @@ export const useStore = create((set, get) => ({
   setPendingMultiAgentMode: (v) => set({ pendingMultiAgentMode: v }),
   setPendingPermissionMode: (v) => set({ pendingPermissionMode: v }),
   setPendingProjectId: (projectId) => set({ pendingProjectId: projectId || undefined }),
+  setPendingProjectIds: (projectIds) => set({
+    pendingProjectIds: Array.isArray(projectIds) && projectIds.length
+      ? [...new Set(projectIds.filter(Boolean))]
+      : undefined,
+  }),
   draftByConv: loadComposerDrafts(), // convId -> 输入框草稿（落盘；未选中会话用 '' 作 key）
   sendTick: 0,
   // 写当前会话的输入草稿。send=true 时同时 +1 sendTick 触发 Chat 发送。
@@ -187,6 +193,7 @@ export const useStore = create((set, get) => ({
       pendingMultiAgentMode: undefined,
       pendingPermissionMode: undefined,
       pendingProjectId: undefined,
+      pendingProjectIds: undefined,
       pendingConversationSearch: searchQuery
         ? { convId: conv.id, query: searchQuery, seq: ++conversationSearchJumpSeq }
         : null,
@@ -200,16 +207,16 @@ export const useStore = create((set, get) => ({
     const list = await window.agent.listRequirements();
     if (seq === requirementSeq) set({ requirements: Array.isArray(list) ? list : [] });
   },
-  openRequirementView: (id) => set({ requirementViewId: id, currentConv: null, currentConvId: null, pendingProjectId: undefined }),
+  openRequirementView: (id) => set({ requirementViewId: id, currentConv: null, currentConvId: null, pendingProjectId: undefined, pendingProjectIds: undefined }),
 
   // 回到收件箱(不选中任何条目)。清空引擎/模型/推理强度暂存，下一个新会话从全局默认起。
-  backToInbox: () => set({ currentConv: null, currentConvId: null, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined, pendingProjectId: undefined }),
+  backToInbox: () => set({ currentConv: null, currentConvId: null, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined, pendingProjectId: undefined, pendingProjectIds: undefined }),
 
   openGlobalEntry: async () => {
     if (!window.agent) return null;
     const conv = await window.agent.openGlobalConversation();
     await get().refreshConvs();
-    set({ currentConv: conv, currentConvId: conv.id, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined });
+    set({ currentConv: conv, currentConvId: conv.id, requirementViewId: null, pendingEngine: undefined, pendingModel: undefined, pendingEffort: undefined, pendingMultiAgentMode: undefined, pendingPermissionMode: undefined, pendingProjectId: undefined, pendingProjectIds: undefined });
     get().requestFocus('composer');
     return conv;
   },
