@@ -1396,10 +1396,6 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
       else if (key === CHANGE_FILE_MENU_ACTION.VIEW_SOURCE) openFile(workspaceFilePath(file.path));
     },
   });
-  const changeFingerprint = [
-    ...stagedFiles.map((file) => `staged:${file.status}:${file.path}:${file.added}:${file.deleted}`),
-    ...unstagedFiles.map((file) => `unstaged:${file.status}:${file.path}:${file.added}:${file.deleted}`),
-  ].join('|');
   const selectChangeView = (view) => {
     setChangeView(view);
     localStorage.setItem(CHANGE_VIEW_STORAGE_KEY, view);
@@ -1410,10 +1406,6 @@ export default function CodeWorkspace({ active, convId, conversationSide, onTogg
   const commitPlaceholder = gitWorkspace?.branch
     ? `消息（按 ${COMMIT_SHORTCUT} 在 "${gitWorkspace.branch}" 上提交）`
     : `消息（按 ${COMMIT_SHORTCUT} 提交）`;
-
-  useEffect(() => {
-    setCommitMessage('');
-  }, [changeFingerprint]);
 
   if (!active && onDirtyChange) return null;
   if (!convId) return <div className="code-workspace-empty"><Empty description="请先打开一个会话" /></div>;

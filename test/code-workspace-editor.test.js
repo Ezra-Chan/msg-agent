@@ -123,6 +123,13 @@ test('改动区提供 AI 提交信息生成入口', () => {
   assert.match(workspace, /disabled=\{!commitMessage\.trim\(\) \|\| !stagedFiles\.length\}/);
 });
 
+test('暂存或取消暂存文件不会清空已填写的提交信息', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
+
+  assert.doesNotMatch(workspace, /changeFingerprint/);
+  assert.doesNotMatch(workspace, /useEffect\(\(\) => \{\s*setCommitMessage\(''\);\s*\}, \[[^\]]*(?:stagedFiles|unstagedFiles|changeFingerprint)/);
+});
+
 test('多仓库工作区按当前仓库展示状态并隔离 Git 操作和文件路径', () => {
   const workspace = fs.readFileSync('app/renderer/src/components/CodeWorkspace.jsx', 'utf8');
   assert.match(workspace, /aria-label="当前 Git 仓库"/);
