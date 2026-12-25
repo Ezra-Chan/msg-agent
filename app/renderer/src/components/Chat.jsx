@@ -1234,8 +1234,8 @@ export default function Chat({ projectsRevision = 0, onProjectsChange }) {
       ) : null}
       {!conv?.globalEntry && !conv?.discussionOnly && (conv?.requirementId || !isEmpty
         ? <WorkspacePanel convId={currentConvId} />
-        : selectedProjectId
-          ? <WorkspacePanel projectId={selectedProjectId} workspaceMode={selectedWorkspace} />
+        : selectedProjectIds.length
+          ? <WorkspacePanel projectId={selectedProjectId} projectIds={selectedProjectIds} workspaceMode={selectedWorkspace} />
           : null)}
       {conv?.discussionOnly && !conv.selfDev && !conv.globalEntry && (
         <Flex align="center" gap={8} style={{ padding: '4px 16px' }}>

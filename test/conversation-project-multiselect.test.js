@@ -58,3 +58,10 @@ test('右键分组名支持修改分组名并持久化到主进程', () => {
   assert.match(main, /ipcMain\.handle\('convGroups:list'/);
   assert.match(main, /ipcMain\.handle\('convGroups:setName'/);
 });
+
+test('分组头部分组名与文件夹名/需求标识左右展示，空间不足时优先保留分组名', () => {
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+  assert.match(styles, /\.conversation-group__name\s*\{[\s\S]*?flex: 1 1 auto;[\s\S]*?text-overflow: ellipsis;/);
+  assert.match(styles, /\.conversation-group__id\s*\{[\s\S]*?min-width: 24px;[\s\S]*?flex: 0 8 auto;[\s\S]*?text-align: right;[\s\S]*?text-overflow: ellipsis;/);
+  assert.doesNotMatch(styles, /\.conversation-group__name\s*\{[^}]*max-width:\s*42%/);
+});

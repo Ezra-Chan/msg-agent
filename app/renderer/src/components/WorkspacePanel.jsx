@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { App, Button, Dropdown, Input, Popconfirm, Space, Spin, Tag, Tooltip } from 'antd';
 import { CloudDownloadOutlined, CloudUploadOutlined, DeleteOutlined, DownOutlined, RightOutlined, ReloadOutlined, CodeOutlined, BranchesOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
 import { useStore } from '../store.js';
@@ -124,28 +124,34 @@ function RepositorySection({ repository, targetKey, loadDiff, disabled, gitActio
       <RepositoryGitActions repository={repository} disabled={disabled} busyKey={gitActionBusy} onAction={onGitAction} />
     </div>
     {expanded && files.length ? <div style={{ paddingLeft: 18 }}>
-      {files.map((file) => <FileRow key={`${targetKey}:${repository.cwd}:${file.path}`} file={file} loadDiff={(filePath) => loadDiff(filePath, '', repository.cwd)} />)}
+      {files.map((file) => <FileRow key={`${targetKey}:${repository.cwd}:${file.path}`} file={file} loadDiff={(filePath) => loadDiff(filePath, '', repository.cwd, repository.projectId)} />)}
     </div> : null}
   </div>;
 }
 
 // 工作区面板：支持已创建会话和新任务已选项目两种模式。
-export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
+export default function WorkspacePanel({ convId, projectId, projectIds, workspaceMode }) {
   const { message } = App.useApp();
-  const projectMode = !convId && !!projectId;
+  const targetProjectIds = useMemo(() => {
+    const values = Array.isArray(projectIds) && projectIds.length ? projectIds : (projectId ? [projectId] : []);
+    return [...new Set(values.map((value) => String(value || '').trim()).filter(Boolean))];
+  }, [projectId, projectIds]);
+  const primaryProjectId = targetProjectIds[0] || projectId;
+  const projectMode = !convId && targetProjectIds.length > 0;
   const currentConv = useStore((s) => s.currentConv);
   const defaultWorkspaceOpener = useStore((s) => s.cfg?.defaultWorkspaceOpener || 'vscode');
   const running = useStore((s) => {
     if (convId) return !!s.runningByConv[convId];
-    if (!projectId) return false;
+    if (!targetProjectIds.length) return false;
+    const selectedProjectIds = new Set(targetProjectIds);
     const runningTaskIds = new Set(Object.values(s.runningByConv).filter(Boolean));
     return Object.entries(s.liveProgress).some(([taskId, task]) => (
       runningTaskIds.has(taskId)
-      && (task.orchestration?.projectId === projectId || (task.events || []).some((event) => (
-        (event.stage === 'routed' && event.detail?.projectId === projectId)
+      && (selectedProjectIds.has(task.orchestration?.projectId) || (task.events || []).some((event) => (
+        (event.stage === 'routed' && selectedProjectIds.has(event.detail?.projectId))
         || (event.stage === 'worker'
           && event.detail?.inner?.stage === 'routed'
-          && event.detail.inner.detail?.projectId === projectId)
+          && selectedProjectIds.has(event.detail.inner.detail?.projectId))
       )))
     ));
   });
@@ -159,7 +165,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
     const workdirEvent = [...events].reverse().find((event) => event.detail?.workdir);
     return `${liveTask[0]}:${routedEvent.detail.projectId}:${workdirEvent?.detail.workdir || ''}`;
   });
-  const targetKey = projectMode ? `project:${projectId}:${workspaceMode || ''}` : `conversation:${convId || ''}`;
+  const targetKey = projectMode ? `project:${targetProjectIds.join(',')}:${workspaceMode || ''}` : `conversation:${convId || ''}`;
   const [infoState, setInfoState] = useState({ key: '', value: null });
   const info = infoState.key === targetKey ? infoState.value : null;
   const [expanded, setExpanded] = useState(false);
@@ -176,20 +182,20 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
     if (targetKey !== targetKeyRef.current) return;
     const refreshSeq = ++refreshSeqRef.current;
     const refreshTargetKey = targetKey;
-    if ((!convId && !projectId) || !window.agent) {
+    if ((!convId && !targetProjectIds.length) || !window.agent) {
       setInfoState({ key: '', value: null });
       setLoading(false);
       return;
     }
     setLoading(true);
     const r = projectMode
-      ? await window.agent.projectWorkspaceInfo(projectId, workspaceMode)
+      ? await window.agent.projectWorkspaceInfo(targetProjectIds.length > 1 ? targetProjectIds : primaryProjectId, workspaceMode)
       : await window.agent.workspaceInfo(convId);
     if (refreshSeq === refreshSeqRef.current && refreshTargetKey === targetKeyRef.current) {
       setInfoState({ key: refreshTargetKey, value: r });
       setLoading(false);
     }
-  }, [convId, projectId, projectMode, targetKey, workspaceMode]);
+  }, [convId, primaryProjectId, projectMode, targetKey, targetProjectIds, workspaceMode]);
 
   useEffect(() => {
     setExpanded(false);
@@ -222,7 +228,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
     }
     const opener = openers.find((item) => item.id === openerId);
     const r = projectMode
-      ? await window.agent.openProjectWorkspace(projectId, workspaceMode, openerId)
+      ? await window.agent.openProjectWorkspace(primaryProjectId, workspaceMode, openerId)
       : await window.agent.openWorkspace(convId, openerId);
     if (r && r.ok) message.success(openerId === 'folder' ? '已打开工作目录' : `已用${opener?.label || '应用'}打开`);
     else message.error((r && r.error) || '打开失败');
@@ -233,7 +239,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
     setSwitchingBranch(true);
     try {
       const result = projectMode
-        ? await window.agent.switchProjectWorkspaceBranch(projectId, workspaceMode, branch)
+        ? await window.agent.switchProjectWorkspaceBranch(primaryProjectId, workspaceMode, branch)
         : await window.agent.switchWorkspaceBranch(convId, branch);
       if (result && result.ok) {
         message.success(`已切换到 ${branch}`);
@@ -249,12 +255,13 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
 
   async function runGitAction(action, successText, repository) {
     const repositoryCwd = repository?.cwd;
+    const actionProjectId = repository?.projectId || primaryProjectId;
     const busyKey = `${repositoryCwd || ''}:${action}`;
     if (gitActionBusy) return;
     setGitActionBusy(busyKey);
     try {
       const result = projectMode
-        ? await window.agent.projectWorkspaceGitAction(projectId, workspaceMode, action)
+        ? await window.agent.projectWorkspaceGitAction(actionProjectId, workspaceMode, action)
         : await window.agent.workspaceGitAction(convId, action, undefined, repositoryCwd);
       if (!result?.ok) {
         message.error(result?.error || 'Git 操作失败');
@@ -263,19 +270,19 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
       message.success(repository ? `${repository.name}${successText}` : successText);
       if (result?.warning) message.warning(result.warning);
       await refresh();
-      window.dispatchEvent(new CustomEvent('workspace-files-changed', { detail: { convId, projectId } }));
+      window.dispatchEvent(new CustomEvent('workspace-files-changed', { detail: { convId, projectId: primaryProjectId, projectIds: targetProjectIds } }));
     } finally {
       setGitActionBusy('');
     }
   }
 
-  async function loadDiff(file, oldPath = '', repositoryCwd) {
+  async function loadDiff(file, oldPath = '', repositoryCwd, repositoryProjectId) {
     return projectMode
-      ? window.agent.projectWorkspaceFileDiff(projectId, workspaceMode, file)
+      ? window.agent.projectWorkspaceFileDiff(repositoryProjectId || primaryProjectId, workspaceMode, file, oldPath)
       : window.agent.workspaceFileDiff(convId, file, oldPath, repositoryCwd);
   }
 
-  if (!convId && !projectId) return null;
+  if (!convId && !targetProjectIds.length) return null;
 
   const files = (info && info.files) || [];
   const repositories = info?.repositories || [];
@@ -289,7 +296,7 @@ export default function WorkspacePanel({ convId, projectId, workspaceMode }) {
   const repoReady = !!isRepo || !!singleRepository?.isRepo;
   const actionRepository = singleRepository || undefined;
   const panelLoadDiff = singleRepository
-    ? (file, oldPath) => loadDiff(file, oldPath, singleRepository.cwd)
+    ? (file, oldPath) => loadDiff(file, oldPath, singleRepository.cwd, singleRepository.projectId)
     : loadDiff;
   const externalDefaultOpener = openers.find((opener) => opener.id === defaultWorkspaceOpener)
     || openers.find((opener) => opener.id === 'vscode')

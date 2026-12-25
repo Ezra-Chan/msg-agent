@@ -1854,10 +1854,32 @@ function resolveConvWorkdir(id) {
 }
 
 function resolveConvRepositories(id) {
+  const conv = store.getConversation(id);
   const resolved = resolveConvWorkdir(id);
-  if (!resolved.requirementId) return [];
-  const record = requirements.get(resolved.projectId, resolved.requirementId);
-  return workspacesOf(record).map((item) => ({ cwd: item.cwd, name: item.name, branch: item.branch }));
+  if (resolved.requirementId) {
+    const record = requirements.get(resolved.projectId, resolved.requirementId);
+    return workspacesOf(record).map((item) => ({ cwd: item.cwd, name: item.name, branch: item.branch }));
+  }
+  if (!conv || conv.selfDev || conv.globalEntry || !conv.initialProjectId) return [];
+  const projectIds = [...new Set([
+    conv.initialProjectId,
+    ...(Array.isArray(conv.initialProjectIds) ? conv.initialProjectIds : []),
+  ].map((projectId) => String(projectId || '').trim()).filter(Boolean))];
+  if (projectIds.length <= 1) return [];
+  const workspaceMode = pinnedWorkspaceMode(conv);
+  const repositories = [];
+  const seenCwds = new Set();
+  for (let index = 0; index < projectIds.length; index += 1) {
+    const projectId = projectIds[index];
+    const item = index === 0
+      ? { cwd: resolved.cwd, projectId, label: resolved.label }
+      : resolveProjectWorkdir(projectId, workspaceMode);
+    const cwdKey = path.resolve(item.cwd);
+    if (seenCwds.has(cwdKey)) continue;
+    seenCwds.add(cwdKey);
+    repositories.push({ projectId: item.projectId, cwd: item.cwd, name: item.label });
+  }
+  return repositories.length > 1 ? repositories : [];
 }
 
 function assertLegacyWorkdir(cwd) {

@@ -677,6 +677,7 @@ textarea {
 .conversation-group__name {
   overflow: hidden;
   min-width: 0;
+  flex: 1 1 auto;
   color: var(--ant-color-text);
   font-size: 12px;
   font-weight: 680;
@@ -686,9 +687,12 @@ textarea {
 
 .conversation-group__id {
   overflow: hidden;
-  min-width: 0;
+  min-width: 24px;
+  flex: 0 8 auto;
+  margin-left: auto;
   color: var(--ant-color-text-quaternary);
   font-size: 10px;
+  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2937,15 +2941,16 @@ textarea {
 }
 
 .conversation-group__name {
-  max-width: 42%;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   color: var(--ant-color-text);
   font-weight: 600;
 }
 
 .conversation-group__id {
-  min-width: 0;
-  flex: 1 1 auto;
+  min-width: 24px;
+  flex: 0 8 auto;
+  margin-left: auto;
+  text-align: right;
 }
 
 .conversation-group__more--collapse {

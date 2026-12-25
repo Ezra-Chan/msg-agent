@@ -244,6 +244,22 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveConvR
     return repository.cwd;
   }
 
+  function resolveProjectRepositories(projectIdOrIds, workspaceMode) {
+    const projectIds = [...new Set((Array.isArray(projectIdOrIds) ? projectIdOrIds : [projectIdOrIds])
+      .map((projectId) => String(projectId || '').trim())
+      .filter(Boolean))];
+    const repositories = [];
+    const seenCwds = new Set();
+    for (const projectId of projectIds) {
+      const resolved = resolveProjectWorkdir(projectId, workspaceMode);
+      const cwdKey = path.resolve(resolved.cwd);
+      if (seenCwds.has(cwdKey)) continue;
+      seenCwds.add(cwdKey);
+      repositories.push(resolved);
+    }
+    return repositories;
+  }
+
   async function openWorkspaceAt(cwd, openerId, newWindow = false) {
     if (!cwd) return { ok: false, error: '无工作目录' };
     const opener = WORKSPACE_OPENERS.find((item) => item.id === openerId);
@@ -286,16 +302,32 @@ function registerWorkspaceIpc({ ipcMain, shell, resolveConvWorkdir, resolveConvR
         gitInfo.gitInfo(cwd),
         Promise.all(repositories.map(async (repository) => ({ ...repository, ...await gitInfo.gitInfo(repository.cwd) }))),
       ]);
-      return { cwd, label, projectId, requirementId, repositories: repositoryInfo, ...info };
+      const workspaceLabel = !requirementId && repositories.length > 1
+        ? repositories.map((repository) => repository.name).join('、')
+        : label;
+      return { cwd, label: workspaceLabel, projectId, requirementId, repositories: repositoryInfo, ...info };
     } catch (error) {
       return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], stagedFiles: [], unstagedFiles: [], ahead: 0, behind: 0, error: error.message };
     }
   });
-  ipcMain.handle('workspace:projectInfo', async (event, projectId, workspaceMode) => {
+  ipcMain.handle('workspace:projectInfo', async (event, projectIdOrIds, workspaceMode) => {
     try {
-      const resolved = resolveProjectWorkdir(projectId, workspaceMode);
-      const info = await gitInfo.gitInfo(resolved.cwd);
-      return { ...resolved, ...info };
+      const resolvedProjects = resolveProjectRepositories(projectIdOrIds, workspaceMode);
+      if (!resolvedProjects.length) throw new Error('请至少选择一个项目');
+      const repositories = await Promise.all(resolvedProjects.map(async (resolved) => ({
+        projectId: resolved.projectId,
+        cwd: resolved.cwd,
+        name: resolved.label,
+        ...await gitInfo.gitInfo(resolved.cwd),
+      })));
+      return {
+        ...resolvedProjects[0],
+        ...repositories[0],
+        ...(repositories.length > 1 ? {
+          label: resolvedProjects.map((project) => project.label).join('、'),
+          repositories,
+        } : {}),
+      };
     } catch (error) {
       return { cwd: '', label: '', projectId: null, isRepo: false, branch: '', branches: [], files: [], stagedFiles: [], unstagedFiles: [], ahead: 0, behind: 0, error: error.message };
     }
