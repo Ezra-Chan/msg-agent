@@ -164,10 +164,24 @@ test('更改文件树可点击文件夹名称展开或收起，并保留已有�
   assert.match(changeList, /expandedKeys=\{expandedKeys\}/);
   assert.match(changeList, /onExpand=\{setExpandedKeys\}/);
   assert.match(changeList, /className="code-change-directory code-change-directory-toggle"/);
-  assert.match(changeList, /aria-expanded=\{expandedKeys\.includes\(node\.key\)\}/);
-  assert.match(changeList, /onClick=\{\(event\) => \{ event\.stopPropagation\(\); toggleDirectory\(node\.key\); \}\}/);
+  assert.match(changeList, /expanded=\{expandedKeys\.includes\(node\.key\)\}/);
+  assert.match(changeList, /aria-expanded=\{expanded\}/);
+  assert.match(changeList, /onClick=\{\(event\) => \{ event\.stopPropagation\(\); onToggle\(node\.key\); \}\}/);
   assert.doesNotMatch(changeList, /defaultExpandAll/);
   assert.match(styles, /\.code-change-directory-toggle \{[^}]*?cursor: pointer;/);
+});
+
+test('更改文件树的文件夹行支持整目录暂存和取消暂存', () => {
+  const changeList = fs.readFileSync('app/renderer/src/components/ChangeFileList.jsx', 'utf8');
+  const styles = fs.readFileSync('app/renderer/src/styles.css', 'utf8');
+
+  assert.match(changeList, /function ChangeDirectoryRow\(\{ node, expanded, action, actionTitle, actionIcon, stageBusy, onToggle, onStage \}\)/);
+  assert.match(changeList, /const busyKey = `\$\{action\}:\$\{node\.path\}`/);
+  assert.match(changeList, /<Tooltip title=\{`\$\{actionTitle\}此文件夹`\}>/);
+  assert.match(changeList, /icon=\{actionIcon\}[\s\S]*?loading=\{stageBusy === busyKey\}[\s\S]*?onClick=\{\(event\) => \{ event\.stopPropagation\(\); onStage\(action, \{ path: node\.path \}\); \}\}/);
+  assert.match(changeList, /<ChangeDirectoryRow[\s\S]*?onToggle=\{toggleDirectory\}[\s\S]*?onStage=\{onStage\}/);
+  assert.match(styles, /\.code-change-directory-row \{[^}]*?display: flex;/);
+  assert.match(styles, /\.code-change-directory-row:hover \.code-change-stage-button[\s\S]*?opacity: 1;/);
 });
 
 test('重新展示内置编辑器时自动恢复当前会话已有终端', () => {

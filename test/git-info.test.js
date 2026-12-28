@@ -142,6 +142,29 @@ test('改动文件区分暂存和未暂存并支持单个及批量切换', async
   assert.equal(info.unstagedFiles.length, 2);
 });
 
+test('文件夹路径支持整目录暂存和取消暂存，不影响目录外改动', async (t) => {
+  const root = createRepository();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'src', 'locales'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'src', 'locales', 'zh.json'), 'changed\n');
+  fs.writeFileSync(path.join(root, 'src', 'locales', 'new.json'), 'new\n');
+  git(root, 'add', 'src/locales/zh.json');
+  git(root, 'commit', '-qm', 'add locale');
+  fs.writeFileSync(path.join(root, 'src', 'locales', 'zh.json'), 'changed again\n');
+  fs.writeFileSync(path.join(root, 'src', 'locales', 'new.json'), 'untracked\n');
+  fs.writeFileSync(path.join(root, 'outside.txt'), 'outside\n');
+
+  assert.equal((await gitStage(root, GIT_STAGE_ACTION.STAGE_FILE, 'src/locales')).ok, true);
+  let info = await gitInfo(root);
+  assert.deepEqual(info.stagedFiles.map((file) => file.path).sort(), ['src/locales/new.json', 'src/locales/zh.json']);
+  assert.deepEqual(info.unstagedFiles.map((file) => file.path), ['outside.txt']);
+
+  assert.equal((await gitStage(root, GIT_STAGE_ACTION.UNSTAGE_FILE, 'src/locales')).ok, true);
+  info = await gitInfo(root);
+  assert.deepEqual(info.stagedFiles, []);
+  assert.deepEqual(info.unstagedFiles.map((file) => file.path).sort(), ['outside.txt', 'src/locales/new.json', 'src/locales/zh.json']);
+});
+
 test('放弃更改按分组恢复：未暂存保留暂存内容，暂存则恢复到 HEAD', async (t) => {
   const root = createRepository();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

@@ -41,6 +41,31 @@ function ChangeFileRow({ file, label, tree = false, activePath, action, actionTi
   </Dropdown>;
 }
 
+function ChangeDirectoryRow({ node, expanded, action, actionTitle, actionIcon, stageBusy, onToggle, onStage }) {
+  const busyKey = `${action}:${node.path}`;
+  return <div className="code-change-directory-row">
+    <button
+      type="button"
+      className="code-change-directory code-change-directory-toggle"
+      title={node.path}
+      aria-expanded={expanded}
+      aria-label={`${expanded ? '收起' : '展开'}文件夹 ${node.name}`}
+      onClick={(event) => { event.stopPropagation(); onToggle(node.key); }}
+    >{node.name}</button>
+    <Tooltip title={`${actionTitle}此文件夹`}>
+      <Button
+        className="code-change-stage-button"
+        type="text"
+        size="small"
+        icon={actionIcon}
+        disabled={!!stageBusy && stageBusy !== busyKey}
+        loading={stageBusy === busyKey}
+        onClick={(event) => { event.stopPropagation(); onStage(action, { path: node.path }); }}
+      />
+    </Tooltip>
+  </div>;
+}
+
 export default function ChangeFileList({ files, tree, activePath, action, actionTitle, actionIcon, stageBusy, getStatus, getFileMenu, onOpen, onStage }) {
   const treeData = useMemo(() => buildChangeFileTree(files), [files]);
   const directoryKeys = useMemo(() => {
@@ -109,13 +134,15 @@ export default function ChangeFileList({ files, tree, activePath, action, action
         onOpen={onOpen}
         onStage={onStage}
       />
-      : <button
-        type="button"
-        className="code-change-directory code-change-directory-toggle"
-        title={node.path}
-        aria-expanded={expandedKeys.includes(node.key)}
-        aria-label={`${expandedKeys.includes(node.key) ? '收起' : '展开'}文件夹 ${node.name}`}
-        onClick={(event) => { event.stopPropagation(); toggleDirectory(node.key); }}
-      >{node.name}</button>}
+      : <ChangeDirectoryRow
+        node={node}
+        expanded={expandedKeys.includes(node.key)}
+        action={action}
+        actionTitle={actionTitle}
+        actionIcon={actionIcon}
+        stageBusy={stageBusy}
+        onToggle={toggleDirectory}
+        onStage={onStage}
+      />}
   />;
 }

@@ -4196,14 +4196,30 @@ textarea {
   white-space: nowrap;
 }
 
-.code-change-directory-toggle {
+.code-change-directory-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   width: 100%;
+  min-width: 0;
+}
+
+.code-change-directory-toggle {
+  flex: 1;
+  width: auto;
+  min-width: 0;
   padding: 0;
   font-family: inherit;
   text-align: left;
   background: transparent;
   border: 0;
   cursor: pointer;
+}
+
+.code-change-directory-row:hover .code-change-stage-button,
+.code-change-directory-row .code-change-stage-button:focus-visible,
+.code-change-directory-row .code-change-stage-button.ant-btn-loading {
+  opacity: 1;
 }
 
 .code-change-added,
