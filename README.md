@@ -198,7 +198,7 @@ JoySpace 阅读导出统一保存到应用数据目录的 `cache/joyspace/`，�
 
 ```jsonc
 {
-  "projectRoot": "~/Downloads/jd",
+  "projectRoot": "~/Downloads",
   "runAccessTypes": {          // 项目跑起来后怎么访问才有登录态
     "chenxin-proxy": "用 http://example.com:<端口> 访问(localhost 无登录态)",
     "devLogin": "先访问 /devLogin 拿登录态，再从首页逐层点进",
@@ -211,7 +211,7 @@ JoySpace 阅读导出统一保存到应用数据目录的 `cache/joyspace/`，�
   "projects": [
     {
       "id": "gxt-web",
-      "path": "~/Downloads/jd/gxt-web",
+      "path": "~/Downloads/gxt-web",
       "description": "【观星台】数据看板...",   // 越准路由越准
       "keywords": ["观星台", "gxt"],           // 强路由提示
       "capabilities": ["code", "query"],
