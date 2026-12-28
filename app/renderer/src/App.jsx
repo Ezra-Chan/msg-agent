@@ -139,6 +139,8 @@ export default function App() {
   const markdownRef = useRef(null);
   const [docTabs, setDocTabs] = useState([]);
   const [activeDocPath, setActiveDocPath] = useState('');
+  const docTabsRef = useRef(docTabs);
+  docTabsRef.current = docTabs;
 
   const handleProjectsChange = useCallback(() => {
     setProjectsRevision((revision) => revision + 1);
@@ -223,28 +225,37 @@ export default function App() {
     return window.agent.browser.embed();
   }, []);
   const selectWebTab = useCallback(async (tabId) => {
+    const doc = docTabsRef.current.find((item) => item.tabId === tabId);
+    if (doc) {
+      markdownRef.current?.select(doc.path);
+      const result = await window.agent.browser.selectTab(tabId);
+      if (!result.ok) return result;
+      await window.agent.browser.close();
+      setWorkspace(WORKSPACE.DOC);
+      return { ok: true };
+    }
     const result = await window.agent.browser.selectTab(tabId);
     if (!result.ok) return result;
     return window.agent.browser.embed();
   }, []);
 
   // ---- Markdown 文档工作区：新标签页拖入 .md / Finder「打开方式」都走这里 ----
-  const openMarkdownFiles = useCallback(async (filePaths) => {
+  const openMarkdownFiles = useCallback(async (filePaths, options = {}) => {
     const paths = (Array.isArray(filePaths) ? filePaths : [filePaths]).filter(Boolean);
     if (!paths.length || !markdownRef.current) return null;
-    const result = await markdownRef.current.openMany(paths);
+    const result = await markdownRef.current.openMany(paths, { tabId: options.tabId });
     if (result?.ok) {
       setWorkspace(WORKSPACE.DOC);
-      if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
+      if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED || options.tabId) await window.agent.browser.close();
     }
     return result;
   }, [browserDisplayMode]);
 
-  const pickMarkdown = useCallback(async () => {
-    const result = await markdownRef.current?.pick();
+  const pickMarkdown = useCallback(async (tabId) => {
+    const result = await markdownRef.current?.pick({ tabId });
     if (result?.ok) {
       setWorkspace(WORKSPACE.DOC);
-      if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED) window.agent.browser.close();
+      if (browserDisplayMode === BROWSER_DISPLAY_MODE.EMBEDDED || tabId) await window.agent.browser.close();
     }
     return result;
   }, [browserDisplayMode]);
@@ -262,6 +273,19 @@ export default function App() {
   const closeDocWorkspace = useCallback(() => {
     setWorkspace((current) => (current === WORKSPACE.DOC ? WORKSPACE.CHAT : current));
   }, []);
+
+  const boundDocTabIdsRef = useRef(new Set());
+  useEffect(() => {
+    const browserTabIds = new Set((browserState.tabs || []).map((tab) => tab.id));
+    const boundTabIds = new Set((docTabs || []).map((doc) => doc.tabId).filter(Boolean));
+    const previousBoundTabIds = boundDocTabIdsRef.current;
+    for (const tabId of previousBoundTabIds) {
+      if (!boundTabIds.has(tabId)) window.agent?.browser?.closeTab?.(tabId);
+    }
+    const orphanedTabIds = [...boundTabIds].filter((tabId) => !browserTabIds.has(tabId));
+    if (orphanedTabIds.length) markdownRef.current?.unbindTabs?.(orphanedTabIds);
+    boundDocTabIdsRef.current = new Set([...boundTabIds].filter((tabId) => browserTabIds.has(tabId)));
+  }, [browserState.tabs, docTabs]);
 
   const openMarkdownFilesRef = useRef(openMarkdownFiles);
   openMarkdownFilesRef.current = openMarkdownFiles;

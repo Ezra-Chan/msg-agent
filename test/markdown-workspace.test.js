@@ -28,7 +28,7 @@ test('Markdown IPC 提供读取、保存与文件选择', async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('拖入新标签页的 .md 打开为可编辑、可预览、实时预览的文档页签', () => {
+test('拖入新标签页的 .md 直接复用该页签并支持编辑、预览和实时预览', () => {
   const browser = fs.readFileSync('app/renderer/src/components/BrowserWorkspace.jsx', 'utf8');
   const app = fs.readFileSync('app/renderer/src/App.jsx', 'utf8');
   const tabs = fs.readFileSync('app/renderer/src/components/WorkspaceTabs.jsx', 'utf8');
@@ -43,7 +43,8 @@ test('拖入新标签页的 .md 打开为可编辑、可预览、实时预览的
   assert.match(browser, /window\.agent\.getPathForFile\?\.\(file\)/);
   assert.match(browser, /只支持拖入 Markdown 文件（\.md \/ \.markdown \/ \.mdx）/);
   assert.match(browser, /把 \.md 文件拖到这里，即可编辑并实时预览/);
-  assert.match(browser, /onOpenMarkdownFiles\?\.\(paths\)/);
+  assert.match(browser, /onOpenMarkdownFiles\?\.\(paths, \{ tabId: browserState\.activeTabId \}\)/);
+  assert.match(browser, /onPickMarkdown\?\.\(browserState\.activeTabId\)/);
 
   // 文档工作区：编辑 + 预览 + 编辑时实时预览（分栏）
   assert.match(constants, /DOC: 'doc'/);
@@ -56,13 +57,23 @@ test('拖入新标签页的 .md 打开为可编辑、可预览、实时预览的
   assert.match(workspace, /onAllClosed\?\.\(\)/);
   assert.match(preview, /mdBlock\(content\)/);
 
-  // 文档页签进入顶部工作台页签栏
+  // 文档复用原新页签，不再额外固定一个 Markdown 页签
   assert.match(tabs, /docTabs/);
+  assert.match(tabs, /docsByTabId\.get\(tab\.id\)/);
+  assert.match(tabs, /doc\.tabId/);
   assert.match(tabs, /workspace-tab doc/);
   assert.match(tabs, /onCloseDocTab\(doc\.path\)/);
+  assert.match(workspace, /tabId: doc\.tabId/);
+  assert.match(workspace, /unbindTabs/);
+  assert.match(app, /openMany\(paths, \{ tabId: options\.tabId \}\)/);
+  assert.match(app, /const doc = docTabsRef\.current\.find\(\(item\) => item\.tabId === tabId\)/);
+  assert.match(app, /markdownRef\.current\?\.unbindTabs\?\.\(orphanedTabIds\)/);
   assert.match(app, /<MarkdownWorkspace[\s\S]*?ref=\{markdownRef\}/);
   assert.match(app, /workspace === WORKSPACE\.DOC \? 'flex' : 'none'/);
   assert.match(app, /window\.agent\?\.markdown\?\.ready\?\.\(\)/);
+
+  const css = fs.readFileSync('app/renderer/src/workspace.css', 'utf8');
+  assert.doesNotMatch(css, /\.workspace-tab-list > \.workspace-tab\.doc \{ flex: 0 1 180px/);
 });
 
 test('Markdown 分栏可拖拽改变左右宽度并记住宽度', () => {

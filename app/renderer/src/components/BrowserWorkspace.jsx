@@ -348,7 +348,7 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
       if (total > 0) message.warning('只支持拖入 Markdown 文件（.md / .markdown / .mdx）');
       return;
     }
-    await onOpenMarkdownFiles?.(paths);
+    await onOpenMarkdownFiles?.(paths, { tabId: browserState.activeTabId });
   };
   const bookmarkFolders = useMemo(() => [...new Set(bookmarks.map((bookmark) => bookmark.folder).filter(Boolean))], [bookmarks]);
   const currentBookmark = useMemo(() => bookmarks.find((bookmark) => bookmark.url === browserState.url), [bookmarks, browserState.url]);
@@ -596,7 +596,7 @@ export default function BrowserWorkspace({ active, standalone = false, unified =
             <div className="workspace-new-page-hint">
               <FileTextOutlined />
               <span>把 .md 文件拖到这里，即可编辑并实时预览</span>
-              <Button size="small" onClick={() => onPickMarkdown?.()}>打开 Markdown 文件</Button>
+              <Button size="small" onClick={() => onPickMarkdown?.(browserState.activeTabId)}>打开 Markdown 文件</Button>
             </div>
             <div className="new-page-bookmarks">{bookmarks.slice(0, 8).map((item) => <Button key={item.id} size="large" onClick={() => invoke('navigate', item.url)}>{item.title}</Button>)}</div>
             <Button type="link" onClick={onOpenLibrary}>导入 Chrome 书签 / 管理书签</Button>

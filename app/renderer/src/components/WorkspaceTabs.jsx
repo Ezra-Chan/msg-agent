@@ -43,6 +43,8 @@ export default function WorkspaceTabs({
   const tabNodesRef = useRef(new Map());
   const previousRectsRef = useRef(new Map());
   const visibleTabs = useMemo(() => (state.tabs || []).filter((tab) => !tab.appPreview), [state.tabs]);
+  const docsByTabId = useMemo(() => new Map((docTabs || []).filter((doc) => doc.tabId).map((doc) => [doc.tabId, doc])), [docTabs]);
+  const standaloneDocs = useMemo(() => (docTabs || []).filter((doc) => !doc.tabId), [docTabs]);
   const [previewTabs, setPreviewTabs] = useState(visibleTabs);
   const [draggingTabId, setDraggingTabId] = useState(null);
   const renderedTabs = draggingTabId ? previewTabs : visibleTabs;
@@ -151,8 +153,42 @@ export default function WorkspaceTabs({
           </button>
         )}
       </div>
-      <div className="workspace-tab-list" role="tablist" aria-label="网页页签">
-        {(docTabs || []).map((doc) => (
+      <div className="workspace-tab-list" role="tablist" aria-label="工作台页签">
+        {renderedTabs.map((tab) => {
+          const doc = docsByTabId.get(tab.id);
+          if (!enabled && !doc) return null;
+          const selected = doc ? workspace === WORKSPACE.DOC && activeDocPath === doc.path : workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id;
+          return (
+            <div
+              key={tab.id}
+              ref={(node) => { if (node) tabNodesRef.current.set(tab.id, node); else tabNodesRef.current.delete(tab.id); }}
+              className={`workspace-tab${doc ? ' doc' : ''} ${tab.incognito && !doc ? 'private' : ''} ${selected ? 'selected' : ''} ${draggingTabId === tab.id ? 'is-dragging' : ''}`}
+              draggable
+              onClick={() => onWebTab(tab.id)}
+              onDragStart={(event) => startTabDrag(event, tab.id)}
+              onDragOver={(event) => previewTab(event, tab.id)}
+              onDrop={(event) => dropTab(event, tab.id)}
+              onDragEnd={(event) => finishTabDrag(event, tab.id)}
+              onContextMenu={doc ? undefined : (event) => showTabMenu(event, tab.id)}
+            >
+              <button type="button" role="tab" aria-selected={selected} title={doc ? doc.path : (tab.url || tab.title)}>
+                <span className="workspace-tab-icon">
+                  {doc ? <FileTextOutlined /> : (tab.incognito ? <LockOutlined /> : <GlobalOutlined />)}
+                  {doc?.dirty && <span className="workspace-tab-dirty" aria-label="有未保存修改" />}
+                  {!doc && tab.faviconUrl && <img key={tab.faviconUrl} src={tab.faviconUrl} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+                </span>
+                <span className="workspace-tab-title">{doc ? doc.name : (tab.loading && !tab.title ? '加载中…' : (tab.title || (tab.incognito ? '无痕页签' : '新标签页')))}</span>
+              </button>
+              {doc ? (
+                <button type="button" className="workspace-tab-close" aria-label={`关闭 ${doc.name}`} onClick={(event) => { event.stopPropagation(); onCloseDocTab(doc.path); }}><CloseOutlined /></button>
+              ) : !tab.pinned && (
+                <button type="button" className="workspace-tab-close" aria-label={`关闭 ${tab.title || '标签页'}`} onClick={(event) => { event.stopPropagation(); onCloseTab(tab.id); }}><CloseOutlined /></button>
+              )}
+              {!doc && tab.pinned && <span className="workspace-tab-pin"><PushpinFilled /></span>}
+            </div>
+          );
+        })}
+        {standaloneDocs.map((doc) => (
           <div
             key={`doc:${doc.path}`}
             className={`workspace-tab doc${workspace === WORKSPACE.DOC && activeDocPath === doc.path ? ' selected' : ''}`}
@@ -166,30 +202,6 @@ export default function WorkspaceTabs({
               <span className="workspace-tab-title">{doc.name}</span>
             </button>
             <button type="button" className="workspace-tab-close" aria-label={`关闭 ${doc.name}`} onClick={(event) => { event.stopPropagation(); onCloseDocTab(doc.path); }}><CloseOutlined /></button>
-          </div>
-        ))}
-        {enabled && renderedTabs.map((tab) => (
-          <div
-            key={tab.id}
-            ref={(node) => { if (node) tabNodesRef.current.set(tab.id, node); else tabNodesRef.current.delete(tab.id); }}
-            className={`workspace-tab ${tab.incognito ? 'private' : ''} ${workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id ? 'selected' : ''} ${draggingTabId === tab.id ? 'is-dragging' : ''}`}
-            draggable
-            onClick={() => onWebTab(tab.id)}
-            onDragStart={(event) => startTabDrag(event, tab.id)}
-            onDragOver={(event) => previewTab(event, tab.id)}
-            onDrop={(event) => dropTab(event, tab.id)}
-            onDragEnd={(event) => finishTabDrag(event, tab.id)}
-            onContextMenu={(event) => showTabMenu(event, tab.id)}
-          >
-            <button type="button" role="tab" aria-selected={workspace === WORKSPACE.BROWSER && state.activeTabId === tab.id} title={tab.url || tab.title}>
-              <span className="workspace-tab-icon">
-                {tab.incognito ? <LockOutlined /> : <GlobalOutlined />}
-                {tab.faviconUrl && <img key={tab.faviconUrl} src={tab.faviconUrl} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
-              </span>
-              <span className="workspace-tab-title">{tab.loading && !tab.title ? '加载中…' : (tab.title || (tab.incognito ? '无痕页签' : '新标签页'))}</span>
-            </button>
-            {!tab.pinned && <button type="button" className="workspace-tab-close" aria-label={`关闭 ${tab.title || '标签页'}`} onClick={(event) => { event.stopPropagation(); onCloseTab(tab.id); }}><CloseOutlined /></button>}
-            {tab.pinned && <span className="workspace-tab-pin"><PushpinFilled /></span>}
           </div>
         ))}
       </div>

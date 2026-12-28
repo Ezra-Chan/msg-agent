@@ -54,7 +54,7 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
   });
 
   useEffect(() => {
-    onDocsChange?.(docs.map((doc) => ({ path: doc.path, name: doc.name, dirty: isDirty(doc) })));
+    onDocsChange?.(docs.map((doc) => ({ path: doc.path, name: doc.name, dirty: isDirty(doc), tabId: doc.tabId || '' })));
   }, [docs, onDocsChange]);
 
   useEffect(() => {
@@ -66,13 +66,19 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
   }, []);
 
   const addDocument = useCallback((file) => {
-    setDocs((current) => (current.some((doc) => doc.path === file.path) ? current : [...current, {
-      path: file.path,
-      name: file.name,
-      content: file.content,
-      savedContent: file.content,
-      mtimeMs: file.mtimeMs,
-    }]));
+    setDocs((current) => {
+      if (current.some((doc) => doc.path === file.path)) return current;
+      const tabId = String(file.tabId || '');
+      const rest = tabId ? current.map((doc) => (doc.tabId === tabId ? { ...doc, tabId: '' } : doc)) : current;
+      return [...rest, {
+        path: file.path,
+        name: file.name,
+        content: file.content,
+        savedContent: file.content,
+        mtimeMs: file.mtimeMs,
+        tabId,
+      }];
+    });
     setActivePath(file.path);
   }, []);
 
@@ -101,9 +107,15 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
     });
   }, [modal, removeDocument]);
 
-  const open = useCallback(async (filePath) => {
+  const open = useCallback(async (filePath, options = {}) => {
     const existing = docsRef.current.find((doc) => doc.path === filePath);
     if (existing) {
+      const tabId = String(options.tabId || '');
+      if (tabId && !existing.tabId) {
+        patchDoc(existing.path, { tabId });
+        setActivePath(existing.path);
+        return { ok: true, file: { ...existing, tabId } };
+      }
       setActivePath(existing.path);
       return { ok: true, file: existing };
     }
@@ -120,17 +132,22 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
       message.error(result?.error || '无法打开该 Markdown 文件');
       return result || { ok: false };
     }
-    addDocument(result.file);
-    return { ok: true, file: result.file };
-  }, [addDocument, message]);
+    const file = { ...result.file, tabId: String(options.tabId || '') };
+    addDocument(file);
+    return { ok: true, file };
+  }, [addDocument, message, patchDoc]);
 
-  const openMany = useCallback(async (filePaths) => {
+  const openMany = useCallback(async (filePaths, options = {}) => {
     const list = Array.isArray(filePaths) ? filePaths : [filePaths];
     let opened = 0;
     let last = { ok: false, error: '没有可打开的文件' };
+    let pendingTabId = String(options.tabId || '');
     for (const filePath of list.filter(Boolean)) {
-      last = await open(filePath);
-      if (last?.ok) opened += 1;
+      last = await open(filePath, pendingTabId ? { tabId: pendingTabId } : {});
+      if (last?.ok) {
+        opened += 1;
+        if (pendingTabId && last.file?.tabId === pendingTabId) pendingTabId = '';
+      }
     }
     return opened ? { ok: true, opened } : last;
   }, [open]);
@@ -173,7 +190,7 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
     return result;
   }, [message, modal, patchDoc]);
 
-  const pick = useCallback(async () => {
+  const pick = useCallback(async (options = {}) => {
     let result;
     try {
       result = await window.agent.markdown.pick();
@@ -185,9 +202,15 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
       message.error(result?.error || '打开文件失败');
       return result;
     }
-    addDocument(result.file);
+    addDocument({ ...result.file, tabId: String(options.tabId || '') });
     return result;
   }, [addDocument, message]);
+
+  const unbindTabs = useCallback((tabIds) => {
+    const ids = new Set((Array.isArray(tabIds) ? tabIds : [tabIds]).filter(Boolean));
+    if (!ids.size) return;
+    setDocs((current) => current.map((doc) => (ids.has(doc.tabId) ? { ...doc, tabId: '' } : doc)));
+  }, []);
 
   useImperativeHandle(ref, () => ({
     open,
@@ -196,8 +219,9 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
     save,
     select: setActivePath,
     close: requestClose,
+    unbindTabs,
     hasDocuments: () => docsRef.current.length > 0,
-  }), [open, openMany, pick, save, requestClose]);
+  }), [open, openMany, pick, save, requestClose, unbindTabs]);
 
   const changeViewMode = useCallback((next) => {
     setViewMode(next);
