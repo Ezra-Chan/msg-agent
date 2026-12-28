@@ -1,27 +1,27 @@
 #!/bin/bash
 # 批量给常用项目建 codegraph 索引，串行执行，记录成败与耗时
-LOG=/Users/chenxin559/msg-agent/logs/codegraph-build.log
+LOG=~/msg-agent/logs/codegraph-build.log
 > "$LOG"
 
 paths=(
-  "/Users/chenxin559/Downloads/jd/bf/commision-bifang"
-  "/Users/chenxin559/Downloads/jd/bf/diy-installation-bifang"
-  "/Users/chenxin559/Downloads/jd/bf/fs-expandCustomer-bf"
-  "/Users/chenxin559/Downloads/jd/bf/fs-salesTarget-bf"
-  "/Users/chenxin559/Downloads/jd/bf/fs-storeTasks-bf"
-  "/Users/chenxin559/Downloads/jd/xlt/xlt-web"
-  "/Users/chenxin559/Downloads/jd/gxt-web"
-  "/Users/chenxin559/Downloads/jd/op-web"
-  "/Users/chenxin559/Downloads/jd/fs-comfortHome-web"
-  "/Users/chenxin559/Downloads/jd/youfang/youfang-web"
-  "/Users/chenxin559/Downloads/jd/youfang/reconciliation-web"
-  "/Users/chenxin559/Downloads/jd/youfang/finance-web"
-  "/Users/chenxin559/Downloads/jd/youfang/orsa-web"
-  "/Users/chenxin559/Downloads/jd/x5-dispatch-order"
-  "/Users/chenxin559/Downloads/jd/fs-xzlt-web"
-  "/Users/chenxin559/Downloads/jd/i18n-front-helper"
-  "/Users/chenxin559/Downloads/jd/i18n-preview"
-  "/Users/chenxin559/Downloads/jd/front-utils"
+  "~/Downloads/jd/bf/commision-bifang"
+  "~/Downloads/jd/bf/diy-installation-bifang"
+  "~/Downloads/jd/bf/fs-expandCustomer-bf"
+  "~/Downloads/jd/bf/fs-salesTarget-bf"
+  "~/Downloads/jd/bf/fs-storeTasks-bf"
+  "~/Downloads/jd/xlt/xlt-web"
+  "~/Downloads/jd/gxt-web"
+  "~/Downloads/jd/op-web"
+  "~/Downloads/jd/fs-comfortHome-web"
+  "~/Downloads/jd/youfang/youfang-web"
+  "~/Downloads/jd/youfang/reconciliation-web"
+  "~/Downloads/jd/youfang/finance-web"
+  "~/Downloads/jd/youfang/orsa-web"
+  "~/Downloads/jd/x5-dispatch-order"
+  "~/Downloads/jd/fs-xzlt-web"
+  "~/Downloads/jd/i18n-front-helper"
+  "~/Downloads/jd/i18n-preview"
+  "~/Downloads/jd/front-utils"
 )
 
 total=${#paths[@]}

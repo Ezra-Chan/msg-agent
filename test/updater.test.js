@@ -14,14 +14,16 @@ const {
 
 function release(version, options = {}) {
   const assetName = releaseAssetName(version, options.platform || 'darwin', options.arch || 'arm64');
+  const base = `https://github.com/Ezra-Chan/msg-agent/releases/download/v${version}`;
   return {
-    tagName: `v${version}`,
-    releaseName: `msg-agent v${version}`,
-    status: options.status || 'LATEST',
-    preFlag: options.preFlag || 'NOT_PRE',
-    links: options.links || [
-      { id: 1, name: assetName, url: `/downloads/${assetName}` },
-      { id: 2, name: `${assetName}.sha256`, url: `/downloads/${assetName}.sha256` },
+    tag_name: `v${version}`,
+    name: `msg-agent v${version}`,
+    draft: options.draft === true,
+    prerelease: options.prerelease === true,
+    body: options.body || '',
+    assets: options.assets || [
+      { id: 1, name: assetName, browser_download_url: `${base}/${assetName}` },
+      { id: 2, name: `${assetName}.sha256`, browser_download_url: `${base}/${assetName}.sha256` },
     ],
   };
 }
@@ -35,14 +37,16 @@ test('语义化版本解析和比较', () => {
 
 test('公开版只选择更高版本且包含当前平台完整产物的正式发行版', () => {
   const selected = selectReleaseUpdate([
-    release('1.4.0', { preFlag: 'PRE' }),
-    release('1.3.0', { links: [{ id: 1, name: 'msg-agent-1.3.0-mac-arm64.zip', url: '/only-package' }] }),
+    release('1.4.0', { prerelease: true }),
+    release('1.3.5', { draft: true }),
+    release('1.3.0', { assets: [{ id: 1, name: 'msg-agent-1.3.0-mac-arm64.zip', browser_download_url: 'https://github.com/Ezra-Chan/msg-agent/releases/download/v1.3.0/msg-agent-1.3.0-mac-arm64.zip' }] }),
     release('1.2.0'),
-    { tagName: 'fix-login', status: 'LATEST', links: [] },
+    { tag_name: 'fix-login', draft: false, prerelease: false, assets: [] },
   ], '1.1.0', 'darwin', 'arm64');
 
   assert.equal(selected.version, '1.2.0');
-  assert.equal(selected.asset.url, 'https://coding.jd.com/downloads/msg-agent-1.2.0-mac-arm64.zip');
+  assert.equal(selected.asset.url, 'https://github.com/Ezra-Chan/msg-agent/releases/download/v1.2.0/msg-agent-1.2.0-mac-arm64.zip');
+  assert.equal(selected.checksum.url, 'https://github.com/Ezra-Chan/msg-agent/releases/download/v1.2.0/msg-agent-1.2.0-mac-arm64.zip.sha256');
 });
 
 test('当前版本不低于发行版时不提示更新', () => {
@@ -66,23 +70,41 @@ test('Windows 更新选择对应安装包并校验静默安装结果', () => {
   assert.match(windowsInstallScript(), /ExitCode -ne 0/);
 });
 
-test('公开版检查更新复用注入的登录态请求', async () => {
+test('公开版检查更新访问 GitHub Releases API', async () => {
   let requestedUrl = '';
+  let requestedHeaders = {};
   const result = await checkUpdate({}, {
     edition: 'public',
     currentVersion: '1.0.0',
     platform: 'darwin',
     arch: 'arm64',
-    request: async (url) => {
+    request: async (url, options) => {
       requestedUrl = url;
-      return { ok: true, json: async () => [release('1.1.0')] };
+      requestedHeaders = options?.headers || {};
+      return { ok: true, status: 200, json: async () => [release('1.1.0')] };
     },
   });
 
-  assert.match(requestedUrl, /coding\.jd\.com\/webapi\/projects\/chenxin559\/msg-agent\/releases/);
+  assert.match(requestedUrl, /api\.github\.com\/repos\/Ezra-Chan\/msg-agent\/releases/);
+  assert.equal(requestedHeaders.Accept, 'application/vnd.github+json');
   assert.equal(result.channel, 'release');
   assert.equal(result.hasUpdate, true);
   assert.equal(result.latestVersion, '1.1.0');
+  assert.equal(result.releasePage, 'https://github.com/Ezra-Chan/msg-agent/releases');
+});
+
+test('GitHub API 访问频率受限时返回可读原因', async () => {
+  const result = await checkUpdate({}, {
+    edition: 'public',
+    currentVersion: '1.0.0',
+    platform: 'darwin',
+    arch: 'arm64',
+    request: async () => ({ ok: false, status: 403, json: async () => ({}) }),
+  });
+
+  assert.equal(result.sourceOk, false);
+  assert.equal(result.hasUpdate, false);
+  assert.match(result.reason, /访问频率受限/);
 });
 
 test('源码版检查更新带回待拉取的提交标题，供更新弹窗展示更新内容', async (context) => {

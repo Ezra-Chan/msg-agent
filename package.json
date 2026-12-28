@@ -1,6 +1,6 @@
 {
   "name": "msg-agent",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "消息驱动的多项目自动化 Agent — 把消息路由到项目并拉起 subAgent 完成任务",
   "main": "app/main.js",
   "scripts": {

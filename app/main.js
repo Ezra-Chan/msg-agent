@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, Notification, ipcMain, shell, dialog, clipboard, nativeImage, safeStorage, globalShortcut, protocol, session } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ipcMain, shell, dialog, clipboard, nativeImage, safeStorage, globalShortcut, protocol, session, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createHash } = require('crypto');
@@ -3360,7 +3360,7 @@ function getUpdateOptions() {
     isPackaged: app.isPackaged,
     tempDir: app.getPath('temp'),
     currentExecutable: process.execPath,
-    request: (url, options) => browserController.fetchJd(url, options),
+    request: (url, options) => net.fetch(url, options),
   };
 }
 

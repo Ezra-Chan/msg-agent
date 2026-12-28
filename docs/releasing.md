@@ -2,8 +2,8 @@
 
 ## 用户更新链路
 
-1. 公开版每天第一次使用时静默读取行云 Coding 的发行版列表，也可在“设置 → 通用 → 版本与更新”手动检查。
-2. 请求复用产品已有的京东登录会话，不要求用户再次登录，也不读取源码仓库。
+1. 公开版每天第一次使用时静默读取 GitHub Releases 的发行版列表，也可在“设置 → 通用 → 版本与更新”手动检查。
+2. 请求直接访问公开仓库 `Ezra-Chan/msg-agent` 的 Releases API，不要求用户登录 GitHub，也不读取源码仓库。
 3. 只接受 `v主版本.次版本.修订号` 格式的正式发行版，并按当前系统和 CPU 架构选择安装包。
 4. 有更新时在顶部 Logo 旁显示“有更新”，点击后显示下载、校验、安装准备进度；下载完成后校验配套的 SHA-256 文件。
 5. macOS 在应用退出后替换 `.app`，从 App Translocation 运行时安装到 `/Applications`，失败时恢复旧版本；Windows 校验 NSIS 静默安装结果。安装完成后自动重新打开应用。
@@ -59,7 +59,7 @@ npm run release:publish -- --pre
 npm run release:publish -- --notes-file ./release-notes.md
 ```
 
-发布脚本优先读取 `JD_SSO_TOKEN`，否则读取 `~/.jd-sso/cache.json` 中未过期的登录态。脚本会拒绝脏工作区、非 `main` 分支、未同步远端或重复版本。多平台发布时，先分别执行 `release:build`，把各平台产物及校验文件汇总到 `dist-app/release/`，再执行一次 `release:publish`。
+发布脚本优先读取 `GITHUB_TOKEN`（或 `GH_TOKEN`），否则读取 git 凭据（`git credential fill`，macOS 为 osxkeychain）中保存的 GitHub 凭据。脚本会拒绝脏工作区、非 `main` 分支、未同步远端或重复版本；创建发行版后上传安装包与校验文件，上传失败会自动删除刚创建的发行版。多平台发布时，先分别执行 `release:build`，把各平台产物及校验文件汇总到 `dist-app/release/`，再执行一次 `release:publish`。公开版更新检查直接匿名访问 GitHub Releases API，因此 `Ezra-Chan/msg-agent` 仓库必须保持公开。
 
 首次包含更新器的版本仍需用户手动安装；从该版本开始，后续正式发行版可以在产品内一键更新。
 

@@ -908,7 +908,3 @@ flowchart LR
 
 参考资料：
 
-- [京ME机器人概述](https://joyspace.jd.com/pages/t0d6wcBBpJXKLesNorQR)
-- [机器人消息事件](https://joyspace.jd.com/pages/G5inDyIFVEcJ4BJUowVa)
-- [事件订阅流程](https://joyspace.jd.com/pages/XWrW32zwKJBYwwDCcfdW)
-- [通过机器人发送消息](https://joyspace.jd.com/pages/DHQgGtDpQbfBrIf5mvmC)

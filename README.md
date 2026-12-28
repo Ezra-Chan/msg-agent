@@ -47,7 +47,7 @@ node watch.js --execute --concurrent 3 # 最多并行 3 个任务
 命令行之外，还打包了一个 macOS 桌面应用（对话界面 + 实时进度 + 会话树 + 开关配置）。
 
 **日常使用**：双击 `/Applications/msg-agent.app`（或启动台搜 msg-agent）。
-- 首次登录后自动完成初始化：同步京东模型授权、安装 JoyCode CLI、打开 JoyCode 登录页，登录后自动同步网关模型；失败可在「设置 → 通用 → 账号」重新运行。
+- 首次登录后自动完成初始化：同步模型授权、安装 JoyCode CLI、打开 JoyCode 登录页，登录后自动同步网关模型；失败可在「设置 → 通用 → 账号」重新运行。
 - 聊天框发消息 → 实时看路由/准备/执行各阶段 → 在会话中查看执行结果和本地截图
 - 右上角 ⚙️ 设置：默认引擎/模型、模型供应商（Base URL、协议、加密 API Key）、并发数、inbox 监听、桌面通知
 - Codex 可直连 Responses Provider；仅支持 Chat Completions 的服务会自动经过应用内临时兼容代理。Claude 可直连 Anthropic Messages 兼容服务。
@@ -198,20 +198,20 @@ JoySpace 阅读导出统一保存到应用数据目录的 `cache/joyspace/`，�
 
 ```jsonc
 {
-  "projectRoot": "/Users/chenxin559/Downloads/jd",
+  "projectRoot": "~/Downloads/jd",
   "runAccessTypes": {          // 项目跑起来后怎么访问才有登录态
-    "chenxin-proxy": "用 http://chenxin.jd.com:<端口> 访问(localhost 无登录态)",
+    "chenxin-proxy": "用 http://example.com:<端口> 访问(localhost 无登录态)",
     "devLogin": "先访问 /devLogin 拿登录态，再从首页逐层点进",
     "mock": "直接访问走 mock 数据，真实接口需 App 环境"
   },
   "scaffolding": {             // 新建应用的脚手架规则
-    "micro-frontend": { "createIn": "...", "command": "npx @jd/weaf-cli create", "doc": "..." },
-    "light-app":      { "createIn": ".../bf", "command": "npx @jd/meaf-m-cli create", "doc": "..." }
+    "micro-frontend": { "createIn": "...", "command": "npx @example/weaf-cli create", "doc": "..." },
+    "light-app":      { "createIn": ".../bf", "command": "npx @example/meaf-m-cli create", "doc": "..." }
   },
   "projects": [
     {
       "id": "gxt-web",
-      "path": "/Users/chenxin559/Downloads/jd/gxt-web",
+      "path": "~/Downloads/jd/gxt-web",
       "description": "【观星台】数据看板...",   // 越准路由越准
       "keywords": ["观星台", "gxt"],           // 强路由提示
       "capabilities": ["code", "query"],

@@ -45,7 +45,7 @@ function StepIcon({ status }) {
   );
 }
 
-// 首次登录后自动完成初始化：同步京东模型授权 → 安装 JoyCode CLI → 登录 JoyCode → 同步 JoyCode 网关模型。
+// 首次登录后自动完成初始化：同步模型授权 → 安装 JoyCode CLI → 登录 JoyCode → 同步 JoyCode 网关模型。
 // 任一环节失败会保留当前状态并允许重试；全部完成（或当前平台不支持 JoyCode）后写入 completedAt。
 export default function FirstRunSetup({ user }) {
   const { message } = App.useApp();
