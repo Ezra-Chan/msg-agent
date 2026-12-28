@@ -7,11 +7,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { registerMarkdownIpc } = require('../app/markdown-ipc');
 
-test('Markdown IPC 提供读取、保存与文件选择', async () => {
+test('Markdown IPC 提供读取、保存、文件选择与监听', async () => {
   const handlers = new Map();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-markdown-ipc-'));
   const file = path.join(dir, 'doc.md');
   fs.writeFileSync(file, '# hi', 'utf8');
+  const sender = { id: 1, isDestroyed: () => false, send: () => {}, once: () => {} };
 
   registerMarkdownIpc({
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
@@ -19,13 +20,58 @@ test('Markdown IPC 提供读取、保存与文件选择', async () => {
     getMainWindow: () => null,
   });
 
-  assert.deepEqual([...handlers.keys()].sort(), ['markdown:pick', 'markdown:read', 'markdown:write']);
-  assert.equal((await handlers.get('markdown:read')({}, file)).file.content, '# hi');
-  assert.equal((await handlers.get('markdown:write')({}, file, '# saved')).ok, true);
+  assert.deepEqual([...handlers.keys()].sort(), ['markdown:pick', 'markdown:read', 'markdown:unwatch', 'markdown:watch', 'markdown:write']);
+  assert.equal((await handlers.get('markdown:read')({ sender }, file)).file.content, '# hi');
+  assert.equal((await handlers.get('markdown:write')({ sender }, file, '# saved')).ok, true);
   assert.equal(fs.readFileSync(file, 'utf8'), '# saved');
-  assert.equal((await handlers.get('markdown:pick')({})).file.path, fs.realpathSync(file));
+  assert.equal((await handlers.get('markdown:pick')({ sender })).file.path, fs.realpathSync(file));
+  const watched = await handlers.get('markdown:read')({ sender }, file);
+  assert.equal((await handlers.get('markdown:watch')({ sender }, file, {
+    mtimeMs: watched.file.mtimeMs,
+    size: watched.file.size,
+  })).ok, true);
+  assert.equal((await handlers.get('markdown:unwatch')({ sender }, file)).ok, true);
 
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('打开中的 Markdown 文件更新后通知渲染进程刷新', async () => {
+  const handlers = new Map();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'msg-agent-markdown-watch-'));
+  const file = path.join(dir, 'doc.md');
+  fs.writeFileSync(file, '# v1', 'utf8');
+  let resolveChange;
+  const changed = new Promise((resolve) => { resolveChange = resolve; });
+  const sender = {
+    id: 1,
+    isDestroyed: () => false,
+    once: () => {},
+    send: (channel, filePath) => { if (channel === 'markdown:file-changed') resolveChange(filePath); },
+  };
+  registerMarkdownIpc({
+    ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+    dialog: { showOpenDialog: async () => ({ canceled: true }) },
+    getMainWindow: () => null,
+  });
+
+  const initial = await handlers.get('markdown:read')({ sender }, file);
+  await handlers.get('markdown:watch')({ sender }, file, {
+    mtimeMs: initial.file.mtimeMs,
+    size: initial.file.size,
+  });
+  let timer;
+  try {
+    fs.writeFileSync(file, '# v2 updated', 'utf8');
+    const changedPath = await Promise.race([
+      changed,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('等待文件更新通知超时')), 3000); }),
+    ]);
+    assert.equal(changedPath, fs.realpathSync(file));
+  } finally {
+    clearTimeout(timer);
+    await handlers.get('markdown:unwatch')({ sender }, file);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('拖入新标签页的 .md 直接复用该页签并支持编辑、预览和实时预览', () => {
@@ -89,6 +135,23 @@ test('Markdown 分栏可拖拽改变左右宽度并记住宽度', () => {
   assert.match(css, /\.markdown-doc-resize \{[^}]*position: absolute/);
   assert.match(css, /\.markdown-doc-body\.mode-split \.markdown-doc-preview-pane \{ max-width: 70%; \}/);
   assert.match(hook, /localStorage\.setItem\(storageKey/);
+});
+
+test('已打开的 Markdown 文档会跟随磁盘更新并保护未保存内容', () => {
+  const workspace = fs.readFileSync('app/renderer/src/components/MarkdownWorkspace.jsx', 'utf8');
+  const preload = fs.readFileSync('app/preload.js', 'utf8');
+
+  assert.match(preload, /watch: \(file, version\) => ipcRenderer\.invoke\('markdown:watch'/);
+  assert.match(preload, /unwatch: \(file\) => ipcRenderer\.invoke\('markdown:unwatch'/);
+  assert.match(preload, /onFileChanged:[\s\S]*?ipcRenderer\.on\('markdown:file-changed'/);
+  assert.match(workspace, /markdown\?\.onFileChanged\?\.\(\(filePath\) =>/);
+  assert.match(workspace, /result\.file\.content === current\.content/);
+  assert.match(workspace, /if \(isDirty\(current\)\)/);
+  assert.match(workspace, /当前未保存内容已保留/);
+  assert.match(workspace, /content: result\.file\.content/);
+  assert.match(workspace, /savedContent: result\.file\.content/);
+  assert.match(workspace, /markdown\?\.watch\?\.\(file\.path, \{ mtimeMs: file\.mtimeMs, size: file\.size \}\)/);
+  assert.match(workspace, /markdown\?\.unwatch\?\.\(filePath\)/);
 });
 
 test('Finder「打开方式」通过文件关联与 open-file 接入', () => {

@@ -42,6 +42,8 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
   const [savingPath, setSavingPath] = useState('');
   const docsRef = useRef(docs);
   docsRef.current = docs;
+  const watchedPathsRef = useRef(new Set());
+  const warnedVersionsRef = useRef(new Map());
   const activeDoc = useMemo(() => docs.find((doc) => doc.path === activePath) || null, [docs, activePath]);
   const monacoTheme = document.documentElement.style.colorScheme === 'dark' ? 'vs-dark' : 'vs';
   const preview = useResizable({
@@ -65,7 +67,65 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
     setDocs((current) => current.map((doc) => (doc.path === filePath ? { ...doc, ...patch } : doc)));
   }, []);
 
+  const reloadDocument = useCallback(async (filePath) => {
+    if (!docsRef.current.some((doc) => doc.path === filePath)) return;
+    let result;
+    try {
+      result = await window.agent.markdown.read(filePath);
+    } catch (_) {
+      return;
+    }
+    if (!result?.ok) return;
+
+    const current = docsRef.current.find((doc) => doc.path === filePath);
+    if (!current || result.file.mtimeMs < current.mtimeMs) return;
+    if (result.file.content === current.content) {
+      if (current.savedContent !== result.file.content || current.mtimeMs !== result.file.mtimeMs) {
+        patchDoc(current.path, {
+          name: result.file.name,
+          savedContent: result.file.content,
+          mtimeMs: result.file.mtimeMs,
+          size: result.file.size,
+        });
+      }
+      warnedVersionsRef.current.delete(current.path);
+      return;
+    }
+    if (isDirty(current)) {
+      if (warnedVersionsRef.current.get(current.path) !== result.file.mtimeMs) {
+        warnedVersionsRef.current.set(current.path, result.file.mtimeMs);
+        message.warning(`「${current.name}」已在外部更新，当前未保存内容已保留`);
+      }
+      return;
+    }
+
+    warnedVersionsRef.current.delete(current.path);
+    patchDoc(current.path, {
+      name: result.file.name,
+      content: result.file.content,
+      savedContent: result.file.content,
+      mtimeMs: result.file.mtimeMs,
+      size: result.file.size,
+    });
+  }, [message, patchDoc]);
+
+  useEffect(() => {
+    const unsubscribe = window.agent?.markdown?.onFileChanged?.((filePath) => { void reloadDocument(filePath); });
+    return () => unsubscribe?.();
+  }, [reloadDocument]);
+
+  useEffect(() => () => {
+    for (const filePath of watchedPathsRef.current) {
+      window.agent?.markdown?.unwatch?.(filePath)?.catch?.(() => {});
+    }
+    watchedPathsRef.current.clear();
+  }, []);
+
   const addDocument = useCallback((file) => {
+    if (!watchedPathsRef.current.has(file.path)) {
+      watchedPathsRef.current.add(file.path);
+      window.agent?.markdown?.watch?.(file.path, { mtimeMs: file.mtimeMs, size: file.size })?.catch?.(() => {});
+    }
     setDocs((current) => {
       if (current.some((doc) => doc.path === file.path)) return current;
       const tabId = String(file.tabId || '');
@@ -76,6 +136,7 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
         content: file.content,
         savedContent: file.content,
         mtimeMs: file.mtimeMs,
+        size: file.size,
         tabId,
       }];
     });
@@ -83,6 +144,9 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
   }, []);
 
   const removeDocument = useCallback((filePath) => {
+    watchedPathsRef.current.delete(filePath);
+    warnedVersionsRef.current.delete(filePath);
+    window.agent?.markdown?.unwatch?.(filePath)?.catch?.(() => {});
     const next = docsRef.current.filter((doc) => doc.path !== filePath);
     setDocs(next);
     setActivePath((current) => (current === filePath ? (next[0]?.path || '') : current));
@@ -185,7 +249,7 @@ const MarkdownWorkspace = forwardRef(function MarkdownWorkspace({ onDocsChange, 
       return result;
     }
     // 保存期间用户继续输入时保留 dirty 状态，只把保存时刻的快照记为已保存内容。
-    patchDoc(filePath, { savedContent: snapshot, mtimeMs: result.mtimeMs });
+    patchDoc(filePath, { savedContent: snapshot, mtimeMs: result.mtimeMs, size: result.size });
     message.success(`「${doc.name}」已保存`);
     return result;
   }, [message, modal, patchDoc]);

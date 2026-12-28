@@ -178,7 +178,14 @@ contextBridge.exposeInMainWorld('agent', {
     read: (file) => ipcRenderer.invoke('markdown:read', file),
     write: (file, content, options) => ipcRenderer.invoke('markdown:write', file, content, options),
     pick: () => ipcRenderer.invoke('markdown:pick'),
+    watch: (file, version) => ipcRenderer.invoke('markdown:watch', file, version),
+    unwatch: (file) => ipcRenderer.invoke('markdown:unwatch', file),
     ready: () => ipcRenderer.invoke('markdown:ready'),
+    onFileChanged: (callback) => {
+      const listener = (event, filePath) => callback(filePath);
+      ipcRenderer.on('markdown:file-changed', listener);
+      return () => ipcRenderer.removeListener('markdown:file-changed', listener);
+    },
     onOpenFile: (callback) => {
       const listener = (event, filePath) => callback(filePath);
       ipcRenderer.on('markdown:open-file', listener);
