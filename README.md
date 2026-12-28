@@ -122,7 +122,6 @@ npm run repack
 agent.js            CLI 入口(单条消息)
 watch.js            inbox 文件夹监听(自动接入 + 并发调度)
 projects.json       项目注册表(路由的唯一依据) —— 见下方"数据结构"
-build-codegraph.sh  批量给常用项目建 codegraph 索引
 app/                Electron 桌面应用
   main.js           主进程(窗口/IPC/PATH修复/打包时数据目录重定向/内置inbox监听)
   preload.js        安全 IPC 桥接
@@ -232,9 +231,6 @@ JoySpace 阅读导出统一保存到应用数据目录的 `cache/joyspace/`，�
 ```bash
 # 新增/修改项目后，给它建 codegraph 索引
 codegraph init <项目路径> && codegraph index <项目路径> --quiet
-
-# 批量给常用项目建索引
-bash build-codegraph.sh
 
 # 看某天的审计日志
 cat logs/audit-2026-07-05.jsonl | node -e "..."   # JSONL 格式
